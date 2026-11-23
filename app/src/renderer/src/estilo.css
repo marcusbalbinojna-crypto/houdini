@@ -605,6 +605,12 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
 }
+.codigo-conversa {
+  font: 400 11px/1.4 var(--f-mono);
+  color: var(--texto-3);
+  opacity: 0.8;
+  user-select: text;
+}
 .sessao-meta .papel {
   color: var(--orq);
 }

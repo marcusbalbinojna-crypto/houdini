@@ -65,6 +65,8 @@ export type Sessao = {
   /** paneKey (`tabId:leafId`) do painel do Orca onde a sessão está aberta. */
   painel: string | null
   titulo: string
+  /** Sessão do app aberta para uma conversa: o código dela (`C-xxxxxx`), mostrado discreto ao lado do título. */
+  conversa?: string | null
   ultimaMensagem: string
   atualizadaEm: number
   /** Quando o app viu a sessão entrar no estado atual, em ms. */

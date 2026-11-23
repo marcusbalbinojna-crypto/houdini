@@ -14,6 +14,7 @@ import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { pedidoDeAbertura } from '../orca/envio'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
+import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
 
 export class RecusaDoApp extends Error {}
 
@@ -40,6 +41,8 @@ export type DepsDasSessoesDoApp = {
   registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void
   argumentosExtras(): string[]
   limiteDeWorkers(): number
+  /** Processo do título curto pelo Haiku. Ausente: as conversas ficam com o nome provisório. */
+  executarTitulo?: ExecutarProcesso
   canal?: string
   agora?: () => number
   log?: (mensagem: string) => void
@@ -146,6 +149,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     deps.canal
   )
   await canal.iniciar()
+
+  const titulos = deps.executarTitulo ? criarTitulos({ catalogo, executar: deps.executarTitulo, aoMudar: () => deps.aoMudar(), log }) : null
+  // Conversas de antes do título curto ganham o delas uma vez, em segundo plano.
+  void titulos?.revisarTodas()
 
   const gerente: Gerente = criarGerente({
     spawn: deps.spawn,
@@ -494,6 +501,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktreeId: `${r.projetoId}::${r.pasta}`,
       painel: null,
       titulo: r.titulo,
+      conversa: r.conversa,
       ultimaMensagem: r.ultimaMensagem,
       atualizadaEm: Date.parse(r.atualizadaEm) || 0,
       desde: vivo?.desde ?? (Date.parse(r.encerradaEm ?? r.atualizadaEm) || 0),
@@ -543,13 +551,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         projeto: projeto.nome,
         pasta: projeto.caminho,
         claudeSessionId,
-        titulo: `Conversa ${conversa} · ${texto.split(/\r?\n/)[0].slice(0, 60)}`,
+        titulo: tituloProvisorio(conversa, texto),
         task: null,
         conversa,
         orquestrador: null,
         worktree: null
       })
       iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto)), true)
+      // O terminal já abriu com o nome provisório; o título curto chega depois.
+      void titulos?.gerar(id, texto)
       return { conversa, sessao: id }
     },
 
@@ -588,6 +598,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: null
       })
       iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
+      void titulos?.daConversa(id)
       return id
     },
 
@@ -649,6 +660,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       catalogo.gravarAgora()
     },
     fechar(): void {
+      titulos?.parar()
       canal.fechar()
     }
   }
