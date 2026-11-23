@@ -19,7 +19,7 @@
 
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
-| Coordenador | Orquestrador | Task confirmada | Sequência, repasses entre papéis e o documento final |
+| Coordenador | Orquestrador | Task confirmada | Sequência, repasses entre papéis e a conferência do resultado final (se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief) |
 | Especialista (um por área) | Worker, em worktree próprio se edita código | Brief só com o que a área precisa e seu alcance | Resultado no formato pedido no brief; termina com `STATUS:` e `SUMMARY:` |
 | Revisor opcional | Worker separado | A síntese e as escolhas feitas | `VERDICT:` e `NOT CHECKED:` |
 

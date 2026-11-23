@@ -19,7 +19,7 @@
 
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
-| Planejador e sintetizador | Orquestrador | Task confirmada | Divisão em briefs, síntese final |
+| Planejador e sintetizador | Orquestrador | Task confirmada | Divisão em briefs e síntese final (se a síntese é o próprio entregável, quem escreve é um worker, com os achados no brief; o orquestrador decide a estrutura e confere) |
 | Leitor | Worker (um por sub-pergunta) | Brief com uma sub-pergunta focada | Achado específico, evidência (arquivo e linha, trecho, URL) e o que ficou incerto; termina com `STATUS:` e `SUMMARY:` |
 
 ## Passo a passo
@@ -31,7 +31,7 @@
 5. Não conclua nada até todos os workers reportarem. Ao receber cada relatório, registre com `--tipo worker-entrega` e decida: respondeu a sub-pergunta ou precisa de acompanhamento (mande uma pergunta de volta ao mesmo worker).
 6. Se um worker falhou por erro de infraestrutura (travou, estourou tempo) em vez de entregar achados, reatribua a mesma sub-pergunta a um worker novo.
 7. Pergunta de worker: aplique o filtro de decisão. Se a resposta está nos documentos da task, no CLAUDE.md ou nas memórias, responda e registre com `--tipo pergunta-respondida` (pergunta, resposta, fonte). Se cai no filtro ou não há fonte, crie a decisão com `orq.mjs decisao` e encerre o turno. Nunca aprove pedido de permissão de worker.
-8. Sintetize os achados numa única resposta à task original, sem reabrir o material bruto. Aponte lacunas e conflitos entre workers.
+8. Sintetize os achados numa única resposta à task original, sem reabrir o material bruto. Aponte lacunas e conflitos entre workers. Se a síntese é o próprio entregável da task (código ou documento de entrega), quem escreve é um worker, com os achados no brief. O orquestrador decide a estrutura e confere; não refaça o trabalho de um leitor.
 9. Registre a síntese com `--tipo nota` e entregue ao Marcus.
 
 ## Critério de parada
