@@ -11,7 +11,7 @@
 | **Autor** | Claude, em sessão com o Marcus |
 | **DEFINE** | [DEFINE_ORQUESTRADOR_APP.md](./DEFINE_ORQUESTRADOR_APP.md) |
 | **Repositório / Camada** | `orquestrador` / app Electron em `app/`: processo de fundo em Node e telas em React |
-| **Status** | Pronto para o Build |
+| **Status** | Construído em 23/11/2026. Desvios em [BUILD_REPORT_ORQUESTRADOR_APP.md](../reports/BUILD_REPORT_ORQUESTRADOR_APP.md) |
 | **Orca de referência** | 1.4.271 |
 | **Quem faz o build** | A sessão de build configurada pelo Marcus: `/workflow:build` e o agente de build no modelo `claude-opus-5-5`, com revisão final no mesmo modelo |
 
@@ -646,6 +646,7 @@ Uma falha nunca aparece como sucesso: mensagem só é marcada como entregue com 
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 23/11/2026 | Claude | Versão inicial, com o teste de abrir sessão, conversar, responder menu e permissão pelo CLI |
+| 1.1 | 23/11/2026 | Claude | Construído; os desvios (telas feitas no build, pista do worker pelo dispatch, ligação da conversa só pelo id gravado, `--text=`, conferência da tela antes de todo Enter) estão no BUILD_REPORT |
 
 ---
 
