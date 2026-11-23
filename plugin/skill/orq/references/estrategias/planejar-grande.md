@@ -14,6 +14,7 @@
 - A unidade exige julgamento forte sobre o próprio material (análise sutil, não levantamento de fatos): um leitor barato pode resumir justamente o que importava. Use `time-especialistas`, ou `direto` com um worker só que lê o material inteiro.
 - Código desconhecido que precisa ser mapeado antes: use `explorar-antes`.
 - Unidades que dependem umas das outras: use `pedido-a-entrega`.
+- O trabalho é escrever o código de uma feature SDD já quebrada em unidades (BRAINSTORM com "Quebra em unidades", DESIGN com Unidade e Onda no manifesto): use `executar-por-unidade`.
 
 ## Papéis
 

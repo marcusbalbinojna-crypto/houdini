@@ -113,6 +113,11 @@ describe('motor', () => {
     expect(c.guardados().map((p) => p.id)).toEqual(['r1'])
   })
 
+  it('a troca de estratégia lista executar-por-unidade com o rótulo', () => {
+    const c = cenario()
+    expect(c.motor.estado().estrategias).toContainEqual({ nome: 'executar-por-unidade', rotulo: 'Executar por unidade' })
+  })
+
   it('notifica pedido novo só com a janela fora de foco; fim de turno nunca (SC7)', async () => {
     const c = cenario()
     c.orca.agentes = [c.agente('s1', 'working', 't1:l1'), c.agente('s2', 'working', 't2:l2')]

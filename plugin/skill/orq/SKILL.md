@@ -66,6 +66,7 @@ orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma f
 | `conselheiro` | Trabalho longo e rotineiro com poucos pontos de decisão caros de reverter |
 | `avaliar-revisar` | A entrega tem critérios de aceite que um avaliador independente consegue checar |
 | `pedido-a-entrega` | Pedido fechado que vai até PR, checagens e revisão |
+| `executar-por-unidade` | Task SDD cujo BRAINSTORM tem "Quebra em unidades" e cujo DESIGN tem Unidade e Onda no manifesto: uma unidade por worker |
 
 Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task por ele. `direto` não tem arquivo: escreva um brief, abra um worker, confira a entrega e, se falhar, devolva a ele com a saída literal, sem avaliador nem revisor. Diga ao Marcus, em uma linha, qual escolheu e por quê. Se no meio do caminho outra estratégia servir melhor, troque com o mesmo comando e o motivo. Se o plugin avisar que o Marcus trocou a estratégia, leia a referência nova e continue de onde a task está, sem refazer o que já foi entregue.
 
