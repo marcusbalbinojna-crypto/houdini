@@ -1,0 +1,142 @@
+// Casca: barra do topo com as três telas, faixa de status, avisos globais e a tela aberta.
+import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
+import { useEffect } from 'react'
+import { NovaConversa } from './componentes/NovaConversa'
+import { TELAS, mensagemDeErro, useOrq } from './estado'
+import { Conversas } from './telas/Conversas'
+import { Fluxo } from './telas/Fluxo'
+import { Quadro } from './telas/Quadro'
+
+function FaixaDeStatus() {
+  const { estado } = useOrq()
+  if (!estado) return <div className="faixa-status">conectando…</div>
+  const trabalhando = estado.sessoes.filter((s) => s.estado === 'working').length
+  const esperando = estado.sessoes.filter((s) => s.marca === 'pedido' || s.marca === 'decisao').length
+  const tasksAbertas = estado.tasks.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada').length
+  return (
+    <div className="faixa-status" aria-live="polite">
+      <span className="opcional">
+        ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
+      </span>
+      <span>
+        <b>{estado.sessoes.length}</b> sessões
+      </span>
+      <span>
+        <b>{trabalhando}</b> trabalhando
+      </span>
+      <span className="opcional">
+        <b>{tasksAbertas}</b> tasks abertas
+      </span>
+      <span className={esperando ? 'alerta' : undefined}>
+        <b>{esperando}</b> esperando você
+      </span>
+    </div>
+  )
+}
+
+function AvisosGlobais() {
+  const { estado, avisar } = useOrq()
+  if (!estado) return <div className="avisos-globais" />
+  async function instalar() {
+    try {
+      const r = await window.orq.instalarSkill()
+      avisar(r.mensagem, r.ok ? 'ok' : 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    }
+  }
+  return (
+    <div className="avisos-globais">
+      {!estado.orca.aberto && (
+        <div className="faixa erro" role="alert">
+          <PlugZap size={15} aria-hidden />
+          {estado.orca.motivo ?? 'O Orca não está aberto.'} As tasks continuam visíveis, lidas dos projetos; o envio fica desativado até ele voltar.
+        </div>
+      )}
+      {estado.skill.aviso && (
+        <div className="faixa atencao" role="status">
+          <TriangleAlert size={15} aria-hidden />
+          {estado.skill.aviso}
+          <button type="button" className="botao pequeno" onClick={() => void instalar()}>
+            Instalar a skill
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Toasts() {
+  const { toasts, fecharToast } = useOrq()
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.tom}`} role={t.tom === 'erro' ? 'alert' : 'status'}>
+          {t.tom === 'erro' && <CircleAlert size={15} color="var(--erro)" aria-hidden />}
+          <p>{t.texto}</p>
+          <button type="button" className="botao fantasma icone pequeno" onClick={() => fecharToast(t.id)} aria-label="Fechar aviso">
+            <X size={14} />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function App() {
+  const { nav, irPara, novaConversaAberta, abrirNovaConversa } = useOrq()
+
+  useEffect(() => {
+    const atalho = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return
+      const tela = TELAS.find((t) => t.tecla === e.key)
+      if (tela) {
+        e.preventDefault()
+        irPara({ tela: tela.tela })
+      }
+      if (e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        abrirNovaConversa(true)
+      }
+    }
+    window.addEventListener('keydown', atalho)
+    return () => window.removeEventListener('keydown', atalho)
+  }, [irPara, abrirNovaConversa])
+
+  return (
+    <div className="app">
+      <header className="topo">
+        <div className="marca">
+          <span className="marca-sinal" aria-hidden>
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          Orquestrador
+        </div>
+        <nav className="abas" role="tablist" aria-label="Telas">
+          {TELAS.map((t) => (
+            <button key={t.tela} type="button" role="tab" className="aba" aria-selected={nav.tela === t.tela} onClick={() => irPara({ tela: t.tela })}>
+              {t.titulo}
+              <kbd>Ctrl {t.tecla}</kbd>
+            </button>
+          ))}
+        </nav>
+        <FaixaDeStatus />
+        <button type="button" className="botao primario" onClick={() => abrirNovaConversa(true)} title="Nova conversa (Ctrl+N)">
+          <Plus size={15} aria-hidden />
+          Nova conversa
+        </button>
+      </header>
+      <AvisosGlobais />
+      <div style={{ minHeight: 0 }}>
+        {nav.tela === 'conversas' && <Conversas />}
+        {nav.tela === 'quadro' && <Quadro />}
+        {nav.tela === 'fluxo' && <Fluxo />}
+      </div>
+      {novaConversaAberta && <NovaConversa />}
+      <Toasts />
+    </div>
+  )
+}

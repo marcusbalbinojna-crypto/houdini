@@ -43,6 +43,7 @@ const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
   terminal: null,
   aceitaEscrita: false,
   adormecida: true,
+  fechada: false,
   vinculo: null,
   marca: null,
   pedido: null,

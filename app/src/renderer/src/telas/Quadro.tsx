@@ -1,0 +1,134 @@
+// Quadro (M6): tasks de todos os projetos em colunas por andamento; projeto e fase do SDD como etiquetas.
+import { BellRing, MessagesSquare, Workflow } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { COLUNAS } from '@shared/andamento'
+import type { Andamento, ConversaSemTask, TaskCartao } from '@shared/protocolo'
+import { Lampada } from '../componentes/basicos'
+import { useAgora, useOrq } from '../estado'
+import { tempoDeIso } from '../util'
+
+function CartaoTask({ task }: { task: TaskCartao }) {
+  const { estado, irPara } = useOrq()
+  const pendentes = task.decisoes.filter((d) => !d.resposta && !d.erro).length
+  const semAviso = task.decisoes.filter((d) => d.resposta && !d.avisadaEm).length
+  const orquestradorAberto = Boolean(task.orquestrador && estado?.sessoes.some((s) => s.id === task.orquestrador))
+  const abrir = () => (orquestradorAberto ? irPara({ tela: 'conversas', sessao: task.orquestrador }) : irPara({ tela: 'fluxo', task: task.chave }))
+  return (
+    <article className={`cartao-task${task.andamento === 'esperando' || task.andamento === 'a-confirmar' ? ' atencao' : ''}`}>
+      <div className="linha">
+        <span className="etiqueta projeto">{task.projeto}</span>
+        {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
+      </div>
+      <button type="button" onClick={abrir} style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Abrir ${task.titulo}`}>
+        <h3>{task.titulo}</h3>
+      </button>
+      {task.erro ? <span className="motivo">{task.erro}</span> : <span className="pedido">{task.pedido}</span>}
+      <div className="linha">
+        <span className="lampadas" title="Orquestrador e workers">
+          <Lampada estado={orquestradorAberto ? (task.orquestradorEstado ?? 'fechada') : 'fechada'} rotulo="orquestrador" />
+          {task.workers.map((w) => (
+            <Lampada key={w.chave} estado={w.entrega && w.estado !== 'working' ? 'feito' : w.estado} rotulo={`worker ${w.agente}`} />
+          ))}
+        </span>
+        {task.workers.length > 0 && <span>{task.workers.length} workers</span>}
+        {pendentes > 0 && (
+          <span className="etiqueta atencao">
+            <BellRing size={11} aria-hidden /> {pendentes} {pendentes === 1 ? 'decisão' : 'decisões'}
+          </span>
+        )}
+        {semAviso > 0 && <span className="etiqueta atencao">aviso pendente</span>}
+      </div>
+      {task.estrategia && <div className="linha">{task.estrategia.rotulo}</div>}
+      <div className="acoes">
+        {orquestradorAberto && (
+          <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'conversas', sessao: task.orquestrador })}>
+            <MessagesSquare size={13} aria-hidden />
+            Conversa
+          </button>
+        )}
+        <button type="button" className="botao pequeno fantasma" onClick={() => irPara({ tela: 'fluxo', task: task.chave })}>
+          <Workflow size={13} aria-hidden />
+          Fluxo
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function CartaoSemTask({ conversa }: { conversa: ConversaSemTask }) {
+  const { irPara } = useOrq()
+  const agora = useAgora()
+  return (
+    <article className="cartao-task">
+      <div className="linha">
+        <span className="etiqueta projeto">{conversa.projeto}</span>
+        <span className="etiqueta atencao">ainda sem task</span>
+      </div>
+      <span className="pedido">{conversa.pedido || conversa.id}</span>
+      <div className="linha">
+        <span className="mono">{conversa.id}</span>
+        <span>{tempoDeIso(conversa.iniciadaEm, agora)}</span>
+      </div>
+      {conversa.sessao && (
+        <div className="acoes">
+          <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'conversas', sessao: conversa.sessao })}>
+            <MessagesSquare size={13} aria-hidden />
+            Conversa
+          </button>
+        </div>
+      )}
+    </article>
+  )
+}
+
+export function Quadro() {
+  const { estado } = useOrq()
+  const [projeto, setProjeto] = useState('')
+  const tasks = useMemo(() => (estado?.tasks ?? []).filter((t) => !projeto || t.projetoId === projeto), [estado?.tasks, projeto])
+  const conversas = (estado?.conversas ?? []).filter((c) => !projeto || c.projetoId === projeto)
+  const porColuna = (andamento: Andamento) =>
+    tasks.filter((t) => t.andamento === andamento).sort((a, b) => (b.criadaEm > a.criadaEm ? 1 : -1))
+  const projetosComTask = (estado?.projetos ?? []).filter((p) => (estado?.tasks ?? []).some((t) => t.projetoId === p.id) || (estado?.conversas ?? []).some((c) => c.projetoId === p.id))
+
+  return (
+    <div className="quadro">
+      <div className="quadro-barra">
+        <span className="rotulo">Tasks de todos os projetos</span>
+        <label className="sr" htmlFor="filtro-projeto">
+          Filtrar por projeto
+        </label>
+        <select id="filtro-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)} style={{ marginLeft: 'auto' }}>
+          <option value="">Todos os projetos</option>
+          {projetosComTask.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nome}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="colunas">
+        {COLUNAS.map(({ andamento, titulo }) => {
+          const lista = porColuna(andamento)
+          const extra = andamento === 'a-confirmar' ? conversas : []
+          return (
+            <section key={andamento} className={`coluna-quadro${andamento === 'esperando' && lista.length ? ' destaque' : ''}`} aria-label={titulo}>
+              <header>
+                <span className="rotulo">{titulo}</span>
+                <span className="contador">{lista.length + extra.length}</span>
+              </header>
+              <div className="cartoes">
+                {extra.map((c) => (
+                  <CartaoSemTask key={c.chave} conversa={c} />
+                ))}
+                {lista.map((t) => (
+                  <CartaoTask key={t.chave} task={t} />
+                ))}
+                {!lista.length && !extra.length && <span className="dica" style={{ padding: 6 }}>Nada aqui.</span>}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

@@ -94,6 +94,7 @@ export function juntarSessoes(
       terminal: handle,
       aceitaEscrita,
       adormecida: !handle,
+      fechada: false,
       vinculo: null,
       marca: null,
       pedido: null

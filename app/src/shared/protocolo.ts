@@ -55,6 +55,8 @@ export type Sessao = {
   aceitaEscrita: boolean
   /** Listada pelo Orca, mas sem terminal vivo: workspace adormecido. Lê, não escreve. */
   adormecida: boolean
+  /** Saiu da lista do Orca enquanto o app estava aberto. A conversa continua legível; não recebe mensagem. */
+  fechada: boolean
   vinculo: Vinculo | null
   /** Aviso na lista; a sessão com marca sobe para o topo. */
   marca: MarcaDaSessao | null

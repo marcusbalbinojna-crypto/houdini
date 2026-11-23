@@ -1,0 +1,164 @@
+// Fluxo (M7): mapa em nodes da task escolhida, ao vivo e só de leitura. Clicar num node abre a conversa ou a decisão.
+import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { Bot, CircleCheck, FileQuestion, Flag, MessageSquareText, Workflow as IconeFluxo, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { type AlvoDoNode, type EstadoDoNode, type NodeDoFluxo, type TipoDeNode, montarFluxo, posicionar } from '@shared/fluxo'
+import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
+import { Lampada } from '../componentes/basicos'
+import { useOrq } from '../estado'
+import { ROTULO_DO_ANDAMENTO } from '../util'
+
+const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot }> = {
+  pedido: { rotulo: 'Pedido', Icone: Flag },
+  orquestrador: { rotulo: 'Orquestrador', Icone: IconeFluxo },
+  worker: { rotulo: 'Worker', Icone: Bot },
+  decisao: { rotulo: 'Decisão', Icone: FileQuestion },
+  pergunta: { rotulo: 'Pergunta', Icone: MessageSquareText },
+  entrega: { rotulo: 'Entrega', Icone: CircleCheck }
+}
+
+const ROTULO_DO_NODE: Record<EstadoDoNode, string> = {
+  trabalhando: 'trabalhando',
+  esperando: 'esperando você',
+  parado: 'parado',
+  feito: 'feito',
+  fechado: 'fechado',
+  pendente: 'pendente'
+}
+
+type NoDoMapa = Node<NodeDoFluxo & Record<string, unknown>, 'etapa'>
+
+function Etapa({ data }: NodeProps<NoDoMapa>) {
+  const { Icone, rotulo } = TIPO[data.tipo]
+  return (
+    <div className={`node${data.alvo ? ' clicavel' : ''}`} data-estado={data.estado} data-tipo={data.tipo} title={data.texto}>
+      <Handle type="target" position={Position.Top} isConnectable={false} />
+      <div className="node-cabeca">
+        <Icone size={13} aria-hidden color="var(--texto-3)" />
+        <span className="tipo">{rotulo}</span>
+        <span className="estado">{ROTULO_DO_NODE[data.estado]}</span>
+        <Lampada estado={data.estado} />
+      </div>
+      <h4>{data.titulo}</h4>
+      <p>{data.texto}</p>
+      <Handle type="source" position={Position.Bottom} isConnectable={false} />
+    </div>
+  )
+}
+
+const tiposDeNode = { etapa: Etapa }
+
+export function Fluxo() {
+  const { estado, nav, irPara } = useOrq()
+  const [decisaoAberta, setDecisaoAberta] = useState<Extract<AlvoDoNode, { tipo: 'decisao' }> | null>(null)
+  const tasks = useMemo(
+    () => [...(estado?.tasks ?? [])].filter((t) => !t.erro).sort((a, b) => Number(a.estado === 'concluida') - Number(b.estado === 'concluida') || (b.criadaEm > a.criadaEm ? 1 : -1)),
+    [estado?.tasks]
+  )
+  const task = tasks.find((t) => t.chave === nav.task) ?? null
+  const sessoes = estado?.sessoes ?? []
+
+  const { nodes, edges } = useMemo(() => {
+    if (!task) return { nodes: [] as NoDoMapa[], edges: [] as Edge[] }
+    const fluxo = posicionar(montarFluxo(task, sessoes))
+    return {
+      nodes: fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false })),
+      edges: fluxo.setas.map(
+        (s): Edge => ({
+          id: s.id,
+          source: s.de,
+          target: s.para,
+          animated: fluxo.nodes.find((n) => n.id === s.para)?.estado === 'trabalhando',
+          focusable: false
+        })
+      )
+    }
+  }, [task, sessoes])
+
+  const decisao = decisaoAberta && task ? task.decisoes.find((d) => d.id === decisaoAberta.id) : undefined
+
+  return (
+    <div className="fluxo">
+      <aside className="lista-tasks" aria-label="Tasks">
+        <div className="cabeca-coluna">
+          <span className="rotulo">Tasks</span>
+          <span className="contador" style={{ marginLeft: 'auto' }}>
+            {tasks.length}
+          </span>
+        </div>
+        <div className="rolagem">
+          {!tasks.length && <div className="vazio">Nenhuma task no registro dos projetos.</div>}
+          {tasks.map((t) => (
+            <button key={t.chave} type="button" className="item-task" aria-current={t.chave === nav.task} onClick={() => irPara({ task: t.chave })}>
+              <Lampada estado={t.andamento === 'esperando' || t.andamento === 'a-confirmar' ? 'esperando' : t.andamento === 'em-andamento' ? 'trabalhando' : t.andamento === 'concluida' ? 'feito' : 'parado'} />
+              <span className="t">{t.titulo}</span>
+              <span className="m">
+                {t.projeto} · {ROTULO_DO_ANDAMENTO[t.andamento]}
+              </span>
+            </button>
+          ))}
+        </div>
+      </aside>
+      <section className="palco" aria-label="Mapa da task">
+        {!task && (
+          <div className="vazio">
+            <IconeFluxo size={28} aria-hidden />
+            <h2>Escolha uma task</h2>
+            <p>O mapa mostra o pedido, o orquestrador, os workers, as perguntas e as decisões, com o estado de cada um ao vivo.</p>
+          </div>
+        )}
+        {task && (
+          <>
+            <ReactFlow
+              key={task.chave}
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={tiposDeNode}
+              fitView
+              fitViewOptions={{ padding: 0.2, maxZoom: 1.1 }}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              edgesFocusable={false}
+              forceColorMode="dark"
+              minZoom={0.3}
+              proOptions={{ hideAttribution: true }}
+              onNodeClick={(_, node) => {
+                const alvo = node.data.alvo
+                if (alvo?.tipo === 'sessao') irPara({ tela: 'conversas', sessao: alvo.sessao })
+                if (alvo?.tipo === 'decisao') setDecisaoAberta(alvo)
+              }}
+            >
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2a2e38" />
+            </ReactFlow>
+            <div className="legenda" aria-hidden>
+              <span>
+                <Lampada estado="trabalhando" /> trabalhando
+              </span>
+              <span>
+                <Lampada estado="esperando" /> esperando você
+              </span>
+              <span>
+                <Lampada estado="feito" /> feito
+              </span>
+              <span>
+                <Lampada estado="fechado" /> fechado
+              </span>
+            </div>
+            {decisao && (
+              <div className="gaveta">
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                  <button type="button" className="botao fantasma icone" onClick={() => setDecisaoAberta(null)} aria-label="Fechar decisão">
+                    <X size={16} />
+                  </button>
+                </div>
+                {decisao.resposta ? <DecisaoRespondida task={task} decisao={decisao} /> : <CartaoDeDecisao task={task} decisao={decisao} />}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  )
+}

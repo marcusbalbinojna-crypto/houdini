@@ -34,6 +34,7 @@ const sessao = (mudanca: Partial<Sessao> = {}): Sessao => ({
   terminal: 'term_1',
   aceitaEscrita: true,
   adormecida: false,
+  fechada: false,
   vinculo: null,
   marca: null,
   pedido: null,

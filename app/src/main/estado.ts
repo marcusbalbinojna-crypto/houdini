@@ -48,6 +48,7 @@ const TICK_MS = 250
 const DISPATCHES_POR_CICLO = 3
 const REVALIDAR_DISPATCH_MS = 60_000
 const FALHAS_PARA_FAIXA = 3
+const LIMITE_DE_FECHADAS = 20
 
 export type DepsDoMotor = {
   orca: Cli
@@ -80,11 +81,15 @@ export function criarMotor(deps: DepsDoMotor) {
   const dispatches = new Map<string, { terminal: string | null; em: number }>()
   const concluidasNaoVistas = new Set<string>()
   const conversasLidas = new Map<string, Conversa>()
+  /** Sessões que saíram da lista enquanto o app estava aberto (AT-019). */
+  const fechadas = new Map<string, Sessao>()
 
   let leituras: LeituraDoProjeto[] = []
   let registroSujo = true
   let sessoesPorId = new Map<string, Sessao>()
   let retrato: { sessoes: Sessao[]; tasks: TaskCartao[]; conversas: ConversaSemTask[] } | null = null
+  /** Sem retrato confiável para comparar: na abertura e depois que o Orca caiu. Não notifica nem fecha sessões. */
+  let semBase = true
   let estadoAtual: Estado = vazio()
   let ultimoEnviado = ''
   let ultimaConversaEnviada = ''
@@ -123,7 +128,7 @@ export function criarMotor(deps: DepsDoMotor) {
       agentes = []
       terminais = []
       // Quando o Orca voltar, o primeiro retrato não notifica o que já estava esperando.
-      retrato = null
+      semBase = true
     }
   }
 
@@ -265,8 +270,21 @@ export function criarMotor(deps: DepsDoMotor) {
     const { tasks, conversas, vinculos, orquestradores } = montarTasks(leituras, comPedido, (d) => dispatches.get(d)?.terminal ?? null)
     gravarPistas(orquestradores)
 
-    const comVinculo = comPedido.map((s) => ({ ...s, vinculo: vinculos.get(s.id) ?? null }))
-    const avisos = avisosEntre(retrato, { sessoes: comVinculo, tasks })
+    const vivas = comPedido.map((s) => ({ ...s, vinculo: vinculos.get(s.id) ?? null }))
+    const ids = new Set(vivas.map((s) => s.id))
+    for (const id of [...fechadas.keys()]) if (ids.has(id)) fechadas.delete(id)
+    // Só conta como fechada a sessão que sumiu com o Orca respondendo; se o Orca caiu, nada fecha.
+    const comparar = situacaoDoOrca.aberto && !semBase ? retrato : null
+    if (situacaoDoOrca.aberto) semBase = false
+    if (comparar) {
+      for (const anterior of comparar.sessoes) {
+        if (ids.has(anterior.id) || anterior.fechada) continue
+        fechadas.set(anterior.id, { ...anterior, fechada: true, estado: 'done', terminal: null, aceitaEscrita: false, adormecida: false, pedido: null, marca: null, desde: tempo })
+      }
+      while (fechadas.size > LIMITE_DE_FECHADAS) fechadas.delete(fechadas.keys().next().value as string)
+    }
+    const comVinculo = [...vivas, ...fechadas.values()]
+    const avisos = avisosEntre(comparar, { sessoes: comVinculo, tasks })
     for (const aviso of avisos) if (aviso.tipo === 'concluida' && aviso.sessao) concluidasNaoVistas.add(aviso.sessao)
     const sessoes = marcarSessoes(comVinculo, tasks, concluidasNaoVistas)
     retrato = { sessoes, tasks, conversas }
@@ -428,6 +446,8 @@ export function criarMotor(deps: DepsDoMotor) {
       for (const vigia of vigias.values()) vigia.close()
       vigias.clear()
     },
+    /** Um ciclo, esperado até o fim. O relógio do iniciar() chama o mesmo; os testes chamam direto. */
+    ciclo: tick,
     estado: (): Estado => estadoAtual,
     projetos: (): Projeto[] => projetos,
     sessao: (id: string): Sessao | null => sessoesPorId.get(id) ?? null,

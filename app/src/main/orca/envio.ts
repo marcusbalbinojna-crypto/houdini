@@ -7,6 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { PedidoDoAgente, Projeto, Recibo, RespostaDePedido, Sessao, TeclaEspecial } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
+import { podeEnviar } from '@shared/regras'
 import type { Cli } from './cli'
 import { lerTela } from './pedidos'
 
@@ -22,18 +23,7 @@ const pausa = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export class Recusa extends Error {}
 
-type PodeEnviar = { ok: true; situacao: 'entregue' | 'na-fila' } | { ok: false; motivo: string }
-
-/** A tabela da Decisão 6, para mensagem digitada pelo Marcus. */
-export function podeEnviar(sessao: Pick<Sessao, 'estado' | 'terminal' | 'aceitaEscrita' | 'tipo'>): PodeEnviar {
-  if (sessao.tipo === 'chat') return { ok: false, motivo: 'Sessões de chat do Orca ainda não recebem mensagem pelo app. Abra no Orca.' }
-  if (!sessao.terminal) return { ok: false, motivo: 'A sessão não tem terminal aberto no Orca (workspace adormecido). Abra no Orca para continuar.' }
-  if (!sessao.aceitaEscrita) return { ok: false, motivo: 'O terminal desta sessão não aceita escrita agora.' }
-  if (sessao.estado === 'waiting' || sessao.estado === 'blocked') {
-    return { ok: false, motivo: 'A sessão está parada num pedido. Responda pelo cartão do pedido.' }
-  }
-  return { ok: true, situacao: sessao.estado === 'working' ? 'na-fila' : 'entregue' }
-}
+export { podeEnviar }
 
 export function textoComAnexos(texto: string, anexos: string[]): string {
   const corpo = texto.trim()

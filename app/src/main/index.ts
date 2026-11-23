@@ -86,6 +86,10 @@ function notificar(aviso: Aviso): void {
 
 /** Teste visual (só com ORQ_CAPTURA): grava a imagem da janela depois da espera e fecha o app. */
 function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number): void {
+  if (process.env.ORQ_CAPTURA_NAV) {
+    const navegacao = JSON.parse(process.env.ORQ_CAPTURA_NAV) as Navegacao
+    setTimeout(() => alvo.webContents.send('navegar', navegacao), Math.max(1500, esperaMs / 3))
+  }
   setTimeout(async () => {
     try {
       const imagem = await alvo.webContents.capturePage()

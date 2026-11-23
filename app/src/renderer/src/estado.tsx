@@ -1,0 +1,126 @@
+// Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { Conversa, Estado, Navegacao, Tela } from '@shared/protocolo'
+
+export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string }
+
+type Contexto = {
+  estado: Estado | null
+  conversa: Conversa | null
+  nav: Navegacao
+  irPara(mudanca: Partial<Navegacao>): void
+  avisar(texto: string, tom?: Toast['tom']): void
+  toasts: Toast[]
+  fecharToast(id: number): void
+  novaConversaAberta: boolean
+  abrirNovaConversa(aberta: boolean): void
+}
+
+const Ctx = createContext<Contexto | null>(null)
+
+export const mensagemDeErro = (erro: unknown): string =>
+  String((erro as Error)?.message ?? erro).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+export function ProvedorDeEstado({ children }: { children: ReactNode }) {
+  const [estado, setEstado] = useState<Estado | null>(null)
+  const [conversa, setConversa] = useState<Conversa | null>(null)
+  const [nav, setNav] = useState<Navegacao>({ tela: 'conversas', sessao: null, task: null })
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [novaConversaAberta, abrirNovaConversa] = useState(false)
+  const carregouPreferencias = useRef(false)
+  const proximoToast = useRef(1)
+  const sessaoAtual = useRef<string | null>(null)
+
+  const avisar = useCallback((texto: string, tom: Toast['tom'] = 'neutro') => {
+    const id = proximoToast.current++
+    setToasts((lista) => [...lista.slice(-3), { id, tom, texto }])
+    window.setTimeout(() => setToasts((lista) => lista.filter((t) => t.id !== id)), tom === 'erro' ? 9000 : 5500)
+  }, [])
+  const fecharToast = useCallback((id: number) => setToasts((lista) => lista.filter((t) => t.id !== id)), [])
+
+  const navegou = useRef(false)
+  const irPara = useCallback((mudanca: Partial<Navegacao>) => {
+    navegou.current = true
+    setNav((atual) => ({ ...atual, ...mudanca }))
+  }, [])
+
+  useEffect(() => {
+    void window.orq.estado().then(setEstado)
+    void window.orq.preferencias().then((p) => {
+      carregouPreferencias.current = true
+      // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
+      if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
+    })
+    const pararEstado = window.orq.aoMudar(setEstado)
+    const pararConversa = window.orq.aoMudarConversa((c) => {
+      if (c.sessao === sessaoAtual.current) setConversa(c)
+    })
+    const pararNavegacao = window.orq.aoNavegar((n) => {
+      navegou.current = true
+      setNav((atual) => ({ tela: n.tela, sessao: n.sessao ?? atual.sessao, task: n.task ?? atual.task }))
+    })
+    return () => {
+      pararEstado()
+      pararConversa()
+      pararNavegacao()
+    }
+  }, [])
+
+  const sessaoConhecida = Boolean(nav.sessao && estado?.sessoes.some((s) => s.id === nav.sessao))
+
+  // A conversa só é lida enquanto a tela de Conversas está aberta com uma sessão que o motor conhece.
+  // Antes do primeiro retrato, espera; a sessão escolhida da última vez pode nem estar mais aberta.
+  useEffect(() => {
+    const alvo = nav.tela === 'conversas' ? nav.sessao : null
+    if (alvo && !sessaoConhecida) return
+    sessaoAtual.current = alvo
+    if (!alvo) {
+      setConversa(null)
+      void window.orq.fecharConversa()
+      return
+    }
+    setConversa((atual) => (atual?.sessao === alvo ? atual : null))
+    window.orq
+      .abrirConversa(alvo)
+      .then((c) => {
+        if (sessaoAtual.current === alvo) setConversa(c)
+      })
+      .catch((erro) => {
+        if (sessaoAtual.current === alvo) setConversa({ sessao: alvo, entradas: [], estado: null, lidaEm: Date.now(), erro: mensagemDeErro(erro) })
+      })
+  }, [nav.tela, nav.sessao, sessaoConhecida])
+
+  useEffect(() => {
+    if (!carregouPreferencias.current) return
+    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task }), 400)
+    return () => window.clearTimeout(espera)
+  }, [nav])
+
+  const valor = useMemo(
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta]
+  )
+  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
+}
+
+export function useOrq(): Contexto {
+  const valor = useContext(Ctx)
+  if (!valor) throw new Error('useOrq fora do ProvedorDeEstado')
+  return valor
+}
+
+/** Relógio que avança a cada 20 s, para os "há 3 min" andarem sozinhos. */
+export function useAgora(): number {
+  const [agora, setAgora] = useState(Date.now())
+  useEffect(() => {
+    const relogio = window.setInterval(() => setAgora(Date.now()), 20_000)
+    return () => window.clearInterval(relogio)
+  }, [])
+  return agora
+}
+
+export const TELAS: { tela: Tela; titulo: string; tecla: string }[] = [
+  { tela: 'conversas', titulo: 'Conversas', tecla: '1' },
+  { tela: 'quadro', titulo: 'Quadro', tecla: '2' },
+  { tela: 'fluxo', titulo: 'Fluxo', tecla: '3' }
+]
