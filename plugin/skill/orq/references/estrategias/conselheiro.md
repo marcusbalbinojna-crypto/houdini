@@ -12,7 +12,7 @@
 - Muitas decisões difíceis espalhadas: o worker vai consultar o tempo todo. Use `time-especialistas`.
 - Critérios de aceite claros e conferíveis, sem decisões abertas: use `avaliar-revisar`.
 - Trabalho todo mecânico e paralelizável: use `planejar-grande`.
-- Pouco trabalho: faça direto.
+- Pouco trabalho: use `direto` (um worker só, sem rodadas de revisão).
 
 ## Papéis
 

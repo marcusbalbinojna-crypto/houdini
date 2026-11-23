@@ -13,13 +13,13 @@
 - As partes são todas do mesmo tipo e independentes: use `planejar-grande`.
 - Uma tarefa longa de um papel só, com poucos pontos difíceis: use `conselheiro`.
 - Um pedido fechado que vai até PR: use `pedido-a-entrega`.
-- Tudo cabe a um agente só: faça direto, sem estratégia.
+- Tudo cabe a um agente só: use `direto` (um worker só, sem rodadas de revisão).
 
 ## Papéis
 
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
-| Coordenador | Orquestrador | Task confirmada | Sequência, repasses entre papéis e o documento final |
+| Coordenador | Orquestrador | Task confirmada | Sequência, repasses entre papéis e a conferência do resultado final (se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief) |
 | Especialista (um por área) | Worker, em worktree próprio se edita código | Brief só com o que a área precisa e seu alcance | Resultado no formato pedido no brief; termina com `STATUS:` e `SUMMARY:` |
 | Revisor opcional | Worker separado | A síntese e as escolhas feitas | `VERDICT:` e `NOT CHECKED:` |
 
@@ -32,7 +32,7 @@
 5. A cada entrega, registre `--tipo worker-entrega` e confira o `STATUS:`. `NEEDS_CONTEXT` e `BLOCKED` voltam para você; `DONE_WITH_CONCERNS` exige ler as ressalvas antes de seguir.
 6. Pergunta de worker: aplique o filtro de decisão. Com fonte nos documentos, no CLAUDE.md ou nas memórias, responda e registre `--tipo pergunta-respondida`. Mudança de escopo, ação difícil de desfazer, escolha técnica com perda ou resposta sem fonte: `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
 7. Antes de montar o resultado final, confira você mesmo as escolhas centrais (o notebook pede um conselheiro para checar as escolhas e o enquadramento antes da escrita). Se quiser uma checagem independente, inicie um revisor, que devolve `VERDICT:`.
-8. Monte o resultado final com os retornos dos especialistas. O coordenador decide ordem e repasses; não refaça o trabalho de um especialista.
+8. Monte o resultado final com os retornos dos especialistas. Se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief. O coordenador decide ordem e repasses; não refaça o trabalho de um especialista.
 9. Registre `--tipo nota` com o resultado e entregue ao Marcus.
 
 ## Critério de parada

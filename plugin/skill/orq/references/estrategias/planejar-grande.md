@@ -10,8 +10,8 @@
 
 ## Quando não usar (e qual estratégia usar no lugar)
 
-- Pouco material para ler: o notebook avisa que não há o que ganhar. Faça direto ou use `conselheiro`.
-- A unidade exige julgamento forte sobre o próprio material (análise sutil, não levantamento de fatos): um leitor barato pode resumir justamente o que importava. Use `time-especialistas` ou faça você mesmo.
+- Pouco material para ler: o notebook avisa que não há o que ganhar. Use `direto` (um worker só) ou `conselheiro`.
+- A unidade exige julgamento forte sobre o próprio material (análise sutil, não levantamento de fatos): um leitor barato pode resumir justamente o que importava. Use `time-especialistas`, ou `direto` com um worker só que lê o material inteiro.
 - Código desconhecido que precisa ser mapeado antes: use `explorar-antes`.
 - Unidades que dependem umas das outras: use `pedido-a-entrega`.
 
@@ -19,7 +19,7 @@
 
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
-| Planejador e sintetizador | Orquestrador | Task confirmada | Divisão em briefs, síntese final |
+| Planejador e sintetizador | Orquestrador | Task confirmada | Divisão em briefs e síntese final (se a síntese é o próprio entregável, quem escreve é um worker, com os achados no brief; o orquestrador decide a estrutura e confere) |
 | Leitor | Worker (um por sub-pergunta) | Brief com uma sub-pergunta focada | Achado específico, evidência (arquivo e linha, trecho, URL) e o que ficou incerto; termina com `STATUS:` e `SUMMARY:` |
 
 ## Passo a passo
@@ -31,7 +31,7 @@
 5. Não conclua nada até todos os workers reportarem. Ao receber cada relatório, registre com `--tipo worker-entrega` e decida: respondeu a sub-pergunta ou precisa de acompanhamento (mande uma pergunta de volta ao mesmo worker).
 6. Se um worker falhou por erro de infraestrutura (travou, estourou tempo) em vez de entregar achados, reatribua a mesma sub-pergunta a um worker novo.
 7. Pergunta de worker: aplique o filtro de decisão. Se a resposta está nos documentos da task, no CLAUDE.md ou nas memórias, responda e registre com `--tipo pergunta-respondida` (pergunta, resposta, fonte). Se cai no filtro ou não há fonte, crie a decisão com `orq.mjs decisao` e encerre o turno. Nunca aprove pedido de permissão de worker.
-8. Sintetize os achados numa única resposta à task original, sem reabrir o material bruto. Aponte lacunas e conflitos entre workers.
+8. Sintetize os achados numa única resposta à task original, sem reabrir o material bruto. Aponte lacunas e conflitos entre workers. Se a síntese é o próprio entregável da task (código ou documento de entrega), quem escreve é um worker, com os achados no brief. O orquestrador decide a estrutura e confere; não refaça o trabalho de um leitor.
 9. Registre a síntese com `--tipo nota` e entregue ao Marcus.
 
 ## Critério de parada
@@ -43,7 +43,7 @@ Pare quando todas as sub-perguntas tiverem achado com evidência, ou lacuna decl
 - **Cada lado só sabe o que lhe contaram.** No notebook, o orquestrador não vê o prompt dos workers e só sabe deles o que o próprio prompt diz. Aqui o worker não vê a sua conversa com o Marcus: escreva no brief tudo de que ele precisa.
 - **Granularidade tem um ótimo.** Mais briefs, mais estreitos, aumentaram o custo de partida no notebook. Agrupe sub-perguntas parecidas.
 - **O padrão de verificação vale só para o que você pôs nele.** A auditoria cobriu os fatos, não a decomposição. Verifique a lista de unidades.
-- **Delegar nada.** Se você respondeu de cabeça sem iniciar workers, a estratégia não foi aplicada; o notebook manda desconfiar de execução sem nenhuma delegação.
+- **Delegar nada.** Se você respondeu de cabeça, sem nenhum worker, a estratégia não foi aplicada; o notebook manda desconfiar de execução sem nenhuma delegação.
 - **Relato que apaga o que importava.** Peça trecho e fonte, não só resumo.
 
 ## O que não se aplica aqui

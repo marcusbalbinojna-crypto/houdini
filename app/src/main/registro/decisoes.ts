@@ -16,7 +16,7 @@ export const avisoDeDecisao = (task: string, id: string): string =>
 export const avisoDeEstrategia = (task: string, nome: string): string =>
   `O Marcus trocou a estratégia da task ${task} para ${nome}. ` +
   (nome === 'direto'
-    ? 'Faça você mesmo, sem iniciar workers, a partir de onde a task está.'
+    ? 'Abra um worker só, sem rodadas de revisão, a partir de onde a task está.'
     : `Leia references/estrategias/${nome}.md da skill orq e siga a partir de onde a task está.`)
 
 /** Entre duas tentativas automáticas do mesmo aviso. */
