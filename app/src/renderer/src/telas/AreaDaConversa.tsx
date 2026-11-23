@@ -153,7 +153,8 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
       </div>
 
       <div className="rodape-conversa">
-        {pedidoAberto && <CartaoDePedido key={sessao.id} sessao={sessao} />}
+        {/* Chaves diferentes das do campo: iguais, o React deixava o cartão na tela depois de o pedido ser respondido. */}
+        {pedidoAberto && <CartaoDePedido key={`pedido/${sessao.id}`} sessao={sessao} />}
         {pendentes.map(({ task, decisao }) => {
           const chave = `${task.chave}/${decisao.id}`
           const aberta = (expandida && pendentes.some((p) => `${p.task.chave}/${p.decisao.id}` === expandida) ? expandida : `${pendentes[0].task.chave}/${pendentes[0].decisao.id}`) === chave
@@ -169,7 +170,7 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
           )
         })}
         {/* key: cada sessão tem o seu campo; um envio lento para A nunca devolve o texto no campo de B. */}
-        <Compositor key={sessao.id} sessao={sessao} />
+        <Compositor key={`campo/${sessao.id}`} sessao={sessao} />
       </div>
     </main>
   )
