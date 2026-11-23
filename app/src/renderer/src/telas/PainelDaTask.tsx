@@ -1,5 +1,5 @@
 // Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos).
-import { GitBranch, Repeat, Workflow } from 'lucide-react'
+import { GitBranch, Play, Repeat, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Sessao, TaskCartao } from '@shared/protocolo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
@@ -15,6 +15,7 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   fase: 'fase',
   'worker-iniciado': 'worker iniciado',
   'worker-entrega': 'worker entregou',
+  'worker-terminou': 'worker parou',
   'pergunta-respondida': 'pergunta respondida',
   'decisao-criada': 'decisão criada',
   'decisao-respondida': 'você respondeu',
@@ -62,6 +63,38 @@ function TrocarEstrategia({ task }: { task: TaskCartao }) {
   )
 }
 
+/**
+ * A conversa da task foi aberta no app e a sessão do Claude Code dela não está em terminal vivo (o app saiu, ou um
+ * /clear trocou a sessão do terminal, AT-T14): oferece retomá-la. Nada é retomado sozinho.
+ */
+function RetomarOrquestrador({ task }: { task: TaskCartao }) {
+  const { irPara, avisar } = useOrq()
+  const [ocupado, setOcupado] = useState(false)
+  async function retomar() {
+    setOcupado(true)
+    try {
+      const { sessao } = await window.orq.retomarOrquestrador(task.projetoId, task.id)
+      irPara({ tela: 'conversas', sessao })
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <div className="estrategia" role="status">
+      <strong>O orquestrador desta task não está aberto.</strong>
+      <div className="motivo-estrategia">Os avisos de decisão ficam na fila até ele voltar. Retomar reabre a conversa dele num terminal do app.</div>
+      <div className="linha-acoes">
+        <button type="button" className="botao pequeno primario" onClick={() => void retomar()} disabled={ocupado}>
+          <Play size={13} aria-hidden />
+          Retomar o orquestrador
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCartao; mostrarCartoes?: boolean }) {
   const { estado, irPara } = useOrq()
   const agora = useAgora()
@@ -100,6 +133,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             </button>
           )}
         </div>
+        {task.orquestradorRetomavel && <RetomarOrquestrador task={task} />}
       </div>
 
       {mostrarCartoes && pendentes.length > 0 && (

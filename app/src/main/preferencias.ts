@@ -1,17 +1,34 @@
 // Preferências do app (C1) e a última lista de projetos, na pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { Preferencias, Projeto, Tela } from '@shared/protocolo'
+import type { AparenciaDoTerminal, Preferencias, Projeto, Tela } from '@shared/protocolo'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
 
-export type Guardado = { v: 1; janela: Janela; preferencias: Preferencias; projetos: Projeto[] }
+/** Terminais do app: aparência (S3), argumentos extras do agente (vazio: vale a configuração do Claude Code) e teto de workers. */
+export type DoTerminal = { aparencia: AparenciaDoTerminal; argumentosDoAgente: string[]; limiteDeWorkers: number }
+
+export type Guardado = { v: 1; janela: Janela; preferencias: Preferencias; projetos: Projeto[]; terminal: DoTerminal }
+
+export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8 }
+
+/** Só valores que fazem sentido: fonte com nome simples, tamanho entre 9 e 28, argumentos que começam com "--". */
+export function validarTerminal(valor: unknown): DoTerminal {
+  const t = (valor ?? {}) as Record<string, unknown>
+  const a = (t.aparencia ?? {}) as Record<string, unknown>
+  const fonte = typeof a.fonte === 'string' && /^[\w .'-]{1,60}$/.test(a.fonte) ? a.fonte : TERMINAL_PADRAO.aparencia.fonte
+  const tamanho = typeof a.tamanho === 'number' && a.tamanho >= 9 && a.tamanho <= 28 ? a.tamanho : TERMINAL_PADRAO.aparencia.tamanho
+  const argumentos = Array.isArray(t.argumentosDoAgente) ? t.argumentosDoAgente.filter((x): x is string => typeof x === 'string' && /^--?[\w-]+(=.*)?$|^[\w.:-]+$/.test(x)).slice(0, 10) : []
+  const limite = typeof t.limiteDeWorkers === 'number' && t.limiteDeWorkers >= 1 && t.limiteDeWorkers <= 16 ? Math.floor(t.limiteDeWorkers) : TERMINAL_PADRAO.limiteDeWorkers
+  return { aparencia: { fonte, tamanho, tema: 'tango-dark' }, argumentosDoAgente: argumentos, limiteDeWorkers: limite }
+}
 
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
   preferencias: { tela: 'conversas', sessao: null, task: null },
-  projetos: []
+  projetos: [],
+  terminal: TERMINAL_PADRAO
 }
 
 const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo']
@@ -39,7 +56,8 @@ export function criarGuarda(pasta: string) {
         v: 1,
         janela: { ...PADRAO.janela, ...(lido.janela ?? {}) },
         preferencias: validarPreferencias(lido.preferencias),
-        projetos: Array.isArray(lido.projetos) ? lido.projetos.filter((p) => p && typeof p.id === 'string' && typeof p.caminho === 'string') : []
+        projetos: Array.isArray(lido.projetos) ? lido.projetos.filter((p) => p && typeof p.id === 'string' && typeof p.caminho === 'string') : [],
+        terminal: validarTerminal(lido.terminal)
       }
     }
   } catch {
@@ -59,7 +77,8 @@ export function criarGuarda(pasta: string) {
     preferencias: (): Preferencias => atual.preferencias,
     salvarPreferencias: (preferencias: unknown) => salvar({ preferencias: validarPreferencias(preferencias) }),
     projetos: (): Projeto[] => atual.projetos,
-    salvarProjetos: (projetos: Projeto[]) => salvar({ projetos })
+    salvarProjetos: (projetos: Projeto[]) => salvar({ projetos }),
+    terminal: (): DoTerminal => atual.terminal
   }
 }
 

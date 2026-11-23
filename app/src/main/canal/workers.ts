@@ -43,8 +43,8 @@ export type PedidoDeWorker = {
 }
 
 export type DepsDosWorkers = {
-  /** Vínculo do terminal que pede, segundo o retrato atual do app. Nulo para quem não é orquestrador. */
-  vinculoDoTerminal(terminal: string): VinculoDoOrquestrador | null
+  /** O terminal que pede é o orquestrador desta task, segundo o retrato atual do app? Nulo se não for. */
+  vinculoDoTerminal(terminal: string, task: string): VinculoDoOrquestrador | null
   abrirTerminal(pedido: PedidoDeWorker): Promise<string>
   worker(id: string): WorkerDoApp | null
   workersDaTask(projetoId: string, task: string): WorkerDoApp[]
@@ -80,18 +80,19 @@ export function criarWorkers(deps: DepsDosWorkers) {
   /** Workers que o orquestrador está esperando agora: o aviso de "worker parou" não vai para ele. */
   const esperados = new Set<string>()
 
+  /** Uma conversa pode cuidar de mais de uma task: o papel é conferido para a task pedida. */
   function exigirOrquestrador(terminal: string, task: unknown): VinculoDoOrquestrador {
-    const vinculo = deps.vinculoDoTerminal(terminal)
-    if (!vinculo || !vinculo.confirmada) throw new RecusaDeWorker('só o orquestrador de uma task confirmada abre e controla workers')
-    if (task !== undefined && task !== vinculo.task) throw new RecusaDeWorker('esta task é de outro orquestrador')
+    if (typeof task !== 'string' || !TASK.test(task)) throw new RecusaDeWorker('falta --task')
+    const vinculo = deps.vinculoDoTerminal(terminal, task)
+    if (!vinculo || !vinculo.confirmada) throw new RecusaDeWorker('só o orquestrador de uma task confirmada abre e controla os workers dela')
     return vinculo
   }
 
   function exigirWorker(terminal: string, id: unknown): { vinculo: VinculoDoOrquestrador; worker: WorkerDoApp } {
-    const vinculo = exigirOrquestrador(terminal, undefined)
     if (typeof id !== 'string' || !ID_DE_WORKER.test(id)) throw new RecusaDeWorker('falta --id do worker')
     const worker = deps.worker(id)
-    if (!worker || worker.task !== vinculo.task || worker.projetoId !== vinculo.projetoId) throw new RecusaDeWorker(`o worker ${id} não é desta task`)
+    const vinculo = worker?.task ? deps.vinculoDoTerminal(terminal, worker.task) : null
+    if (!worker || !vinculo || !vinculo.confirmada || worker.projetoId !== vinculo.projetoId) throw new RecusaDeWorker(`o worker ${id} não é de uma task sua`)
     return { vinculo, worker }
   }
 
@@ -107,8 +108,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
 
   async function abrir(terminal: string, m: MensagemDoCanal) {
     const vinculo = exigirOrquestrador(terminal, m.task)
-    const task = texto(m.task, 'task', 64)
-    if (!TASK.test(task)) throw new RecusaDeWorker('task inválida')
+    const task = vinculo.task
     const papel = texto(m.papel, 'papel', 200)
     const agente = m.agente === undefined ? 'claude' : m.agente
     if (agente !== 'claude' && agente !== 'codex') throw new RecusaDeWorker('agente aceita claude ou codex')

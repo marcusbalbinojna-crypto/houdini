@@ -79,6 +79,10 @@ export function juntarSessoes(
     const anterior = anteriores.get(a.orcaSessionId)
     sessoes.push({
       id: a.orcaSessionId,
+      origem: 'orca',
+      encerrada: false,
+      claudeSessionId: null,
+      estadoAproximado: false,
       agente: a.agent || 'agente',
       tipo: a.kind === 'chat' ? 'chat' : 'terminal',
       estado,

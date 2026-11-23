@@ -3,8 +3,9 @@ import { efeitoDoGancho } from './estadoPorGancho'
 
 describe('efeitoDoGancho (sequência real do passo 0)', () => {
   it('pedido inicial: SessionStart → UserPromptSubmit → Stop com a última mensagem inteira', () => {
-    const inicio = efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'startup', session_id: 's1', transcript_path: 'C:/t.jsonl' }, 'done')
-    expect(inicio).toMatchObject({ estado: 'done', claudeSessionId: 's1', transcricao: 'C:/t.jsonl', limpou: false })
+    // SessionStart chega antes do pedido inicial: não pode dizer "parada" a quem já recebeu o pedido.
+    const inicio = efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'startup', session_id: 's1', transcript_path: 'C:/t.jsonl' }, 'working')
+    expect(inicio).toMatchObject({ estado: null, claudeSessionId: 's1', transcricao: 'C:/t.jsonl', limpou: false })
     expect(efeitoDoGancho({ hook_event_name: 'UserPromptSubmit' }, 'done').estado).toBe('working')
     const fim = efeitoDoGancho({ hook_event_name: 'Stop', last_assistant_message: 'x'.repeat(5000) }, 'working')
     expect(fim.estado).toBe('done')
@@ -29,8 +30,8 @@ describe('efeitoDoGancho (sequência real do passo 0)', () => {
   })
 
   it('/clear marca que a sessão do Claude Code mudou; resume não', () => {
-    expect(efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'clear', session_id: 's2' }, 'done')).toMatchObject({ limpou: true, claudeSessionId: 's2' })
-    expect(efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'resume', session_id: 's1' }, 'done').limpou).toBe(false)
+    expect(efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'clear', session_id: 's2' }, 'working')).toMatchObject({ limpou: true, claudeSessionId: 's2', estado: 'done' })
+    expect(efeitoDoGancho({ hook_event_name: 'SessionStart', source: 'resume', session_id: 's1' }, 'done')).toMatchObject({ limpou: false, estado: null })
   })
 
   it('SessionEnd avisa que o processo vai sair; evento desconhecido não muda nada', () => {

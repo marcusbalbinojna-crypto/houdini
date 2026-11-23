@@ -1,14 +1,15 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
 import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, TaskCartao } from '@shared/protocolo'
 
-export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida', string> = {
+export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
   waiting: 'esperando você',
   blocked: 'esperando você',
   done: 'parada',
   fechada: 'fechada',
   desconhecido: 'sem sessão ligada',
-  adormecida: 'adormecida'
+  adormecida: 'adormecida',
+  encerrada: 'encerrada'
 }
 
 export const ROTULO_DO_ANDAMENTO: Record<Andamento, string> = {
@@ -19,8 +20,8 @@ export const ROTULO_DO_ANDAMENTO: Record<Andamento, string> = {
   concluida: 'Concluída'
 }
 
-export const estadoVisivel = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada'>): EstadoSessao | 'adormecida' | 'fechada' =>
-  s.fechada ? 'fechada' : s.adormecida && s.estado === 'done' ? 'adormecida' : s.estado
+export const estadoVisivel = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): EstadoSessao | 'adormecida' | 'fechada' | 'encerrada' =>
+  s.encerrada ? 'encerrada' : s.fechada ? 'fechada' : s.adormecida && s.estado === 'done' ? 'adormecida' : s.estado
 
 export const rotuloDoWorker = (estado: EstadoDoWorker): string => ROTULO_DO_ESTADO[estado]
 

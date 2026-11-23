@@ -2,9 +2,15 @@
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { BrowserWindow, Notification, app, shell } from 'electron'
+import * as pty from 'node-pty'
 import type { Navegacao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
-import { criarMotor } from './estado'
+import { criarBandeja } from './bandeja'
+import { type Motor, criarMotor } from './estado'
+import { criarCatalogo } from './terminais/catalogo'
+import { gravarSettings, localizarNode } from './terminais/ganchos'
+import type { Spawn } from './terminais/gerente'
+import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
@@ -88,7 +94,21 @@ function notificar(aviso: Aviso): void {
 }
 
 /** Teste visual (só com ORQ_CAPTURA): grava a imagem da janela depois da espera e fecha o app. */
-function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number): void {
+function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number, motor: Motor): void {
+  // ORQ_CAPTURA_NOVA="<nome do projeto>|<pedido>": abre uma conversa no app e mostra o terminal dela na captura.
+  if (process.env.ORQ_CAPTURA_NOVA) {
+    const [nome, pedido] = process.env.ORQ_CAPTURA_NOVA.split('|')
+    setTimeout(async () => {
+      try {
+        const projeto = motor.projetos().find((p) => p.nome === nome)
+        if (!projeto) throw new Error(`projeto ${nome} não encontrado`)
+        const { sessao } = await motor.novaConversa(projeto.id, pedido)
+        alvo.webContents.send('navegar', { tela: 'conversas', sessao: sessao ?? null, task: null })
+      } catch (erro) {
+        console.error(`[orquestrador] captura: ${(erro as Error).message}`)
+      }
+    }, 2500)
+  }
   if (process.env.ORQ_CAPTURA_NAV) {
     const navegacao = JSON.parse(process.env.ORQ_CAPTURA_NAV) as Navegacao
     setTimeout(() => alvo.webContents.send('navegar', navegacao), Math.max(1500, esperaMs / 3))
@@ -106,10 +126,35 @@ function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number): 
   }, esperaMs)
 }
 
-app.whenReady().then(() => {
+/** Terminais do app: canal, ganchos, catálogo. Sem node para rodar o gancho, o estado vem da tela. */
+async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor) {
+  const dados = app.getPath('userData')
+  const node = localizarNode()
+  const gancho = join(app.getAppPath(), 'scripts', 'gancho.cjs')
+  const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho) : null
+  if (!node) console.log('[orquestrador] node não encontrado no PATH: o estado das sessões do app virá da tela')
+  return criarSessoesDoApp({
+    spawn: pty.spawn as unknown as Spawn,
+    catalogo: criarCatalogo(join(dados, 'sessoes.json')),
+    settings,
+    emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
+    aoMudar: () => motor().marcarApp(),
+    projeto: (id) => motor().projetos().find((p) => p.id === id),
+    vinculoDoTerminal: (terminal, task) => motor().vinculoDoTerminal(terminal, task),
+    registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
+    argumentosExtras: () => guarda.terminal().argumentosDoAgente,
+    limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,
+    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
+  })
+}
+
+app.whenReady().then(async () => {
   app.setAppUserModelId(app.isPackaged ? 'orquestrador.app' : process.execPath)
   const guarda = criarGuarda(app.getPath('userData'))
+  let terminais: SessoesDoApp | null = null
+  let motorCriado: Motor | null = null
   const motor = criarMotor({
+    app: () => terminais,
     orca: criarCli(),
     raizDoRepo,
     janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
@@ -127,16 +172,36 @@ app.whenReady().then(() => {
     projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
+  motorCriado = motor
+  try {
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor)
+  } catch (erro) {
+    console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
+  }
   registrarPonte(motor, guarda)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
   }
+  const bandeja = criarBandeja({
+    janela: () => janela,
+    trabalhando: () => motor.trabalhandoNoApp(),
+    encerrar: () => terminais?.encerrarTodos(),
+    abrir: () => navegar({ tela: 'conversas', sessao: null, task: null })
+  })
+  // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" (ou o fim do processo) encerra.
+  janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
   motor.iniciar()
-  if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000))
+  if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
   app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
-  app.on('before-quit', () => motor.parar())
+  app.on('before-quit', () => {
+    bandeja.marcarSaida()
+    motor.parar()
+    terminais?.encerrarTodos()
+    terminais?.fechar()
+  })
 })
 
+// A janela escondida não conta como fechada; este evento só vem quando o app está de fato saindo.
 app.on('window-all-closed', () => app.quit())

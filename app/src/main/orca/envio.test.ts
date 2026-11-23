@@ -19,7 +19,7 @@ import {
 } from './envio'
 
 const sessao = (mudanca: Partial<Sessao> = {}): Sessao => ({
-  id: 's1',
+  id: 's1', origem: 'orca', encerrada: false, claudeSessionId: null, estadoAproximado: false,
   agente: 'claude',
   tipo: 'terminal',
   estado: 'done',

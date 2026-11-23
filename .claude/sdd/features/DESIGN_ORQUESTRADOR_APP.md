@@ -124,6 +124,8 @@ Consequências para o desenho:
 
 ### Decisão 2: O app fala com o Orca só pelo CLI, por um único ponto
 
+> **Nota (ORQUESTRADOR_TERMINAL, 23/11/2026):** esta decisão vale só para as sessões do Orca. As sessões abertas pelo app rodam no próprio app, num terminal dele (Decisões 13 a 22 do [DESIGN_ORQUESTRADOR_TERMINAL](./DESIGN_ORQUESTRADOR_TERMINAL.md)).
+
 | Atributo | Valor |
 |---|---|
 | **Status** | Aceita |
@@ -174,6 +176,8 @@ Consequências para o desenho:
 ---
 
 ### Decisão 4: A conversa vem de `agent read`; a tela do terminal só aparece quando há pedido
+
+> **Nota (ORQUESTRADOR_TERMINAL, 23/11/2026):** vale só para as sessões do Orca. Sessão do app mostra o terminal de verdade no centro (Decisões 15 e 21 do [DESIGN_ORQUESTRADOR_TERMINAL](./DESIGN_ORQUESTRADOR_TERMINAL.md)).
 
 | Atributo | Valor |
 |---|---|

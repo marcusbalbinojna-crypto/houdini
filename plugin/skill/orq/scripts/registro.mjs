@@ -34,6 +34,8 @@ export const TIPOS_EVENTO = [
   'fase',
   'worker-iniciado',
   'worker-entrega',
+  // Gravado pelo app quando um worker aberto nele para e o orquestrador não estava esperando por ele.
+  'worker-terminou',
   'pergunta-respondida',
   'decisao-criada',
   'decisao-respondida',

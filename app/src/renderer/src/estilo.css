@@ -1532,6 +1532,69 @@ button:disabled {
   box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.9);
 }
 
+/* ---------- terminal do app ---------- */
+
+.conversa-terminal {
+  background: #0b0c0e;
+}
+.terminal-do-app {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 8px 4px 4px 12px;
+  background: #0b0c0e;
+}
+.terminal-do-app.arrastando {
+  box-shadow: inset 0 0 0 2px var(--orq);
+}
+.xterm-caixa {
+  height: 100%;
+  width: 100%;
+}
+.xterm-caixa .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--sobre-2);
+}
+.faixa-decisoes {
+  border-bottom: 1px solid var(--linha);
+  background: rgba(18, 20, 25, 0.95);
+  max-height: 45%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.faixa-decisoes-cabeca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px var(--s-4);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.faixa-decisoes-cabeca .rotulo {
+  flex: 1;
+  color: var(--esperando);
+}
+.faixa-decisoes-corpo {
+  overflow-y: auto;
+  padding: 0 var(--s-4) var(--s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.sessao-meta .origem-orca {
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid var(--linha-forte);
+  color: var(--texto-3);
+  font-size: 10.5px;
+}
+.lampada[data-estado='encerrada'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--parado);
+}
+
 .pendentes-fluxo {
   position: absolute;
   top: var(--s-4);

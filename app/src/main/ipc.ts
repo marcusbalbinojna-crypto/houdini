@@ -126,4 +126,43 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
 
   ipcMain.handle('preferencias.obter', tratar(() => guarda.preferencias()))
   ipcMain.handle('preferencias.salvar', tratar((preferencias: unknown) => guarda.salvarPreferencias(preferencias)))
+
+  // ---- terminais do app: só sessões do app; teclas só vão para terminal vivo ----
+
+  const tamanho = (valor: unknown, minimo: number, maximo: number): number => {
+    exigir(typeof valor === 'number' && Number.isFinite(valor), 'tamanho inválido')
+    return Math.max(minimo, Math.min(maximo, Math.floor(valor as number)))
+  }
+
+  ipcMain.handle(
+    'terminal.anexar',
+    tratar((dados: { sessao?: unknown; cols?: unknown; rows?: unknown }) =>
+      motor.anexarTerminal(sessaoValida(motor, dados?.sessao), tamanho(dados?.cols, 20, 500), tamanho(dados?.rows, 5, 300))
+    )
+  )
+  ipcMain.handle('terminal.desanexar', tratar((sessao: unknown) => motor.desanexarTerminal(sessaoValida(motor, sessao))))
+  ipcMain.handle(
+    'terminal.escrever',
+    tratar((dados: { sessao?: unknown; texto?: unknown }) => motor.escreverNoTerminal(sessaoValida(motor, dados?.sessao), texto(dados?.texto, LIMITE_DA_ESCRITA)))
+  )
+  ipcMain.handle(
+    'terminal.redimensionar',
+    tratar((dados: { sessao?: unknown; cols?: unknown; rows?: unknown }) =>
+      motor.redimensionarTerminal(sessaoValida(motor, dados?.sessao), tamanho(dados?.cols, 20, 500), tamanho(dados?.rows, 5, 300))
+    )
+  )
+  ipcMain.handle('terminal.encerrar', tratar((sessao: unknown) => motor.encerrarTerminal(sessaoValida(motor, sessao))))
+  ipcMain.handle('sessao.retomar', tratar((sessao: unknown) => motor.retomarSessao(sessaoValida(motor, sessao))))
+  ipcMain.handle(
+    'orquestrador.retomar',
+    tratar((dados: { projetoId?: unknown; task?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
+      return motor.retomarOrquestrador(dados.projetoId as string, dados.task as string)
+    })
+  )
+  ipcMain.handle('terminal.aparencia', tratar(() => guarda.terminal().aparencia))
 }
+
+/** Uma escrita é o que o xterm manda por tecla ou colagem; colagem maior que isso é recusada. */
+const LIMITE_DA_ESCRITA = 64 * 1024

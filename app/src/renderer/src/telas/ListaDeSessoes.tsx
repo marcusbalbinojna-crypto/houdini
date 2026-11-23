@@ -39,6 +39,7 @@ function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: 
             <CheckCheck size={11} aria-hidden /> concluída
           </span>
         )}
+        {sessao.origem === 'orca' && <span className="origem-orca">Orca</span>}
         {papel === 'orquestrador' && <span className="papel">orq</span>}
         {papel === 'orquestrador' && !tasks.length && <span className="sem-task">ainda sem task</span>}
         {papel === 'worker' && <span className="papel">worker</span>}

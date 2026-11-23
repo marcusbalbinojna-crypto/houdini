@@ -63,8 +63,19 @@ Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task po
 
 ### 4. Conduzir
 
-- **Workers:** inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio. Escreva cada brief como `references/contrato-worker.md` descreve; leia esse arquivo antes do primeiro brief.
-- **Etiqueta:** a primeira linha da tarefa de todo worker começa com `[orq:<id da task>]`, seguida de um título curto: `[orq:importar-notas] Mapear o módulo de importação`. É por essa etiqueta que o quadro mostra o worker embaixo da task e de você. Sem ela, o worker aparece solto na lista e o Marcus não sabe de quem ele é.
+- **Workers: confira primeiro onde você roda.** Escreva cada brief como `references/contrato-worker.md` descreve; leia esse arquivo antes do primeiro brief.
+  - **Num terminal do app Orquestrador** (a variável `ORQ_APP_CANAL` existe no ambiente: `node -e "console.log(Boolean(process.env.ORQ_APP_CANAL))"`): abra os workers pelo script. Cada um ganha terminal próprio no app, aparece embaixo de você e o Marcus pode digitar nele.
+    ```bash
+    orq.mjs worker abrir --task <task> --papel "<o que este worker faz>" --brief .claude/orq/tasks/<task>/brief-<nome>.md [--worktree <nome>] [--agente codex]
+    orq.mjs worker esperar --id <W> [--limite 540]   # fica até ele parar, pedir algo ao Marcus ou encerrar
+    orq.mjs worker ler --id <W>                       # estado e a última mensagem inteira
+    orq.mjs worker enviar --id <W> --texto "<retrabalho>"   # só com ele parado
+    orq.mjs worker encerrar --id <W> [--remover-worktree]
+    orq.mjs worker listar --task <task>
+    ```
+    Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Se um worker parar enquanto você não o esperava, o app digita para você "Worker W da task T parou..."; leia e continue.
+  - **Fora do app** (sem `ORQ_APP_CANAL`): inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio.
+- **Etiqueta (só na orquestração do Orca):** a primeira linha da tarefa de todo worker começa com `[orq:<id da task>]`, seguida de um título curto: `[orq:importar-notas] Mapear o módulo de importação`. É por essa etiqueta que o quadro mostra o worker embaixo da task e de você. No app a ligação é automática.
 - **Marcos:** registre quando acontecem.
   ```bash
   orq.mjs evento --task <task> --tipo worker-iniciado --resumo "<papel e o que vai fazer>" --agente codex
@@ -101,7 +112,7 @@ Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs 
 
 ## Limites
 
-- **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus.
+- **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus. No app, `worker enviar` é recusado enquanto o worker tem pedido aberto.
 - **Push, merge, deploy, migration em banco, apagar arquivos e enviar algo para fora da máquina** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz.
 - Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu.
 - Uma conversa pode cuidar de mais de uma task. Cite sempre o id da task nos comandos, e não misture o registro de uma com o de outra.

@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
     "aceite": "node scripts/aceite.mjs",
+    "aceite:terminal": "node scripts/aceite.mjs terminal",
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {

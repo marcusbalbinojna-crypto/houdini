@@ -168,6 +168,8 @@ export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
 
 export type Estado = {
   agora: number
+  /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
+  terminaisDoApp: boolean
   orca: { aberto: boolean; versao: string | null; motivo: string | null }
   skill: { estado: EstadoDaSkill; aviso: string | null }
   projetos: { id: string; nome: string }[]
@@ -248,7 +250,8 @@ export type PonteOrq = {
   responderDecisao(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega>
   reavisarDecisao(alvo: AlvoDeDecisao): Promise<Entrega>
   trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
-  novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string }>
+  /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
+  novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string; sessao?: string }>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
   anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
   /** Caminho no disco de um arquivo arrastado ou escolhido. */

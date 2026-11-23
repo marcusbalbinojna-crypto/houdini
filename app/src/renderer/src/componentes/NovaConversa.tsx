@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { mensagemDeErro, useOrq } from '../estado'
 
 export function NovaConversa() {
-  const { estado, nav, avisar, abrirNovaConversa } = useOrq()
+  const { estado, nav, irPara, avisar, abrirNovaConversa } = useOrq()
   const projetos = estado?.projetos ?? []
   const sugerido = estado?.sessoes.find((s) => s.id === nav.sessao)?.projetoId ?? projetos[0]?.id ?? ''
   const [projeto, setProjeto] = useState(sugerido)
@@ -21,9 +21,12 @@ export function NovaConversa() {
     return () => window.removeEventListener('keydown', fechar)
   }, [abrirNovaConversa])
 
-  const bloqueio = !estado?.orca.aberto
-    ? 'O Orca não está aberto.'
-    : estado.skill.estado !== 'ok'
+  // Com os terminais do app no ar, a conversa abre no app (M2): o Orca não precisa estar aberto.
+  const bloqueio = !estado
+    ? 'Carregando…'
+    : !estado.terminaisDoApp && !estado.orca.aberto
+      ? 'O Orca não está aberto.'
+      : estado.skill.estado !== 'ok'
       ? (estado.skill.aviso ?? 'A skill orq precisa ser instalada.')
       : null
 
@@ -31,10 +34,11 @@ export function NovaConversa() {
     if (!pedido.trim() || !projeto || bloqueio || enviando) return
     setEnviando(true)
     try {
-      const { conversa } = await window.orq.novaConversa(projeto, pedido)
+      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido)
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
-      avisar(`Conversa ${conversa} aberta em ${nome}. Ela aparece na lista em instantes.`, 'ok')
       abrirNovaConversa(false)
+      if (sessao) irPara({ tela: 'conversas', sessao })
+      else avisar(`Conversa ${conversa} aberta em ${nome}. Ela aparece na lista em instantes.`, 'ok')
     } catch (erro) {
       avisar(mensagemDeErro(erro), 'erro')
     } finally {
@@ -79,7 +83,7 @@ export function NovaConversa() {
               placeholder="O que você quer que seja feito? O orquestrador lê, devolve o entendimento e espera a sua confirmação antes de começar."
               maxLength={20000}
             />
-            <span className="dica">O pedido fica em .claude/orq/conversas do projeto. O orquestrador abre no Orca com a skill orq.</span>
+            <span className="dica">O pedido fica em .claude/orq/conversas do projeto. O orquestrador abre {estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.</span>
           </div>
         </div>
         <footer>

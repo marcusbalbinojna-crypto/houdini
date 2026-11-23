@@ -24,6 +24,7 @@ import {
   pastaTask,
   proporTask
 } from './registro.mjs'
+import { pedir } from './canal.mjs'
 
 const AJUDA = `orq: registro de tasks do orquestrador
 
@@ -37,10 +38,45 @@ const AJUDA = `orq: registro de tasks do orquestrador
   evento          --task ID --tipo <tipo> [--resumo R] [--chave valor]...
   listar          [--task ID]
 
+Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
+  worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex] [--worktree NOME] [--pasta CAMINHO]
+  worker esperar  --id W [--limite SEGUNDOS]
+  worker ler      --id W
+  worker enviar   --id W --texto T
+  worker encerrar --id W [--remover-worktree]
+  worker listar   --task ID
+
 Toda chamada aceita --projeto <caminho da raiz do projeto>; sem ela, usa a pasta atual.
 Tipos de evento: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`
 
 const REPETIVEIS = new Set(['criterio', 'opcao'])
+const SEM_VALOR = new Set(['remover-worktree'])
+const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar'])
+
+/** Comando de worker: vai ao app pelo canal local. O esperar segura a conexão até o limite. */
+function worker(acao, opcoes) {
+  if (!ACOES_DE_WORKER.has(acao)) throw new ErroRegistro(`worker ${acao ?? ''}: use ${[...ACOES_DE_WORKER].join(', ')}`)
+  const dados = {}
+  for (const [chave, campo] of [
+    ['task', 'task'],
+    ['papel', 'papel'],
+    ['brief', 'brief'],
+    ['agente', 'agente'],
+    ['worktree', 'worktree'],
+    ['pasta', 'pasta'],
+    ['id', 'id'],
+    ['texto', 'texto'],
+    ['limite', 'limite']
+  ]) {
+    if (opcoes[chave] !== undefined) dados[campo] = opcoes[chave]
+  }
+  if (opcoes['remover-worktree']) dados.removerWorktree = true
+  if (dados.brief) dados.brief = resolve(opcoes.projeto ?? process.cwd(), dados.brief)
+  const limite = acao === 'esperar' ? (Number(dados.limite) || 540) * 1000 + 30_000 : 60_000
+  return pedir(acao, dados, limite).catch((erro) => {
+    throw new ErroRegistro(erro.message)
+  })
+}
 
 function lerArgumentos(argv) {
   const posicionais = []
@@ -52,6 +88,10 @@ function lerArgumentos(argv) {
       continue
     }
     const chave = atual.slice(2)
+    if (SEM_VALOR.has(chave)) {
+      opcoes[chave] = true
+      continue
+    }
     const valor = argv[i + 1]
     if (valor === undefined || valor.startsWith('--')) throw new ErroRegistro(`--${chave} exige um valor`)
     i += 1
@@ -66,9 +106,10 @@ function exigir(opcoes, ...chaves) {
 }
 
 function executar(posicionais, opcoes) {
+  const [comando, acao] = posicionais
+  if (comando === 'worker') return worker(acao, opcoes)
   const projeto = resolve(opcoes.projeto ?? process.cwd())
   if (!existsSync(projeto)) throw new ErroRegistro(`projeto não encontrado: ${projeto}`)
-  const [comando, acao] = posicionais
 
   if (comando === 'task' && acao === 'propor') {
     return proporTask(projeto, {
@@ -152,7 +193,7 @@ function executar(posicionais, opcoes) {
 
 try {
   const { posicionais, opcoes } = lerArgumentos(process.argv.slice(2))
-  const saida = executar(posicionais, opcoes)
+  const saida = await executar(posicionais, opcoes)
   process.stdout.write(typeof saida === 'string' ? `${saida}\n` : `${JSON.stringify(saida, null, 2)}\n`)
 } catch (erro) {
   if (!(erro instanceof ErroRegistro)) throw erro

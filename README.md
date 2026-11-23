@@ -7,7 +7,12 @@ Duas peças em cima do Orca, que usam o mesmo registro de tasks dentro de cada p
 
 ## App
 
-Requer Windows 11, Node 24 e o Orca 1.4.271 ou mais novo aberto em segundo plano. O app fala com o Orca só pelo CLI (`orca.exe`), não usa rede e não roda sessão nenhuma: quem roda as sessões é o Orca.
+Requer Windows 11, Node 24 (no PATH: é ele que roda os ganchos) e o Claude Code instalado (`~/.local/bin/claude.exe`). O Orca é opcional: se estiver aberto, as sessões dele aparecem também, como chat. O app não usa rede.
+
+Há duas origens de sessão:
+
+- **Terminais do app** (tudo o que você abre pelo app): o app roda o Claude Code num terminal de verdade, com cores, menus e digitação direta. Menus e permissões você responde no próprio terminal.
+- **Sessões do Orca**: aparecem com a marca "Orca" e o chat de antes, lido e escrito pelo CLI do Orca (`orca.exe`).
 
 ```bash
 cd app
@@ -18,34 +23,43 @@ npm run dev                              # ou, da raiz: npm run app
 
 | Tela | O que mostra |
 |---|---|
-| **Conversas** (Ctrl+1) | À esquerda, todas as sessões: o que espera você no topo; por projeto, os orquestradores com os workers recuados embaixo, e as sessões abertas direto. No centro, a conversa ao vivo, com o cartão do pedido do agente (menu, permissão) e os cartões de decisão. À direita, a task: estratégia (trocável), pedido, critérios, workers, decisões e eventos |
+| **Conversas** (Ctrl+1) | À esquerda, todas as sessões: o que espera você no topo; por projeto, os orquestradores com os workers recuados embaixo, e as sessões abertas direto. No centro, o terminal da sessão do app (com os cartões de decisão do orquestrador numa faixa recolhível em cima) ou, para sessão do Orca, a conversa ao vivo com o cartão do pedido do agente. À direita, a task: estratégia (trocável), pedido, critérios, workers, decisões e eventos |
 | **Quadro** (Ctrl+2) | Tasks de todos os projetos em colunas por andamento: A confirmar, Esperando você, Em andamento, Parada, Concluída. Projeto e fase do SDD são etiquetas |
-| **Fluxo** (Ctrl+3) | Mapa da task em nodes, ao vivo e só de leitura. Clicar num worker abre a conversa dele; numa decisão, o cartão |
+| **Fluxo** (Ctrl+3) | Mapa dos agentes da task (orquestrador e workers, do app ou do Orca), ao vivo e só de leitura. Clicar num agente abre a conversa dele |
 
-**Nova conversa** (Ctrl+N): escolha o projeto e escreva o pedido. O app grava o pedido em `.claude/orq/conversas/` e abre o orquestrador no Orca com a skill `orq`. A skill precisa estar instalada; se não estiver, a faixa do topo oferece "Instalar a skill".
+**Nova conversa** (Ctrl+N): escolha o projeto e escreva o pedido. O app grava o pedido em `.claude/orq/conversas/` e abre o orquestrador num terminal do app, com a skill `orq`, mesmo com o Orca fechado. A skill precisa estar instalada e igual à do repositório; se não estiver, a faixa do topo oferece "Instalar a skill" (reinstale depois de atualizar o repositório: o comando `worker` é novo).
 
-**Mensagens:** Enter envia, Shift+Enter quebra a linha. Cole uma imagem no campo ou arraste arquivos: eles entram como caminhos no fim da mensagem (imagens coladas ficam em `%TEMP%\orquestrador-app\anexos`). Ao lado da mensagem aparece o recibo: entregue, na fila do agente (se ele estava trabalhando) ou não entregue, com o motivo.
+**No terminal:** digite direto. Ctrl+C copia quando há texto selecionado e interrompe o agente quando não há; Ctrl+V cola. Colar uma imagem grava um arquivo em `%TEMP%\orquestrador-app\anexos` e digita o caminho; arrastar arquivos digita os caminhos. Trocar de conversa e voltar mostra a mesma tela, com a rolagem. Em pasta nova o Claude Code pergunta se você confia nela: a resposta é sua, no terminal.
+
+**Segundo plano:** fechar a janela esconde o app; os terminais seguem trabalhando e as notificações continuam. O ícone perto do relógio reabre a janela. Só "Sair" (no ícone) encerra, e pergunta antes se há agente trabalhando. Sessões encerradas (ao sair, ou se o computador reiniciar) ficam na lista e têm o botão **Retomar**, que reabre a mesma conversa do Claude Code. Nada é retomado sozinho.
+
+**Workers no app:** o orquestrador abre workers pelo comando `orq.mjs worker ...` (a skill explica). Cada worker tem terminal próprio, aparece embaixo do orquestrador e no Fluxo, e você pode digitar nele. Só o orquestrador de uma task confirmada abre workers, no máximo 8 por task; worker que edita código roda numa worktree em `.claude/worktrees` do projeto, numa branch `orq/<task>/<nome>`. O orquestrador não consegue responder pedido de permissão de um worker: isso é seu, no terminal do worker.
+
+**Mensagens nas sessões do Orca:** Enter envia, Shift+Enter quebra a linha. Cole uma imagem no campo ou arraste arquivos: eles entram como caminhos no fim da mensagem. Ao lado da mensagem aparece o recibo: entregue, na fila do agente (se ele estava trabalhando) ou não entregue, com o motivo.
 
 **Notificações:** com a janela em segundo plano, sai uma notificação do Windows quando o orquestrador cria uma decisão ou propõe uma task, quando uma sessão para num pedido do agente e quando uma task é concluída. Sessão que só termina o turno não notifica.
 
 ### Leia antes de confiar
 
-- **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. A única exceção é o aviso fixo de decisão respondida ("Decisão D-00N da task ... respondida pelo Marcus. Leia ..."), e só para o orquestrador parado.
+- **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. As exceções são os avisos fixos ("Decisão D-00N da task ... respondida pelo Marcus. Leia ...", "Worker W da task T parou...", troca de estratégia), e só para o orquestrador parado e sem pedido aberto na tela.
+- **Terminais do app rodam no seu modo de permissão do Claude Code.** O app não força "bypass"; argumentos extras para o `claude` (por exemplo `--permission-mode`) ficam em `%APPDATA%\orquestrador-app\orquestrador.json`, em `terminal.argumentosDoAgente`, vazio por padrão. Ali também ficam a fonte, o tamanho e o limite de workers.
+- **Depois de um `/clear` no terminal do orquestrador**, aquele terminal deixa de ser o orquestrador da task: nenhum aviso automático vai para ele, e o painel da task oferece retomar a conversa anterior.
 - **Responder um menu envia o número da opção.** Antes, o app confere se a tela ainda mostra o menu que você viu; se mudou, não envia nada. Opções como "permitir sempre" aparecem como estão na tela.
 - **Com uma sessão parada num pedido, o campo de mensagem fica desativado:** um Enter cairia no menu.
 - **As sessões abrem no seu modo de permissão do Claude Code** (hoje "bypass permissions"). O filtro de decisão da skill é uma instrução ao agente, não uma trava.
 - **Sessões de workspaces adormecidos** aparecem e podem ser lidas, mas não recebem mensagem: "Abrir no Orca" acorda o workspace.
-- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, conversas novas e o id da sessão do orquestrador, como pista para ligar a conversa à sessão), a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela e lista de projetos), os anexos temporários e, quando você pede, `~/.claude/skills/orq`.
+- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, conversas novas, eventos de worker e o id da sessão do orquestrador), `.claude/worktrees/` quando um worker pede worktree, a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela, lista de projetos, sessões do app e o arquivo dos ganchos), os anexos temporários e, quando você pede, `~/.claude/skills/orq`.
 
 ### Desenvolver o app
 
 ```bash
 cd app
 npm run check     # tipos (processo de fundo e telas) e testes unitários (vitest)
-npm run aceite    # testes de aceite contra o Orca real, no projeto de rascunho "orq-probe"
+npm run aceite    # testes de aceite contra o Orca e o Claude Code reais, no projeto de rascunho "orq-probe"
+npm run aceite:terminal   # só o do terminal do app (orquestrador e workers em terminais próprios)
 ```
 
-O aceite abre uma sessão do Claude Code (gasta cota) e a fecha ao final; `ORQ_ACEITE_PROJETO=<nome no Orca>` troca o projeto. Para capturar a janela sem interação: `ORQ_CAPTURA=<arquivo.png>` (e `ORQ_CAPTURA_NAV='{"tela":"quadro","sessao":null,"task":null}'`) grava a imagem e fecha o app.
+O aceite abre sessões do Claude Code (gasta cota) e as fecha ao final; `ORQ_ACEITE_PROJETO=<nome no Orca>` troca o projeto. Para capturar a janela sem interação: `ORQ_CAPTURA=<arquivo.png>` (e `ORQ_CAPTURA_NAV='{"tela":"quadro","sessao":null,"task":null}'`) grava a imagem e fecha o app.
 
 Nenhum código do Orca foi copiado para o app.
 

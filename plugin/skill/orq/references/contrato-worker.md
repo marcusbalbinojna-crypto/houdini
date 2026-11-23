@@ -17,7 +17,7 @@ Abaixo de 7, leia mais ou suba a dúvida ao Marcus antes de iniciar o worker.
 
 ## O brief, nesta ordem
 
-0. A primeira linha é a etiqueta e um título curto: `[orq:<id da task>] <o que este worker faz>`. O quadro usa a etiqueta para mostrar o worker embaixo da task.
+0. A primeira linha é a etiqueta e um título curto: `[orq:<id da task>] <o que este worker faz>`. O quadro usa a etiqueta para mostrar o worker embaixo da task. No app Orquestrador, grave o brief inteiro num arquivo (`.claude/orq/tasks/<task>/brief-<nome>.md`) e passe o caminho em `orq.mjs worker abrir --brief`: o worker recebe só "leia o brief em ... e execute".
 1. Uma linha dizendo onde esta unidade se encaixa na task.
 2. O objetivo e a definição de pronto, escritos como checagens que passam ou falham.
 3. Os caminhos que o worker possui e o que ele deve deixar intocado. Para worker de leitura, diga "somente leitura".
@@ -48,7 +48,9 @@ Um brief descreve uma unidade, não a história da sessão.
 | `BLOCKED` | É uma pergunta de volta: aplique o filtro de decisão. Mude o contexto, o escopo ou o agente antes de reenviar |
 | `NEEDS_CONTEXT` | Grave a informação que faltava num arquivo da task e aponte o próximo brief para ele. Não reenvie o mesmo brief |
 
-Registre com `orq.mjs evento --task <task> --tipo worker-entrega --resumo "..." --status <STATUS>`.
+Registre com `orq.mjs evento --task <task> --tipo worker-entrega --resumo "..." --status <STATUS>`. No app, acrescente `--workerApp <W>` (o id que `worker abrir` devolveu), para a entrega ir para o worker certo no quadro e no fluxo.
+
+No app, `orq.mjs worker esperar --id <W>` devolve o `STATUS` dentro da `ultimaMensagem`, inteira. Se vier `esgotou: true`, o worker ainda trabalha: espere de novo ou leia depois.
 
 ## Conferir o trabalho de quem escreveu
 

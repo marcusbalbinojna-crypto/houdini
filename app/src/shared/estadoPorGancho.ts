@@ -41,9 +41,10 @@ export function efeitoDoGancho(evento: EventoDeGancho, estadoAtual: EstadoSessao
   }
   switch (evento.hook_event_name) {
     case 'SessionStart':
-      // Recém-aberta ou limpa: esperando a próxima mensagem. O pedido inicial chega logo depois como UserPromptSubmit.
-      efeito.estado = 'done'
+      // Na abertura o SessionStart chega ANTES do pedido inicial (visto no aceite): não muda o estado, que o app já
+      // fixou ao abrir (com pedido, trabalhando; retomada sem pedido, parada). Depois de /clear, a sessão fica parada.
       efeito.limpou = evento.source === 'clear'
+      efeito.estado = efeito.limpou ? 'done' : null
       break
     case 'UserPromptSubmit':
     case 'PostToolUse':

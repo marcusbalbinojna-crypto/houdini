@@ -26,7 +26,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
   let proximo = 1
   let telaComPedido = false
   const w = criarWorkers({
-    vinculoDoTerminal: (t) => (t === 'T-0000000a' ? orquestrador : null),
+    vinculoDoTerminal: (t, task) => (t === 'T-0000000a' && task === 'importar' ? orquestrador : null),
     abrirTerminal: async (p) => {
       abertos.push(p)
       const id = `T-${String(proximo++).padStart(8, '0')}`
@@ -73,7 +73,7 @@ describe('comandos de worker', () => {
   it('só o orquestrador de task confirmada, e só da própria task (AT-T12)', async () => {
     await expect(cenario().pedir('abrir', { task: 'importar', papel: 'x', brief: 'b.md' }, 'T-0000000b')).rejects.toThrow(/só o orquestrador/)
     await expect(cenario({ confirmada: false }).pedir('abrir', { task: 'importar', papel: 'x', brief: 'b.md' })).rejects.toThrow(/só o orquestrador/)
-    await expect(cenario().pedir('abrir', { task: 'outra', papel: 'x', brief: 'b.md' })).rejects.toThrow(/outro orquestrador/)
+    await expect(cenario().pedir('abrir', { task: 'outra', papel: 'x', brief: 'b.md' })).rejects.toThrow(/só o orquestrador/)
   })
 
   it('limite de workers vivos por task, brief dentro do projeto e existente', async () => {
@@ -129,7 +129,7 @@ describe('comandos de worker', () => {
     const c = cenario()
     const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
     c.workers.get(id)!.task = 'outra'
-    await expect(c.pedir('ler', { id })).rejects.toThrow(/não é desta task/)
+    await expect(c.pedir('ler', { id })).rejects.toThrow(/não é de uma task sua/)
     await expect(c.pedir('ler', { id: '../x' })).rejects.toThrow(/falta --id/)
     c.workers.get(id)!.task = 'importar'
     expect(((await c.pedir('listar', { task: 'importar' })) as unknown[]).length).toBe(1)

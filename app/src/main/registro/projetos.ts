@@ -39,6 +39,8 @@ export type ConversaLida = {
   terminalId: string | null
   paneKey: string | null
   orcaSessionId: string | null
+  /** Conversa aberta num terminal do app: a sessão do Claude Code dela. Única pista que vale para o app. */
+  claudeSessionId: string | null
 }
 
 export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
@@ -65,7 +67,8 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
         sessionId: texto(c.sessionId),
         terminalId: texto(c.terminalId),
         paneKey: texto(c.paneKey),
-        orcaSessionId: texto(c.orcaSessionId)
+        orcaSessionId: texto(c.orcaSessionId),
+        claudeSessionId: texto(c.claudeSessionId)
       })
     )
     return { projeto, tasks, conversas, erro: null }
@@ -114,7 +117,11 @@ const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(
  */
 export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
   const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
-  if (conversa.orcaSessionId) return doProjeto.find((s) => s.id === conversa.orcaSessionId) ?? null
+  // Conversa do app: o terminal em que a mesma sessão do Claude Code está viva. Depois de um /clear o terminal
+  // passa a ter outra sessão e deixa de ser o orquestrador (AT-T14). Terminal encerrado não recebe aviso.
+  if (conversa.claudeSessionId) return doProjeto.find((s) => s.origem === 'app' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
+  const doOrca = doProjeto.filter((s) => s.origem !== 'app')
+  if (conversa.orcaSessionId) return doOrca.find((s) => s.id === conversa.orcaSessionId) ?? null
   const noTitulo = (s: Sessao) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)
   const pistas: ((s: Sessao) => boolean)[] = [
     (s) => conversa.sessionId !== null && (s.id === conversa.sessionId || uuidDaSessao(s.id) === conversa.sessionId),
@@ -123,7 +130,7 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
     noTitulo
   ]
   for (const pista of pistas) {
-    const achada = doProjeto.find(pista)
+    const achada = doOrca.find(pista)
     if (achada) return achada
   }
   return null
@@ -143,16 +150,33 @@ export function workersDaTask(
   terminalDoDispatch: (dispatch: string) => string | null
 ): WorkerDaTask[] {
   const porTerminal = new Map(sessoes.filter((s) => s.terminal).map((s) => [s.terminal as string, s]))
+  const doApp = new Map(sessoes.filter((s) => s.origem === 'app').map((s) => [s.id, s]))
   const usadas = new Set<string>()
   const chaves = new Set<string>()
   const workers: WorkerDaTask[] = eventos
     .filter((e) => e.tipo === 'worker-iniciado')
     .map((e, i) => {
       const dispatch = e.dados.dispatch || null
+      // Worker aberto pelo app: o id do terminal dele vem no evento e é a ligação inteira.
+      const workerApp = /^T-[0-9a-f]{8}$/.test(e.dados.workerApp ?? '') ? e.dados.workerApp : null
       // O mesmo dispatch registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
-      let chave = dispatch ?? `evento-${i + 1}`
+      let chave = workerApp ?? dispatch ?? `evento-${i + 1}`
       if (chaves.has(chave)) chave = `${chave}-${i + 1}`
       chaves.add(chave)
+      if (workerApp) {
+        const sessao = doApp.get(workerApp)
+        if (sessao) usadas.add(sessao.id)
+        return {
+          chave,
+          agente: e.dados.agente || 'worker',
+          resumo: e.texto,
+          iniciadoEm: e.em,
+          dispatch: workerApp,
+          sessao: sessao?.id ?? null,
+          estado: (sessao && !sessao.encerrada ? sessao.estado : 'fechada') as EstadoDoWorker,
+          entrega: null
+        }
+      }
       const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
       const sessao = terminal ? porTerminal.get(terminal) : undefined
       if (sessao) usadas.add(sessao.id)
@@ -182,7 +206,7 @@ export function workersDaTask(
   // A entrega vai para o worker do mesmo dispatch; sem dispatch, só quando um único worker pode ser o dono.
   // Na dúvida, fica sem dono: um node marcado como entregue sem ter entregue engana mais que um sem marca.
   for (const e of eventos.filter((x) => x.tipo === 'worker-entrega')) {
-    const dispatch = e.dados.dispatch
+    const dispatch = e.dados.workerApp || e.dados.dispatch
     let alvo = dispatch ? workers.find((w) => w.dispatch === dispatch) : undefined
     if (!alvo && !dispatch) {
       const candidatos = workers.filter((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente))
@@ -214,10 +238,12 @@ export function montarTasks(
       const s = sessaoDaConversa(c, sessoes, projeto.id)
       sessaoDe.set(c.id, s)
       if (s) {
-        orquestradores.set(`${projeto.id}/${c.id}`, s.id)
+        // A pista do Orca só vale para sessão do Orca: a do app já liga pelo id do Claude Code.
+        if (s.origem !== 'app') orquestradores.set(`${projeto.id}/${c.id}`, s.id)
         vinculos.set(s.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id })
       }
     }
+    const conversaPorId = new Map(conversasLidas.map((c) => [c.id, c]))
 
     const conversasComTask = new Set<string>()
     for (const lida of lidas) {
@@ -257,6 +283,7 @@ export function montarTasks(
         conversa,
         orquestrador: orquestrador?.id ?? null,
         orquestradorEstado: orquestrador?.estado ?? null,
+        orquestradorRetomavel: !orquestrador && Boolean(conversa && conversaPorId.get(conversa)?.claudeSessionId) && base.estado !== 'concluida' && base.estado !== 'cancelada',
         workers,
         decisoes,
         eventos,
@@ -297,6 +324,7 @@ function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
     conversa: null,
     orquestrador: null,
     orquestradorEstado: null,
+    orquestradorRetomavel: false,
     workers: [],
     decisoes: [],
     eventos: [],

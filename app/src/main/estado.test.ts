@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarDecisao, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Estado, Projeto } from '@shared/protocolo'
+import type { Estado, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
-import { criarMotor } from './estado'
+import { criarMotor, semRepetidos } from './estado'
+import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import { ErroDoOrca } from './orca/cli'
 import type { AgenteDoCli, TerminalDoCli } from './orca/sessoes'
 
@@ -228,6 +229,39 @@ describe('motor', () => {
     expect(entrega).toMatchObject({ gravada: true, aviso: 'pendente' })
     await c.ciclo(20_000)
     expect(c.orca.chamadas.some((a) => a[1] === 'send')).toBe(false)
+  })
+
+  it('sessão do app notifica com o Orca fechado; fim de turno não; a lista do Orca repetida fica com uma entrada', async () => {
+    const c = cenario()
+    let estadoDoApp: Sessao['estado'] = 'working'
+    const doApp = (): Sessao =>
+      ({ id: 'T-0000000a', origem: 'app', encerrada: false, claudeSessionId: 's', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: estadoDoApp, projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+    const app = { sessoes: () => [doApp()], atualizarAproximados: async () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: (a) => c.avisos.push(a),
+      projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined }
+    })
+    await motor.ciclo()
+    expect(motor.estado().orca.aberto).toBe(false)
+    expect(motor.estado().terminaisDoApp).toBe(true)
+    estadoDoApp = 'waiting'
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(c.avisos.map((a) => [a.tipo, a.sessao])).toEqual([['pedido', 'T-0000000a']])
+    estadoDoApp = 'done'
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(c.avisos).toHaveLength(1)
+    expect(semRepetidos([{ orcaSessionId: 'a' }, { orcaSessionId: 'a' }, { orcaSessionId: 'b' }])).toHaveLength(2)
   })
 
   it('só empurra o estado às telas quando algo muda', async () => {

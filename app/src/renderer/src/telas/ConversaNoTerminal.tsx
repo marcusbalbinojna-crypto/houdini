@@ -1,0 +1,127 @@
+// Centro da tela de Conversas para sessão do app (Decisão 21): terminal de verdade, sem campo de mensagem nem
+// cartão de pedido (o Marcus responde no terminal). Decisões do orquestrador numa faixa recolhível acima.
+import { BellRing, ChevronDown, ChevronUp, Play, Power, TerminalSquare } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { Sessao } from '@shared/protocolo'
+import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
+import { Lampada } from '../componentes/basicos'
+import { mensagemDeErro, useAgora, useOrq } from '../estado'
+import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, tempoDesde } from '../util'
+import { TerminalDaSessao } from './TerminalDaSessao'
+
+export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
+  const { estado, avisar } = useOrq()
+  const agora = useAgora()
+  const [faixaAberta, setFaixaAberta] = useState(true)
+  const [confirmarEncerrar, setConfirmarEncerrar] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [expandida, setExpandida] = useState<string | null>(null)
+  const visivel = estadoVisivel(sessao)
+  const pendentes =
+    sessao.vinculo?.papel === 'orquestrador'
+      ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
+      : []
+
+  useEffect(() => {
+    if (!confirmarEncerrar) return
+    const espera = setTimeout(() => setConfirmarEncerrar(false), 4000)
+    return () => clearTimeout(espera)
+  }, [confirmarEncerrar])
+
+  async function retomar() {
+    setOcupado(true)
+    try {
+      const r = await window.orq.retomarSessao(sessao.id)
+      if (!r.ok) avisar(r.motivo ?? 'Não foi possível retomar.', 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function encerrar() {
+    if (!confirmarEncerrar) return setConfirmarEncerrar(true)
+    setConfirmarEncerrar(false)
+    try {
+      await window.orq.encerrarTerminal(sessao.id)
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    }
+  }
+
+  return (
+    <main className="coluna conversa-terminal" aria-label="Terminal da sessão">
+      <header className="cabeca-conversa">
+        <Lampada estado={visivel} rotulo={ROTULO_DO_ESTADO[visivel]} />
+        <div className="titulo">
+          <h1 title={sessao.titulo}>{sessao.titulo || `${sessao.agente} sem título`}</h1>
+          <div className="sub">
+            <span className="etiqueta projeto">{sessao.projeto}</span>
+            <span className="etiqueta">
+              <TerminalSquare size={11} aria-hidden /> terminal do app
+            </span>
+            <span>{sessao.agente}</span>
+            <span>·</span>
+            <span>{sessao.workspace}</span>
+            <span>·</span>
+            <span>
+              {ROTULO_DO_ESTADO[visivel]}
+              {sessao.estadoAproximado ? ' (aproximado)' : ''} · {tempoDesde(sessao.desde || sessao.atualizadaEm, agora)}
+            </span>
+          </div>
+        </div>
+        {sessao.encerrada ? (
+          <button type="button" className="botao primario pequeno" onClick={() => void retomar()} disabled={ocupado}>
+            <Play size={13} aria-hidden />
+            Retomar
+          </button>
+        ) : (
+          <button type="button" className={`botao pequeno${confirmarEncerrar ? ' atencao' : ''}`} onClick={() => void encerrar()} title="Encerra o processo do agente neste terminal">
+            <Power size={13} aria-hidden />
+            {confirmarEncerrar ? 'Confirmar encerrar' : 'Encerrar'}
+          </button>
+        )}
+      </header>
+
+      {pendentes.length > 0 && (
+        <section className="faixa-decisoes" aria-label="Decisões esperando você">
+          <button type="button" className="faixa-decisoes-cabeca" onClick={() => setFaixaAberta((v) => !v)} aria-expanded={faixaAberta}>
+            <BellRing size={13} color="var(--esperando)" aria-hidden />
+            <span className="rotulo">
+              {pendentes.length} {pendentes.length === 1 ? 'decisão esperando você' : 'decisões esperando você'}
+            </span>
+            {faixaAberta ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+          </button>
+          {faixaAberta && (
+            <div className="faixa-decisoes-corpo">
+              {pendentes.map(({ task, decisao }) => {
+                const chave = `${task.chave}/${decisao.id}`
+                const aberta = (expandida && pendentes.some((p) => `${p.task.chave}/${p.decisao.id}` === expandida) ? expandida : `${pendentes[0].task.chave}/${pendentes[0].decisao.id}`) === chave
+                return aberta ? (
+                  <CartaoDeDecisao key={chave} task={task} decisao={decisao} />
+                ) : (
+                  <button key={chave} type="button" className="cartao atencao recolhido" onClick={() => setExpandida(chave)} aria-label={`Abrir ${decisao.id}`}>
+                    <BellRing size={13} color="var(--esperando)" aria-hidden />
+                    <span className="etiqueta mono">{decisao.id}</span>
+                    <span className="resumo-decisao">{decisao.pergunta}</span>
+                    <ChevronDown size={14} aria-hidden />
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {sessao.encerrada && (
+        <div className="faixa atencao" role="status">
+          A sessão está encerrada. A tela abaixo é a última que o app guardou; "Retomar" reabre a conversa do Claude Code neste terminal.
+        </div>
+      )}
+
+      {/* A chave muda quando a sessão encerra ou volta: o terminal reanexa ao processo novo. */}
+      <TerminalDaSessao key={`${sessao.id}/${sessao.encerrada ? 'encerrada' : 'viva'}`} sessao={sessao.id} somenteLeitura={sessao.encerrada} />
+    </main>
+  )
+}

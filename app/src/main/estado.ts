@@ -1,7 +1,9 @@
 // O motor: consulta o Orca em ciclo (Decisão 3), lê o registro dos projetos, junta tudo num retrato
 // e empurra às telas só quando muda. Também é por aqui que passam as ações do Marcus.
 import { type FSWatcher, existsSync, watch } from 'node:fs'
-import { ESTRATEGIAS, pastaOrq, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { ESTRATEGIAS, acrescentarEvento, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import type { VinculoDoOrquestrador } from './canal/workers'
+import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import { precisaDoMarcus } from '@shared/andamento'
 import type {
   AlvoDeDecisao,
@@ -64,8 +66,16 @@ export type DepsDoMotor = {
   completarConversa?: (conversa: Conversa, caminhoDoWorkspace: string) => Conversa
   /** Última lista de projetos conhecida: com o Orca fechado, as tasks continuam visíveis (AT-018). */
   projetosGuardados: { ler(): Projeto[]; gravar(projetos: Projeto[]): void }
+  /** Sessões que o app roda nos próprios terminais. Sem elas, o motor só mostra o Orca (testes da etapa anterior). */
+  app?: () => SessoesDoApp | null
   agora?: () => number
   log?: (mensagem: string) => void
+}
+
+/** O Orca pode listar a mesma sessão duas vezes por um instante: fica uma entrada por id. */
+export function semRepetidos<T extends { orcaSessionId: string }>(lista: T[]): T[] {
+  const vistos = new Set<string>()
+  return lista.filter((a) => (vistos.has(a.orcaSessionId) ? false : (vistos.add(a.orcaSessionId), true)))
 }
 
 type Proximos = Record<keyof typeof RITMOS, number>
@@ -93,6 +103,8 @@ export function criarMotor(deps: DepsDoMotor) {
 
   let leituras: LeituraDoProjeto[] = []
   let registroSujo = true
+  /** Um gancho ou um terminal do app mudou: o próximo ciclo refaz o retrato. */
+  let appSujo = false
   let sessoesPorId = new Map<string, Sessao>()
   let retrato: { sessoes: Sessao[]; tasks: TaskCartao[]; conversas: ConversaSemTask[] } | null = null
   /** Sem retrato confiável para comparar: na abertura e depois que o Orca caiu. Não notifica nem fecha sessões. */
@@ -113,6 +125,7 @@ export function criarMotor(deps: DepsDoMotor) {
   function vazio(): Estado {
     return {
       agora: agora(),
+      terminaisDoApp: false,
       orca: { aberto: false, versao: null, motivo: 'Consultando o Orca…' },
       skill: { estado: 'ok', aviso: null },
       projetos: [],
@@ -166,7 +179,7 @@ export function criarMotor(deps: DepsDoMotor) {
   async function atualizarAgentes(): Promise<void> {
     try {
       const { agents, truncated } = await orca<{ agents: AgenteDoCli[]; truncated?: boolean }>(['agent', 'list'])
-      agentes = agents ?? []
+      agentes = semRepetidos(agents ?? [])
       listaCortada = truncated === true
       const voltou = !situacaoDoOrca.aberto
       falhasSeguidas = 0
@@ -281,7 +294,8 @@ export function criarMotor(deps: DepsDoMotor) {
       leituras = projetos.map(lerProjeto)
       registroSujo = false
     }
-    const base = juntarSessoes(agentes, terminais, projetos, conhecidos, sessoesPorId, tempo)
+    const base = [...juntarSessoes(agentes, terminais, projetos, conhecidos, sessoesPorId, tempo), ...(deps.app?.()?.sessoes() ?? [])]
+    appSujo = false
     for (const id of [...pedidos.keys()]) {
       const s = base.find((x) => x.id === id)
       if (!s || !precisaDoMarcus(s.estado)) pedidos.delete(id)
@@ -293,12 +307,15 @@ export function criarMotor(deps: DepsDoMotor) {
     const vivas = comPedido.map((s) => ({ ...s, vinculo: vinculos.get(s.id) ?? null }))
     const ids = new Set(vivas.map((s) => s.id))
     for (const id of [...fechadas.keys()]) if (ids.has(id)) fechadas.delete(id)
-    // Só conta como fechada a sessão que sumiu com o Orca respondendo e a lista inteira; se o Orca caiu, nada fecha.
-    const comparar = situacaoDoOrca.aberto && !semBase ? retrato : null
+    // Só conta como fechada a sessão do Orca que sumiu com o Orca respondendo e a lista inteira; se o Orca caiu,
+    // nada fecha. As sessões do app não dependem do Orca: comparam sempre, desde o segundo retrato.
+    const orcaComparavel = situacaoDoOrca.aberto && !semBase
     if (situacaoDoOrca.aberto) semBase = false
-    if (comparar && !listaCortada) {
+    const doApp = (s: Sessao) => s.origem === 'app'
+    const comparar = retrato ? { sessoes: orcaComparavel ? retrato.sessoes : retrato.sessoes.filter(doApp), tasks: retrato.tasks } : null
+    if (comparar && orcaComparavel && !listaCortada) {
       for (const anterior of comparar.sessoes) {
-        if (ids.has(anterior.id) || anterior.fechada) continue
+        if (ids.has(anterior.id) || anterior.fechada || doApp(anterior)) continue
         fechadas.set(anterior.id, { ...anterior, fechada: true, estado: 'done', terminal: null, aceitaEscrita: false, adormecida: false, pedido: null, marca: null, desde: tempo })
       }
       while (fechadas.size > LIMITE_DE_FECHADAS) fechadas.delete(fechadas.keys().next().value as string)
@@ -311,7 +328,7 @@ export function criarMotor(deps: DepsDoMotor) {
       if (!novos.has(t.projetoId)) continue
       for (const d of t.decisoes) if (!d.erro) decisoesVistas.add(chaveDaDecisao(t, d.id))
     }
-    const avisos = avisosEntre(comparar, { sessoes: comVinculo, tasks }, decisoesVistas)
+    const avisos = avisosEntre(comparar, { sessoes: orcaComparavel ? comVinculo : comVinculo.filter(doApp), tasks }, decisoesVistas)
     for (const id of novos) projetosLidos.add(id)
     for (const t of tasks) for (const d of t.decisoes) if (!d.erro) decisoesVistas.add(chaveDaDecisao(t, d.id))
     for (const aviso of avisos) if (aviso.tipo === 'concluida' && aviso.sessao) concluidasNaoVistas.add(aviso.sessao)
@@ -322,6 +339,7 @@ export function criarMotor(deps: DepsDoMotor) {
     const skill = estadoDaSkillSeguro()
     estadoAtual = {
       agora: tempo,
+      terminaisDoApp: Boolean(deps.app?.()),
       orca: situacaoDoOrca,
       skill: { estado: skill, aviso: skill === 'ok' ? null : AVISO_DA_SKILL[skill] },
       projetos: projetos.map(({ id, nome }) => ({ id, nome })),
@@ -423,13 +441,17 @@ export function criarMotor(deps: DepsDoMotor) {
         registroSujo = true
         proximos.varredura = tempo + ritmo('varredura')
       }
-      if (mudou || registroSujo) recalcular()
+      const app = deps.app?.() ?? null
+      if (app && (await app.atualizarAproximados())) appSujo = true
+      if (mudou || registroSujo || appSujo) recalcular()
       if (retrato && situacaoDoOrca.aberto) {
         const leuPedidos = await lerPedidosNovos(retrato.sessoes)
         const resolveu = await resolverDispatches(retrato.tasks)
         if (leuPedidos || resolveu) recalcular()
-        await decisoes.entregarPendentes(retrato.tasks)
       }
+      // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado.
+      if (retrato) await decisoes.entregarPendentes(retrato.tasks)
+      if (app) await app.entregarAvisosPendentes()
       if (conversaAberta && deps.janelaVisivel() && tempo >= proximos.conversa) {
         await atualizarConversa()
         proximos.conversa = tempo + ritmo('conversa')
@@ -463,11 +485,35 @@ export function criarMotor(deps: DepsDoMotor) {
     projeto: (id) => projetos.find((p) => p.id === id),
     orquestrador: async (projetoId, task) => {
       const id = retrato?.tasks.find((t) => t.projetoId === projetoId && t.id === task)?.orquestrador
-      return id ? sessaoFresca(id) : null
+      if (!id) return null
+      // Sessão do app: o estado vem dos ganchos, já está no retrato; não há o que perguntar ao Orca.
+      if (sessoesPorId.get(id)?.origem === 'app') {
+        recalcular()
+        return sessoesPorId.get(id) ?? null
+      }
+      return sessaoFresca(id)
     },
-    avisar: (sessao, texto) => envio.enviarAvisoFixo(orca, sessao, texto),
+    avisar: (sessao, texto) => {
+      const app = deps.app?.()
+      if (sessao.origem === 'app') {
+        if (!app) throw new envio.Recusa('o terminal do orquestrador não está no app')
+        return app.digitarAviso(sessao.id, texto)
+      }
+      return envio.enviarAvisoFixo(orca, sessao, texto)
+    },
     agora
   })
+
+  function exigirApp(): SessoesDoApp {
+    const app = deps.app?.()
+    if (!app) throw new envio.Recusa('os terminais do app não estão disponíveis')
+    return app
+  }
+
+  function exigirSessaoDoApp(id: string): SessoesDoApp {
+    if (sessoesPorId.get(id)?.origem !== 'app') throw new envio.Recusa('esta sessão não é um terminal do app')
+    return exigirApp()
+  }
 
   function projetoPorId(id: string): Projeto {
     const projeto = projetos.find((p) => p.id === id)
@@ -498,6 +544,12 @@ export function criarMotor(deps: DepsDoMotor) {
     },
 
     async abrirConversa(id: string): Promise<Conversa> {
+      // Sessão do app mostra o terminal, não o chat lido do Orca.
+      if (sessoesPorId.get(id)?.origem === 'app') {
+        conversaAberta = null
+        concluidasNaoVistas.delete(id)
+        return { sessao: id, entradas: [], estado: null, lidaEm: agora(), erro: null }
+      }
       conversaAberta = id
       ultimaConversaEnviada = ''
       if (concluidasNaoVistas.delete(id)) recalcular()
@@ -557,10 +609,18 @@ export function criarMotor(deps: DepsDoMotor) {
       return entrega
     },
 
-    async novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string }> {
+    async novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string; sessao?: string }> {
       const projeto = projetoPorId(projetoId)
       const skill = estadoDaSkillSeguro()
       if (skill !== 'ok') throw new envio.Recusa(AVISO_DA_SKILL[skill])
+      // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
+      const app = deps.app?.()
+      if (app) {
+        const aberta = app.novaConversa(projeto, pedido)
+        registroSujo = true
+        recalcular()
+        return aberta
+      }
       if (!situacaoDoOrca.aberto) throw new envio.Recusa('O Orca não está aberto.')
       const aberta = await envio.novaConversa(orca, projeto, pedido)
       if (aberta.terminal && aberta.painel) conhecidos.set(aberta.painel, { handle: aberta.terminal, paneKey: aberta.painel, em: agora() })
@@ -581,6 +641,51 @@ export function criarMotor(deps: DepsDoMotor) {
         return { ok: false, motivo: (erro as Error).message }
       }
     },
+
+    // ---- terminais do app ----
+
+    /** Algo mudou num terminal do app (gancho, saída do processo): o próximo ciclo refaz o retrato. */
+    marcarApp(): void {
+      appSujo = true
+    },
+
+    /** O terminal é o orquestrador desta task, confirmada? É o que autoriza os comandos de worker (Decisão 16). */
+    vinculoDoTerminal(terminal: string, task: string): VinculoDoOrquestrador | null {
+      const t = retrato?.tasks.find((x) => x.id === task && x.orquestrador === terminal)
+      const sessao = sessoesPorId.get(terminal)
+      const projeto = t ? projetos.find((p) => p.id === t.projetoId) : undefined
+      if (!t || !projeto || sessao?.origem !== 'app') return null
+      return { projetoId: t.projetoId, projetoCaminho: projeto.caminho, task, confirmada: t.estado === 'confirmada', pasta: sessao.worktreeId.split('::').slice(1).join('::') }
+    },
+
+    registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void {
+      acrescentarEvento(pastaTask(projetoCaminho, task), evento)
+      registroSujo = true
+    },
+
+    anexarTerminal: (id: string, cols: number, rows: number) => exigirSessaoDoApp(id).anexar(id, cols, rows),
+    desanexarTerminal: (id: string) => deps.app?.()?.desanexar(id),
+    escreverNoTerminal: (id: string, texto: string) => exigirSessaoDoApp(id).escrever(id, texto),
+    redimensionarTerminal: (id: string, cols: number, rows: number) => exigirSessaoDoApp(id).redimensionar(id, cols, rows),
+    async encerrarTerminal(id: string): Promise<{ ok: boolean; motivo: string | null }> {
+      await exigirSessaoDoApp(id).encerrar(id)
+      return { ok: true, motivo: null }
+    },
+    retomarSessao(id: string): { ok: boolean; motivo: string | null } {
+      exigirSessaoDoApp(id).retomar(id)
+      recalcular()
+      return { ok: true, motivo: null }
+    },
+    retomarOrquestrador(projetoId: string, task: string): { sessao: string } {
+      const projeto = projetoPorId(projetoId)
+      const t = retrato?.tasks.find((x) => x.projetoId === projetoId && x.id === task)
+      const conversa = t?.conversa ? leituras.find((l) => l.projeto.id === projetoId)?.conversas.find((c) => c.id === t.conversa) : undefined
+      if (!t?.orquestradorRetomavel || !conversa?.claudeSessionId) throw new envio.Recusa('esta task não tem conversa do app para retomar')
+      const sessao = exigirApp().retomarConversa(projeto, conversa.id, conversa.claudeSessionId)
+      recalcular()
+      return { sessao }
+    },
+    trabalhandoNoApp: (): number => deps.app?.()?.trabalhando() ?? 0,
 
     instalarSkill(): { ok: boolean; mensagem: string } {
       try {

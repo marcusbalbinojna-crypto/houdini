@@ -27,7 +27,7 @@ function projetoTemporario(id = 'r1'): Projeto {
 }
 
 const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
-  id,
+  id, origem: 'orca', encerrada: false, claudeSessionId: null, estadoAproximado: false,
   agente: 'claude',
   tipo: 'terminal',
   estado: 'done',
@@ -53,7 +53,7 @@ const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
 const semDispatch = () => null
 
 describe('sessaoDaConversa', () => {
-  const conversa: ConversaLida = { id: 'C-9879cc', pedido: '', iniciadaEm: '', sessionId: null, terminalId: null, paneKey: null, orcaSessionId: null }
+  const conversa: ConversaLida = { id: 'C-9879cc', pedido: '', iniciadaEm: '', sessionId: null, terminalId: null, paneKey: null, orcaSessionId: null, claudeSessionId: null }
 
   it('task do plugin: o id gravado pelo plugin não é o do CLI; liga pelo id da conversa no título (AT-017)', () => {
     const c = { ...conversa, sessionId: '11111111-2222-4333-8444-555555555555', terminalId: 'term_5730' }

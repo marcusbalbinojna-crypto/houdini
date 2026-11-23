@@ -1,6 +1,6 @@
 // As telas só enxergam estes métodos, em window.orq. Nada de fs, child_process ou ipcRenderer cru.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { Conversa, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
+import type { Conversa, DadosDoTerminal, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
 
 function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
   const repassar = (_: unknown, valor: T) => ouvinte(valor)
@@ -30,7 +30,19 @@ const ponte: PonteOrq = {
   instalarSkill: () => ipcRenderer.invoke('skill.instalar'),
   abrirLink: (url) => ipcRenderer.invoke('link.abrir', url),
   preferencias: () => ipcRenderer.invoke('preferencias.obter'),
-  salvarPreferencias: (preferencias) => ipcRenderer.invoke('preferencias.salvar', preferencias)
+  salvarPreferencias: (preferencias) => ipcRenderer.invoke('preferencias.salvar', preferencias),
+  anexarTerminal: (sessao, cols, rows) => ipcRenderer.invoke('terminal.anexar', { sessao, cols, rows }),
+  desanexarTerminal: (sessao) => ipcRenderer.invoke('terminal.desanexar', sessao),
+  aoReceberDoTerminal: (sessao, ouvinte) =>
+    ouvir<DadosDoTerminal>('terminal.dados', (d) => {
+      if (d.sessao === sessao) ouvinte(d.dados)
+    }),
+  escreverNoTerminal: (sessao, texto) => ipcRenderer.invoke('terminal.escrever', { sessao, texto }),
+  redimensionarTerminal: (sessao, cols, rows) => ipcRenderer.invoke('terminal.redimensionar', { sessao, cols, rows }),
+  encerrarTerminal: (sessao) => ipcRenderer.invoke('terminal.encerrar', sessao),
+  retomarSessao: (sessao) => ipcRenderer.invoke('sessao.retomar', sessao),
+  retomarOrquestrador: (projetoId, task) => ipcRenderer.invoke('orquestrador.retomar', { projetoId, task }),
+  aparencia: () => ipcRenderer.invoke('terminal.aparencia')
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)
