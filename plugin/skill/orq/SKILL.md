@@ -72,6 +72,8 @@ Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task po
 
 ### 4. Conduzir
 
+No app, você roda numa worktree da conversa, na branch dela (o pedido que abriu a conversa diz a worktree, a branch e a branch base). Integre as entregas dos workers nessa branch: depois de conferir, faça o merge local da branch do worker na branch da conversa; é a integração normal da task e não precisa de decisão.
+
 - **Workers: confira primeiro onde você roda.** Escreva cada brief como `references/contrato-worker.md` descreve; leia esse arquivo antes do primeiro brief.
   - **Num terminal do app Orquestrador** (a variável `ORQ_APP_CANAL` existe no ambiente: `node -e "console.log(Boolean(process.env.ORQ_APP_CANAL))"`): abra os workers pelo script. Cada um ganha terminal próprio no app, aparece embaixo de você e o Marcus pode digitar nele.
     ```bash
@@ -124,9 +126,15 @@ Depois **encerre o turno**; o plugin avisa quando o Marcus responder. Não tome 
 
 Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente.
 
+Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a branch do Marcus, e só com o ok dele:
+
+1. Na pasta principal do projeto, confira a branch atual (`git -C <projeto> branch --show-current`) e as mudanças pendentes (`git -C <projeto> status --porcelain`).
+2. Suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`: merge local na pasta principal, sem push. Diga o que entra (os commits e os arquivos). Se a pasta principal não estiver na `branchBase`, ou tiver mudanças em arquivos que o merge tocaria, diga isso na decisão em vez de forçar.
+3. Com o ok, faça o merge na pasta principal (`git -C <projeto> merge <branch da conversa>`). Depois remova a worktree da conversa, mantendo a branch: desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta: o app apaga a pasta vazia quando o seu terminal encerra.
+
 ## Limites
 
 - **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus. No app, `worker enviar` é recusado enquanto o worker tem pedido aberto.
-- **Push, merge, deploy, migration em banco, apagar arquivos e enviar algo para fora da máquina** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz.
+- **Push, merge na branch do Marcus, deploy, migration em banco, apagar arquivos e enviar algo para fora da máquina** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. O merge que precisa de decisão é o que leva para a branch do Marcus (a `branchBase` ou qualquer branch que não seja da conversa ou dos workers); juntar a branch de um worker na branch da conversa é a integração normal da task.
 - Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu.
 - Uma conversa pode cuidar de mais de uma task. Cite sempre o id da task nos comandos, e não misture o registro de uma com o de outra.

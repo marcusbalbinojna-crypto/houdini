@@ -11,6 +11,7 @@ import {
   enviarMensagem,
   gravarImagem,
   novaConversa,
+  pedidoDeAbertura,
   podeEnviar,
   responderPedido,
   sequenciaDaTecla,
@@ -262,5 +263,24 @@ describe('novaConversa', () => {
     await expect(novaConversa(cli, { id: 'r1', nome: 'p', caminho }, '   ')).rejects.toThrow(Recusa)
     expect(chamadas).toHaveLength(0)
     expect(existsSync(join(caminho, '.claude'))).toBe(false)
+  })
+})
+
+describe('pedidoDeAbertura', () => {
+  const projeto: Projeto = { id: 'r1', nome: 'p', caminho: 'C:\\Projetos\\p' }
+
+  it('sem branch: a linha de sempre, com o pedido relativo à pasta do projeto', () => {
+    expect(pedidoDeAbertura('C-abc123', projeto)).toBe(
+      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
+    )
+  })
+
+  it('com branch: "Projeto em" continua a pasta principal; diz a worktree, a branch e a base, e o pedido vai com caminho completo', () => {
+    const texto = pedidoDeAbertura('C-abc123', projeto, { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' })
+    expect(texto).toContain('Projeto em C:/Projetos/p.')
+    expect(texto).toContain('worktree C:/Projetos/p/.claude/worktrees/conversa-C-abc123')
+    expect(texto).toContain('branch orq/conversa/C-abc123')
+    expect(texto).toContain('branch base main')
+    expect(texto).toContain('C:/Projetos/p/.claude/orq/conversas/C-abc123.md')
   })
 })

@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RecusaDeWorktree, criarWorktree, removerWorktree, validarNome } from './worktrees'
+import { RecusaDeWorktree, criarWorktree, raizDasLeituras, removerWorktree, validarNome } from './worktrees'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -61,6 +61,79 @@ describe('worktree de worker', () => {
     symlinkSync(join(p, 'node_modules'), join(wt.caminho, 'node_modules'), 'junction')
     await removerWorktree(wt)
     expect(existsSync(join(p, 'node_modules', 'pacote.js'))).toBe(true)
+  })
+
+  it('a partir da worktree da conversa: parte da branch dela e fica em .claude/worktrees do repositório principal', async () => {
+    const p = repo()
+    const conversa = join(p, '.claude', 'worktrees', 'conversa-C-abc123')
+    execFileSync('git', ['-C', p, 'worktree', 'add', conversa, '-b', 'orq/conversa/C-abc123', 'HEAD'], { windowsHide: true })
+    writeFileSync(join(conversa, 'da-conversa.txt'), 'c')
+    execFileSync('git', ['-C', conversa, 'add', '.'])
+    execFileSync('git', ['-C', conversa, 'commit', '-q', '-m', 'na conversa'])
+    const wt = await criarWorktree(conversa, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(p, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(p).toLowerCase())
+    expect(existsSync(join(wt.caminho, 'da-conversa.txt'))).toBe(true)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
+  it('desfaz a junção app/node_modules (subpasta de primeiro nível) antes de remover', async () => {
+    const p = repo()
+    mkdirSync(join(p, 'app', 'node_modules'), { recursive: true })
+    writeFileSync(join(p, 'app', 'node_modules', 'pacote.js'), 'x')
+    writeFileSync(join(p, 'app', 'index.js'), 'x')
+    writeFileSync(join(p, '.gitignore'), 'node_modules\n')
+    execFileSync('git', ['-C', p, 'add', '.'])
+    execFileSync('git', ['-C', p, 'commit', '-q', '-m', 'app'])
+    const wt = await criarWorktree(p, 'importar', 'subpasta')
+    symlinkSync(join(p, 'app', 'node_modules'), join(wt.caminho, 'app', 'node_modules'), 'junction')
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+    expect(existsSync(join(p, 'app', 'node_modules', 'pacote.js'))).toBe(true)
+  })
+
+  it('num submódulo: a worktree do worker fica em .claude/worktrees do submódulo, não em .git/modules', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'orq-wt-sub-'))
+    pastas.push(base)
+    const g = (p: string, ...a: string[]) => execFileSync('git', ['-C', p, ...a], { windowsHide: true })
+    const origem = join(base, 'origem')
+    const sup = join(base, 'sup')
+    for (const d of [origem, sup]) {
+      mkdirSync(d)
+      g(d, 'init', '-q', '-b', 'main')
+      g(d, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i')
+    }
+    g(sup, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', origem, 'sub')
+    const sub = join(sup, 'sub')
+    const wt = await criarWorktree(sub, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(sub, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(sub).toLowerCase())
+    expect(existsSync(join(sup, '.git', 'modules', '.claude'))).toBe(false)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
+  it('com --separate-git-dir: a worktree do worker fica em .claude/worktrees da pasta de trabalho (rev-parse --show-toplevel)', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'orq-wt-sep-'))
+    pastas.push(base)
+    const p = join(base, 'trabalho')
+    const gd = join(base, 'gd')
+    execFileSync('git', ['init', '-q', '-b', 'main', `--separate-git-dir=${gd}`, p], { windowsHide: true })
+    execFileSync('git', ['-C', p, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i'], { windowsHide: true })
+    const wt = await criarWorktree(p, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(p, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(p).toLowerCase())
+    expect(existsSync(join(gd, '.claude'))).toBe(false)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
+  it('raizDasLeituras: primeira entrada da lista; no submódulo (a lista traz o diretório git), o core.worktree', () => {
+    const lista = (p: string) => `worktree ${p}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${p}/.claude/worktrees/x\nHEAD abc\n`
+    expect(raizDasLeituras({ listaPorcelain: lista('C:/r'), diretorioComum: 'C:/r/.git', coreWorktree: () => null })).toBe(resolve('C:/r'))
+    expect(raizDasLeituras({ listaPorcelain: lista('C:/s/.git/modules/sub'), diretorioComum: 'C:/s/.git/modules/sub', coreWorktree: () => '../../../sub' })).toBe(resolve('C:/s/sub'))
+    expect(() => raizDasLeituras({ listaPorcelain: lista('C:/s/.git/modules/sub'), diretorioComum: 'C:/s/.git/modules/sub', coreWorktree: () => null })).toThrow(RecusaDeWorktree)
   })
 
   it('nome só com letras minúsculas, números e hífen', () => {
