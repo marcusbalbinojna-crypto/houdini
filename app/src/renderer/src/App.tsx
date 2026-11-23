@@ -2,6 +2,7 @@
 import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { NovaConversa } from './componentes/NovaConversa'
+import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
@@ -50,7 +51,7 @@ function AvisosGlobais() {
       {!estado.orca.aberto && (
         <div className="faixa erro" role="alert">
           <PlugZap size={15} aria-hidden />
-          {estado.orca.motivo ?? 'O Orca não está aberto.'} As tasks continuam visíveis, lidas dos projetos; o envio fica desativado até ele voltar.
+          O Orca não está aberto: as sessões dele não aparecem aqui.
         </div>
       )}
       {estado.skill.aviso && (
@@ -84,7 +85,7 @@ function Toasts() {
 }
 
 export function App() {
-  const { nav, irPara, novaConversaAberta, abrirNovaConversa } = useOrq()
+  const { nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos } = useOrq()
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
@@ -136,6 +137,7 @@ export function App() {
         {nav.tela === 'fluxo' && <Fluxo />}
       </div>
       {novaConversaAberta && <NovaConversa />}
+      {projetosAbertos && <Projetos />}
       <Toasts />
     </div>
   )

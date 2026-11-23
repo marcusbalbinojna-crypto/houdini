@@ -5,6 +5,7 @@ import { ESTRATEGIAS, acrescentarEvento, pastaOrq, pastaTask, registrarConversa 
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import { precisaDoMarcus } from '@shared/andamento'
+import { menuAberto } from '@shared/menu'
 import type {
   AlvoDeDecisao,
   Conversa,
@@ -12,9 +13,13 @@ import type {
   Entrega,
   Estado,
   PedidoDoAgente,
+  PodeTrazer,
+  PreparoDoTrazer,
   Projeto,
+  ProjetoNaTela,
   Recibo,
   RespostaDePedido,
+  ResultadoDeProjeto,
   Sessao,
   TaskCartao
 } from '@shared/protocolo'
@@ -22,6 +27,7 @@ import { type Aviso, avisosEntre, chaveDaDecisao, marcarSessoes } from './avisos
 import { type Cli, orcaIndisponivel } from './orca/cli'
 import { lerConversa } from './orca/conversa'
 import * as envio from './orca/envio'
+import { identificar, pastaDaSessao } from './orca/identificar'
 import { lerTela, pedidoIlegivel } from './orca/pedidos'
 import {
   type AgenteDoCli,
@@ -30,12 +36,28 @@ import {
   type TerminalDoCli,
   VALIDADE_DO_CONHECIDO_MS,
   juntarSessoes,
-  paineisSemTerminal,
-  projetosDosRepos
+  paineisSemTerminal
 } from './orca/sessoes'
+import { MOTIVOS, type RelogioDoFechamento, fecharNoOrca, podeTrazer } from './orca/trazer'
+import { pastaDasTranscricoes } from './orca/transcricao'
+import type { Trazida } from './preferencias'
+import {
+  type ProjetoGuardado,
+  RecusaDeLista,
+  type Removido,
+  type SistemaDeArquivos,
+  adicionarPasta,
+  mesclarComOrca,
+  migrarProjetosAntigos,
+  renomearProjeto as renomearNaLista,
+  sistemaReal,
+  situacaoDaPasta,
+  removerProjeto as tirarDaLista
+} from './projetos/lista'
 import { criarDecisoes } from './registro/decisoes'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
+import { trabalhandoNaTela } from './terminais/sessoesDoApp'
 
 /** Ritmos da Decisão 3, em ms: [janela visível, janela em segundo plano]. */
 export const RITMOS = {
@@ -53,6 +75,12 @@ const FALHAS_PARA_FAIXA = 3
 const LIMITE_DE_FECHADAS = 20
 const TENTATIVAS_DE_DISPATCH = 3
 const RELEITURA_DO_PEDIDO_MS = 3_000
+const LIMITE_DE_TRAZIDAS = 200
+
+const NAO_GRAVOU = 'A mudança vale agora, mas não foi gravada no disco: pode não sobreviver a reiniciar o app.'
+
+/** Guardado na pasta de dados do app. `gravar` devolve `false` quando não conseguiu gravar no disco; o resto conta como gravado. */
+type Guardado<T> = { ler(): T; gravar(valor: T): unknown }
 
 export type DepsDoMotor = {
   orca: Cli
@@ -64,8 +92,21 @@ export type DepsDoMotor = {
   notificar(aviso: Aviso): void
   /** Troca as mensagens que o Orca cortou pelo texto inteiro da transcrição do agente. Sem ela, ficam cortadas. */
   completarConversa?: (conversa: Conversa, caminhoDoWorkspace: string) => Conversa
-  /** Última lista de projetos conhecida: com o Orca fechado, as tasks continuam visíveis (AT-018). */
-  projetosGuardados: { ler(): Projeto[]; gravar(projetos: Projeto[]): void }
+  /**
+   * A lista de projetos do app (Decisão 23): a fonte da lista, com ou sem o Orca. O `repo list` só acrescenta.
+   * Projetos no formato antigo (só id, nome e caminho) contam como vindos do Orca.
+   */
+  projetosGuardados: Guardado<Projeto[]>
+  /** Projetos do Orca que o Marcus removeu da lista: o `repo list` não os traz de volta (Decisão 25). */
+  removidosGuardados?: Guardado<Removido[]>
+  /** Sessões do Orca que vieram para o app: saem da lista do Orca enquanto não tiverem terminal vivo (Decisão 28). */
+  trazidasGuardadas?: Guardado<Trazida[]>
+  /** Seletor de pasta do Windows (Decisão 24). Nulo: cancelado. */
+  escolherPasta?: () => Promise<string | null>
+  /** Trocáveis nos testes: disco (situação das pastas), pasta de casa do Claude Code e relógio do fechamento no Orca. */
+  sistema?: SistemaDeArquivos
+  casaDoClaude?: string
+  relogioDoFechamento?: RelogioDoFechamento
   /** Sessões que o app roda nos próprios terminais. Sem elas, o motor só mostra o Orca (testes da etapa anterior). */
   app?: () => SessoesDoApp | null
   agora?: () => number
@@ -86,7 +127,16 @@ export function criarMotor(deps: DepsDoMotor) {
   const orca = deps.orca
   const origem = origemDaSkill(deps.raizDoRepo)
 
-  let projetos: Projeto[] = deps.projetosGuardados.ler()
+  const sistema = deps.sistema ?? sistemaReal
+  let projetos: ProjetoGuardado[] = migrarProjetosAntigos(deps.projetosGuardados.ler())
+  let removidos: Removido[] = deps.removidosGuardados?.ler() ?? []
+  let trazidas: Trazida[] = deps.trazidasGuardadas?.ler() ?? []
+  /** Situação da pasta de cada projeto, conferida no ciclo de 60 s e quando a lista muda (S1, S3). */
+  const situacoes = new Map<string, { pastaExiste: boolean; git: boolean }>()
+  /** Sessões do Orca sendo trazidas agora: um segundo clique não começa outro fechamento. */
+  const emTrazer = new Set<string>()
+  /** Trazidas que reapareceram com terminal no Orca: o log registra uma vez. */
+  const reapareceram = new Set<string>()
   let agentes: AgenteDoCli[] = []
   let terminais: TerminalDoCli[] = []
   const conhecidos = new Map<string, TerminalConhecido>()
@@ -161,16 +211,32 @@ export function criarMotor(deps: DepsDoMotor) {
     }
   }
 
+  /** Troca a lista e grava; falso quando não gravou no disco (a lista nova vale na memória). */
+  function gravarLista(lista: ProjetoGuardado[], novosRemovidos: Removido[] = removidos): boolean {
+    const mudouRemovidos = JSON.stringify(novosRemovidos) !== JSON.stringify(removidos)
+    projetos = lista
+    removidos = novosRemovidos
+    let gravou = deps.projetosGuardados.gravar(projetos) !== false
+    if (mudouRemovidos && deps.removidosGuardados) gravou = deps.removidosGuardados.gravar(removidos) !== false && gravou
+    if (!gravou) log('a lista de projetos não foi gravada no disco')
+    registroSujo = true
+    atualizarSituacoes()
+    vigiar()
+    return gravou
+  }
+
+  function atualizarSituacoes(): void {
+    for (const id of [...situacoes.keys()]) if (!projetos.some((p) => p.id === id)) situacoes.delete(id)
+    for (const p of projetos) situacoes.set(p.id, situacaoDaPasta(p.caminho, sistema))
+  }
+
+  /** O Orca só acrescenta à lista do app (Decisão 23); grava só quando mudou. */
   async function atualizarRepos(): Promise<void> {
     try {
       const { repos } = await orca<{ repos: RepoDoCli[] }>(['repo', 'list'])
-      const novos = projetosDosRepos(repos ?? [])
-      if (JSON.stringify(novos) !== JSON.stringify(projetos)) {
-        projetos = novos
-        deps.projetosGuardados.gravar(projetos)
-        registroSujo = true
-      }
-      vigiar()
+      const nova = mesclarComOrca(projetos, repos ?? [], removidos, new Date(agora()).toISOString())
+      if (JSON.stringify(nova) !== JSON.stringify(projetos)) gravarLista(nova)
+      else vigiar()
     } catch (erro) {
       registrarFalha(erro)
     }
@@ -187,7 +253,8 @@ export function criarMotor(deps: DepsDoMotor) {
       if (voltou) {
         await atualizarVersao()
         precisaTerminais = true
-        if (!projetos.length) await atualizarRepos()
+        // O Orca voltou: projetos registrados nele enquanto estava fechado entram já, sem esperar o ritmo de 60 s.
+        await atualizarRepos()
       }
       if (paineisSemTerminal(agentes, terminais, paineisPedidos).length) precisaTerminais = true
     } catch (erro) {
@@ -291,10 +358,16 @@ export function criarMotor(deps: DepsDoMotor) {
   function recalcular(): void {
     const tempo = agora()
     if (registroSujo) {
-      leituras = projetos.map(lerProjeto)
+      const anteriores = new Map(leituras.map((l) => [l.projeto.id, l]))
+      // Pasta que sumiu (renomeada, disco desligado): as tasks já lidas ficam como estavam (S1).
+      leituras = projetos.map((p) => {
+        const anterior = anteriores.get(p.id)
+        return anterior && !sistema.ehPasta(p.caminho) ? { ...anterior, projeto: p } : lerProjeto(p)
+      })
       registroSujo = false
     }
-    const base = [...juntarSessoes(agentes, terminais, projetos, conhecidos, sessoesPorId, tempo), ...(deps.app?.()?.sessoes() ?? [])]
+    const doOrca = juntarSessoes(agentes, terminais, projetos, conhecidos, sessoesPorId, tempo).filter(semAsTrazidas)
+    const base = [...doOrca, ...(deps.app?.()?.sessoes() ?? [])]
     appSujo = false
     for (const id of [...pedidos.keys()]) {
       const s = base.find((x) => x.id === id)
@@ -313,9 +386,12 @@ export function criarMotor(deps: DepsDoMotor) {
     if (situacaoDoOrca.aberto) semBase = false
     const doApp = (s: Sessao) => s.origem === 'app'
     const comparar = retrato ? { sessoes: orcaComparavel ? retrato.sessoes : retrato.sessoes.filter(doApp), tasks: retrato.tasks } : null
+    const trazidasIds = new Set(trazidas.map((t) => t.orcaSessionId))
+    for (const id of trazidasIds) fechadas.delete(id)
     if (comparar && orcaComparavel && !listaCortada) {
       for (const anterior of comparar.sessoes) {
-        if (ids.has(anterior.id) || anterior.fechada || doApp(anterior)) continue
+        // A sessão que veio para o app sai da lista do Orca sem virar "fechada": ela aparece uma vez, do app (M9).
+        if (ids.has(anterior.id) || anterior.fechada || doApp(anterior) || trazidasIds.has(anterior.id)) continue
         fechadas.set(anterior.id, { ...anterior, fechada: true, estado: 'done', terminal: null, aceitaEscrita: false, adormecida: false, pedido: null, marca: null, desde: tempo })
       }
       while (fechadas.size > LIMITE_DE_FECHADAS) fechadas.delete(fechadas.keys().next().value as string)
@@ -332,7 +408,7 @@ export function criarMotor(deps: DepsDoMotor) {
     for (const id of novos) projetosLidos.add(id)
     for (const t of tasks) for (const d of t.decisoes) if (!d.erro) decisoesVistas.add(chaveDaDecisao(t, d.id))
     for (const aviso of avisos) if (aviso.tipo === 'concluida' && aviso.sessao) concluidasNaoVistas.add(aviso.sessao)
-    const sessoes = marcarSessoes(comVinculo, tasks, concluidasNaoVistas)
+    const sessoes = comBotaoDeTrazer(marcarSessoes(comVinculo, tasks, concluidasNaoVistas), tasks)
     retrato = { sessoes, tasks, conversas }
     sessoesPorId = new Map(sessoes.map((s) => [s.id, s]))
 
@@ -342,7 +418,7 @@ export function criarMotor(deps: DepsDoMotor) {
       terminaisDoApp: Boolean(deps.app?.()),
       orca: situacaoDoOrca,
       skill: { estado: skill, aviso: skill === 'ok' ? null : AVISO_DA_SKILL[skill] },
-      projetos: projetos.map(({ id, nome }) => ({ id, nome })),
+      projetos: projetos.map(naTela),
       sessoes,
       tasks,
       conversas,
@@ -355,6 +431,80 @@ export function criarMotor(deps: DepsDoMotor) {
       deps.emitirEstado(estadoAtual)
     }
     if (!deps.janelaEmFoco()) for (const aviso of avisos) deps.notificar(aviso)
+  }
+
+  function naTela(p: ProjetoGuardado): ProjetoNaTela {
+    const situacao = situacoes.get(p.id) ?? situacaoDaPasta(p.caminho, sistema)
+    return { id: p.id, nome: p.nome, caminho: p.caminho, origem: p.origem, pastaExiste: situacao.pastaExiste, git: situacao.git }
+  }
+
+  /**
+   * Sessão do Orca que veio para o app sai da lista enquanto não tiver terminal vivo lá (Decisão 28). Se reaparecer
+   * com terminal (o workspace foi acordado no Orca), volta como está: esconder um processo vivo seria pior.
+   */
+  function semAsTrazidas(s: Sessao): boolean {
+    if (!trazidas.some((t) => t.orcaSessionId === s.id)) return true
+    if (!s.terminal) return false
+    if (!reapareceram.has(s.id)) {
+      reapareceram.add(s.id)
+      log(`a sessão ${s.id}, trazida para o app, reapareceu com terminal vivo no Orca; ela volta à lista`)
+    }
+    return true
+  }
+
+  /** Workers da task deste orquestrador que continuam em sessões do Orca abertas (P4). */
+  function workersNoOrca(sessao: Sessao, tasks: TaskCartao[], porId: Map<string, Sessao>): number {
+    const vinculo = sessao.vinculo
+    if (vinculo?.papel !== 'orquestrador') return 0
+    const chaves = new Set(vinculo.tasks.map((t) => `${vinculo.projetoId}/${t.id}`))
+    const vistas = new Set<string>()
+    for (const t of tasks) {
+      if (!chaves.has(t.chave)) continue
+      for (const w of t.workers) {
+        const s = w.sessao ? porId.get(w.sessao) : undefined
+        if (s && s.origem === 'orca' && !s.fechada) vistas.add(s.id)
+      }
+    }
+    return vistas.size
+  }
+
+  function podeTrazerAgora(sessao: Sessao, tasks: TaskCartao[], porId: Map<string, Sessao>): PodeTrazer {
+    return podeTrazer(sessao, {
+      orcaAberto: situacaoDoOrca.aberto,
+      projetoNaLista: projetos.some((p) => p.id === sessao.projetoId),
+      workersNoOrca: workersNoOrca(sessao, tasks, porId)
+    })
+  }
+
+  /** O botão "Trazer para o app" de cada sessão do Orca, pela mesma regra que o motor repete antes de agir. */
+  function comBotaoDeTrazer(sessoes: Sessao[], tasks: TaskCartao[]): Sessao[] {
+    const porId = new Map(sessoes.map((s) => [s.id, s]))
+    return sessoes.map((s) => ({ ...s, trazer: s.origem === 'app' ? null : podeTrazerAgora(s, tasks, porId) }))
+  }
+
+  /** A pista do plugin: o `sessionId` gravado na conversa `orq` de que a sessão é orquestrador (Decisão 26). */
+  function pistaDe(sessao: Sessao): string | null {
+    const v = sessao.vinculo
+    if (v?.papel !== 'orquestrador' || !v.conversa) return null
+    return leituras.find((l) => l.projeto.id === v.projetoId)?.conversas.find((c) => c.id === v.conversa)?.sessionId ?? null
+  }
+
+  /** Sessão fresca do Orca que pode vir agora; senão, a recusa com o motivo. Não fecha nada. */
+  async function exigirTrazivel(id: string): Promise<Sessao> {
+    const sessao = await sessaoFresca(id)
+    if (!sessao) throw new envio.Recusa('A sessão não está mais na lista do Orca.')
+    const pode = sessao.trazer ?? podeTrazerAgora(sessao, retrato?.tasks ?? [], sessoesPorId)
+    if (!pode.visivel || !pode.pode) throw new envio.Recusa(pode.motivo ?? 'esta sessão não pode vir para o app')
+    return sessao
+  }
+
+  async function candidatasDe(sessao: Sessao) {
+    const candidatas = await identificar(orca, sessao, pistaDe(sessao), { casa: deps.casaDoClaude })
+    if (!candidatas.length) {
+      const pasta = pastaDasTranscricoes(pastaDaSessao(sessao), deps.casaDoClaude)
+      throw new envio.Recusa(`não achei a transcrição desta sessão do Claude Code em ${pasta}; ela continua no Orca`)
+    }
+    return candidatas
   }
 
   function estadoDaSkillSeguro() {
@@ -422,6 +572,7 @@ export function criarMotor(deps: DepsDoMotor) {
       const tempo = agora()
       let mudou = false
       if (tempo >= proximos.repos) {
+        atualizarSituacoes()
         await atualizarRepos()
         proximos.repos = tempo + ritmo('repos')
         mudou = true
@@ -517,8 +668,13 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function projetoPorId(id: string): Projeto {
     const projeto = projetos.find((p) => p.id === id)
-    if (!projeto) throw new envio.Recusa('Projeto desconhecido. Ele está registrado no Orca?')
+    if (!projeto) throw new envio.Recusa('Este projeto não está na lista do app. Adicione a pasta dele em Projetos.')
     return projeto
+  }
+
+  const recusaDaLista = (erro: unknown): ResultadoDeProjeto => {
+    if (erro instanceof RecusaDeLista) return { ok: false, motivo: erro.message }
+    throw erro
   }
 
   return {
@@ -611,6 +767,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
     async novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string; sessao?: string }> {
       const projeto = projetoPorId(projetoId)
+      if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
       const skill = estadoDaSkillSeguro()
       if (skill !== 'ok') throw new envio.Recusa(AVISO_DA_SKILL[skill])
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
@@ -639,6 +796,137 @@ export function criarMotor(deps: DepsDoMotor) {
         return { ok: true, motivo: null }
       } catch (erro) {
         return { ok: false, motivo: (erro as Error).message }
+      }
+    },
+
+    // ---- lista de projetos (Decisões 23 a 25) ----
+
+    /** "Adicionar pasta": o seletor do Windows escolhe; a tela nunca manda um caminho (Decisão 24). */
+    async adicionarProjeto(): Promise<ResultadoDeProjeto> {
+      if (!deps.escolherPasta) return { ok: false, motivo: 'o seletor de pasta não está disponível' }
+      const escolhida = await deps.escolherPasta()
+      if (!escolhida) return { ok: false, motivo: null }
+      try {
+        const r = adicionarPasta(projetos, removidos, escolhida, new Date(agora()).toISOString(), sistema)
+        const gravou = gravarLista(r.lista, r.removidos)
+        recalcular()
+        return { ok: true, motivo: null, projeto: naTela(r.projeto), aviso: [r.aviso, gravou ? null : NAO_GRAVOU].filter(Boolean).join(' ') || null }
+      } catch (erro) {
+        return recusaDaLista(erro)
+      }
+    },
+
+    /**
+     * Tira da lista sem apagar nada no disco nem no Orca (P6). Terminal do app vivo no projeto recusa; tasks não
+     * concluídas pedem a confirmação do Marcus, e depois saem do Quadro (o motor só lê os projetos da lista).
+     */
+    removerProjeto(id: string, confirmado: boolean): ResultadoDeProjeto {
+      if (!projetos.some((p) => p.id === id)) return { ok: false, motivo: 'este projeto não está na lista' }
+      const vivos = (deps.app?.()?.sessoes() ?? []).filter((s) => s.projetoId === id && !s.encerrada)
+      if (vivos.length) return { ok: false, motivo: 'feche os terminais deste projeto antes de removê-lo' }
+      registroSujo = true
+      recalcular()
+      const abertas = (retrato?.tasks ?? []).filter((t) => t.projetoId === id && t.estado !== 'concluida' && t.estado !== 'cancelada').length
+      if (abertas && !confirmado) return { ok: false, motivo: null, confirmar: { tasks: abertas } }
+      try {
+        const r = tirarDaLista(projetos, removidos, id)
+        const gravou = gravarLista(r.lista, r.removidos)
+        recalcular()
+        return { ok: true, motivo: null, aviso: gravou ? null : NAO_GRAVOU }
+      } catch (erro) {
+        return recusaDaLista(erro)
+      }
+    },
+
+    /** Nome dado pelo Marcus (C1). O Orca não o troca depois. */
+    renomearProjeto(id: string, nome: string): ResultadoDeProjeto {
+      try {
+        const gravou = gravarLista(renomearNaLista(projetos, id, nome))
+        recalcular()
+        const projeto = projetos.find((p) => p.id === id)
+        return { ok: true, motivo: null, projeto: projeto ? naTela(projeto) : undefined, aviso: gravou ? null : NAO_GRAVOU }
+      } catch (erro) {
+        return recusaDaLista(erro)
+      }
+    },
+
+    // ---- trazer para o app (Decisões 26 a 31) ----
+
+    /** Antes da confirmação: confere se pode e acha a transcrição. Não fecha nada. */
+    async prepararTrazer(id: string): Promise<PreparoDoTrazer> {
+      const sessao = await exigirTrazivel(id)
+      const candidatas = await candidatasDe(sessao)
+      return { pasta: pastaDaSessao(sessao), candidatas, avisos: sessao.trazer?.avisos ?? [] }
+    },
+
+    /**
+     * Depois da confirmação. A ordem garante um processo só na sessão do Claude Code (M6): tudo que pode recusar vem
+     * antes do único passo irreversível (fechar no Orca), e o terminal do app só abre com o fechamento confirmado.
+     */
+    async trazer(id: string, claudeSessionId: string): Promise<{ sessao: string }> {
+      if (emTrazer.has(id)) throw new envio.Recusa('esta sessão já está sendo trazida')
+      emTrazer.add(id)
+      try {
+        const app = exigirApp()
+        // 1. Lista do Orca relida agora, e as regras de novo.
+        const sessao = await exigirTrazivel(id)
+        // 2. A lista do Orca atrasa: a tela do terminal diz se ela começou a trabalhar ou abriu um pedido (AT-S14).
+        if (sessao.terminal) {
+          let linhas: string[]
+          try {
+            linhas = (await lerTela(orca, sessao.terminal)).linhas
+          } catch (erro) {
+            throw new envio.Recusa(`não consegui ler a tela da sessão no Orca (${(erro as Error).message}); nada foi fechado`)
+          }
+          if (trabalhandoNaTela(linhas)) throw new envio.Recusa(MOTIVOS.trabalhando)
+          if (menuAberto(linhas)) throw new envio.Recusa(MOTIVOS.pedido)
+        }
+        // 3. A transcrição escolhida ainda é desta sessão.
+        const candidatas = await candidatasDe(sessao)
+        if (!candidatas.some((c) => c.claudeSessionId === claudeSessionId)) {
+          throw new envio.Recusa('a transcrição escolhida não é mais a desta sessão; abra o "Trazer para o app" de novo')
+        }
+        // 4. Ninguém no app com esta conversa, e o claude.exe existe: senão o Orca fecharia para nada abrir.
+        if (app.vivoComSessao(claudeSessionId)) throw new envio.Recusa('esta conversa já está aberta no app')
+        if (!app.claudeDisponivel()) throw new envio.Recusa('não achei o claude (procurei em ~/.local/bin e no PATH); nada foi fechado')
+        const projeto = projetoPorId(sessao.projetoId ?? '')
+        // 5 e 6. Fecha no Orca e espera a confirmação. Adormecida não tem terminal: não há o que fechar.
+        if (sessao.terminal) {
+          const { terminais: depois } = await fecharNoOrca(orca, sessao.terminal, sessao.id, deps.relogioDoFechamento)
+          terminais = depois as TerminalDoCli[]
+          if (sessao.painel) conhecidos.delete(sessao.painel)
+        }
+        // 7. Só agora o terminal do app, retomando a mesma conversa.
+        const v = sessao.vinculo
+        const conversa = v?.papel === 'orquestrador' && v.conversa ? v.conversa : null
+        let terminal: string
+        try {
+          terminal = app.trazerDoOrca({ projeto, pasta: pastaDaSessao(sessao), claudeSessionId, titulo: sessao.titulo, papel: conversa ? 'orquestrador' : 'conversa', conversa })
+        } catch (erro) {
+          const quem = sessao.terminal ? 'O Orca fechou a sessão, mas o terminal do app' : 'O terminal do app'
+          throw new envio.Recusa(`${quem} não abriu: ${(erro as Error).message}`)
+        }
+        // 8. A trazida sai da lista do Orca (Decisão 28); a conversa do orquestrador passa a apontar para o app (Decisão 29).
+        const trazida: Trazida = { orcaSessionId: id, claudeSessionId, terminalApp: terminal, em: new Date(agora()).toISOString() }
+        trazidas = [...trazidas.filter((t) => t.orcaSessionId !== id), trazida].slice(-LIMITE_DE_TRAZIDAS)
+        reapareceram.delete(id)
+        if (deps.trazidasGuardadas?.gravar(trazidas) === false) log('a lista de sessões trazidas não foi gravada no disco')
+        if (conversa) {
+          try {
+            registrarConversa(projeto.caminho, conversa, { claudeSessionId, terminalApp: terminal })
+          } catch (erro) {
+            log(`não gravou a conversa ${conversa} trazida: ${(erro as Error).message}`)
+          }
+        }
+        fechadas.delete(id)
+        pedidos.delete(id)
+        if (conversaAberta === id) conversaAberta = null
+        log(`sessão ${id} do Orca trazida para o terminal ${terminal} (Claude Code ${claudeSessionId})`)
+        registroSujo = true
+        recalcular()
+        return { sessao: terminal }
+      } finally {
+        emTrazer.delete(id)
       }
     },
 

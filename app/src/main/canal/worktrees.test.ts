@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RecusaDeWorktree, criarWorktree, removerWorktree, validarNome } from './worktrees'
+import { PASTA_SEM_GIT, RecusaDeWorktree, criarWorktree, removerWorktree, validarNome } from './worktrees'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -66,5 +66,14 @@ describe('worktree de worker', () => {
   it('nome só com letras minúsculas, números e hífen', () => {
     expect(validarNome('mapa-2')).toBe('mapa-2')
     for (const ruim of ['../fora', 'Mapa', 'a b', '', '-x', 'a'.repeat(41)]) expect(() => validarNome(ruim)).toThrow(RecusaDeWorktree)
+  })
+
+  it('pasta sem git: recusa com a mensagem de que workers com worktree não abrem nela (AT-S08)', async () => {
+    const p = mkdtempSync(join(tmpdir(), 'orq-sem-git-'))
+    pastas.push(p)
+    const erro = await criarWorktree(p, 'importar', 'eco').catch((e) => e)
+    expect(erro).toBeInstanceOf(RecusaDeWorktree)
+    expect(erro.message).toBe(PASTA_SEM_GIT)
+    expect(existsSync(join(p, '.claude'))).toBe(false)
   })
 })

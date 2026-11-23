@@ -64,7 +64,13 @@ export function juntarSessoes(
 ): Sessao[] {
   const porPainel = new Map(terminais.map((t) => [chaveDoPainel(t), t]))
   const vivos = new Set(terminais.map((t) => t.handle))
-  const projetoPorId = new Map(projetos.map((p) => [p.id, p]))
+  // O projeto do app guarda o id do Orca em `orcaId` (Decisão 23): uma pasta adicionada no app e depois registrada
+  // no Orca tem id do app e orcaId do Orca. Projeto sem orcaId (só do app) não casa com sessão do Orca.
+  const projetoDoRepo = new Map<string, Projeto>()
+  for (const p of projetos) {
+    const chave = p.orcaId === undefined ? p.id : p.orcaId
+    if (chave && !projetoDoRepo.has(chave)) projetoDoRepo.set(chave, p)
+  }
   const sessoes: Sessao[] = []
   for (const a of agentes) {
     if (!a.orcaSessionId || (a.hostId && a.hostId !== 'local')) continue
@@ -75,7 +81,9 @@ export function juntarSessoes(
     const conhecidoValido = conhecido && (vivos.has(conhecido.handle) || agora - conhecido.em < VALIDADE_DO_CONHECIDO_MS)
     const handle = terminal?.handle ?? (conhecidoValido ? conhecido.handle : null)
     const aceitaEscrita = terminal ? terminal.writable !== false && terminal.connected !== false : Boolean(handle)
-    const projetoId = repoDoWorktree(a.worktreeId)
+    const repo = repoDoWorktree(a.worktreeId)
+    const projeto = repo ? projetoDoRepo.get(repo) : undefined
+    const projetoId = projeto?.id ?? repo
     const anterior = anteriores.get(a.orcaSessionId)
     sessoes.push({
       id: a.orcaSessionId,
@@ -88,7 +96,7 @@ export function juntarSessoes(
       tipo: a.kind === 'chat' ? 'chat' : 'terminal',
       estado,
       projetoId,
-      projeto: (projetoId && projetoPorId.get(projetoId)?.nome) || a.repo || 'sem projeto',
+      projeto: projeto?.nome || a.repo || 'sem projeto',
       workspace: a.workspace ?? '',
       worktreeId: a.worktreeId ?? '',
       painel: painel || null,

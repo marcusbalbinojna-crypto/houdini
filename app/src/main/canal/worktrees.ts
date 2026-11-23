@@ -9,6 +9,8 @@ export class RecusaDeWorktree extends Error {}
 
 const NOME = /^[a-z0-9][a-z0-9-]{0,39}$/
 
+export const PASTA_SEM_GIT = 'a pasta do projeto não é repositório git; workers com worktree não abrem nela'
+
 function git(pasta: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 60_000 }, (erro, stdout, stderr) => {
@@ -26,7 +28,12 @@ export function validarNome(nome: string): string {
 /** Cria a worktree a partir do HEAD da pasta do orquestrador. */
 export async function criarWorktree(pastaDoOrquestrador: string, task: string, nome: string): Promise<WorktreeDoWorker> {
   validarNome(nome)
-  const raiz = (await git(pastaDoOrquestrador, ['rev-parse', '--show-toplevel'])).trim()
+  // Pasta adicionada no app pode não ser repositório git (S3): conversa abre nela, worker com worktree não.
+  const raiz = (
+    await git(pastaDoOrquestrador, ['rev-parse', '--show-toplevel']).catch((erro: Error) => {
+      throw /not a git repository|não é um repositório git/i.test(erro.message) ? new RecusaDeWorktree(PASTA_SEM_GIT) : erro
+    })
+  ).trim()
   const caminho = join(raiz, '.claude', 'worktrees', `${task}-${nome}`.slice(0, 80))
   if (existsSync(caminho)) throw new RecusaDeWorktree(`já existe uma worktree em ${caminho}`)
   const branch = `orq/${task}/${nome}`

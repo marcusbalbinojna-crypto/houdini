@@ -82,6 +82,25 @@ describe('juntarSessoes', () => {
   })
 })
 
+describe('juntarSessoes com a lista do app (Decisão 23)', () => {
+  const agente: AgenteDoCli = { orcaSessionId: 's1', agent: 'claude', state: 'done', worktreeId: 'r-hub::C:/axion-hub', paneKey: 'tab:leaf', hostId: 'local', repo: 'axion-hub' }
+
+  it('projeto vindo do Orca: a sessão liga pelo id do Orca, como antes (AT-S04)', () => {
+    const [s] = juntarSessoes([agente], [], [{ id: 'r-hub', nome: 'axion-hub', caminho: 'C:\axion-hub', origem: 'orca', orcaId: 'r-hub' }], new Map(), new Map(), 0)
+    expect(s).toMatchObject({ projetoId: 'r-hub', projeto: 'axion-hub' })
+  })
+
+  it('pasta adicionada no app e depois registrada no Orca: a sessão liga pelo orcaId e fica com o id do app', () => {
+    const [s] = juntarSessoes([agente], [], [{ id: 'P-0000000a', nome: 'hub do Marcus', caminho: 'C:\axion-hub', origem: 'app', orcaId: 'r-hub' }], new Map(), new Map(), 0)
+    expect(s).toMatchObject({ projetoId: 'P-0000000a', projeto: 'hub do Marcus' })
+  })
+
+  it('projeto removido do app: a sessão do Orca continua, com o nome que o Orca dá ao repo (Decisão 25)', () => {
+    const [s] = juntarSessoes([agente], [], [{ id: 'P-1', nome: 'outro', caminho: 'D:\outro', origem: 'app', orcaId: null }], new Map(), new Map(), 0)
+    expect(s).toMatchObject({ projetoId: 'r-hub', projeto: 'axion-hub' })
+  })
+})
+
 describe('paineisSemTerminal e diferencas', () => {
   it('pede terminal list só para paneKey nova', () => {
     const lista: AgenteDoCli[] = [

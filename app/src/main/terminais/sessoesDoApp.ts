@@ -602,6 +602,41 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return id
     },
 
+    /** Algum terminal do app vivo já roda esta sessão do Claude Code? Antes de trazer do Orca, não pode haver (M6). */
+    vivoComSessao(claudeSessionId: string): boolean {
+      return catalogo.lista().some((r) => r.claudeSessionId === claudeSessionId && gerente.vivo(r.id))
+    },
+
+    /** O claude.exe que o app abre existe? Conferido antes de fechar a sessão no Orca. */
+    claudeDisponivel: (): boolean => Boolean(localizarAgente('claude')),
+
+    /**
+     * Sessão que estava no Orca (Decisão 27, passo 7): registro novo e o processo retomando a mesma conversa, com a
+     * configuração normal do app, sem herdar o modo de permissão do Orca (Decisão 31). Orquestrador de uma conversa
+     * `orq` entra como orquestrador dela (Decisão 29).
+     */
+    trazerDoOrca(t: { projeto: Projeto; pasta: string; claudeSessionId: string; titulo: string; papel: 'conversa' | 'orquestrador'; conversa: string | null }): string {
+      if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && gerente.vivo(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
+      if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
+      const id = novoId()
+      const registro = catalogo.criar({
+        id,
+        agente: 'claude',
+        papel: t.papel,
+        projetoId: t.projeto.id,
+        projeto: t.projeto.nome,
+        pasta: t.pasta,
+        claudeSessionId: t.claudeSessionId,
+        titulo: t.titulo || 'Sessão trazida do Orca',
+        task: null,
+        conversa: t.conversa,
+        orquestrador: null,
+        worktree: null
+      })
+      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null), false)
+      return id
+    },
+
     // ---- a janela ----
 
     async anexar(id: string, cols: number, rows: number): Promise<string> {

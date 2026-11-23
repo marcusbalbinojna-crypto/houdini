@@ -13,6 +13,8 @@ const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
 const ID_DE_TASK = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ID_DE_DECISAO = /^D-\d{3,}$/
 const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const LIMITE_DO_NOME = 80
 
 function exigir(condicao: unknown, mensagem: string): asserts condicao {
   if (!condicao) throw new Recusa(mensagem)
@@ -113,6 +115,38 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
   )
 
   ipcMain.handle('orca.abrir', tratar((sessao: unknown) => motor.abrirNoOrca(sessaoValida(motor, sessao))))
+
+  // ---- lista de projetos: a tela nunca manda caminho; o seletor do Windows escolhe a pasta (Decisão 24) ----
+
+  const projetoValido = (valor: unknown): string => {
+    exigir(typeof valor === 'string' && ID_DE_PROJETO.test(valor), 'projeto inválido')
+    return valor as string
+  }
+  ipcMain.handle('projeto.adicionar', tratar(() => motor.adicionarProjeto()))
+  ipcMain.handle(
+    'projeto.remover',
+    tratar((dados: { projetoId?: unknown; confirmado?: unknown }) => motor.removerProjeto(projetoValido(dados?.projetoId), dados?.confirmado === true))
+  )
+  ipcMain.handle(
+    'projeto.renomear',
+    tratar((dados: { projetoId?: unknown; nome?: unknown }) => {
+      const nome = texto(dados?.nome, LIMITE_DO_NOME).trim()
+      exigir(nome && !/[\r\n\t]/.test(nome), `o nome precisa ter de 1 a ${LIMITE_DO_NOME} caracteres, numa linha`)
+      return motor.renomearProjeto(projetoValido(dados?.projetoId), nome)
+    })
+  )
+
+  // ---- trazer para o app: só sessão do Orca; o id do Claude Code só como uuid (Decisão 27) ----
+
+  ipcMain.handle('sessao.prepararTrazer', tratar((sessao: unknown) => motor.prepararTrazer(sessaoValida(motor, sessao))))
+  ipcMain.handle(
+    'sessao.trazer',
+    tratar((dados: { sessao?: unknown; claudeSessionId?: unknown }) => {
+      const sessao = sessaoValida(motor, dados?.sessao)
+      exigir(typeof dados?.claudeSessionId === 'string' && UUID.test(dados.claudeSessionId), 'id de sessão do Claude Code inválido')
+      return motor.trazer(sessao, dados.claudeSessionId as string)
+    })
+  )
   ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
 
   ipcMain.handle(

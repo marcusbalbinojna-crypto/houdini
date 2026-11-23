@@ -419,4 +419,31 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0].encerrada).toBe(false)
     expect(() => m.app.retomar(sessao)).toThrow(/já está aberta/)
   })
+
+  it('trazer do Orca: terminal novo com --resume, sem o bypass de permissões do Orca (Decisões 27 e 31)', async () => {
+    const m = await montar()
+    const claude = 'c415ec89-a637-4c9d-9da9-aead5530c835'
+    expect(m.app.vivoComSessao(claude)).toBe(false)
+    const id = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
+    const args = m.processos[0].args
+    expect(args.slice(0, 2)).toEqual(['--resume', claude])
+    expect(args).not.toContain('--dangerously-skip-permissions')
+    expect(args.some((a) => /permission/i.test(a))).toBe(false)
+    expect(m.app.sessoes()[0]).toMatchObject({ id, origem: 'app', papelNoApp: 'conversa', encerrada: false, estado: 'done', claudeSessionId: claude, titulo: 'Conversa do Orca' })
+    expect(m.app.vivoComSessao(claude)).toBe(true)
+    // A mesma conversa não abre duas vezes no app (M6).
+    expect(() => m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'x', papel: 'conversa', conversa: null })).toThrow(/já está aberta no app/)
+    expect(m.processos).toHaveLength(1)
+  })
+
+  it('orquestrador trazido entra como orquestrador da conversa; depois de sair, Retomar volta à mesma sessão (AT-S21)', async () => {
+    const m = await montar()
+    const claude = '87bb493c-0000-4000-8000-000000000003'
+    const id = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'Conversa C-9879cc orq', papel: 'orquestrador', conversa: 'C-9879cc' })
+    expect(m.app.sessoes()[0]).toMatchObject({ papelNoApp: 'orquestrador', conversa: 'C-9879cc' })
+    m.app.encerrarTodos()
+    expect(m.app.sessoes()[0]).toMatchObject({ id, encerrada: true, claudeSessionId: claude })
+    m.app.retomar(id)
+    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', claude])
+  })
 })

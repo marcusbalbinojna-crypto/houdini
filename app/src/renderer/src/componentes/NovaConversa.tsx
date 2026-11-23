@@ -1,13 +1,17 @@
 // Nova conversa em qualquer projeto (M5): escolhe o projeto, escreve o pedido; o motor abre o orquestrador com a skill orq.
-import { LoaderCircle, X } from 'lucide-react'
+import { FolderPlus, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { mensagemDeErro, useOrq } from '../estado'
+import { useAdicionarPasta } from './Projetos'
 
 export function NovaConversa() {
   const { estado, nav, irPara, avisar, abrirNovaConversa } = useOrq()
   const projetos = estado?.projetos ?? []
-  const sugerido = estado?.sessoes.find((s) => s.id === nav.sessao)?.projetoId ?? projetos[0]?.id ?? ''
+  const daSessao = estado?.sessoes.find((s) => s.id === nav.sessao)?.projetoId
+  const sugerido = projetos.find((p) => p.id === daSessao && p.pastaExiste)?.id ?? projetos.find((p) => p.pastaExiste)?.id ?? projetos[0]?.id ?? ''
   const [projeto, setProjeto] = useState(sugerido)
+  const [adicionarPasta, adicionando] = useAdicionarPasta()
+  const escolhido = projetos.find((p) => p.id === projeto)
   const [pedido, setPedido] = useState('')
   const [enviando, setEnviando] = useState(false)
   const campo = useRef<HTMLTextAreaElement>(null)
@@ -28,7 +32,11 @@ export function NovaConversa() {
       ? 'O Orca não está aberto.'
       : estado.skill.estado !== 'ok'
       ? (estado.skill.aviso ?? 'A skill orq precisa ser instalada.')
-      : null
+      : !projetos.length
+        ? 'Adicione a pasta de um projeto para começar.'
+        : escolhido && !escolhido.pastaExiste
+          ? `A pasta deste projeto não foi encontrada (${escolhido.caminho}). Ela foi renomeada, apagada ou está num disco desligado.`
+          : null
 
   async function abrir() {
     if (!pedido.trim() || !projeto || bloqueio || enviando) return
@@ -60,13 +68,26 @@ export function NovaConversa() {
             <label className="rotulo" htmlFor="nova-projeto">
               Projeto
             </label>
-            <select id="nova-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)}>
-              {projetos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nome}
-                </option>
-              ))}
-            </select>
+            <div className="linha-projeto">
+              <select id="nova-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)}>
+                {projetos.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.pastaExiste ? p.nome : `${p.nome} (pasta não encontrada)`}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="botao"
+                onClick={() => void adicionarPasta().then((novo) => novo && setProjeto(novo.id))}
+                disabled={adicionando}
+                title="Escolher uma pasta no Windows e incluí-la na lista de projetos"
+              >
+                {adicionando ? <LoaderCircle size={14} className="girando" aria-hidden /> : <FolderPlus size={14} aria-hidden />}
+                Adicionar pasta…
+              </button>
+            </div>
+            {escolhido && escolhido.pastaExiste && !escolhido.git && <span className="dica">Esta pasta não é um repositório git: workers com worktree não abrem nela.</span>}
           </div>
           <div className="campo">
             <label className="rotulo" htmlFor="nova-pedido">

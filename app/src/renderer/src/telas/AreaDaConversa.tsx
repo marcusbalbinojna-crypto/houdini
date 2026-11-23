@@ -1,9 +1,10 @@
 // Centro da tela de Conversas: a conversa da sessão escolhida, ao vivo, com os cartões que esperam o Marcus.
-import { BellRing, ChevronDown, ExternalLink, MessagesSquare, TriangleAlert, Wrench } from 'lucide-react'
+import { ArrowDownToLine, BellRing, ChevronDown, ExternalLink, MessagesSquare, TriangleAlert, Wrench } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EntradaDaConversa, Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { CartaoDePedido } from '../componentes/CartaoDePedido'
+import { TrazerParaOApp } from '../componentes/TrazerParaOApp'
 import { Lampada, Markdown } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, tempoDesde } from '../util'
@@ -41,6 +42,7 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
   const rolagem = useRef<HTMLDivElement>(null)
   const colado = useRef(true)
   const [expandida, setExpandida] = useState<string | null>(null)
+  const [trazendo, setTrazendo] = useState<string | null>(null)
   const entradas = conversa?.sessao === sessao?.id ? (conversa?.entradas ?? []) : []
 
   useEffect(() => {
@@ -70,6 +72,9 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
   )
   const pedidoAberto = sessao.estado === 'waiting' || sessao.estado === 'blocked'
   const blocos = emBlocos(entradas)
+  // "Trazer para o app" (Decisão 30): o motor diz se o botão aparece, se está ativo e por quê.
+  const trazer = sessao.trazer ?? null
+  const dicaDoTrazer = trazer?.motivo && (!trazer.visivel || !trazer.pode) ? trazer.motivo.charAt(0).toUpperCase() + trazer.motivo.slice(1) : null
 
   async function abrirNoOrca() {
     if (!sessao) return
@@ -93,7 +98,25 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
               {ROTULO_DO_ESTADO[visivel]} · atualizada {tempoDesde(sessao.atualizadaEm || sessao.desde, agora)}
             </span>
           </div>
+          {dicaDoTrazer && (
+            <div className="dica dica-trazer">
+              {trazer?.visivel ? 'Trazer para o app: ' : ''}
+              {dicaDoTrazer}
+            </div>
+          )}
         </div>
+        {trazer?.visivel && (
+          <button
+            type="button"
+            className="botao pequeno"
+            onClick={() => setTrazendo(sessao.id)}
+            disabled={!trazer.pode}
+            title={trazer.pode ? 'Fecha esta sessão no Orca e retoma a mesma conversa num terminal do app' : (dicaDoTrazer ?? undefined)}
+          >
+            <ArrowDownToLine size={13} aria-hidden />
+            Trazer para o app
+          </button>
+        )}
         <button type="button" className="botao pequeno" onClick={() => void abrirNoOrca()} title={sessao.adormecida ? 'Abre o workspace no Orca' : 'Mostra este terminal no Orca'}>
           <ExternalLink size={13} aria-hidden />
           Abrir no Orca
@@ -172,6 +195,7 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
         {/* key: cada sessão tem o seu campo; um envio lento para A nunca devolve o texto no campo de B. */}
         <Compositor key={`campo/${sessao.id}`} sessao={sessao} />
       </div>
+      {trazendo === sessao.id && <TrazerParaOApp sessao={sessao} aoFechar={() => setTrazendo(null)} />}
     </main>
   )
 }

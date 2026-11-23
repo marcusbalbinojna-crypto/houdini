@@ -14,6 +14,8 @@ type Contexto = {
   fecharToast(id: number): void
   novaConversaAberta: boolean
   abrirNovaConversa(aberta: boolean): void
+  projetosAbertos: boolean
+  abrirProjetos(abertos: boolean): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -27,6 +29,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [nav, setNav] = useState<Navegacao>({ tela: 'conversas', sessao: null, task: null })
   const [toasts, setToasts] = useState<Toast[]>([])
   const [novaConversaAberta, abrirNovaConversa] = useState(false)
+  const [projetosAbertos, abrirProjetos] = useState(false)
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -97,8 +100,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   }, [nav])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta]
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, projetosAbertos, abrirProjetos }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, projetosAbertos]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }
