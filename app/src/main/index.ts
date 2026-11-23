@@ -79,7 +79,8 @@ function notificar(aviso: Aviso): void {
   notificacoes.add(notificacao)
   notificacao.on('click', () => {
     notificacoes.delete(notificacao)
-    navegar({ tela: 'conversas', sessao: aviso.sessao, task: aviso.task })
+    // Sem a sessão do orquestrador ligada, a decisão é respondida pelo Fluxo da task.
+    navegar(aviso.sessao ? { tela: 'conversas', sessao: aviso.sessao, task: aviso.task } : { tela: 'fluxo', sessao: null, task: aviso.task })
   })
   notificacao.on('close', () => notificacoes.delete(notificacao))
   notificacao.show()

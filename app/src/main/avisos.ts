@@ -17,15 +17,21 @@ export type Aviso = {
 
 const curto = (texto: string, limite = 180): string => (texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto)
 
-export function avisosEntre(antes: Retrato | null, depois: Retrato): Aviso[] {
+export const chaveDaDecisao = (task: Pick<TaskCartao, 'chave'>, id: string): string => `${task.chave}/${id}`
+
+/**
+ * `vistas`: decisões que já notificaram ou já existiam quando o projeto foi lido pela primeira vez. Uma leitura
+ * que falhou num ciclo não faz a decisão parecer nova no seguinte.
+ */
+export function avisosEntre(antes: Retrato | null, depois: Retrato, vistas: Set<string> = new Set()): Aviso[] {
   if (!antes) return []
   const avisos: Aviso[] = []
 
-  const decisoesAntes = new Set(antes.tasks.flatMap((t) => t.decisoes.map((d) => `${t.chave}/${d.id}`)))
+  const decisoesAntes = new Set(antes.tasks.flatMap((t) => t.decisoes.filter((d) => !d.erro).map((d) => chaveDaDecisao(t, d.id))))
   for (const task of depois.tasks) {
     for (const d of task.decisoes) {
-      const chave = `${task.chave}/${d.id}`
-      if (d.erro || d.resposta || decisoesAntes.has(chave)) continue
+      const chave = chaveDaDecisao(task, d.id)
+      if (d.erro || d.resposta || decisoesAntes.has(chave) || vistas.has(chave)) continue
       const proposta = d.tipo === 'confirmar-task'
       avisos.push({
         chave,

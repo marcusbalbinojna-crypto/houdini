@@ -204,7 +204,8 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
       </div>
       <div className="rolagem">
         {!sessao && <div className="vazio">A task da sessão escolhida aparece aqui.</div>}
-        {sessao && atual && <DetalheDaTask task={atual} mostrarCartoes={false} />}
+        {/* Os cartões ficam na conversa quando a sessão é o orquestrador da task; nas outras, aqui (M4). */}
+        {sessao && atual && <DetalheDaTask task={atual} mostrarCartoes={atual.orquestrador !== sessao.id} />}
         {sessao && !atual && conversaSemTask && (
           <div className="painel-task">
             <span className="etiqueta atencao" style={{ alignSelf: 'flex-start' }}>

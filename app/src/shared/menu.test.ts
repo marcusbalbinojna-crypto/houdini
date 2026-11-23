@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { lerMenu } from './menu'
+import { assinaturaDaTela, lerMenu, menuAberto } from './menu'
 
 const amostra = (nome: string): string[] =>
   JSON.parse(readFileSync(join(__dirname, '..', '..', 'test', 'amostras', nome), 'utf8')).result.terminal.tail
@@ -47,6 +47,17 @@ describe('lerMenu', () => {
     expect(lerMenu(['● Pronto.', '❯ '])).toBeNull()
     expect(lerMenu(['  2. solto', '  3. outro'])).toBeNull()
     expect(lerMenu(['❯ 1. só uma'])).toBeNull()
+  })
+
+  it('menuAberto reconhece o rodapé de menu e de permissão, e não a tela parada', () => {
+    expect(menuAberto(amostra('tela-menu.json'))).toBe(true)
+    expect(menuAberto(amostra('tela-permissao.json'))).toBe(true)
+    expect(menuAberto(['● Passos:', '  1. Ler', '  2. Corrigir', '────', '❯ ', '────', '  ⏵⏵ bypass permissions on (shift+tab to cycle)'])).toBe(false)
+  })
+
+  it('a assinatura da tela crua muda com qualquer linha', () => {
+    expect(assinaturaDaTela(['a', 'b'])).toBe(assinaturaDaTela(['a', 'b  ']))
+    expect(assinaturaDaTela(['a', 'b'])).not.toBe(assinaturaDaTela(['a', 'c']))
   })
 
   it('a assinatura muda quando o menu muda e se repete quando é o mesmo', () => {

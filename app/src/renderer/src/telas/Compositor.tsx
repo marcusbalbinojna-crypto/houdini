@@ -9,7 +9,7 @@ import { nomeDoArquivo } from '../util'
 
 const RECIBO: Record<Recibo['situacao'], string> = {
   entregue: 'Entregue: o agente começou o turno',
-  'na-fila': 'Entregue na fila do agente',
+  'na-fila': 'Aceita pelo terminal; o agente ainda não começou o turno',
   'nao-entregue': 'Não entregue'
 }
 

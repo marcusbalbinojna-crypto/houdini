@@ -2,7 +2,7 @@
 import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Bot, CircleCheck, FileQuestion, Flag, MessageSquareText, Workflow as IconeFluxo, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { type AlvoDoNode, type EstadoDoNode, type NodeDoFluxo, type TipoDeNode, montarFluxo, posicionar } from '@shared/fluxo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { Lampada } from '../componentes/basicos'
@@ -58,6 +58,10 @@ export function Fluxo() {
   )
   const task = tasks.find((t) => t.chave === nav.task) ?? null
   const sessoes = estado?.sessoes ?? []
+  const pendentes = task ? task.decisoes.filter((d) => !d.resposta && !d.erro) : []
+
+  // A gaveta guarda só o id da decisão: ao trocar de task, fecha, para não mostrar a D-001 da outra.
+  useEffect(() => setDecisaoAberta(null), [nav.task])
 
   const { nodes, edges } = useMemo(() => {
     if (!task) return { nodes: [] as NoDoMapa[], edges: [] as Edge[] }
@@ -132,6 +136,16 @@ export function Fluxo() {
             >
               <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2a2e38" />
             </ReactFlow>
+            {pendentes.length > 0 && !decisao && (
+              <div className="pendentes-fluxo" role="status">
+                <span className="rotulo">Esperando você</span>
+                {pendentes.map((d) => (
+                  <button key={d.id} type="button" className="botao pequeno atencao" onClick={() => setDecisaoAberta({ tipo: 'decisao', projetoId: task.projetoId, task: task.id, id: d.id })}>
+                    {d.id}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="legenda" aria-hidden>
               <span>
                 <Lampada estado="trabalhando" /> trabalhando

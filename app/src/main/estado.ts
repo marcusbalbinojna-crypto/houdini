@@ -16,11 +16,11 @@ import type {
   Sessao,
   TaskCartao
 } from '@shared/protocolo'
-import { type Aviso, avisosEntre, marcarSessoes } from './avisos'
+import { type Aviso, avisosEntre, chaveDaDecisao, marcarSessoes } from './avisos'
 import { type Cli, orcaIndisponivel } from './orca/cli'
 import { lerConversa } from './orca/conversa'
 import * as envio from './orca/envio'
-import { lerTela } from './orca/pedidos'
+import { lerTela, pedidoIlegivel } from './orca/pedidos'
 import {
   type AgenteDoCli,
   type RepoDoCli,
@@ -49,6 +49,8 @@ const DISPATCHES_POR_CICLO = 3
 const REVALIDAR_DISPATCH_MS = 60_000
 const FALHAS_PARA_FAIXA = 3
 const LIMITE_DE_FECHADAS = 20
+const TENTATIVAS_DE_DISPATCH = 3
+const RELEITURA_DO_PEDIDO_MS = 3_000
 
 export type DepsDoMotor = {
   orca: Cli
@@ -78,7 +80,10 @@ export function criarMotor(deps: DepsDoMotor) {
   const conhecidos = new Map<string, TerminalConhecido>()
   const paineisPedidos = new Set<string>()
   const pedidos = new Map<string, PedidoDoAgente>()
-  const dispatches = new Map<string, { terminal: string | null; em: number }>()
+  const dispatches = new Map<string, { terminal: string | null; em: number; tentativas: number }>()
+  const decisoesVistas = new Set<string>()
+  const projetosLidos = new Set<string>()
+  let listaCortada = false
   const concluidasNaoVistas = new Set<string>()
   const conversasLidas = new Map<string, Conversa>()
   /** Sessões que saíram da lista enquanto o app estava aberto (AT-019). */
@@ -158,8 +163,9 @@ export function criarMotor(deps: DepsDoMotor) {
 
   async function atualizarAgentes(): Promise<void> {
     try {
-      const { agents } = await orca<{ agents: AgenteDoCli[] }>(['agent', 'list'])
+      const { agents, truncated } = await orca<{ agents: AgenteDoCli[]; truncated?: boolean }>(['agent', 'list'])
       agentes = agents ?? []
+      listaCortada = truncated === true
       const voltou = !situacaoDoOrca.aberto
       falhasSeguidas = 0
       situacaoDoOrca = { aberto: true, versao: situacaoDoOrca.versao, motivo: null }
@@ -195,7 +201,8 @@ export function criarMotor(deps: DepsDoMotor) {
       for (const w of t.workers) {
         if (!w.dispatch || !/^[A-Za-z0-9_:-]{4,80}$/.test(w.dispatch)) continue
         const cache = dispatches.get(w.dispatch)
-        if (!cache || (!w.sessao && tempo - cache.em > REVALIDAR_DISPATCH_MS)) faltam.add(w.dispatch)
+        const desistiu = cache && cache.terminal === null && cache.tentativas >= TENTATIVAS_DE_DISPATCH
+        if (!cache || (!w.sessao && !desistiu && tempo - cache.em > REVALIDAR_DISPATCH_MS)) faltam.add(w.dispatch)
       }
     }
     let mudou = false
@@ -203,26 +210,37 @@ export function criarMotor(deps: DepsDoMotor) {
       try {
         const r = await orca<{ terminal?: string }>(['orchestration', 'worker-show', '--dispatch', dispatch])
         const terminal = typeof r.terminal === 'string' ? r.terminal : null
-        mudou ||= dispatches.get(dispatch)?.terminal !== terminal
-        dispatches.set(dispatch, { terminal, em: tempo })
+        const anterior = dispatches.get(dispatch)
+        mudou ||= anterior?.terminal !== terminal
+        dispatches.set(dispatch, { terminal, em: tempo, tentativas: (anterior?.tentativas ?? 0) + 1 })
       } catch (erro) {
         if (orcaIndisponivel(erro)) return mudou
-        dispatches.set(dispatch, { terminal: null, em: tempo })
+        dispatches.set(dispatch, { terminal: null, em: tempo, tentativas: (dispatches.get(dispatch)?.tentativas ?? 0) + 1 })
       }
     }
     return mudou
   }
 
+  /**
+   * Lê a tela de quem entrou num pedido. A da conversa aberta é relida a cada 3 s: se um pedido novo abriu
+   * sem a sessão sair de `waiting`, o cartão não fica mostrando o anterior.
+   */
   async function lerPedidosNovos(sessoes: Sessao[]): Promise<boolean> {
     let leu = false
+    const tempo = agora()
     for (const s of sessoes) {
-      if (!precisaDoMarcus(s.estado) || !s.terminal || pedidos.has(s.id)) continue
+      if (!precisaDoMarcus(s.estado) || !s.terminal) continue
+      const lido = pedidos.get(s.id)
+      const reler = s.id === conversaAberta && deps.janelaVisivel() && lido && tempo - lido.lidoEm > RELEITURA_DO_PEDIDO_MS
+      if (lido && !reler) continue
       try {
-        pedidos.set(s.id, await lerTela(orca, s.terminal))
+        const novo = await lerTela(orca, s.terminal)
+        leu ||= !lido || novo.assinatura !== lido.assinatura
+        pedidos.set(s.id, novo)
       } catch (erro) {
-        pedidos.set(s.id, { linhas: [`Não foi possível ler a tela: ${(erro as Error).message}`], menu: null, lidoEm: agora() })
+        pedidos.set(s.id, pedidoIlegivel((erro as Error).message, tempo))
+        leu = true
       }
-      leu = true
     }
     return leu
   }
@@ -273,10 +291,10 @@ export function criarMotor(deps: DepsDoMotor) {
     const vivas = comPedido.map((s) => ({ ...s, vinculo: vinculos.get(s.id) ?? null }))
     const ids = new Set(vivas.map((s) => s.id))
     for (const id of [...fechadas.keys()]) if (ids.has(id)) fechadas.delete(id)
-    // Só conta como fechada a sessão que sumiu com o Orca respondendo; se o Orca caiu, nada fecha.
+    // Só conta como fechada a sessão que sumiu com o Orca respondendo e a lista inteira; se o Orca caiu, nada fecha.
     const comparar = situacaoDoOrca.aberto && !semBase ? retrato : null
     if (situacaoDoOrca.aberto) semBase = false
-    if (comparar) {
+    if (comparar && !listaCortada) {
       for (const anterior of comparar.sessoes) {
         if (ids.has(anterior.id) || anterior.fechada) continue
         fechadas.set(anterior.id, { ...anterior, fechada: true, estado: 'done', terminal: null, aceitaEscrita: false, adormecida: false, pedido: null, marca: null, desde: tempo })
@@ -284,7 +302,16 @@ export function criarMotor(deps: DepsDoMotor) {
       while (fechadas.size > LIMITE_DE_FECHADAS) fechadas.delete(fechadas.keys().next().value as string)
     }
     const comVinculo = [...vivas, ...fechadas.values()]
-    const avisos = avisosEntre(comparar, { sessoes: comVinculo, tasks })
+    // Decisões de um projeto lido pela primeira vez já existiam: entram como vistas, sem notificar.
+    // Um projeto sem leitura válida ainda não conta como lido: a primeira leitura boa é a que semeia.
+    const novos = new Set(leituras.filter((l) => !l.erro && !projetosLidos.has(l.projeto.id)).map((l) => l.projeto.id))
+    for (const t of tasks) {
+      if (!novos.has(t.projetoId)) continue
+      for (const d of t.decisoes) if (!d.erro) decisoesVistas.add(chaveDaDecisao(t, d.id))
+    }
+    const avisos = avisosEntre(comparar, { sessoes: comVinculo, tasks }, decisoesVistas)
+    for (const id of novos) projetosLidos.add(id)
+    for (const t of tasks) for (const d of t.decisoes) if (!d.erro) decisoesVistas.add(chaveDaDecisao(t, d.id))
     for (const aviso of avisos) if (aviso.tipo === 'concluida' && aviso.sessao) concluidasNaoVistas.add(aviso.sessao)
     const sessoes = marcarSessoes(comVinculo, tasks, concluidasNaoVistas)
     retrato = { sessoes, tasks, conversas }
@@ -323,7 +350,8 @@ export function criarMotor(deps: DepsDoMotor) {
     for (const leitura of leituras) {
       for (const c of leitura.conversas) {
         const id = orquestradores.get(`${leitura.projeto.id}/${c.id}`)
-        if (!id || c.orcaSessionId === id) continue
+        // Nunca troca uma pista já gravada: a sessão de uma conversa não muda depois de ligada.
+        if (!id || c.orcaSessionId) continue
         try {
           registrarConversa(leitura.projeto.caminho, c.id, { orcaSessionId: id })
           c.orcaSessionId = id

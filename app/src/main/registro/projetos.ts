@@ -105,17 +105,22 @@ export function paraEvento(e: Bruto): EventoTask {
 const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(/_/g, '-')
 
 /**
- * A sessão do orquestrador de uma conversa. Pistas, da mais forte para a mais fraca: o id do Orca que o app
- * gravou, o terminal, o painel, o id da sessão gravado pelo plugin, e o id da conversa no título.
+ * A sessão do orquestrador de uma conversa. Errar aqui é grave: o aviso de decisão é digitado sozinho na sessão
+ * ligada. Por isso:
+ * - conversa com o id do Orca gravado só liga por esse id. Se a sessão sumiu (fechada, ou `/clear` abriu outra
+ *   no mesmo terminal), a conversa fica sem sessão; nenhuma outra herda a task;
+ * - sem id gravado, valem o painel devolvido pelo `agent launch` do app, o id da sessão gravado pelo plugin e o
+ *   id da conversa no título. O terminal sozinho não vale: ele pode estar hospedando outra sessão.
  */
 export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
-  const doProjeto = sessoes.filter((s) => s.projetoId === projetoId)
+  const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
+  if (conversa.orcaSessionId) return doProjeto.find((s) => s.id === conversa.orcaSessionId) ?? null
+  const noTitulo = (s: Sessao) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)
   const pistas: ((s: Sessao) => boolean)[] = [
-    (s) => s.id === conversa.orcaSessionId,
-    (s) => conversa.terminalId !== null && s.terminal === conversa.terminalId,
-    (s) => conversa.paneKey !== null && s.painel === conversa.paneKey,
     (s) => conversa.sessionId !== null && (s.id === conversa.sessionId || uuidDaSessao(s.id) === conversa.sessionId),
-    (s) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)
+    (s) => conversa.paneKey !== null && s.painel === conversa.paneKey,
+    (s) => conversa.terminalId !== null && s.terminal === conversa.terminalId && noTitulo(s),
+    noTitulo
   ]
   for (const pista of pistas) {
     const achada = doProjeto.find(pista)
@@ -139,15 +144,20 @@ export function workersDaTask(
 ): WorkerDaTask[] {
   const porTerminal = new Map(sessoes.filter((s) => s.terminal).map((s) => [s.terminal as string, s]))
   const usadas = new Set<string>()
+  const chaves = new Set<string>()
   const workers: WorkerDaTask[] = eventos
     .filter((e) => e.tipo === 'worker-iniciado')
     .map((e, i) => {
       const dispatch = e.dados.dispatch || null
+      // O mesmo dispatch registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
+      let chave = dispatch ?? `evento-${i + 1}`
+      if (chaves.has(chave)) chave = `${chave}-${i + 1}`
+      chaves.add(chave)
       const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
       const sessao = terminal ? porTerminal.get(terminal) : undefined
       if (sessao) usadas.add(sessao.id)
       return {
-        chave: dispatch ?? `evento-${i + 1}`,
+        chave,
         agente: e.dados.agente || 'worker',
         resumo: e.texto,
         iniciadoEm: e.em,
@@ -169,12 +179,15 @@ export function workersDaTask(
     }
   }
 
+  // A entrega vai para o worker do mesmo dispatch; sem dispatch, só quando um único worker pode ser o dono.
+  // Na dúvida, fica sem dono: um node marcado como entregue sem ter entregue engana mais que um sem marca.
   for (const e of eventos.filter((x) => x.tipo === 'worker-entrega')) {
     const dispatch = e.dados.dispatch
-    const alvo =
-      (dispatch && workers.find((w) => w.dispatch === dispatch)) ||
-      workers.find((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente)) ||
-      null
+    let alvo = dispatch ? workers.find((w) => w.dispatch === dispatch) : undefined
+    if (!alvo && !dispatch) {
+      const candidatos = workers.filter((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente))
+      if (candidatos.length === 1) alvo = candidatos[0]
+    }
     if (alvo) alvo.entrega = { status: e.dados.status || 'DONE', resumo: e.texto, em: e.em }
   }
   return workers

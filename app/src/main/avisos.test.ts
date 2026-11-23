@@ -40,6 +40,11 @@ describe('avisosEntre (Decisão 11)', () => {
     ])
   })
 
+  it('decisão que já notificou não notifica de novo depois de um ciclo em que a leitura falhou', () => {
+    const vistas = new Set(['r1/t/D-001'])
+    expect(avisosEntre(retrato([], []), retrato([], [task({ decisoes: [decisao('D-001')] })]), vistas)).toEqual([])
+  })
+
   it('decisão já vista, já respondida ou ilegível não notifica de novo', () => {
     const antes = retrato([], [task({ decisoes: [decisao('D-001')] })])
     const depois = retrato([], [task({ decisoes: [decisao('D-001'), decisao('D-002', { resposta: 'x' }), decisao('D-003', { erro: 'json' })] })])

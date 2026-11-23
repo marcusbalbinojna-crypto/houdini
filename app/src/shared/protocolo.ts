@@ -27,6 +27,13 @@ export type PedidoDoAgente = {
   /** Últimas linhas da tela, para quando o menu não é reconhecido. */
   linhas: string[]
   menu: Menu | null
+  /**
+   * Identifica a tela que o Marcus está vendo: a do menu, se reconhecido, senão a das linhas cruas.
+   * Nula quando a tela não pôde ser lida como desenhada: nenhuma tecla é aceita.
+   */
+  assinatura: string | null
+  /** Motivo de a tela não ser confiável, quando `assinatura` é nula. */
+  aviso: string | null
   lidoEm: number
 }
 

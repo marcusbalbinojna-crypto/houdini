@@ -4,7 +4,7 @@ import type { Menu, OpcaoDeMenu } from './protocolo'
 
 const OPCAO = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
 const REGUA = /^\s*[─━═-]{8,}\s*$/
-const RODAPE = /(Enter to (select|confirm)|Esc to (cancel|exit)|↑\/↓)/i
+const RODAPE = /(Enter to (select|confirm)|Esc to (cancel|exit)|↑\/↓ to navigate)/i
 
 type Achado = { tecla: number; rotulo: string; linha: number }
 
@@ -39,7 +39,22 @@ function perguntaAntes(linhas: string[], primeira: number): string {
 
 /** Assinatura curta do menu: muda quando a pergunta ou as opções mudam. */
 export function assinaturaDe(pergunta: string, opcoes: Pick<OpcaoDeMenu, 'tecla' | 'rotulo'>[]): string {
-  const texto = `${pergunta}\u0000${opcoes.map((o) => `${o.tecla}.${o.rotulo}`).join('\u0000')}`
+  return resumo(`${pergunta}\u0000${opcoes.map((o) => `${o.tecla}.${o.rotulo}`).join('\u0000')}`)
+}
+
+/** Assinatura da tela crua, para quando o menu não foi reconhecido: muda com qualquer linha. */
+export const assinaturaDaTela = (linhas: string[]): string => resumo(linhas.map((l) => l.trimEnd()).join('\n'))
+
+/**
+ * Há um pedido aberto na tela? O Claude Code desenha o rodapé "Enter to select · Esc to cancel" embaixo de
+ * menus e pedidos de permissão. Com ele na tela, um Enter vindo de uma mensagem confirmaria a opção destacada.
+ */
+export function menuAberto(linhas: string[]): boolean {
+  const finais = linhas.filter((l) => l.trim()).slice(-5)
+  return finais.some((l) => RODAPE.test(l))
+}
+
+function resumo(texto: string): string {
   let hash = 2166136261
   for (let i = 0; i < texto.length; i += 1) {
     hash ^= texto.charCodeAt(i)

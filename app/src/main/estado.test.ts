@@ -208,6 +208,28 @@ describe('motor', () => {
     expect((await c.motor.enviar('s1', 'oi', [])).situacao).toBe('entregue')
   })
 
+  it('depois de um /clear no terminal do orquestrador, o aviso de decisão não vai para a sessão nova (C1)', async () => {
+    const c = cenario()
+    registrarConversa(c.projeto.caminho, 'C-abc123', { terminalId: 'term_orq' })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Importar', pedido: 'notas', conversa: 'C-abc123' })
+    c.orca.agentes = [c.agente('orq', 'working', 't9:l9', { title: 'Conversa C-abc123' })]
+    c.orca.terminais = [c.terminal('term_orq', 't9:l9')]
+    c.orca.telas.set('term_orq', ['❯ ', '────'])
+    await c.ciclo()
+    expect(c.motor.estado().tasks[0].orquestrador).toBe('orq')
+
+    // /clear: outra sessão no mesmo terminal e painel, com o mesmo título.
+    c.orca.agentes = [c.agente('depois-do-clear', 'done', 't9:l9', { title: 'Conversa C-abc123' })]
+    await c.ciclo(10_100)
+    expect(c.motor.estado().tasks[0].orquestrador).toBeNull()
+    expect(c.motor.estado().sessoes.find((s) => s.id === 'depois-do-clear')?.vinculo).toBeNull()
+
+    const entrega = await c.motor.responderDecisao({ projetoId: 'r1', task: task.id, id: 'D-001' }, 'Confirmar')
+    expect(entrega).toMatchObject({ gravada: true, aviso: 'pendente' })
+    await c.ciclo(20_000)
+    expect(c.orca.chamadas.some((a) => a[1] === 'send')).toBe(false)
+  })
+
   it('só empurra o estado às telas quando algo muda', async () => {
     const c = cenario()
     c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]

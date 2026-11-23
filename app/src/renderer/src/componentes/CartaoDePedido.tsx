@@ -1,4 +1,5 @@
 // Pedido do agente no terminal (M3): pergunta e opções lidas da tela; sem menu reconhecido, a tela crua e teclas.
+// Toda tecla leva a assinatura da tela mostrada: se a tela mudou, o motor recusa e o cartão mostra a nova.
 import { ExternalLink, LoaderCircle, RefreshCw, TerminalSquare } from 'lucide-react'
 import { useState } from 'react'
 import type { Sessao, TeclaEspecial } from '@shared/protocolo'
@@ -18,13 +19,15 @@ export function CartaoDePedido({ sessao }: { sessao: Sessao }) {
   const [motivo, setMotivo] = useState<string | null>(null)
   const pedido = sessao.pedido
   const menu = pedido?.menu ?? null
+  const assinatura = pedido?.assinatura ?? null
+  const bloqueado = Boolean(enviando) || !assinatura
 
   async function responder(tecla: string) {
-    if (enviando) return
+    if (enviando || !assinatura) return
     setEnviando(tecla)
     setMotivo(null)
     try {
-      const r = await window.orq.responderPedido(sessao.id, tecla, menu?.assinatura ?? null)
+      const r = await window.orq.responderPedido(sessao.id, tecla, assinatura)
       if (!r.ok) setMotivo(r.motivo)
     } catch (erro) {
       setMotivo(mensagemDeErro(erro))
@@ -35,6 +38,7 @@ export function CartaoDePedido({ sessao }: { sessao: Sessao }) {
 
   async function reler() {
     setEnviando('reler')
+    setMotivo(null)
     try {
       await window.orq.lerPedido(sessao.id)
     } catch (erro) {
@@ -61,13 +65,18 @@ export function CartaoDePedido({ sessao }: { sessao: Sessao }) {
       </div>
 
       {!pedido && <p className="dica">Lendo a tela do terminal…</p>}
+      {pedido?.aviso && (
+        <p className="motivo" style={{ margin: '0 0 8px' }}>
+          {pedido.aviso}
+        </p>
+      )}
 
       {pedido && menu && (
         <>
           {menu.pergunta && <p className="pergunta">{menu.pergunta}</p>}
           <div className="opcoes">
             {menu.opcoes.map((opcao) => (
-              <button key={opcao.tecla} type="button" className="opcao" disabled={Boolean(enviando)} onClick={() => void responder(opcao.tecla)}>
+              <button key={opcao.tecla} type="button" className="opcao" disabled={bloqueado} onClick={() => void responder(opcao.tecla)}>
                 <span className="tecla">{enviando === opcao.tecla ? <LoaderCircle size={13} className="girando" /> : opcao.tecla}</span>
                 <span>{opcao.rotulo}</span>
                 {opcao.detalhe && <span className="detalhe">{opcao.detalhe}</span>}
@@ -79,28 +88,32 @@ export function CartaoDePedido({ sessao }: { sessao: Sessao }) {
 
       {pedido && !menu && (
         <>
-          <p className="dica" style={{ margin: '0 0 8px' }}>
-            O app não reconheceu as opções. Esta é a tela do terminal; responda com as teclas.
-          </p>
-          <pre className="tela-crua">{pedido.linhas.join('\n')}</pre>
-          <div className="teclas">
-            {['1', '2', '3', '4'].map((t) => (
-              <button key={t} type="button" className="botao pequeno mono" disabled={Boolean(enviando)} onClick={() => void responder(t)}>
-                {t}
-              </button>
-            ))}
-            {ESPECIAIS.map(({ tecla, rotulo }) => (
-              <button key={tecla} type="button" className="botao pequeno mono" disabled={Boolean(enviando)} onClick={() => void responder(tecla)} aria-label={`Tecla ${tecla}`}>
-                {rotulo}
-              </button>
-            ))}
-          </div>
+          {assinatura && (
+            <p className="dica" style={{ margin: '0 0 8px' }}>
+              O app não reconheceu as opções. Esta é a tela do terminal; responda com as teclas.
+            </p>
+          )}
+          {pedido.linhas.length > 0 && <pre className="tela-crua">{pedido.linhas.join('\n')}</pre>}
+          {assinatura && (
+            <div className="teclas">
+              {['1', '2', '3', '4'].map((t) => (
+                <button key={t} type="button" className="botao pequeno mono" disabled={bloqueado} onClick={() => void responder(t)}>
+                  {t}
+                </button>
+              ))}
+              {ESPECIAIS.map(({ tecla, rotulo }) => (
+                <button key={tecla} type="button" className="botao pequeno mono" disabled={bloqueado} onClick={() => void responder(tecla)} aria-label={`Tecla ${tecla}`}>
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
 
-      {motivo && (
+      {pedido && (motivo || !assinatura) && (
         <div className="linha-acoes">
-          <span className="motivo">{motivo}</span>
+          {motivo && <span className="motivo">{motivo}</span>}
           <button type="button" className="botao pequeno" onClick={() => void abrirNoOrca()}>
             <ExternalLink size={13} aria-hidden />
             Abrir no Orca

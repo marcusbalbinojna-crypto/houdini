@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto, Sessao } from '@shared/protocolo'
+import { assinaturaDaTela, lerMenu } from '@shared/menu'
 import type { Cli } from './cli'
 import {
   Recusa,
@@ -78,17 +79,43 @@ describe('podeEnviar (Decisão 6)', () => {
   })
 })
 
+/** Tela sem pedido, como o Orca devolve com `--screen`. */
+const telaLivre = { terminal: { tail: ['● Pronto.', '────────', '❯ ', '────────'], source: 'screen' } }
+const telaComMenu = { terminal: { tail: ['Qual cor?', '❯ 1. Azul', '  2. Verde', 'Enter to select · ↑/↓ to navigate · Esc to cancel'], source: 'screen' } }
+const enviosDe = (chamadas: string[][]) => chamadas.filter((c) => c[1] === 'send')
+
 describe('enviarMensagem', () => {
-  it('envia texto com Enter e espera o turno começar quando a sessão está parada', async () => {
-    const { cli, chamadas } = falso(() => ({ send: { accepted: true, prompt: { stages: ['input_accepted', 'turn_started'] } } }))
+  it('confere a tela, envia o texto com Enter e espera o turno começar quando a sessão está parada', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true, prompt: { stages: ['input_accepted', 'turn_started'] } } }))
     await expect(enviarMensagem(cli, sessao(), 'olá', [])).resolves.toEqual({ situacao: 'entregue', motivo: null })
-    expect(chamadas[0]).toEqual(['terminal', 'send', '--terminal', 'term_1', '--text', 'olá', '--enter', '--wait-submit', '3'])
+    expect(chamadas[0].slice(0, 2)).toEqual(['terminal', 'read'])
+    expect(enviosDe(chamadas)).toEqual([['terminal', 'send', '--terminal', 'term_1', '--text=olá', '--enter', '--wait-submit', '3']])
+  })
+
+  it('texto que começa com "--" vai inteiro como valor de --text, não como opção', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true, prompt: { stages: ['turn_started'] } } }))
+    await enviarMensagem(cli, sessao(), '--help', [])
+    expect(enviosDe(chamadas)[0][4]).toBe('--text=--help')
   })
 
   it('para sessão trabalhando, não espera e avisa que ficou na fila', async () => {
-    const { cli, chamadas } = falso(() => ({ send: { accepted: true, prompt: { stages: ['input_accepted'] } } }))
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true, prompt: { stages: ['input_accepted'] } } }))
     await expect(enviarMensagem(cli, sessao({ estado: 'working' }), 'corrija o rumo', [])).resolves.toEqual({ situacao: 'na-fila', motivo: null })
-    expect(chamadas[0]).not.toContain('--wait-submit')
+    expect(enviosDe(chamadas)[0]).not.toContain('--wait-submit')
+  })
+
+  it('não envia se a tela mostra um pedido aberto, mesmo com a lista dizendo "trabalhando" (I3)', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaComMenu : { send: { accepted: true } }))
+    const r = await enviarMensagem(cli, sessao({ estado: 'working' }), 'pare', [])
+    expect(r.situacao).toBe('nao-entregue')
+    expect(r.motivo).toContain('pedido')
+    expect(enviosDe(chamadas)).toHaveLength(0)
+  })
+
+  it('não envia se a tela não pôde ser lida como desenhada', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? { terminal: { tail: ['x'], source: 'screen-unavailable' } } : { send: { accepted: true } }))
+    expect((await enviarMensagem(cli, sessao(), 'oi', [])).situacao).toBe('nao-entregue')
+    expect(enviosDe(chamadas)).toHaveLength(0)
   })
 
   it('não chama o CLI quando a sessão está num pedido', async () => {
@@ -99,21 +126,20 @@ describe('enviarMensagem', () => {
   })
 
   it('recusa do terminal e erro do CLI viram não entregue, nunca sucesso', async () => {
-    const recusou = falso(() => ({ send: { accepted: false } }))
+    const recusou = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: false } }))
     expect((await enviarMensagem(recusou.cli, sessao(), 'x', [])).situacao).toBe('nao-entregue')
-    const caiu = falso(() => new Error('o Orca não respondeu'))
+    const caiu = falso((args) => (args[1] === 'read' ? telaLivre : new Error('o Orca não respondeu')))
     expect(await enviarMensagem(caiu.cli, sessao(), 'x', [])).toEqual({ situacao: 'nao-entregue', motivo: 'o Orca não respondeu' })
   })
 
   it('anexos entram como caminhos no fim do texto, um por linha', async () => {
     const pasta = pastaTemporaria()
     const imagem = gravarImagem('print.png', 'image/png', new Uint8Array([1, 2, 3]), pasta)
-    const { cli, chamadas } = falso(() => ({ send: { accepted: true, prompt: { stages: ['turn_started'] } } }))
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true, prompt: { stages: ['turn_started'] } } }))
     await enviarMensagem(cli, sessao(), 'veja a tela', [imagem])
-    expect(chamadas[0][5]).toBe(`veja a tela\n${imagem}`)
+    expect(enviosDe(chamadas)[0][4]).toBe(`--text=veja a tela\n${imagem}`)
   })
 })
-
 describe('anexos', () => {
   it('grava imagem colada só dos tipos aceitos', () => {
     const pasta = pastaTemporaria()
@@ -138,39 +164,62 @@ describe('anexos', () => {
 })
 
 describe('responderPedido (Decisão 5)', () => {
-  const menu = (marcada: 1 | 2) => ({ terminal: { tail: ['Qual cor?', `${marcada === 1 ? '❯' : ' '} 1. Azul`, `${marcada === 2 ? '❯' : ' '} 2. Verde`] } })
-  const vazio = { terminal: { tail: ['● Verde', '❯ '] } }
+  const menu = (marcada: 1 | 2) => ({ terminal: { tail: ['Qual cor?', `${marcada === 1 ? '❯' : ' '} 1. Azul`, `${marcada === 2 ? '❯' : ' '} 2. Verde`], source: 'screen' } })
+  const vazio = { terminal: { tail: ['● Verde', '❯ '], source: 'screen' } }
+  const assinaturaDoMenu = lerMenu(menu(1).terminal.tail)!.assinatura
 
   it('envia só o dígito quando o menu fecha sozinho', async () => {
-    const telas = [menu(1), vazio, vazio]
+    const telas = [menu(1), vazio]
     const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telas.shift() : { send: { accepted: true } }))
-    const assinatura = (await import('@shared/menu')).lerMenu(menu(1).terminal.tail)!.assinatura
-    const r = await responderPedido(cli, sessao({ estado: 'waiting' }), '2', assinatura, 0)
+    const r = await responderPedido(cli, sessao({ estado: 'waiting' }), '2', assinaturaDoMenu, 0)
     expect(r.ok).toBe(true)
-    const envios = chamadas.filter((c) => c[1] === 'send')
-    expect(envios).toEqual([['terminal', 'send', '--terminal', 'term_1', '--text', '2']])
+    expect(enviosDe(chamadas)).toEqual([['terminal', 'send', '--terminal', 'term_1', '--text=2']])
     expect(r.pedido?.menu).toBeNull()
   })
 
   it('envia Enter quando o mesmo menu continua aberto depois do dígito', async () => {
     const telas = [menu(1), menu(2), vazio]
     const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telas.shift() : { send: { accepted: true } }))
-    await responderPedido(cli, sessao({ estado: 'blocked' }), '2', null, 0)
-    expect(chamadas.filter((c) => c[1] === 'send').map((c) => c[5])).toEqual(['2', '\r'])
+    await responderPedido(cli, sessao({ estado: 'blocked' }), '2', assinaturaDoMenu, 0)
+    expect(enviosDe(chamadas).map((c) => c[4])).toEqual(['--text=2', '--text=\r'])
   })
 
-  it('não envia nada se o menu na tela não é o que o Marcus viu', async () => {
+  it('não envia nada sem assinatura, ou se a tela não é a que o Marcus viu (I1)', async () => {
     const { cli, chamadas } = falso((args) => (args[1] === 'read' ? menu(1) : { send: { accepted: true } }))
-    const r = await responderPedido(cli, sessao({ estado: 'waiting' }), '1', 'outra-assinatura', 0)
+    expect((await responderPedido(cli, sessao({ estado: 'waiting' }), '1', 'outra-assinatura', 0)).ok).toBe(false)
+    expect((await responderPedido(cli, sessao({ estado: 'waiting' }), '1', null, 0)).ok).toBe(false)
+    expect(enviosDe(chamadas)).toHaveLength(0)
+  })
+
+  it('tecla crua exige a assinatura da tela crua; outra tela, outro pedido, nada sai', async () => {
+    const crua = { terminal: { tail: ['Algo que o app não entende', '[s/N]'], source: 'screen' } }
+    const outra = { terminal: { tail: ['Outro pedido', '[s/N]'], source: 'screen' } }
+    const telas = [outra]
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? (telas.shift() ?? crua) : { send: { accepted: true } }))
+    const assinaturaCrua = assinaturaDaTela(crua.terminal.tail)
+    expect((await responderPedido(cli, sessao({ estado: 'waiting' }), 'enter', assinaturaCrua, 0)).ok).toBe(false)
+    expect(enviosDe(chamadas)).toHaveLength(0)
+    expect((await responderPedido(cli, sessao({ estado: 'waiting' }), 'enter', assinaturaCrua, 0)).ok).toBe(true)
+    expect(enviosDe(chamadas).map((c) => c[4])).toEqual(['--text=\r'])
+  })
+
+  it('com a tela indisponível, não envia tecla nem Enter automático (I2)', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? { terminal: { tail: menu(1).terminal.tail, source: 'screen-unavailable' } } : { send: { accepted: true } }))
+    const r = await responderPedido(cli, sessao({ estado: 'waiting' }), '1', assinaturaDoMenu, 0)
     expect(r.ok).toBe(false)
-    expect(chamadas.some((c) => c[1] === 'send')).toBe(false)
+    expect(enviosDe(chamadas)).toHaveLength(0)
+  })
+
+  it('tecla recusada pelo terminal não conta como resposta', async () => {
+    const { cli } = falso((args) => (args[1] === 'read' ? menu(1) : { send: { accepted: false } }))
+    expect((await responderPedido(cli, sessao({ estado: 'waiting' }), '1', assinaturaDoMenu, 0)).ok).toBe(false)
   })
 
   it('não responde sessão que não está esperando, e só aceita teclas conhecidas', async () => {
     const { cli, chamadas } = falso(() => ({}))
-    expect((await responderPedido(cli, sessao({ estado: 'done' }), '1', null, 0)).ok).toBe(false)
+    expect((await responderPedido(cli, sessao({ estado: 'done' }), '1', 'x', 0)).ok).toBe(false)
     expect(chamadas).toHaveLength(0)
-    await expect(responderPedido(cli, sessao({ estado: 'waiting' }), 'rm', null, 0)).rejects.toThrow(Recusa)
+    await expect(responderPedido(cli, sessao({ estado: 'waiting' }), 'rm', 'x', 0)).rejects.toThrow(Recusa)
     expect(sequenciaDaTecla('esc')).toBe('\x1b')
     expect(sequenciaDaTecla('7')).toBe('7')
     expect(() => sequenciaDaTecla('0')).toThrow(Recusa)
@@ -178,16 +227,18 @@ describe('responderPedido (Decisão 5)', () => {
 })
 
 describe('aviso fixo', () => {
-  it('só vai para sessão parada', async () => {
-    const { cli, chamadas } = falso(() => ({ send: { accepted: true } }))
+  it('só vai para sessão parada e sem pedido na tela', async () => {
+    const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true } }))
     await expect(enviarAvisoFixo(cli, sessao({ estado: 'working' }), 'aviso')).rejects.toThrow(Recusa)
     await expect(enviarAvisoFixo(cli, sessao({ estado: 'waiting' }), 'aviso')).rejects.toThrow(Recusa)
     expect(chamadas).toHaveLength(0)
     await enviarAvisoFixo(cli, sessao(), 'aviso')
-    expect(chamadas[0]).toEqual(['terminal', 'send', '--terminal', 'term_1', '--text', 'aviso', '--enter'])
+    expect(enviosDe(chamadas)).toEqual([['terminal', 'send', '--terminal', 'term_1', '--text=aviso', '--enter']])
+    const comMenu = falso((args) => (args[1] === 'read' ? telaComMenu : { send: { accepted: true } }))
+    await expect(enviarAvisoFixo(comMenu.cli, sessao(), 'aviso')).rejects.toThrow(Recusa)
+    expect(enviosDe(comMenu.chamadas)).toHaveLength(0)
   })
 })
-
 describe('novaConversa', () => {
   it('grava o pedido no projeto, abre o orquestrador com a linha fixa e guarda terminal e painel', async () => {
     const caminho = pastaTemporaria()

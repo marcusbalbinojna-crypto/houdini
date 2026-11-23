@@ -55,15 +55,28 @@ const semDispatch = () => null
 describe('sessaoDaConversa', () => {
   const conversa: ConversaLida = { id: 'C-9879cc', pedido: '', iniciadaEm: '', sessionId: null, terminalId: null, paneKey: null, orcaSessionId: null }
 
-  it('task do plugin: o id gravado pelo plugin não é o do CLI, mas o terminal liga (AT-017)', () => {
-    const c = { ...conversa, sessionId: '87bb493c-34cb-4ebc-9d20-53c457b789b3', terminalId: 'term_5730' }
-    const s = sessaoDaConversa(c, [sessao('0194f762-a392', { terminal: 'term_5730' }), sessao('outra', { terminal: 'term_x' })], 'r1')
-    expect(s?.id).toBe('0194f762-a392')
+  it('task do plugin: o id gravado pelo plugin não é o do CLI; liga pelo id da conversa no título (AT-017)', () => {
+    const c = { ...conversa, sessionId: '11111111-2222-4333-8444-555555555555', terminalId: 'term_5730' }
+    const s = sessaoDaConversa(c, [sessao('orca-sessao-a', { terminal: 'term_5730', titulo: 'Conversa C-9879cc orq' }), sessao('outra', { terminal: 'term_x' })], 'r1')
+    expect(s?.id).toBe('orca-sessao-a')
+  })
+
+  it('o terminal sozinho não liga: ele pode estar hospedando outra sessão', () => {
+    const c = { ...conversa, terminalId: 'term_5730' }
+    expect(sessaoDaConversa(c, [sessao('outra-conversa', { terminal: 'term_5730', titulo: 'Assunto novo' })], 'r1')).toBeNull()
+  })
+
+  it('com o id do Orca gravado, só esse id liga; depois de um /clear no mesmo terminal, nada herda a conversa (C1)', () => {
+    const c = { ...conversa, orcaSessionId: 'sessao-original', terminalId: 'term_1', paneKey: 'tab:leaf' }
+    const depoisDoClear = sessao('sessao-nova', { terminal: 'term_1', painel: 'tab:leaf', titulo: 'Conversa C-9879cc orq' })
+    expect(sessaoDaConversa(c, [depoisDoClear], 'r1')).toBeNull()
+    expect(sessaoDaConversa(c, [depoisDoClear, sessao('sessao-original')], 'r1')?.id).toBe('sessao-original')
+    expect(sessaoDaConversa(c, [sessao('sessao-original', { fechada: true })], 'r1')).toBeNull()
   })
 
   it('o id do Orca no formato claude_<uuid> casa com o uuid que o plugin gravou', () => {
-    const c = { ...conversa, sessionId: '3ae8fc63-932e-4c34-9b6f-73073cf4342a' }
-    expect(sessaoDaConversa(c, [sessao('claude_3ae8fc63_932e_4c34_9b6f_73073cf4342a')], 'r1')?.id).toBe('claude_3ae8fc63_932e_4c34_9b6f_73073cf4342a')
+    const c = { ...conversa, sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }
+    expect(sessaoDaConversa(c, [sessao('claude_aaaaaaaa_bbbb_4ccc_8ddd_eeeeeeeeeeee')], 'r1')?.id).toBe('claude_aaaaaaaa_bbbb_4ccc_8ddd_eeeeeeeeeeee')
   })
 
   it('conversa aberta pelo app casa pelo painel antes de o Orca dar o id; o título é a última pista', () => {
@@ -72,7 +85,7 @@ describe('sessaoDaConversa', () => {
   })
 
   it('não liga sessão de outro projeto', () => {
-    expect(sessaoDaConversa({ ...conversa, terminalId: 'term_1' }, [sessao('s1', { terminal: 'term_1', projetoId: 'r2' })], 'r1')).toBeNull()
+    expect(sessaoDaConversa(conversa, [sessao('s1', { titulo: 'Conversa C-9879cc', projetoId: 'r2' })], 'r1')).toBeNull()
   })
 })
 
@@ -103,6 +116,24 @@ describe('workersDaTask (Decisão 8)', () => {
     ])
   })
 
+  it('entrega sem dispatch só vai para um worker quando não há dúvida (I5)', () => {
+    const ambigua = workersDaTask(
+      't',
+      [evento('worker-iniciado', { agente: 'codex' }), evento('worker-iniciado', { agente: 'codex' }), evento('worker-entrega', { status: 'DONE' }, 'feito')],
+      [],
+      'r1',
+      semDispatch
+    )
+    expect(ambigua.map((w) => w.entrega)).toEqual([null, null])
+    const unica = workersDaTask('t', [evento('worker-iniciado', { agente: 'codex' }), evento('worker-iniciado', { agente: 'claude' }), evento('worker-entrega', { agente: 'claude', status: 'DONE' })], [], 'r1', semDispatch)
+    expect(unica.map((w) => w.entrega?.status ?? null)).toEqual([null, 'DONE'])
+  })
+
+  it('o mesmo dispatch registrado duas vezes não repete a chave', () => {
+    const workers = workersDaTask('t', [evento('worker-iniciado', { dispatch: 'ctx_a' }), evento('worker-iniciado', { dispatch: 'ctx_a' })], [], 'r1', semDispatch)
+    expect(new Set(workers.map((w) => w.chave)).size).toBe(2)
+  })
+
   it('a etiqueta [orq:<task>] no título liga worker sem outra pista', () => {
     expect(etiquetaDe('[orq:importar-notas] Mapear')).toBe('importar-notas')
     const workers = workersDaTask('importar-notas', [evento('worker-iniciado', { agente: 'claude' })], [sessao('w', { titulo: '[orq:importar-notas] Mapear' })], 'r1', semDispatch)
@@ -114,7 +145,7 @@ describe('workersDaTask (Decisão 8)', () => {
 describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
   it('a task do plugin aparece com estratégia, workers, decisões e eventos, sem conversão (AT-017, SC9)', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', sessionId: '87bb493c-0000', terminalId: 'term_orq' })
+    registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', sessionId: 'id-do-plugin', terminalId: 'term_orq' })
     const { task } = proporTask(projeto.caminho, { titulo: 'CAT-03 etapa C', pedido: 'Revisar o fechamento', criterios: ['testes passam'], conversa: 'C-9879cc' })
     responderDecisao(projeto.caminho, task.id, 'D-001', 'Confirmar')
     confirmarTask(projeto.caminho, task.id)
@@ -122,7 +153,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'codex', dispatch: 'ctx_1', resumo: 'mapear' })
     criarDecisao(projeto.caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir notas canceladas?', opcoes: ['Sim', 'Não'] })
 
-    const sessoes = [sessao('orq', { terminal: 'term_orq', estado: 'done' }), sessao('w1', { terminal: 'term_w1', agente: 'codex', estado: 'working' })]
+    const sessoes = [sessao('orq', { terminal: 'term_orq', estado: 'done', titulo: 'Conversa C-9879cc orq' }), sessao('w1', { terminal: 'term_w1', agente: 'codex', estado: 'working' })]
     const { tasks, vinculos, orquestradores } = montarTasks([lerProjeto(projeto)], sessoes, (d) => (d === 'ctx_1' ? 'term_w1' : null))
 
     expect(tasks).toHaveLength(1)
