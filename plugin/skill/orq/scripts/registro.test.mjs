@@ -13,6 +13,7 @@ import {
   confirmarTask,
   criarDecisao,
   deduzirFase,
+  definirAgora,
   definirEstrategia,
   definirFase,
   garantirQuadro,
@@ -179,6 +180,45 @@ test('script orq: fluxo completo pela linha de comando', () => {
 
   const errado = spawnSync(process.execPath, [ORQ, 'evento', '--task', task.id, '--tipo', 'inventado', '--projeto', projeto], { encoding: 'utf8' })
   assert.equal(errado.status, 1)
+})
+
+test('agora: grava o resumo com a hora, deixa o histórico e listar devolve o atual', () => {
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })
+  const { task } = novaTask()
+
+  const duasLinhas = 'Lendo o pedido.\nDepois: propor os critérios.'
+  const primeiro = orq('agora', '--task', task.id, '--texto', 'Lendo o pedido.\r\n\r\nDepois: propor os critérios. ')
+  assert.equal(primeiro.status, 0, primeiro.stderr)
+  const gravada = JSON.parse(primeiro.stdout)
+  assert.equal(gravada.agora.texto, duasLinhas)
+  assert.ok(!Number.isNaN(Date.parse(gravada.agora.em)))
+
+  assert.equal(orq('agora', '--task', task.id, '--texto', '  Worker codex escrevendo os testes.  ').status, 0)
+  const [listada] = JSON.parse(orq('listar', '--task', task.id).stdout)
+  assert.equal(listada.agora.texto, 'Worker codex escrevendo os testes.')
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Worker codex escrevendo os testes.')
+
+  const eventos = lerEventos(pastaTask(projeto, task.id)).filter((e) => e.tipo === 'agora')
+  assert.deepEqual(eventos.map((e) => e.resumo), [duasLinhas, 'Worker codex escrevendo os testes.'])
+  assert.equal(eventos.at(-1).ator, 'orquestrador')
+  assert.equal(eventos.at(-1).em, listada.agora.em)
+
+  for (const [args, erro] of [
+    [['--texto', ''], /vazio/],
+    [['--texto', '   \n  '], /vazio/],
+    [[], /vazio/],
+    [['--texto', 'x'.repeat(301)], /301 caracteres; o limite é 300/],
+    [['--texto', 'a\nb\nc\nd'], /4 linhas/]
+  ]) {
+    const recusado = orq('agora', '--task', task.id, ...args)
+    assert.equal(recusado.status, 1, `deveria recusar ${JSON.stringify(args)}`)
+    assert.match(recusado.stderr, erro)
+  }
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Worker codex escrevendo os testes.')
+  assert.equal(lerEventos(pastaTask(projeto, task.id)).filter((e) => e.tipo === 'agora').length, 2)
+  assert.equal(definirAgora(projeto, task.id, 'y'.repeat(300)).agora.texto.length, 300)
+  assert.throws(() => definirAgora(projeto, 'nao-existe', 'oi'), /task não encontrada/)
+  assert.match(orq('ajuda').stdout, /agora +--task ID --texto/)
 })
 
 const rodar = promisify(execFile)

@@ -148,6 +148,8 @@ export type TaskCartao = {
    * (o app saiu, ou um `/clear` trocou a sessão): o cartão oferece retomá-la.
    */
   orquestradorRetomavel: boolean
+  /** O que está acontecendo agora na task, escrito pelo orquestrador (`orq.mjs agora`), com a hora. Nulo = nunca escreveu. */
+  resumoDoAgora: { texto: string; em: string } | null
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
   eventos: EventoTask[]

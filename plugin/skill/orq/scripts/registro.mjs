@@ -41,7 +41,9 @@ export const TIPOS_EVENTO = [
   'decisao-respondida',
   'permissao',
   'sessao',
-  'nota'
+  'nota',
+  // Gravado pelo comando `orq agora`: guarda a evolução do resumo do que está acontecendo na task.
+  'agora'
 ]
 
 /** O que o script orq aceita em `evento`. Decisão respondida e permissão só o plugin grava. */
@@ -60,6 +62,7 @@ export const TIPOS_DO_ORQUESTRADOR = ['worker-iniciado', 'worker-entrega', 'perg
  * @property {string | null} fase     quando preenchida, vence a dedução pelos documentos
  * @property {string | null} conversa id da conversa do orquestrador que criou a task
  * @property {string} criadaEm
+ * @property {{texto: string, em: string} | null} [agora] resumo curto do que está acontecendo agora, escrito pelo orquestrador
  */
 /**
  * @typedef {object} Decisao
@@ -312,6 +315,33 @@ export function definirFase(projeto, id, fase) {
   if (!FASES.includes(fase)) throw new ErroRegistro(`fase desconhecida: ${fase}. Use: ${FASES.join(', ')}`)
   const task = mudarTask(projeto, id, { fase })
   acrescentarEvento(pastaTask(projeto, id), { tipo: 'fase', ator: 'orquestrador', fase })
+  return task
+}
+
+/** Tamanho máximo do resumo do agora: cabe no cartão do Quadro sem virar relatório. */
+export const LIMITE_DO_AGORA = 300
+const LINHAS_DO_AGORA = 3
+
+/**
+ * Grava o resumo do que está acontecendo agora na task, com a hora, e um evento `agora` no histórico.
+ * Recusa texto vazio, com mais de 3 linhas ou mais longo que LIMITE_DO_AGORA: o orquestrador reescreve mais curto.
+ */
+export function definirAgora(projeto, id, texto) {
+  const linhas = String(texto ?? '')
+    .split(/\r\n?|\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const limpo = linhas.join('\n')
+  if (!limpo) throw new ErroRegistro('o resumo do agora está vazio')
+  if (linhas.length > LINHAS_DO_AGORA) {
+    throw new ErroRegistro(`o resumo do agora tem ${linhas.length} linhas; use de 1 a ${LINHAS_DO_AGORA}`)
+  }
+  if (limpo.length > LIMITE_DO_AGORA) {
+    throw new ErroRegistro(`o resumo do agora tem ${limpo.length} caracteres; o limite é ${LIMITE_DO_AGORA}`)
+  }
+  const em = agora()
+  const task = mudarTask(projeto, id, { agora: { texto: limpo, em } })
+  acrescentarEvento(pastaTask(projeto, id), { tipo: 'agora', ator: 'orquestrador', em, resumo: limpo })
   return task
 }
 

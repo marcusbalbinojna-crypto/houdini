@@ -6,6 +6,7 @@ import type { Andamento, ConversaSemTask, TaskCartao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
+import { ResumoDoAgora } from './PainelDaTask'
 
 function CartaoTask({ task }: { task: TaskCartao }) {
   const { estado, irPara } = useOrq()
@@ -22,7 +23,13 @@ function CartaoTask({ task }: { task: TaskCartao }) {
       <button type="button" onClick={abrir} style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Abrir ${task.titulo}`}>
         <h3>{task.titulo}</h3>
       </button>
-      {task.erro ? <span className="motivo">{task.erro}</span> : <span className="pedido">{task.pedido}</span>}
+      {task.erro ? (
+        <span className="motivo">{task.erro}</span>
+      ) : task.resumoDoAgora ? (
+        <ResumoDoAgora task={task} compacto />
+      ) : (
+        <span className="pedido">{task.pedido}</span>
+      )}
       <div className="linha">
         <span className="lampadas" title="Orquestrador e workers">
           <Lampada estado={orquestradorAberto ? (task.orquestradorEstado ?? 'fechada') : 'fechada'} rotulo="orquestrador" />

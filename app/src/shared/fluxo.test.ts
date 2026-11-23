@@ -30,6 +30,7 @@ const task = (mudanca: Partial<TaskCartao> = {}): TaskCartao => ({
   orquestrador: 'sessao-orq',
   orquestradorEstado: 'working',
   orquestradorRetomavel: false,
+  resumoDoAgora: null,
   workers: [worker('a'), worker('b')],
   decisoes: [
     {
