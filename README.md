@@ -1,6 +1,57 @@
 # Orquestrador
 
-Plugin do Orca que mostra, num quadro por projeto, o andamento de cada task, o que cada agente está fazendo e o que está esperando a sua decisão. O registro de cada task fica dentro do próprio projeto.
+Duas peças em cima do Orca, que usam o mesmo registro de tasks dentro de cada projeto:
+
+- **O app** (`app/`): janela própria do Windows que reúne as sessões de IA de todos os projetos. Você lê e responde qualquer sessão sem ir ao Orca, responde pedidos do agente e decisões do orquestrador, abre conversas novas e acompanha as tasks no Quadro e no Fluxo. Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR_APP.md), [requisitos](.claude/sdd/features/DEFINE_ORQUESTRADOR_APP.md), [desenho](.claude/sdd/features/DESIGN_ORQUESTRADOR_APP.md).
+- **O plugin** (`plugin/`): o quadro por projeto dentro do Orca. Está congelado enquanto o app cobre o que ele faz; depois sai do Orca e do repositório.
+
+## App
+
+Requer Windows 11, Node 24 e o Orca 1.4.271 ou mais novo aberto em segundo plano. O app fala com o Orca só pelo CLI (`orca.exe`), não usa rede e não roda sessão nenhuma: quem roda as sessões é o Orca.
+
+```bash
+cd app
+npm install
+node node_modules/electron/install.js   # o pacote do Electron não baixa o binário sozinho
+npm run dev                              # ou, da raiz: npm run app
+```
+
+| Tela | O que mostra |
+|---|---|
+| **Conversas** (Ctrl+1) | À esquerda, todas as sessões: o que espera você no topo; por projeto, os orquestradores com os workers recuados embaixo, e as sessões abertas direto. No centro, a conversa ao vivo, com o cartão do pedido do agente (menu, permissão) e os cartões de decisão. À direita, a task: estratégia (trocável), pedido, critérios, workers, decisões e eventos |
+| **Quadro** (Ctrl+2) | Tasks de todos os projetos em colunas por andamento: A confirmar, Esperando você, Em andamento, Parada, Concluída. Projeto e fase do SDD são etiquetas |
+| **Fluxo** (Ctrl+3) | Mapa da task em nodes, ao vivo e só de leitura. Clicar num worker abre a conversa dele; numa decisão, o cartão |
+
+**Nova conversa** (Ctrl+N): escolha o projeto e escreva o pedido. O app grava o pedido em `.claude/orq/conversas/` e abre o orquestrador no Orca com a skill `orq`. A skill precisa estar instalada; se não estiver, a faixa do topo oferece "Instalar a skill".
+
+**Mensagens:** Enter envia, Shift+Enter quebra a linha. Cole uma imagem no campo ou arraste arquivos: eles entram como caminhos no fim da mensagem (imagens coladas ficam em `%TEMP%\orquestrador-app\anexos`). Ao lado da mensagem aparece o recibo: entregue, na fila do agente (se ele estava trabalhando) ou não entregue, com o motivo.
+
+**Notificações:** com a janela em segundo plano, sai uma notificação do Windows quando o orquestrador cria uma decisão ou propõe uma task, quando uma sessão para num pedido do agente e quando uma task é concluída. Sessão que só termina o turno não notifica.
+
+### Leia antes de confiar
+
+- **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. A única exceção é o aviso fixo de decisão respondida ("Decisão D-00N da task ... respondida pelo Marcus. Leia ..."), e só para o orquestrador parado.
+- **Responder um menu envia o número da opção.** Antes, o app confere se a tela ainda mostra o menu que você viu; se mudou, não envia nada. Opções como "permitir sempre" aparecem como estão na tela.
+- **Com uma sessão parada num pedido, o campo de mensagem fica desativado:** um Enter cairia no menu.
+- **As sessões abrem no seu modo de permissão do Claude Code** (hoje "bypass permissions"). O filtro de decisão da skill é uma instrução ao agente, não uma trava.
+- **Sessões de workspaces adormecidos** aparecem e podem ser lidas, mas não recebem mensagem: "Abrir no Orca" acorda o workspace.
+- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, conversas novas e o id da sessão do orquestrador, como pista para ligar a conversa à sessão), a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela e lista de projetos), os anexos temporários e, quando você pede, `~/.claude/skills/orq`.
+
+### Desenvolver o app
+
+```bash
+cd app
+npm run check     # tipos (processo de fundo e telas) e testes unitários (vitest)
+npm run aceite    # testes de aceite contra o Orca real, no projeto de rascunho "orq-probe"
+```
+
+O aceite abre uma sessão do Claude Code (gasta cota) e a fecha ao final; `ORQ_ACEITE_PROJETO=<nome no Orca>` troca o projeto. Para capturar a janela sem interação: `ORQ_CAPTURA=<arquivo.png>` (e `ORQ_CAPTURA_NAV='{"tela":"quadro","sessao":null,"task":null}'`) grava a imagem e fecha o app.
+
+Nenhum código do Orca foi copiado para o app.
+
+## Plugin do Orca (congelado)
+
+O plugin mostra, num quadro por projeto dentro do Orca, o andamento de cada task, o que cada agente está fazendo e o que está esperando a sua decisão.
 
 Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requisitos](.claude/sdd/features/DEFINE_ORQUESTRADOR.md), [desenho](.claude/sdd/features/DESIGN_ORQUESTRADOR.md).
 
@@ -8,6 +59,7 @@ Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requ
 
 | Pasta | Conteúdo |
 |---|---|
+| `app/` | O app: processo de fundo (`src/main`), ponte (`src/preload`), telas (`src/renderer`) e o contrato e a lógica pura que os dois lados usam (`src/shared`) |
 | `plugin/` | O plugin: manifesto, processo de fundo (`src/`) e a aba do quadro (`editor/`) |
 | `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as sete estratégias (mais a opção de fazer direto, sem workers) |
 | `plugin/skill/orq/scripts/` | `orq.mjs`, o comando que o orquestrador usa para gravar no registro, e `registro.mjs`, o formato dos arquivos |

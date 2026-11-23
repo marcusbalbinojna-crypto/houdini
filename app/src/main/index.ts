@@ -14,6 +14,7 @@ const raizDoRepo = process.env.ORQ_REPO || resolve(app.getAppPath(), '..')
 if (!app.requestSingleInstanceLock()) app.quit()
 
 let janela: BrowserWindow | null = null
+let primeiroRetrato = false
 const notificacoes = new Set<Notification>()
 
 function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
@@ -111,7 +112,13 @@ app.whenReady().then(() => {
     raizDoRepo,
     janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
     janelaEmFoco: () => Boolean(janela && !janela.isDestroyed() && janela.isFocused()),
-    emitirEstado: (estado) => janela?.webContents.send('estado', estado),
+    emitirEstado: (estado) => {
+      if (!primeiroRetrato && estado.orca.aberto) {
+        primeiroRetrato = true
+        console.log(`[orquestrador] primeiro retrato com o Orca em ${Math.round(performance.now())} ms (${estado.sessoes.length} sessões)`)
+      }
+      janela?.webContents.send('estado', estado)
+    },
     emitirConversa: (conversa) => janela?.webContents.send('conversa', conversa),
     notificar,
     projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },

@@ -1,8 +1,11 @@
 {
   "name": "orquestrador",
   "private": true,
-  "description": "Plugin do Orca: quadro de tasks por fase do SDD, agentes ao vivo e decisões esperando resposta.",
+  "description": "App do Windows e plugin do Orca para acompanhar e responder as sessões de IA de todos os projetos.",
   "scripts": {
+    "app": "npm --prefix app run dev",
+    "app:check": "npm --prefix app run check",
+    "app:aceite": "npm --prefix app run aceite",
     "typecheck": "tsc -p plugin",
     "test:registro": "node --test plugin/skill/orq/scripts/registro.test.mjs",
     "test:plugin": "orca plugin test plugin --json",

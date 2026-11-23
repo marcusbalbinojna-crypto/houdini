@@ -43,6 +43,7 @@ O valor deste KB está no que foi testado. Para o resto, leia a documentação o
 | [reference/armadilhas-confirmadas.md](reference/armadilhas-confirmadas.md) | Lista de armadilhas, com data e versão |
 | [reference/nao-testado.md](reference/nao-testado.md) | O que ninguém testou ainda |
 | [reference/documentacao-do-orca.md](reference/documentacao-do-orca.md) | Qual comando imprime qual documento |
+| [reference/cli-pelo-app.md](reference/cli-pelo-app.md) | O CLI visto de um app de fora: formas das respostas, ligações sessão/terminal/worker, pedidos, custo |
 
 ---
 
