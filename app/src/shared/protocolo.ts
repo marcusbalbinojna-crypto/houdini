@@ -275,4 +275,8 @@ export type PonteOrq = {
   /** Task cuja conversa do orquestrador não está em nenhum terminal vivo: retoma a sessão dela no app. */
   retomarOrquestrador(projetoId: string, task: string): Promise<{ sessao: string }>
   aparencia(): Promise<AparenciaDoTerminal>
+  /** Grava texto na área de transferência do Windows. */
+  copiarTexto(texto: string): Promise<void>
+  /** Cola no elemento em foco como o Ctrl+V do sistema (dispara o evento paste com texto, imagem ou arquivos). */
+  colarDaArea(): Promise<void>
 }

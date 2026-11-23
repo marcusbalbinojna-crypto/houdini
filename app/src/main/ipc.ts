@@ -1,9 +1,10 @@
 // A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao Orca ou ao disco.
 // Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
-import { ipcMain, shell } from 'electron'
+import { clipboard, ipcMain, shell } from 'electron'
 import type { AlvoDeDecisao } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
+import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 
@@ -162,6 +163,15 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
     })
   )
   ipcMain.handle('terminal.aparencia', tratar(() => guarda.terminal().aparencia))
+
+  // ---- área de transferência do terminal (fatia 1 da etapa 2) ----
+
+  // Copiar pelo processo principal: vale mesmo com a janela sem foco (o OSC 52 do agente chega a qualquer hora).
+  ipcMain.handle('area.copiar', tratar((valor: unknown) => clipboard.writeText(texto(valor, LIMITE_DO_OSC52))))
+  // Colar como o Ctrl+V do sistema: o evento paste chega à tela com texto, imagem ou os arquivos do Explorer.
+  ipcMain.handle('area.colar', (evento) => {
+    evento.sender.paste()
+  })
 }
 
 /** Uma escrita é o que o xterm manda por tecla ou colagem; colagem maior que isso é recusada. */

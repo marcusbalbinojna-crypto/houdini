@@ -1,9 +1,12 @@
 // Terminal de verdade no centro da conversa (M1, M10, Decisão 15): o retrato vem do espelho do processo de fundo,
 // depois só os bytes novos desta sessão. As teclas vão direto ao agente; menus e permissões são respondidos aqui.
+// Área de transferência como no Windows Terminal (fatia 1 da etapa 2): Ctrl+C com seleção, Ctrl+Shift+C/V, botão
+// direito, OSC 52 do agente, print colado como anexo do agente e arquivos (colados ou soltos) como caminhos colados.
 import { FitAddon } from '@xterm/addon-fit'
 import { type ITheme, Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { type DragEvent, useEffect, useRef, useState } from 'react'
+import { teclaDeColarImagem, textoDeCaminhos, textoDoOsc52 } from '@shared/areaDeTransferencia'
 import type { AparenciaDoTerminal } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
 
@@ -34,16 +37,18 @@ const TANGO_DARK: ITheme = {
 
 const APARENCIA_PADRAO: AparenciaDoTerminal = { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }
 
-/** Caminho com espaço vai entre aspas, para o agente ler como um argumento só. */
-const caminhoParaDigitar = (caminho: string) => (/\s/.test(caminho) ? `"${caminho}"` : caminho)
-
 export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; somenteLeitura: boolean }) {
-  const { avisar } = useOrq()
+  const { avisar, estado } = useOrq()
   const caixa = useRef<HTMLDivElement>(null)
   const [aparencia, setAparencia] = useState<AparenciaDoTerminal | null>(null)
   const [arrastando, setArrastando] = useState(false)
   const leitura = useRef(somenteLeitura)
   leitura.current = somenteLeitura
+  // Qual agente roda aqui decide a tecla de colar imagem; lido na hora, sem refazer o terminal.
+  const agente = useRef<string | null>(null)
+  agente.current = estado?.sessoes.find((s) => s.id === sessao)?.agente ?? null
+  // Cola no terminal como o xterm cola (bracketed paste quando o agente pede). Nulo enquanto não há terminal.
+  const colarTexto = useRef<((texto: string) => void) | null>(null)
 
   useEffect(() => {
     let vivo = true
@@ -92,42 +97,126 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
         if (vivo) term.write(`\r\n\x1b[31m${mensagemDeErro(erro)}\x1b[0m\r\n`)
       })
 
-    // Ctrl+C com texto selecionado copia; sem seleção, vai ao agente (interromper). Ctrl+V cola pelo navegador.
+    const copiar = (texto: string) => void window.orq.copiarTexto(texto).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+    // Texto que o agente mandou copiar e cuja seleção ainda está na tela dele (some com tecla ou clique esquerdo).
+    let selecaoDoAgente: string | null = null
+
+    // O Claude Code liga o mouse do terminal: o arrasto seleciona dentro dele (o xterm fica sem seleção) e, ao
+    // soltar, ele copia por OSC 52. Sem isto o xterm ignorava o pedido e o texto só chegava à área de transferência
+    // no Ctrl+C seguinte, que o Claude trata como copiar: era o "Ctrl+C duas vezes".
+    const osc52 = term.parser.registerOscHandler(52, (corpo) => {
+      const texto = textoDoOsc52(corpo)
+      if (texto) {
+        selecaoDoAgente = texto
+        copiar(texto)
+      }
+      return true
+    })
+
+    /** Copia a seleção do xterm (sem mouse do agente, ou com Shift+arrasto). Falso quando não há seleção. */
+    const copiarSelecao = (): boolean => {
+      if (!term.hasSelection()) return false
+      const texto = term.getSelection()
+      term.clearSelection()
+      if (texto) copiar(texto)
+      return true
+    }
+    /** Cola como o Ctrl+V do sistema: o evento paste abaixo decide entre texto, print e arquivos. */
+    const colarDaArea = () => {
+      if (leitura.current) return
+      term.focus()
+      void window.orq.colarDaArea().catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+    }
+    colarTexto.current = (texto) => {
+      if (!leitura.current && texto) term.paste(texto)
+    }
+
+    // Ctrl+C com seleção copia; sem seleção vai ao agente (interromper, ou copiar a seleção dele). Ctrl+Shift+C
+    // copia. Ctrl+V cola pelo navegador (evento paste, uma vez só); Ctrl+Shift+V cola pelo mesmo caminho.
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== 'keydown') return true
-      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'c' && term.hasSelection()) {
-        void navigator.clipboard.writeText(term.getSelection())
-        term.clearSelection()
+      if (e.type !== 'keydown' || !e.ctrlKey || e.altKey || e.metaKey) return true
+      const tecla = e.key.toLowerCase()
+      if (tecla === 'c') {
+        if (e.shiftKey) {
+          e.preventDefault()
+          if (!copiarSelecao() && selecaoDoAgente) copiar(selecaoDoAgente)
+          return false
+        }
+        if (copiarSelecao()) {
+          e.preventDefault()
+          return false
+        }
+        return true
+      }
+      if (tecla === 'v') {
+        if (e.shiftKey) {
+          e.preventDefault()
+          colarDaArea()
+        }
         return false
       }
-      if (e.ctrlKey && e.key.toLowerCase() === 'v') return false
       return true
     })
     const teclas = term.onData((texto) => {
       if (leitura.current) return
+      selecaoDoAgente = null
       window.orq.escreverNoTerminal(sessao, texto).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
     })
 
-    // Colar imagem: vira arquivo temporário e o caminho é digitado (S2). Texto colado segue pelo xterm.
-    const colar = (e: ClipboardEvent) => {
-      const imagens = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
-      if (!imagens.length || leitura.current) return
+    // Colar: arquivos copiados no Explorer viram os caminhos originais colados; um print (imagem sem arquivo) vai
+    // ao agente pela tecla dele de colar imagem, que o anexa ([Image #1] no Claude). Texto segue pelo xterm.
+    const aoColar = (e: ClipboardEvent) => {
+      const dados = e.clipboardData
+      if (!dados) return
+      if (leitura.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      const arquivos = [...dados.files]
+      const caminhos = arquivos.map((f) => window.orq.caminhoDoArquivo(f)).filter(Boolean)
+      if (caminhos.length) {
+        e.preventDefault()
+        e.stopPropagation()
+        term.paste(textoDeCaminhos(caminhos))
+        return
+      }
+      // Excel, Word e navegadores põem texto e imagem juntos: o texto ganha, como no Windows Terminal.
+      const imagens = arquivos.filter((f) => f.type.startsWith('image/'))
+      if (!imagens.length || dados.getData('text/plain')) return
       e.preventDefault()
       e.stopPropagation()
-      void (async () => {
-        for (const item of imagens) {
-          const arquivo = item.getAsFile()
-          if (!arquivo) continue
-          try {
-            const caminho = await window.orq.anexarImagem(arquivo.name || 'imagem-colada.png', arquivo.type, new Uint8Array(await arquivo.arrayBuffer()))
-            await window.orq.escreverNoTerminal(sessao, `${caminhoParaDigitar(caminho)} `)
-          } catch (erro) {
-            avisar(mensagemDeErro(erro), 'erro')
-          }
-        }
-      })()
+      const tecla = teclaDeColarImagem(agente.current)
+      if (tecla) {
+        window.orq.escreverNoTerminal(sessao, tecla).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+        return
+      }
+      void colarImagensComoArquivo(imagens)
     }
-    elemento.addEventListener('paste', colar, true)
+    elemento.addEventListener('paste', aoColar, true)
+
+    // Botão direito: copia a seleção (a do xterm ou a do agente); sem seleção, cola. Não chega ao agente.
+    const aoApertarMouse = (e: MouseEvent) => {
+      if (e.button === 0) selecaoDoAgente = null
+      if (e.button !== 2) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (copiarSelecao()) return
+      if (selecaoDoAgente) {
+        copiar(selecaoDoAgente)
+        selecaoDoAgente = null
+        return
+      }
+      colarDaArea()
+    }
+    const engolirDireito = (e: MouseEvent) => {
+      if (e.button !== 2) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    elemento.addEventListener('mousedown', aoApertarMouse, true)
+    elemento.addEventListener('mouseup', engolirDireito, true)
+    elemento.addEventListener('contextmenu', engolirDireito, true)
 
     let espera: ReturnType<typeof setTimeout> | null = null
     const observador = new ResizeObserver(() => {
@@ -142,22 +231,46 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
 
     return () => {
       vivo = false
+      colarTexto.current = null
       if (espera) clearTimeout(espera)
       soltar()
       teclas.dispose()
+      osc52.dispose()
       observador.disconnect()
-      elemento.removeEventListener('paste', colar, true)
+      elemento.removeEventListener('paste', aoColar, true)
+      elemento.removeEventListener('mousedown', aoApertarMouse, true)
+      elemento.removeEventListener('mouseup', engolirDireito, true)
+      elemento.removeEventListener('contextmenu', engolirDireito, true)
       void window.orq.desanexarTerminal(sessao).catch(() => undefined)
       term.dispose()
     }
   }, [sessao, aparencia, avisar])
 
+  /** Imagem sem lugar no disco (print, ou arrastada de um navegador): vira arquivo temporário e o caminho é colado. */
+  async function colarImagensComoArquivo(imagens: File[]) {
+    const caminhos: string[] = []
+    for (const imagem of imagens) {
+      try {
+        caminhos.push(await window.orq.anexarImagem(imagem.name || 'imagem-colada.png', imagem.type, new Uint8Array(await imagem.arrayBuffer())))
+      } catch (erro) {
+        avisar(mensagemDeErro(erro), 'erro')
+      }
+    }
+    colarTexto.current?.(textoDeCaminhos(caminhos))
+  }
+
+  // Arrastar: os caminhos originais entram como colagem, como no Windows Terminal; o Claude anexa as imagens.
   function soltarArquivos(e: DragEvent<HTMLDivElement>) {
     e.preventDefault()
     setArrastando(false)
     if (somenteLeitura) return
-    const caminhos = [...e.dataTransfer.files].map((f) => window.orq.caminhoDoArquivo(f)).filter(Boolean)
-    if (caminhos.length) void window.orq.escreverNoTerminal(sessao, `${caminhos.map(caminhoParaDigitar).join(' ')} `).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+    const arquivos = [...e.dataTransfer.files]
+    const caminhos = arquivos.map((f) => window.orq.caminhoDoArquivo(f))
+    const semCaminho = arquivos.filter((_, i) => !caminhos[i])
+    colarTexto.current?.(textoDeCaminhos(caminhos))
+    const imagens = semCaminho.filter((f) => f.type.startsWith('image/'))
+    if (imagens.length) void colarImagensComoArquivo(imagens)
+    if (semCaminho.length > imagens.length) avisar('Arquivo sem lugar no disco: salve-o numa pasta e arraste de lá.', 'erro')
   }
 
   return (
@@ -165,9 +278,12 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
       className={`terminal-do-app${arrastando ? ' arrastando' : ''}`}
       onDragOver={(e) => {
         e.preventDefault()
+        e.dataTransfer.dropEffect = somenteLeitura ? 'none' : 'copy'
         if (!somenteLeitura) setArrastando(true)
       }}
-      onDragLeave={() => setArrastando(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false)
+      }}
       onDrop={soltarArquivos}
     >
       <div className="xterm-caixa" ref={caixa} aria-label="Terminal da sessão" />

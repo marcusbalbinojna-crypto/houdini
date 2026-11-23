@@ -42,7 +42,9 @@ const ponte: PonteOrq = {
   encerrarTerminal: (sessao) => ipcRenderer.invoke('terminal.encerrar', sessao),
   retomarSessao: (sessao) => ipcRenderer.invoke('sessao.retomar', sessao),
   retomarOrquestrador: (projetoId, task) => ipcRenderer.invoke('orquestrador.retomar', { projetoId, task }),
-  aparencia: () => ipcRenderer.invoke('terminal.aparencia')
+  aparencia: () => ipcRenderer.invoke('terminal.aparencia'),
+  copiarTexto: (texto) => ipcRenderer.invoke('area.copiar', texto),
+  colarDaArea: () => ipcRenderer.invoke('area.colar')
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)
