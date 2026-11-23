@@ -121,6 +121,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   let retratando: string | null = null
   /** Terminais em que um aviso está sendo digitado agora: um segundo aviso espera. */
   const digitando = new Set<string>()
+  /** Workers que o orquestrador mandou encerrar: a saída do processo não gera aviso, foi ele mesmo quem pediu. */
+  const encerradosPeloOrquestrador = new Set<string>()
+  /** O app está saindo e leva todos os terminais junto: nenhuma saída gera aviso. */
+  let saindo = false
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -153,10 +157,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       agendarEnvio()
     },
     aoEncerrar(id, codigo) {
+      const antes = vivos.get(id)?.estado
+      const pedidoPeloOrquestrador = encerradosPeloOrquestrador.delete(id)
       vivos.delete(id)
       canal.esquecer(id)
       fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
+      // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
+      // parado, o aviso daquela parada já saiu ou está na fila; o orquestrador encerrando, ou o app saindo, não avisa.
+      if (antes && antes !== 'done' && !pedidoPeloOrquestrador && !saindo && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
       deps.aoMudar()
     }
   })
@@ -173,7 +182,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     vivo.divergenteDesde = null
     vivo.divergente = null
     catalogo.mudar(id, { estado })
-    if (antes === 'working' && estado === 'done' && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
+    // Parou vindo de trabalhando ou de um pedido aberto (permissão recusada com Esc não tem gancho: a tela leva
+    // de waiting direto para done).
+    if (antes !== 'done' && estado === 'done' && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
     deps.aoMudar()
   }
 
@@ -291,6 +302,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean): void {
     const comando = localizarAgente(registro.agente)
     if (!comando) throw new RecusaDoApp(`não achei o ${registro.agente} (procurei em ~/.local/bin e no PATH)`)
+    // Um pedido de encerrar de antes (processo que não saiu) não cala as paradas do processo novo.
+    encerradosPeloOrquestrador.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
     fichas.set(registro.id, ficha)
     try {
@@ -389,6 +402,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(linhas, vivo.ganchos) !== null
     },
     async encerrar(id) {
+      if (gerente.vivo(id)) encerradosPeloOrquestrador.add(id)
       gerente.encerrar(id)
       for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await new Promise((r) => setTimeout(r, 100))
     },
@@ -630,6 +644,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return (await gerente.espelho(id)?.linhas()) ?? []
     },
     encerrarTodos(): void {
+      saindo = true
       gerente.encerrarTodos()
       catalogo.gravarAgora()
     },
