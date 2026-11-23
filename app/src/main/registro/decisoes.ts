@@ -59,7 +59,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       ultimaTentativa.set(`${alvo.projetoId}/${alvo.task}/${alvo.id}`, agora())
       if (!repetir && jaAvisada(projeto, alvo.task, alvo.id)) return { gravada: true, aviso: 'entregue', motivo: null }
       const sessao = await deps.orquestrador(alvo.projetoId, alvo.task)
-      if (!sessao) return { gravada: true, aviso: 'pendente', motivo: 'a sessão do orquestrador não está aberta no Orca' }
+      if (!sessao) return { gravada: true, aviso: 'pendente', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
       try {
         await deps.avisar(sessao, avisoDeDecisao(alvo.task, alvo.id))
         marcarAviso(projeto.caminho, alvo.task, alvo.id)
@@ -108,7 +108,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       definirEstrategia(projeto.caminho, task, nome, 'trocada pelo Marcus no app', 'marcus')
       return emFila(async (): Promise<Entrega> => {
         const sessao = await deps.orquestrador(projetoId, task)
-        if (!sessao) return { gravada: true, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta no Orca' }
+        if (!sessao) return { gravada: true, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
         try {
           await deps.avisar(sessao, avisoDeEstrategia(task, nome))
           return { gravada: true, aviso: 'entregue', motivo: null }

@@ -18,7 +18,11 @@ afterEach(() => {
 
 type Falso = { args: string[]; env: Record<string, string>; escritas: string[]; produzir(d: string): void; sair(c: number): void }
 
-async function montar(vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null, agora?: () => number) {
+async function montar(
+  vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
+  agora?: () => number,
+  orquestradorDaTask: (p: string, k: string) => string | null = () => null
+) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
   pastas.push(caminho)
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
@@ -33,23 +37,25 @@ async function montar(vinculo: (t: string, k: string) => VinculoDoOrquestrador |
   }
   const eventos: [string, Record<string, string>][] = []
   let mudancas = 0
+  const emitidos: string[] = []
   const app = await criarSessoesDoApp({
     spawn,
     catalogo: criarCatalogo(join(caminho, 'dados', 'sessoes.json')),
     settings: join(caminho, 'dados', 'ganchos.json'),
-    emitirDados: () => undefined,
+    emitirDados: (_, d) => emitidos.push(d),
     aoMudar: () => {
       mudancas += 1
     },
     projeto: (id) => (id === 'r1' ? projeto : undefined),
     vinculoDoTerminal: vinculo,
+    orquestradorDaTask,
     registrarEvento: (_, task, e) => eventos.push([task, e]),
     argumentosExtras: () => [],
     limiteDeWorkers: () => 8,
     agora
   })
   abertos.push(app)
-  return { app, projeto, processos, eventos, mudancas: () => mudancas }
+  return { app, projeto, processos, eventos, emitidos, mudancas: () => mudancas }
 }
 
 function enviar(caminho: string, mensagem: unknown): Promise<{ ok: boolean; resultado?: unknown; motivo?: string }> {
@@ -109,6 +115,9 @@ describe('sessões do app', () => {
     m.processos[0].produzir('\x1b[2J\x1b[H  ⎿  Interrupted · What should Claude do instead?\r\n❯ ')
     await m.app.atualizarAproximados()
     expect(m.app.sessoes()[0].estado).toBe('waiting')
+    tempo += 3_000
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes()[0].estado).toBe('waiting')
     tempo += 2_500
     expect(await m.app.atualizarAproximados()).toBe(true)
     expect(m.app.sessoes()[0].estado).toBe('done')
@@ -124,24 +133,136 @@ describe('sessões do app', () => {
     expect(m.app.sessoes().find((s) => s.id === b)?.estado).toBe('working')
   })
 
-  it('aviso fixo só com o terminal parado e sem pedido na tela', async () => {
+  it('aviso fixo só com o terminal pronto, parado, sem pedido e sem rascunho na tela; depois dele conta como trabalhando', async () => {
     const m = await montar()
     const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/ainda está abrindo/)
+    await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup' })
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/não está parado/)
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('Qual cor?\r\n❯ 1. Azul\r\n  2. Verde\r\nEnter to select · Esc to cancel')
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/pedido aberto/)
-    m.processos[0].produzir('\x1b[2J\x1b[H❯ ')
+    m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ meu rascunho\r\n────')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado/)
+    m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \r\n────\r\n  esc to interrupt')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/trabalhando/)
+    m.processos[0].produzir('\x1b[2J\x1b[Hcarregando a conversa')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/campo de entrada/)
+    m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \r\n────')
     await m.app.digitarAviso(sessao, 'aviso')
     expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    await expect(m.app.digitarAviso(sessao, 'outro')).rejects.toThrow(/não está parado/)
+  })
+
+  it('dois avisos ao mesmo tempo: só um é digitado', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    const r = await Promise.allSettled([m.app.digitarAviso(sessao, 'A'), m.app.digitarAviso(sessao, 'B')])
+    expect(r.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(m.processos[0].escritas).toHaveLength(2)
+  })
+
+  it('anexar: o retrato traz a tela; os bytes seguintes vão uma vez só à janela', async () => {
+    const m = await montar()
+    const enviados = m.emitidos
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    m.processos[0].produzir('antes ')
+    const retrato = m.app.anexar(sessao, 120, 32)
+    m.processos[0].produzir('durante ')
+    const texto = await retrato
+    m.processos[0].produzir('depois')
+    await new Promise((r) => setTimeout(r, 40))
+    const tudo = texto + enviados.join('')
+    expect(tudo.match(/antes/g)).toHaveLength(1)
+    expect(tudo.match(/durante/g)).toHaveLength(1)
+    expect(tudo.match(/depois/g)).toHaveLength(1)
+  })
+
+  it('reserva pela tela: permissão aprovada segue trabalhando enquanto o rodapé mostra "esc to interrupt"; sem rodapé, volta a parada', async () => {
+    let tempo = 1_000_000
+    const m = await montar(undefined, () => tempo)
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
+    m.processos[0].produzir('\x1b[2J\x1b[H✶ Running…\r\n❯ \r\n  ⏵⏵ auto mode on · esc to interrupt')
+    await m.app.atualizarAproximados()
+    tempo += 3_000
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    // Interrompido com Esc: o Stop não dispara; a tela fica parada sem rodapé de trabalho.
+    m.processos[0].produzir('\x1b[2J\x1b[H  ⎿  Interrupted\r\n❯ \r\n  ⏵⏵ auto mode on')
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    // Tela quieta e sem o rodapé de trabalho: só depois de 3 s sem saída e mais 2,5 s de tolerância.
+    tempo += 3_000
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    tempo += 2_500
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes()[0].estado).toBe('done')
+  })
+
+  it('reserva pela tela: rodapé fora da tela, mas o spinner redesenhando, segue trabalhando', async () => {
+    let tempo = 1_000_000
+    const m = await montar(undefined, () => tempo)
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'UserPromptSubmit' })
+    for (let i = 0; i < 6; i += 1) {
+      m.processos[0].produzir(`\x1b[H✶ Running… (${i}s)`)
+      await m.app.atualizarAproximados()
+      tempo += 1_000
+    }
+    expect(m.app.sessoes()[0].estado).toBe('working')
+  })
+
+  it('/resume para a sessão de outro terminal aberto é ignorado; gancho que não é SessionStart não troca a sessão', async () => {
+    const m = await montar()
+    const a = m.app.novaConversa(m.projeto, 'a').sessao
+    const b = m.app.novaConversa(m.projeto, 'b').sessao
+    const idA = m.app.sessoes().find((s) => s.id === a)?.claudeSessionId
+    const idB = m.app.sessoes().find((s) => s.id === b)?.claudeSessionId
+    await gancho(m.app, b, { hook_event_name: 'SessionStart', source: 'resume', session_id: idA })
+    await gancho(m.app, b, { hook_event_name: 'Stop', session_id: 'outra' })
+    expect(m.app.sessoes().find((s) => s.id === b)?.claudeSessionId).toBe(idB)
+    expect(m.app.sessoes().find((s) => s.id === b)?.papelNoApp).toBe('orquestrador')
+  })
+
+  it('aviso de worker parado vai para quem é o orquestrador da task na hora da entrega; sem orquestrador, espera', async () => {
+    let orq = ''
+    let atual: string | null = null
+    let vinculo: VinculoDoOrquestrador | null = null
+    const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => atual)
+    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    const outro = m.app.novaConversa(m.projeto, 'y').sessao
+    vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+    mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
+    writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
+    const env = m.app.ambienteDoTerminal(orq)!
+    const aberto = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', comando: 'abrir', terminal: orq, ficha: env.ORQ_APP_FICHA, task: 'importar', papel: 'Eco', brief: 'briefs/b.md' })
+    const w = (aberto.resultado as { id: string }).id
+    for (const t of [orq, outro]) await gancho(m.app, t, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    m.processos[1].produzir('❯ ')
+    await gancho(m.app, w, { hook_event_name: 'Stop' })
+    // Depois de um /clear no orquestrador, a task fica sem orquestrador: o aviso não vai a ninguém.
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas).toEqual([])
+    expect(m.processos[1].escritas).toEqual([])
+    // A conversa foi retomada em outro terminal: ele recebe.
+    atual = outro
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas).toEqual([])
+    expect(m.processos[1].escritas[0]).toContain(`Worker ${w} da task importar parou.`)
   })
 
   it('worker parado sem o orquestrador esperar: grava worker-terminou e enfileira o aviso; sai só com o orquestrador parado', async () => {
     let orq = ''
     let vinculo: VinculoDoOrquestrador | null = null
-    const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null))
+    const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq)
     orq = m.app.novaConversa(m.projeto, 'x').sessao
-    vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, pasta: m.projeto.caminho }
+    vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
     writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
     const envOrq = m.app.ambienteDoTerminal(orq)!

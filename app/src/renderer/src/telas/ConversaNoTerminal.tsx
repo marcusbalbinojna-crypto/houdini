@@ -116,7 +116,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
 
       {sessao.encerrada && (
         <div className="faixa atencao" role="status">
-          A sessão está encerrada. A tela abaixo é a última que o app guardou; "Retomar" reabre a conversa do Claude Code neste terminal.
+          A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal.
         </div>
       )}
 

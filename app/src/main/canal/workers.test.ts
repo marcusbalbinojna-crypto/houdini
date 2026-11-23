@@ -16,7 +16,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
   mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'importar'), { recursive: true })
   const brief = join(projeto, '.claude', 'orq', 'tasks', 'importar', 'brief-mapa.md')
   writeFileSync(brief, '# Brief')
-  const orquestrador: VinculoDoOrquestrador = { projetoId: 'r1', projetoCaminho: projeto, task: 'importar', confirmada: opcoes.confirmada ?? true, pasta: projeto }
+  const orquestrador: VinculoDoOrquestrador = { projetoId: 'r1', projetoCaminho: projeto, task: 'importar', confirmada: opcoes.confirmada ?? true, concluida: false, pasta: projeto }
   const workers = new Map<string, WorkerDoApp>()
   const abertos: PedidoDeWorker[] = []
   const eventos: Record<string, string>[] = []
@@ -57,7 +57,11 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
     pausa: () => new Promise((r) => setImmediate(r))
   })
   const pedir = (comando: string, dados: Record<string, unknown> = {}, terminal = 'T-0000000a') => w.executar(terminal, { tipo: 'worker', comando, ...dados })
-  return { w, pedir, workers, abertos, eventos, digitados, encerrados, worktrees, brief, projeto, comPedido: (v: boolean) => (telaComPedido = v) }
+  const concluir = () => {
+    orquestrador.confirmada = false
+    orquestrador.concluida = true
+  }
+  return { w, pedir, workers, abertos, eventos, digitados, encerrados, worktrees, brief, projeto, concluir, comPedido: (v: boolean) => (telaComPedido = v) }
 }
 
 describe('comandos de worker', () => {
@@ -123,6 +127,50 @@ describe('comandos de worker', () => {
     c.comPedido(false)
     expect(await c.pedir('enviar', { id, texto: 'continue' })).toEqual({ enviado: true })
     expect(c.digitados).toEqual([[id, 'continue']])
+  })
+
+  it('enviar: sem teclas de controle nem comandos do Claude Code (Shift+Tab, Esc, Enter no meio, !, /, #)', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    c.workers.get(id)!.estado = 'done'
+    for (const texto of ['\x1b[Z', 'oi\x1b', 'linha\rmais', 'a\nb', '\x03', '!rm -rf x', '/permissions', '# memória']) {
+      await expect(c.pedir('enviar', { id, texto })).rejects.toThrow(/linha só|não pode começar/)
+    }
+    expect(c.digitados).toEqual([])
+  })
+
+  it('abrir: papel sem caracteres do cmd.exe; --worktree e --pasta juntos recusados; limite conta aberturas simultâneas', async () => {
+    const c = cenario({ limite: 1 })
+    await expect(c.pedir('abrir', { task: 'importar', papel: 'x" & calc', brief: c.brief })).rejects.toThrow(/aspas/)
+    await expect(c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, worktree: 'w', pasta: '.' })).rejects.toThrow(/não os dois/)
+    const [a, b] = await Promise.allSettled([
+      c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, worktree: 'w1' }),
+      c.pedir('abrir', { task: 'importar', papel: 'b', brief: c.brief, worktree: 'w2' })
+    ])
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('task concluída: ainda lê, lista e encerra os workers; não abre nem escreve', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    c.concluir()
+    c.workers.get(id)!.estado = 'done'
+    expect(await c.pedir('ler', { id })).toMatchObject({ id })
+    await expect(c.pedir('enviar', { id, texto: 'oi' })).rejects.toThrow(/não é de uma task sua/)
+    await expect(c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })).rejects.toThrow(/só o orquestrador/)
+    expect(await c.pedir('encerrar', { id })).toMatchObject({ encerrado: true })
+  })
+
+  it('esperar abandonado (conexão fechada) devolve e o worker volta a gerar aviso', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    const sinal = new AbortController()
+    const espera = c.w.executar('T-0000000a', { tipo: 'worker', comando: 'esperar', id, limite: 60 }, sinal.signal)
+    await new Promise((r) => setImmediate(r))
+    expect(c.w.esperado(id)).toBe(true)
+    sinal.abort()
+    await expect(espera).rejects.toThrow(/abandonada/)
+    expect(c.w.esperado(id)).toBe(false)
   })
 
   it('não controla worker de outra task; listar devolve os da task', async () => {

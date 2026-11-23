@@ -235,7 +235,7 @@ describe('motor', () => {
     const c = cenario()
     let estadoDoApp: Sessao['estado'] = 'working'
     const doApp = (): Sessao =>
-      ({ id: 'T-0000000a', origem: 'app', encerrada: false, claudeSessionId: 's', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: estadoDoApp, projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 's', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: estadoDoApp, projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
     const app = { sessoes: () => [doApp()], atualizarAproximados: async () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
     const motor = criarMotor({
       orca: async () => {

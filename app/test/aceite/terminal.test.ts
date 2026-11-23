@@ -93,6 +93,7 @@ beforeAll(async () => {
     aoMudar: () => motor.marcarApp(),
     projeto: (id) => motor.projetos().find((p) => p.id === id),
     vinculoDoTerminal: (t, k) => motor.vinculoDoTerminal(t, k),
+    orquestradorDaTask: (p, k) => motor.orquestradorDaTask(p, k),
     registrarEvento: (c, k, e) => motor.registrarEvento(c, k, e),
     argumentosExtras: () => extras,
     limiteDeWorkers: () => 8,

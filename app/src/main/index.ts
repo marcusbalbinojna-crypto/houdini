@@ -46,6 +46,8 @@ function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
       spellcheck: false
     }
   })
+  // Sem o menu padrão do Electron: o Alt > File > Exit dele sairia sem a pergunta do "Sair" da bandeja.
+  nova.setMenu(null)
   if (salva.maximizada) nova.maximize()
   nova.once('ready-to-show', () => nova.show())
 
@@ -141,6 +143,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     aoMudar: () => motor().marcarApp(),
     projeto: (id) => motor().projetos().find((p) => p.id === id),
     vinculoDoTerminal: (terminal, task) => motor().vinculoDoTerminal(terminal, task),
+    orquestradorDaTask: (projetoId, task) => motor().orquestradorDaTask(projetoId, task),
     registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
     argumentosExtras: () => guarda.terminal().argumentosDoAgente,
     limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,

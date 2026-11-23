@@ -27,7 +27,7 @@ function projetoTemporario(id = 'r1'): Projeto {
 }
 
 const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
-  id, origem: 'orca', encerrada: false, claudeSessionId: null, estadoAproximado: false,
+  id, origem: 'orca', papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
   agente: 'claude',
   tipo: 'terminal',
   estado: 'done',

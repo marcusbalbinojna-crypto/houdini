@@ -119,7 +119,11 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
   const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
   // Conversa do app: o terminal em que a mesma sessão do Claude Code está viva. Depois de um /clear o terminal
   // passa a ter outra sessão e deixa de ser o orquestrador (AT-T14). Terminal encerrado não recebe aviso.
-  if (conversa.claudeSessionId) return doProjeto.find((s) => s.origem === 'app' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
+  // Só um terminal que o app abriu como orquestrador assume a conversa: um worker que edite o arquivo da conversa
+  // ou anuncie o id de outra sessão não vira orquestrador.
+  if (conversa.claudeSessionId) {
+    return doProjeto.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
+  }
   const doOrca = doProjeto.filter((s) => s.origem !== 'app')
   if (conversa.orcaSessionId) return doOrca.find((s) => s.id === conversa.orcaSessionId) ?? null
   const noTitulo = (s: Sessao) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)

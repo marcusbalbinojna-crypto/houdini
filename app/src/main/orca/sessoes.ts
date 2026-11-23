@@ -80,6 +80,7 @@ export function juntarSessoes(
     sessoes.push({
       id: a.orcaSessionId,
       origem: 'orca',
+      papelNoApp: null,
       encerrada: false,
       claudeSessionId: null,
       estadoAproximado: false,

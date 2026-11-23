@@ -10,6 +10,13 @@ export type Espelho = {
   redimensionar(cols: number, rows: number): void
   /** A tela inteira, com cores e rolagem, para escrever num xterm. Espera a saída pendente ser processada. */
   retrato(): Promise<string>
+  /**
+   * O retrato e até onde ele vai na saída do agente (caracteres desde a abertura). O que veio depois de `ate` não
+   * está no retrato: quem transmite a tela manda só isso, sem perder nem repetir bytes.
+   */
+  retratoComPosicao(): Promise<{ texto: string; ate: number }>
+  /** Caracteres recebidos desde a abertura. */
+  recebidos(): number
   /** Texto das linhas visíveis, depois de processada a saída pendente. */
   linhas(): Promise<string[]>
   descartar(): void
@@ -21,13 +28,26 @@ export function criarEspelho(cols: number, rows: number): Espelho {
   terminal.loadAddon(serializador)
   // O xterm processa a escrita depois; sem esperar, o retrato sai sem o que acabou de chegar.
   const processado = () => new Promise<void>((resolve) => terminal.write('', resolve))
+  let recebidos = 0
+  // O xterm processa a escrita em fatias; o callback de cada pedaço diz exatamente o que já está na tela.
+  let processados = 0
   return {
-    escrever: (dados) => terminal.write(dados),
+    escrever: (dados) => {
+      recebidos += dados.length
+      terminal.write(dados, () => {
+        processados += dados.length
+      })
+    },
     redimensionar: (c, r) => terminal.resize(Math.max(2, c), Math.max(1, r)),
     async retrato() {
       await processado()
       return serializador.serialize({ scrollback: ROLAGEM })
     },
+    async retratoComPosicao() {
+      await processado()
+      return { texto: serializador.serialize({ scrollback: ROLAGEM }), ate: processados }
+    },
+    recebidos: () => recebidos,
     async linhas() {
       await processado()
       const tela = terminal.buffer.active

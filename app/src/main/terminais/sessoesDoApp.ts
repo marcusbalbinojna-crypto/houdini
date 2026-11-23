@@ -35,6 +35,8 @@ export type DepsDasSessoesDoApp = {
   projeto(id: string): Projeto | undefined
   /** Vínculo do terminal como orquestrador da task, pelo retrato atual do motor. */
   vinculoDoTerminal(terminal: string, task: string): VinculoDoOrquestrador | null
+  /** Terminal do app que é o orquestrador da task agora (pela sessão do Claude Code da conversa), ou nulo. */
+  orquestradorDaTask(projetoId: string, task: string): string | null
   registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void
   argumentosExtras(): string[]
   limiteDeWorkers(): number
@@ -43,10 +45,59 @@ export type DepsDasSessoesDoApp = {
   log?: (mensagem: string) => void
 }
 
-type Vivo = { estado: EstadoSessao; desde: number; ganchos: boolean; abertoEm: number; ultimaSaida: number; semPedidoDesde: number | null }
+type Vivo = {
+  estado: EstadoSessao
+  desde: number
+  ganchos: boolean
+  abertoEm: number
+  ultimaSaida: number
+  /** Desde quando a tela contradiz o estado dos ganchos, e mostrando o quê (reserva da Decisão 14). */
+  divergenteDesde: number | null
+  divergente: EstadoSessao | null
+}
 
-/** Sessão "esperando você" cuja tela não mostra pedido há este tempo volta a "parada". */
-const SEM_PEDIDO_NA_TELA_MS = 2_000
+/** A tela contradiz "esperando você" (pedido sumiu) ou "trabalhando" (tela quieta) por este tempo: vale a tela. */
+const DIVERGENCIA_TOLERADA_MS = 2_500
+/** Saída mais recente que isto conta como agente trabalhando (o spinner do Claude Code redesenha a tela). */
+const SAIDA_RECENTE_MS = 3_000
+/** Sem ganchos (settings ausente), o terminal recém-aberto só recebe aviso depois deste tempo. */
+const ABERTURA_SEM_GANCHOS_MS = 8_000
+
+/** O rodapé do Claude Code mostra "esc to interrupt" enquanto o agente trabalha. */
+const TRABALHANDO_NA_TELA = /esc to interrupt/i
+
+/** Rodapé de trabalho nas últimas linhas com texto da tela. */
+export const trabalhandoNaTela = (linhas: string[]): boolean =>
+  linhas
+    .filter((l) => l.trim())
+    .slice(-8)
+    .some((l) => TRABALHANDO_NA_TELA.test(l))
+
+/** O campo de entrada do Claude Code (a última linha que começa com ❯): null quando não está na tela. */
+function campoDeEntrada(linhas: string[]): string | null {
+  for (let i = linhas.length - 1; i >= 0; i -= 1) {
+    const m = /^\s*❯(.*)$/.exec(linhas[i])
+    if (m) return m[1].trim()
+  }
+  return null
+}
+
+/** Texto no campo de entrada: o Marcus está digitando. */
+export const rascunhoNaTela = (linhas: string[]): boolean => Boolean(campoDeEntrada(linhas))
+
+/**
+ * Por que o app não pode digitar agora neste terminal, pela tela: pedido aberto, agente trabalhando, rascunho do
+ * Marcus, ou campo de entrada ainda não desenhado (o claude.exe abrindo ou carregando a conversa). Nulo: pode.
+ * O Codex não usa ❯: sem ganchos, o campo não é exigido.
+ */
+export function impedimentoNaTela(linhas: string[], exigeCampo: boolean): string | null {
+  if (menuAberto(linhas)) return 'a tela mostra um pedido aberto'
+  if (trabalhandoNaTela(linhas)) return 'a tela mostra o agente trabalhando'
+  const campo = campoDeEntrada(linhas)
+  if (campo) return 'há texto sendo digitado no terminal'
+  if (exigeCampo && campo === null) return 'o campo de entrada ainda não apareceu na tela'
+  return null
+}
 
 const novoId = (): string => `T-${randomBytes(4).toString('hex')}`
 
@@ -55,17 +106,37 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const log = deps.log ?? (() => undefined)
   const catalogo = deps.catalogo
   const vivos = new Map<string, Vivo>()
-  /** Avisos fixos esperando o terminal parar: decisão respondida, worker parado. */
-  const filaDeAvisos = new Map<string, string[]>()
+  /**
+   * Avisos de "worker parou", pela task e não pelo terminal: na entrega, vai para quem for o orquestrador da task
+   * naquele momento. Depois de um /clear ninguém recebe; depois de retomar, o terminal retomado recebe (C1).
+   */
+  const filaDeAvisos: { projetoId: string; task: string; texto: string }[] = []
   const fichas = new Map<string, string>()
   let anexado: string | null = null
+  /** Bytes do terminal anexado ainda não mandados à janela; `inicioDoBuffer` é a posição do primeiro na saída dele. */
   let buffer = ''
+  let inicioDoBuffer = 0
   let envio: ReturnType<typeof setTimeout> | null = null
+  /** Terminal cujo retrato está sendo tirado: nada dele vai à janela até o corte (sem perder nem repetir bytes). */
+  let retratando: string | null = null
+  /** Terminais em que um aviso está sendo digitado agora: um segundo aviso espera. */
+  const digitando = new Set<string>()
+
+  function agendarEnvio(): void {
+    envio ??= setTimeout(() => {
+      envio = null
+      if (!anexado || retratando === anexado || !buffer) return
+      const pedaco = buffer
+      inicioDoBuffer += pedaco.length
+      buffer = ''
+      deps.emitirDados(anexado, pedaco)
+    }, AGRUPAMENTO_DA_TELA_MS)
+  }
 
   const canal = criarCanal(
     {
       aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
-      aoComando: (terminal, mensagem) => workers.executar(terminal, mensagem),
+      aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
       log
     },
     deps.canal
@@ -79,17 +150,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (vivo) vivo.ultimaSaida = agora()
       if (id !== anexado) return
       buffer += dados
-      envio ??= setTimeout(() => {
-        envio = null
-        const pedaco = buffer
-        buffer = ''
-        if (anexado === id && pedaco) deps.emitirDados(id, pedaco)
-      }, AGRUPAMENTO_DA_TELA_MS)
+      agendarEnvio()
     },
     aoEncerrar(id, codigo) {
       vivos.delete(id)
-      filaDeAvisos.delete(id)
       canal.esquecer(id)
+      fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
       deps.aoMudar()
     }
@@ -97,25 +163,58 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- ganchos ----
 
+  /** Único caminho de mudança de estado: ganchos, tela e digitação passam por aqui. */
+  function mudarEstado(id: string, estado: EstadoSessao): void {
+    const vivo = vivos.get(id)
+    if (!vivo || vivo.estado === estado) return
+    const antes = vivo.estado
+    vivo.estado = estado
+    vivo.desde = agora()
+    vivo.divergenteDesde = null
+    vivo.divergente = null
+    catalogo.mudar(id, { estado })
+    if (antes === 'working' && estado === 'done' && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
+    deps.aoMudar()
+  }
+
+  /**
+   * Id de sessão do Claude Code que um gancho informa. Só o SessionStart troca o id (/clear, /resume dentro do
+   * terminal), e nunca para o id que outro terminal vivo está usando: um processo dentro de um terminal não toma a
+   * sessão de outro (I1). Worker que anuncie o id do orquestrador também não vira orquestrador: isso é o papelNoApp.
+   */
+  function idAceito(registro: RegistroDeSessao, evento: EventoDeGancho, novo: string | null): string | null {
+    if (!novo || novo === registro.claudeSessionId) return null
+    if (evento.hook_event_name !== 'SessionStart') {
+      log(`terminal ${registro.id}: gancho ${String(evento.hook_event_name)} com outra sessão do Claude Code ignorado`)
+      return null
+    }
+    const emUso = catalogo.lista().some((r) => r.id !== registro.id && r.claudeSessionId === novo && vivos.has(r.id))
+    if (emUso) {
+      log(`terminal ${registro.id}: SessionStart com a sessão de outro terminal aberto ignorado`)
+      return null
+    }
+    return novo
+  }
+
   function aplicarGancho(id: string, evento: EventoDeGancho): void {
     const vivo = vivos.get(id)
     const registro = catalogo.obter(id)
     if (!vivo || !registro) return
     vivo.ganchos = true
-    const antes = vivo.estado
-    const efeito = efeitoDoGancho(evento, antes)
+    const efeito = efeitoDoGancho(evento, vivo.estado)
     const mudanca: Partial<RegistroDeSessao> = {}
-    if (efeito.claudeSessionId && efeito.claudeSessionId !== registro.claudeSessionId) mudanca.claudeSessionId = efeito.claudeSessionId
-    if (efeito.transcricao && efeito.transcricao !== registro.transcricao) mudanca.transcricao = efeito.transcricao
-    if (efeito.ultimaMensagem !== null) mudanca.ultimaMensagem = efeito.ultimaMensagem
-    if (efeito.estado && efeito.estado !== antes) {
-      vivo.estado = efeito.estado
-      vivo.desde = agora()
-      mudanca.estado = efeito.estado
+    const idNovo = idAceito(registro, evento, efeito.claudeSessionId)
+    if (idNovo) mudanca.claudeSessionId = idNovo
+    if (efeito.transcricao && efeito.transcricao !== registro.transcricao && (idNovo || efeito.claudeSessionId === registro.claudeSessionId)) {
+      mudanca.transcricao = efeito.transcricao
     }
+    if (efeito.ultimaMensagem !== null) mudanca.ultimaMensagem = efeito.ultimaMensagem
     if (Object.keys(mudanca).length) catalogo.mudar(id, mudanca, Boolean(mudanca.claudeSessionId))
-    if (efeito.limpou) log(`terminal ${id}: /clear abriu outra sessão do Claude Code; o vínculo com a task caiu`)
-    if (antes === 'working' && vivo.estado === 'done' && registro.papel === 'worker') aoWorkerParar(id)
+    if (idNovo) log(`terminal ${id}: o terminal passou para outra sessão do Claude Code; o vínculo com a task anterior caiu`)
+    if (efeito.estado) mudarEstado(id, efeito.estado)
+    // Gancho novo confirma o estado: a contagem da reserva pela tela recomeça.
+    vivo.divergenteDesde = null
+    vivo.divergente = null
     deps.aoMudar()
   }
 
@@ -130,38 +229,50 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         log(`worker-terminou de ${id}: ${(erro as Error).message}`)
       }
     }
-    enfileirar(r.orquestrador, workers.avisoDeWorkerParado(id, r.task))
+    const texto = workers.avisoDeWorkerParado(id, r.task)
+    // O mesmo worker parado duas vezes antes da entrega gera um aviso só.
+    if (!filaDeAvisos.some((a) => a.texto === texto)) filaDeAvisos.push({ projetoId: r.projetoId, task: r.task, texto })
   }
 
-  /** Sem ganchos (Codex, ou ganchos que não chegaram): estado lido da tela. Devolve true se algo mudou. */
+  /**
+   * O estado que a tela mostra agora: pedido aberto (menu ou permissão), trabalhando ou parado. O Claude Code 2.1
+   * mostra "esc to interrupt" no rodapé só enquanto trabalha (visto na sonda), e o spinner redesenha a tela sem
+   * parar: rodapé de trabalho ou saída recente contam como trabalhando. Parado é tela quieta e sem esse rodapé.
+   */
+  async function estadoDaTela(id: string, vivo: Vivo, tempo: number): Promise<EstadoSessao> {
+    const linhas = (await gerente.espelho(id)?.linhas()) ?? []
+    if (menuAberto(linhas)) return 'waiting'
+    if (trabalhandoNaTela(linhas) || tempo - vivo.ultimaSaida < SAIDA_RECENTE_MS) return 'working'
+    return 'done'
+  }
+
+  /**
+   * Reserva da Decisão 14. Há turnos que terminam sem gancho: recusar uma permissão com Esc, interromper com Esc
+   * (o Stop não dispara), um Stop maior que o limite do canal. Quando a tela contradiz o estado dos ganchos por
+   * mais de 2,5 s, vale a tela. Sem ganchos (Codex, ou ganchos que não chegaram), o estado é sempre o da tela.
+   */
   async function atualizarAproximados(): Promise<boolean> {
     let mudou = false
     const tempo = agora()
-    for (const [id, vivo] of vivos) {
-      // Recusar uma permissão com Esc interrompe o turno sem gancho nenhum (visto no aceite): sem a reserva da
-      // tela, a sessão ficaria "esperando você" para sempre. Pedido que sumiu da tela há 2 s volta a "parada".
-      if (vivo.ganchos && vivo.estado === 'waiting') {
-        const comPedido = menuAberto((await gerente.espelho(id)?.linhas()) ?? [])
-        if (comPedido) vivo.semPedidoDesde = null
-        else if (vivo.semPedidoDesde === null) vivo.semPedidoDesde = tempo
-        else if (tempo - vivo.semPedidoDesde > SEM_PEDIDO_NA_TELA_MS) {
-          vivo.estado = 'done'
-          vivo.desde = tempo
-          vivo.semPedidoDesde = null
-          catalogo.mudar(id, { estado: 'done' })
-          mudou = true
-        }
+    for (const [id, vivo] of [...vivos]) {
+      if (!vivo.ganchos && tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
+      if (vivo.estado === 'done' && vivo.ganchos) continue
+      const tela = await estadoDaTela(id, vivo, tempo)
+      if (tela === vivo.estado) {
+        vivo.divergenteDesde = null
         continue
       }
-      if (vivo.ganchos || tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
-      const linhas = (await gerente.espelho(id)?.linhas()) ?? []
-      const estado: EstadoSessao = menuAberto(linhas) ? 'waiting' : tempo - vivo.ultimaSaida < 2_000 ? 'working' : 'done'
-      if (estado !== vivo.estado) {
-        vivo.estado = estado
-        vivo.desde = tempo
-        catalogo.mudar(id, { estado })
-        mudou = true
+      // Com ganchos, "parado" pela tela só vale depois do tempo de tolerância; sem ganchos, vale na hora.
+      if (vivo.ganchos) {
+        if (vivo.divergenteDesde === null || vivo.divergente !== tela) {
+          vivo.divergenteDesde = tempo
+          vivo.divergente = tela
+          continue
+        }
+        if (tempo - vivo.divergenteDesde < DIVERGENCIA_TOLERADA_MS) continue
       }
+      mudarEstado(id, tela)
+      mudou = true
     }
     return mudou
   }
@@ -198,7 +309,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
-    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, abertoEm: tempo, ultimaSaida: tempo, semPedidoDesde: null })
+    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
     catalogo.mudar(registro.id, { encerradaEm: null, codigoSaida: null, estado }, true)
     deps.aoMudar()
   }
@@ -270,7 +381,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     },
     workersDaTask: (projetoId, task) => catalogo.lista().filter((r) => r.papel === 'worker' && r.projetoId === projetoId && r.task === task).map(paraWorker),
     digitar: (id, texto) => digitar(id, texto),
-    telaComPedido: async (id) => menuAberto((await gerente.espelho(id)?.linhas()) ?? []),
+    // Pedido aberto, agente trabalhando, rascunho do Marcus, terminal abrindo ou outro texto sendo digitado: o
+    // orquestrador não escreve.
+    telaComPedido: async (id) => {
+      const linhas = (await gerente.espelho(id)?.linhas()) ?? []
+      const vivo = vivos.get(id)
+      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(linhas, vivo.ganchos) !== null
+    },
     async encerrar(id) {
       gerente.encerrar(id)
       for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await new Promise((r) => setTimeout(r, 100))
@@ -283,37 +400,61 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- escrever ----
 
-  /** Digita uma linha e Enter, como o Marcus faria. O Enter vai separado: colado junto, vira parte do texto. */
+  /**
+   * O agente terminou de abrir: um gancho já chegou, ou passou o tempo de abertura sem nenhum (Codex, ou ganchos que
+   * não chegam). Antes disso o texto iria para um agente que ainda desenha a tela e se perderia (I4).
+   */
+  const pronto = (vivo: Vivo): boolean => vivo.ganchos || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS
+
+  /**
+   * Digita uma linha e Enter, como o Marcus faria. O Enter vai separado: colado junto, vira parte do texto.
+   * Antes da primeira tecla o terminal fica travado e passa a contar como trabalhando: outro aviso, de outro
+   * caminho (IPC, tick, canal), não entra antes do UserPromptSubmit (I3).
+   */
   async function digitar(id: string, texto: string): Promise<void> {
-    gerente.escrever(id, texto)
-    await new Promise((r) => setTimeout(r, 300))
-    gerente.escrever(id, '\r')
+    if (digitando.has(id)) throw new RecusaDoApp('outro texto está sendo digitado neste terminal')
+    digitando.add(id)
+    try {
+      mudarEstado(id, 'working')
+      gerente.escrever(id, texto)
+      await new Promise((r) => setTimeout(r, 300))
+      gerente.escrever(id, '\r')
+      const vivo = vivos.get(id)
+      if (vivo) vivo.ultimaSaida = agora()
+    } finally {
+      digitando.delete(id)
+    }
   }
 
   /**
-   * Aviso fixo: só com o terminal parado e sem pedido aberto na tela (a mesma regra das sessões do Orca).
-   * Lança quando não pode; quem chama decide se fica na fila.
+   * Aviso fixo: só com o terminal pronto, parado, sem pedido aberto, sem o agente trabalhando na tela, sem rascunho
+   * do Marcus e com o campo de entrada desenhado. Lança quando não pode; quem chama decide se fica na fila.
    */
   async function digitarAviso(id: string, texto: string): Promise<void> {
     const vivo = vivos.get(id)
-    if (!vivo) throw new RecusaDoApp('o terminal do orquestrador não está aberto')
-    if (vivo.estado !== 'done') throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
-    if (menuAberto((await gerente.espelho(id)?.linhas()) ?? [])) throw new RecusaDoApp('a tela do orquestrador mostra um pedido aberto')
+    if (!vivo) throw new RecusaDoApp('o terminal do orquestrador não está aberto no app')
+    if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
+    if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
+    const linhas = (await gerente.espelho(id)?.linhas()) ?? []
+    const impedimento = impedimentoNaTela(linhas, vivo.ganchos)
+    if (impedimento) throw new RecusaDoApp(`${impedimento}; o aviso sai quando ele parar`)
+    // A leitura da tela esperou: confere de novo, sem pausa até a trava do digitar.
+    if (vivos.get(id)?.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
     await digitar(id, texto)
   }
 
-  function enfileirar(id: string, texto: string): void {
-    filaDeAvisos.set(id, [...(filaDeAvisos.get(id) ?? []), texto])
-  }
-
+  /** Entrega os avisos de "worker parou" ao orquestrador atual de cada task. Um por vez; o resto espera. */
   async function entregarAvisosPendentes(): Promise<void> {
-    for (const [id, fila] of [...filaDeAvisos]) {
-      if (!fila.length) continue
+    for (const aviso of [...filaDeAvisos]) {
+      const orquestrador = deps.orquestradorDaTask(aviso.projetoId, aviso.task)
+      if (!orquestrador) continue
       try {
-        await digitarAviso(id, fila[0])
-        filaDeAvisos.set(id, fila.slice(1))
+        await digitarAviso(orquestrador, aviso.texto)
+        // Tira este aviso pela identidade: outro pode ter entrado na fila durante a digitação (I5).
+        const i = filaDeAvisos.indexOf(aviso)
+        if (i >= 0) filaDeAvisos.splice(i, 1)
       } catch {
-        // continua na fila até o terminal parar
+        // continua na fila até o orquestrador parar
       }
     }
   }
@@ -326,6 +467,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return {
       id: r.id,
       origem: 'app',
+      papelNoApp: r.papel,
       encerrada: !vivo,
       claudeSessionId: r.claudeSessionId,
       estadoAproximado: Boolean(vivo && !vivo.ganchos && agora() - vivo.abertoEm >= ESPERA_DO_PRIMEIRO_GANCHO_MS),
@@ -365,12 +507,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     atualizarAproximados,
     entregarAvisosPendentes,
     digitarAviso,
-    enfileirarAviso: enfileirar,
 
     /** Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq. */
     novaConversa(projeto: Projeto, pedido: string): { conversa: string; sessao: string } {
       const texto = String(pedido ?? '').trim()
       if (!texto) throw new RecusaDoApp('escreva o pedido antes de iniciar a conversa')
+      // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
+      if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
       const conversa = `C-${randomBytes(3).toString('hex')}`
       const pasta = join(pastaOrq(projeto.caminho), 'conversas')
       mkdirSync(pasta, { recursive: true })
@@ -438,10 +581,27 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
     async anexar(id: string, cols: number, rows: number): Promise<string> {
       exigirRegistro(id)
+      const espelho = gerente.espelho(id)
       anexado = id
+      retratando = id
       buffer = ''
-      if (gerente.vivo(id)) gerente.redimensionar(id, cols, rows)
-      return (await gerente.espelho(id)?.retrato()) ?? ''
+      inicioDoBuffer = espelho?.recebidos() ?? 0
+      try {
+        if (gerente.vivo(id)) gerente.redimensionar(id, cols, rows)
+        const { texto, ate } = (await espelho?.retratoComPosicao()) ?? { texto: '', ate: 0 }
+        // Outra conversa foi anexada enquanto isso: o acumulado já é dela.
+        if (anexado !== id) return texto
+        // O que o retrato já tem sai do acumulado; o resto vai à janela depois da resposta.
+        const corte = Math.min(buffer.length, Math.max(0, ate - inicioDoBuffer))
+        buffer = buffer.slice(corte)
+        inicioDoBuffer += corte
+        return texto
+      } finally {
+        if (retratando === id) {
+          retratando = null
+          if (buffer) agendarEnvio()
+        }
+      }
     },
     desanexar(id: string): void {
       if (anexado === id) anexado = null

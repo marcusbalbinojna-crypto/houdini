@@ -649,13 +649,27 @@ export function criarMotor(deps: DepsDoMotor) {
       appSujo = true
     },
 
-    /** O terminal é o orquestrador desta task, confirmada? É o que autoriza os comandos de worker (Decisão 16). */
+    /** O terminal é o orquestrador desta task? É o que autoriza os comandos de worker (Decisão 16). */
     vinculoDoTerminal(terminal: string, task: string): VinculoDoOrquestrador | null {
       const t = retrato?.tasks.find((x) => x.id === task && x.orquestrador === terminal)
       const sessao = sessoesPorId.get(terminal)
       const projeto = t ? projetos.find((p) => p.id === t.projetoId) : undefined
       if (!t || !projeto || sessao?.origem !== 'app') return null
-      return { projetoId: t.projetoId, projetoCaminho: projeto.caminho, task, confirmada: t.estado === 'confirmada', pasta: sessao.worktreeId.split('::').slice(1).join('::') }
+      return {
+        projetoId: t.projetoId,
+        projetoCaminho: projeto.caminho,
+        task,
+        confirmada: t.estado === 'confirmada',
+        concluida: t.estado === 'concluida' || t.estado === 'cancelada',
+        pasta: sessao.worktreeId.split('::').slice(1).join('::')
+      }
+    },
+
+    /** O terminal do app que é o orquestrador da task agora, pelo retrato. Nulo depois de /clear ou com ele encerrado. */
+    orquestradorDaTask(projetoId: string, task: string): string | null {
+      recalcular()
+      const id = retrato?.tasks.find((x) => x.projetoId === projetoId && x.id === task)?.orquestrador
+      return id && sessoesPorId.get(id)?.origem === 'app' ? id : null
     },
 
     registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void {

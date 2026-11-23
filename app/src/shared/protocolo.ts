@@ -46,6 +46,8 @@ export type Sessao = {
   /** Sessão do Orca: orcaSessionId. Sessão do app: id do terminal (`T-<8 hex>`), que não muda com `/clear`. */
   id: string
   origem: OrigemDaSessao
+  /** Sessão do app: com que papel o app a abriu. Só um terminal aberto como orquestrador assume uma conversa. */
+  papelNoApp: 'conversa' | 'orquestrador' | 'worker' | null
   /** Sessão do app cujo processo terminou: aparece, pode ser retomada, não recebe tecla. */
   encerrada: boolean
   /** Sessão do app: id da sessão do Claude Code em curso (muda com `/clear`). */

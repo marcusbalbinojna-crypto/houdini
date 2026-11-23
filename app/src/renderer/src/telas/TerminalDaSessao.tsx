@@ -73,23 +73,22 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
     term.open(elemento)
     ajuste.fit()
     let vivo = true
-    // Bytes que chegam antes do retrato ficam guardados e vão depois dele, na ordem.
-    let pendentes: string[] | null = []
+    // Bytes que chegam antes da resposta do retrato já estão nele (o processo de fundo só os manda antes de
+    // tirá-lo, e a resposta chega depois deles): são descartados. Depois do retrato, só bytes novos.
+    let esperandoRetrato = true
     const soltar = window.orq.aoReceberDoTerminal(sessao, (dados) => {
-      if (pendentes) pendentes.push(dados)
-      else term.write(dados)
+      if (!esperandoRetrato) term.write(dados)
     })
     window.orq
       .anexarTerminal(sessao, term.cols, term.rows)
       .then((retrato) => {
         if (!vivo) return
         term.write(retrato)
-        for (const d of pendentes ?? []) term.write(d)
-        pendentes = null
+        esperandoRetrato = false
         term.focus()
       })
       .catch((erro) => {
-        pendentes = null
+        esperandoRetrato = false
         if (vivo) term.write(`\r\n\x1b[31m${mensagemDeErro(erro)}\x1b[0m\r\n`)
       })
 

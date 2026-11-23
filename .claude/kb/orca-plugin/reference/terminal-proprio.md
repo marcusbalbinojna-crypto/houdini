@@ -27,6 +27,9 @@ Tudo abaixo é **Testado 23/11/2026**, salvo marca em contrário.
 - `PreToolUse` com `tool_name` AskUserQuestion ou ExitPlanMode também marca "esperando você": vale no modo bypass, em que não há PermissionRequest de comando (só documentado para o bypass).
 - `Stop` traz `last_assistant_message` inteira: dispensa ler a transcrição para a última mensagem.
 - O gancho do app sai sempre com 0 e em até 300 ms, com ou sem o app no ar.
+- **Há turnos que terminam sem gancho:** recusar uma permissão com Esc e interromper com Esc (o `Stop` não dispara). Só a tela mostra.
+- **A tela diz se o agente trabalha:** o rodapé mostra `esc to interrupt` só durante o turno, e o spinner redesenha a tela sem parar. Parado é tela quieta, sem esse rodapé, com o campo `❯` desenhado. No modo "auto" do usuário, o rodapé é `⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt`.
+- Modo de permissão "auto" aprova sozinho e não abre pedido: para testar permissão, abrir o agente com `--permission-mode default`.
 
 ## Canal local
 
@@ -37,4 +40,6 @@ Tudo abaixo é **Testado 23/11/2026**, salvo marca em contrário.
 
 - `@xterm/headless` + `@xterm/addon-serialize` no processo de fundo guardam a tela com cor e rolagem.
 - O retrato precisa esperar a escrita pendente (`terminal.write('', callback)`); tirado na hora, sai sem o que acabou de chegar.
+- O xterm processa a escrita em fatias de ~12 ms: o retrato pode trazer parte do que chegou depois do marcador. Para não perder nem repetir bytes ao anexar a janela, contar os caracteres processados (callback de cada `write`) e mandar à janela só o que vem depois.
+- Texto que o app digita num agente: uma linha, sem teclas de controle (Shift+Tab troca o modo de permissão, Ctrl+C interrompe) e sem começar com `!`, `/` ou `#` (comandos do Claude Code).
 - Medido no aceite: terminal na tela 0,9 s depois de "Nova conversa"; tecla no espelho em 29 ms; worker na lista 0,5 s depois do comando.

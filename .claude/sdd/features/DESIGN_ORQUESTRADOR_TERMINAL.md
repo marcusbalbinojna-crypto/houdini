@@ -12,7 +12,7 @@
 | **DEFINE** | [DEFINE_ORQUESTRADOR_TERMINAL.md](./DEFINE_ORQUESTRADOR_TERMINAL.md) |
 | **Etapa anterior** | [DESIGN_ORQUESTRADOR_APP.md](./DESIGN_ORQUESTRADOR_APP.md), construída e commitada em `feat/orquestrador-app` (relatório em `.claude/sdd/reports/BUILD_REPORT_ORQUESTRADOR_APP.md`) |
 | **Repositório / Camada** | `orquestrador` / `app/` (processo de fundo, ponte e telas) e `plugin/skill/orq/` (skill e script) |
-| **Status** | Pronto para o Build |
+| **Status** | Construído (ver BUILD_REPORT) |
 | **Quem faz o build** | A sessão de build configurada pelo Marcus: `/workflow:build` no modelo `claude-opus-5-5`, com revisão final no mesmo modelo. As telas ficam com a própria sessão de build (a regra `frota-ia` não tem mais o Antigravity) |
 
 Nenhum ponto a esclarecer veio do DEFINE, e nenhum foi criado aqui.
@@ -584,9 +584,10 @@ Uma falha nunca aparece como sucesso: worker só é dado como aberto com o termi
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 23/11/2026 | Claude | Versão inicial, com o teste do `node-pty` no Electron do app |
+| 1.1 | 23/11/2026 | Claude (build) | Construído. Desvios no BUILD_REPORT: o SessionStart não marca "parada"; a reserva pela tela vale também com ganchos (rodapé "esc to interrupt"); o aviso de worker parado vai ao orquestrador atual da task; `papelNoApp` no contrato; texto e papel de worker filtrados |
 
 ---
 
 ## Próximo passo
 
-`/workflow:build .claude/sdd/features/DESIGN_ORQUESTRADOR_TERMINAL.md`
+`/workflow:ship .claude/sdd/features/DEFINE_ORQUESTRADOR_TERMINAL.md`, depois do uso real (ver [BUILD_REPORT_ORQUESTRADOR_TERMINAL.md](../reports/BUILD_REPORT_ORQUESTRADOR_TERMINAL.md)).

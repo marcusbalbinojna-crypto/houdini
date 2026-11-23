@@ -4,13 +4,17 @@ import { randomBytes } from 'node:crypto'
 import { type Server, type Socket, createServer } from 'node:net'
 
 export const LIMITE_DA_MENSAGEM = 256 * 1024
+const PRAZO_DA_MENSAGEM_MS = 10_000
 
 export type MensagemDoCanal = { tipo: string; terminal?: unknown; ficha?: unknown; [campo: string]: unknown }
 
 export type DepsDoCanal = {
   aoGancho(terminal: string, evento: Record<string, unknown>): void
-  /** Comando de worker já com a ficha conferida. Lança Recusa (ou Error) para responder com o motivo. */
-  aoComando(terminal: string, mensagem: MensagemDoCanal): Promise<unknown>
+  /**
+   * Comando de worker já com a ficha conferida. Lança Recusa (ou Error) para responder com o motivo.
+   * `sinal` aborta quando quem pediu fechou a conexão (o Bash do agente estourou o tempo, por exemplo).
+   */
+  aoComando(terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown>
   log?: (mensagem: string) => void
 }
 
@@ -25,7 +29,7 @@ export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
     if (!socket.destroyed) socket.end(`${JSON.stringify(corpo)}\n`)
   }
 
-  async function tratar(socket: Socket, linha: string): Promise<void> {
+  async function tratar(socket: Socket, linha: string, sinal: AbortSignal): Promise<void> {
     let mensagem: MensagemDoCanal
     try {
       mensagem = JSON.parse(linha)
@@ -46,7 +50,7 @@ export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
     }
     if (mensagem.tipo === 'worker') {
       try {
-        return responder(socket, { ok: true, resultado: await deps.aoComando(terminal, mensagem) })
+        return responder(socket, { ok: true, resultado: await deps.aoComando(terminal, mensagem, sinal) })
       } catch (erro) {
         return responder(socket, { ok: false, motivo: (erro as Error).message })
       }
@@ -59,8 +63,17 @@ export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
     iniciar(): Promise<void> {
       return new Promise((resolve, reject) => {
         servidor = createServer((socket) => {
+          const abortar = new AbortController()
           conexoes.add(socket)
-          socket.on('close', () => conexoes.delete(socket))
+          // Conexão que não manda a linha inteira a tempo é descartada.
+          const prazo = setTimeout(() => {
+            if (!tratada) socket.destroy()
+          }, PRAZO_DA_MENSAGEM_MS)
+          socket.on('close', () => {
+            clearTimeout(prazo)
+            conexoes.delete(socket)
+            abortar.abort()
+          })
           socket.on('error', () => socket.destroy())
           socket.setEncoding('utf8')
           let recebido = ''
@@ -75,7 +88,8 @@ export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
             const fim = recebido.indexOf('\n')
             if (fim < 0) return
             tratada = true
-            void tratar(socket, recebido.slice(0, fim))
+            clearTimeout(prazo)
+            void tratar(socket, recebido.slice(0, fim), abortar.signal)
           })
         })
         servidor.once('error', reject)
