@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 2,
+  "id": "orquestrador",
+  "name": "Orquestrador",
+  "version": "0.1.0",
+  "description": "Quadro de tasks por fase do SDD, o que cada agente está fazendo e o que espera a sua decisão.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "commands": [
+      {
+        "id": "orquestrador.abrirQuadro",
+        "title": "Orquestrador: abrir o quadro deste projeto",
+        "when": "workspace"
+      },
+      {
+        "id": "orquestrador.instalarSkill",
+        "title": "Orquestrador: instalar ou atualizar a skill orq"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "esperando",
+        "text": "Orq",
+        "icon": "bell",
+        "tooltip": "Orquestrador: nada esperando por você",
+        "command": "orquestrador.abrirQuadro"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.after"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "quadro",
+        "title": "Quadro",
+        "extensions": [
+          ".orqboard"
+        ],
+        "entry": "editor/main.ts",
+        "frame": "isolated"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

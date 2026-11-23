@@ -1,0 +1,54 @@
+# Planejar grande, executar pequeno
+
+> Você só planeja e sintetiza; workers fazem a leitura pesada em paralelo e devolvem achados já destilados (origem: `CMA_plan_big_execute_small`).
+
+## Quando usar
+
+- A task exige ler muito material (muitos arquivos, logs, documentos, módulos) ou tem muitas unidades de trabalho independentes e de mesmo formato.
+- É uma tarefa de cobertura: cada item precisa ser verificado numa fonte, e ninguém pode responder de memória.
+- Cada unidade cabe num brief curto e se resolve sem depender das outras.
+
+## Quando não usar (e qual estratégia usar no lugar)
+
+- Pouco material para ler: o notebook avisa que não há o que ganhar. Faça direto ou use `conselheiro`.
+- A unidade exige julgamento forte sobre o próprio material (análise sutil, não levantamento de fatos): um leitor barato pode resumir justamente o que importava. Use `time-especialistas` ou faça você mesmo.
+- Código desconhecido que precisa ser mapeado antes: use `explorar-antes`.
+- Unidades que dependem umas das outras: use `pedido-a-entrega`.
+
+## Papéis
+
+| Papel | Quem faz | Recebe | Devolve |
+|---|---|---|---|
+| Planejador e sintetizador | Orquestrador | Task confirmada | Divisão em briefs, síntese final |
+| Leitor | Worker (um por sub-pergunta) | Brief com uma sub-pergunta focada | Achado específico, evidência (arquivo e linha, trecho, URL) e o que ficou incerto; termina com `STATUS:` e `SUMMARY:` |
+
+## Passo a passo
+
+1. Antes de dividir, verifique a premissa da divisão. No notebook, a lista de itens vinha da memória do modelo e um item estava errado, embora os fatos tivessem sido auditados. Se a lista de unidades vem do seu palpite, gaste uma delegação para um worker confirmá-la.
+2. Divida a task em sub-perguntas focadas e independentes. Não quebre além do necessário: cada worker tem custo fixo de partida, e briefs estreitos demais pioraram o resultado no notebook.
+3. Escreva um brief por sub-pergunta: onde a unidade se encaixa, objetivo e definição de pronto como checagens que passam ou falham, caminhos que o worker possui (aqui, normalmente só leitura), o que não pode tocar, decisões anteriores que ele não descobre sozinho e os comandos de checagem. Exija evidência (fonte, trecho) e que ele diga o que não achou.
+4. Inicie os workers independentes em paralelo, cada um pela skill de orquestração do Orca. Registre cada partida: `node ~/.claude/skills/orq/scripts/orq.mjs evento --task <id> --tipo worker-iniciado --resumo "<sub-pergunta>"`.
+5. Não conclua nada até todos os workers reportarem. Ao receber cada relatório, registre com `--tipo worker-entrega` e decida: respondeu a sub-pergunta ou precisa de acompanhamento (mande uma pergunta de volta ao mesmo worker).
+6. Se um worker falhou por erro de infraestrutura (travou, estourou tempo) em vez de entregar achados, reatribua a mesma sub-pergunta a um worker novo.
+7. Pergunta de worker: aplique o filtro de decisão. Se a resposta está nos documentos da task, no CLAUDE.md ou nas memórias, responda e registre com `--tipo pergunta-respondida` (pergunta, resposta, fonte). Se cai no filtro ou não há fonte, crie a decisão com `orq.mjs decisao` e encerre o turno. Nunca aprove pedido de permissão de worker.
+8. Sintetize os achados numa única resposta à task original, sem reabrir o material bruto. Aponte lacunas e conflitos entre workers.
+9. Registre a síntese com `--tipo nota` e entregue ao Marcus.
+
+## Critério de parada
+
+Pare quando todas as sub-perguntas tiverem achado com evidência, ou lacuna declarada, e a síntese responder a task. Não inicie nova rodada só para aumentar certeza sem fonte nova.
+
+## Armadilhas
+
+- **Cada lado só sabe o que lhe contaram.** No notebook, o orquestrador não vê o prompt dos workers e só sabe deles o que o próprio prompt diz. Aqui o worker não vê a sua conversa com o Marcus: escreva no brief tudo de que ele precisa.
+- **Granularidade tem um ótimo.** Mais briefs, mais estreitos, aumentaram o custo de partida no notebook. Agrupe sub-perguntas parecidas.
+- **O padrão de verificação vale só para o que você pôs nele.** A auditoria cobriu os fatos, não a decomposição. Verifique a lista de unidades.
+- **Delegar nada.** Se você respondeu de cabeça sem iniciar workers, a estratégia não foi aplicada; o notebook manda desconfiar de execução sem nenhuma delegação.
+- **Relato que apaga o que importava.** Peça trecho e fonte, não só resumo.
+
+## O que não se aplica aqui
+
+- Dois modelos (um forte, um barato) por faixa de preço, medição por thread e comparação de contas: não há medição de custo aqui, então não prometa economia.
+- O bloco `multiagent`, `create_agent`, `send_to_agent`, `send_to_parent` e o desligamento de agentes inline e workflows: quem inicia worker é você, pela skill de orquestração do Orca.
+- O `budget` com teto de gasto contra fan-out sem fim: não existe teto. O limite é o seu critério de quantos workers a task pede.
+- O grupo de controle com um agente solo para comparar contas.

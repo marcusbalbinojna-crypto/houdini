@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import {
+  ErroRegistro,
+  acrescentarEvento,
+  ajustarTask,
+  confirmarTask,
+  criarDecisao,
+  deduzirFase,
+  definirEstrategia,
+  definirFase,
+  garantirQuadro,
+  lerConversa,
+  lerEventos,
+  lerTask,
+  listarDecisoes,
+  listarTasks,
+  pastaTask,
+  proporTask,
+  registrarConversa,
+  responderDecisao,
+  slug
+} from './registro.mjs'
+
+const ORQ = join(dirname(fileURLToPath(import.meta.url)), 'orq.mjs')
+let projeto
+
+beforeEach(() => {
+  projeto = mkdtempSync(join(tmpdir(), 'orq-teste-'))
+})
+afterEach(() => {
+  rmSync(projeto, { recursive: true, force: true })
+})
+
+function novaTask(extra = {}) {
+  return proporTask(projeto, { titulo: 'Importar notas de serviço', pedido: 'Trazer as notas do mês', ...extra })
+}
+
+test('slug tira acentos e símbolos', () => {
+  assert.equal(slug('Relatório de Pendências (v2)!'), 'relatorio-de-pendencias-v2')
+  assert.equal(slug('???'), 'task')
+})
+
+test('propor cria a pasta, o registro e a decisão de confirmação', () => {
+  const { task, decisao } = novaTask({ criterios: ['Notas canceladas ficam de fora'] })
+  assert.equal(task.id, 'importar-notas-de-servico')
+  assert.equal(task.estado, 'proposta')
+  assert.equal(decisao.id, 'D-001')
+  assert.equal(decisao.tipo, 'confirmar-task')
+  const registro = readFileSync(join(pastaTask(projeto, task.id), 'registro.md'), 'utf8')
+  assert.match(registro, /Notas canceladas ficam de fora/)
+  assert.deepEqual(
+    lerEventos(pastaTask(projeto, task.id)).map((e) => e.tipo),
+    ['task-proposta', 'decisao-criada']
+  )
+})
+
+test('duas tasks com o mesmo título recebem ids diferentes', () => {
+  assert.equal(novaTask().task.id, 'importar-notas-de-servico')
+  assert.equal(novaTask().task.id, 'importar-notas-de-servico-2')
+})
+
+test('estratégia só depois de a task ser confirmada', () => {
+  const { task } = novaTask()
+  assert.throws(() => definirEstrategia(projeto, task.id, 'explorar-antes', 'código novo'), ErroRegistro)
+  confirmarTask(projeto, task.id)
+  const depois = definirEstrategia(projeto, task.id, 'explorar-antes', 'código novo')
+  assert.deepEqual(depois.estrategia, { nome: 'explorar-antes', motivo: 'código novo' })
+  assert.throws(() => definirEstrategia(projeto, task.id, 'inventada', 'x'), /estratégia desconhecida/)
+})
+
+test('responder grava uma vez e recusa a segunda', () => {
+  const { task } = novaTask()
+  const primeira = responderDecisao(projeto, task.id, 'D-001', '  Confirmar  ')
+  assert.equal(primeira.jaRespondida, false)
+  assert.equal(primeira.decisao.resposta, 'Confirmar')
+  const segunda = responderDecisao(projeto, task.id, 'D-001', 'outra coisa')
+  assert.equal(segunda.jaRespondida, true)
+  assert.equal(listarDecisoes(pastaTask(projeto, task.id))[0].resposta, 'Confirmar')
+  assert.throws(() => responderDecisao(projeto, task.id, 'D-001', '   '), /resposta vazia/)
+  assert.throws(() => responderDecisao(projeto, task.id, '../x', 'a'), /id de decisão inválido/)
+})
+
+test('ajuste pedido pelo Marcus refaz a confirmação, e só antes de confirmar', () => {
+  const { task } = novaTask()
+  assert.throws(() => ajustarTask(projeto, task.id, { pedido: 'x' }), /já existe uma confirmação/)
+  responderDecisao(projeto, task.id, 'D-001', 'Só as notas de serviço, não as de produto')
+  const { task: ajustada, decisao } = ajustarTask(projeto, task.id, { pedido: 'Trazer só as notas de serviço do mês' })
+  assert.equal(ajustada.pedido, 'Trazer só as notas de serviço do mês')
+  assert.equal(ajustada.titulo, task.titulo)
+  assert.equal(decisao.id, 'D-002')
+  assert.equal(decisao.tipo, 'confirmar-task')
+  responderDecisao(projeto, task.id, 'D-002', 'Confirmar')
+  confirmarTask(projeto, task.id)
+  assert.throws(() => ajustarTask(projeto, task.id, { pedido: 'y' }), /só uma task ainda não confirmada/)
+})
+
+test('decisões são numeradas em sequência e validam a categoria', () => {
+  const { task } = novaTask()
+  const segunda = criarDecisao(projeto, task.id, { categoria: 'irreversivel', pergunta: 'Rodar a migration?' })
+  assert.equal(segunda.id, 'D-002')
+  assert.throws(() => criarDecisao(projeto, task.id, { categoria: 'gosto', pergunta: 'x' }), /categoria desconhecida/)
+})
+
+test('fase: a fixada vence; senão vem dos documentos SDD', () => {
+  const { task } = novaTask({ sdd: 'IMPORTAR_NOTAS' })
+  const features = join(projeto, '.claude', 'sdd', 'features')
+  mkdirSync(features, { recursive: true })
+  assert.equal(deduzirFase(projeto, lerTask(projeto, task.id)), null)
+  writeFileSync(join(features, 'BRAINSTORM_IMPORTAR_NOTAS.md'), '')
+  assert.equal(deduzirFase(projeto, lerTask(projeto, task.id)), 'brainstorm')
+  writeFileSync(join(features, 'DESIGN_IMPORTAR_NOTAS.md'), '')
+  assert.equal(deduzirFase(projeto, lerTask(projeto, task.id)), 'design')
+  mkdirSync(join(projeto, '.claude', 'sdd', 'reports'), { recursive: true })
+  writeFileSync(join(projeto, '.claude', 'sdd', 'reports', 'BUILD_REPORT_IMPORTAR_NOTAS.md'), '')
+  assert.equal(deduzirFase(projeto, lerTask(projeto, task.id)), 'build')
+  definirFase(projeto, task.id, 'define')
+  assert.equal(deduzirFase(projeto, lerTask(projeto, task.id)), 'define')
+})
+
+test('uma task com arquivo inválido não derruba a lista', () => {
+  const { task } = novaTask()
+  mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'quebrada'), { recursive: true })
+  writeFileSync(join(projeto, '.claude', 'orq', 'tasks', 'quebrada', 'task.json'), '{ não é json')
+  const lista = listarTasks(projeto)
+  assert.equal(lista.length, 2)
+  assert.ok(lista.find((t) => t.id === task.id && !t.erro))
+  assert.ok(lista.find((t) => t.id === 'quebrada' && t.erro))
+})
+
+test('linha de evento cortada é ignorada; tipo desconhecido é recusado', () => {
+  const { task } = novaTask()
+  const pasta = pastaTask(projeto, task.id)
+  writeFileSync(join(pasta, 'eventos.jsonl'), '{"v":1,"tipo":"nota"}\n{"v":1,"tip', 'utf8')
+  assert.equal(lerEventos(pasta).length, 1)
+  assert.throws(() => acrescentarEvento(pasta, { tipo: 'qualquer' }), /tipo de evento desconhecido/)
+})
+
+test('id de task não pode sair da pasta', () => {
+  assert.throws(() => pastaTask(projeto, '../fora'), /id de task inválido/)
+})
+
+test('quadro e conversa', () => {
+  const arquivo = garantirQuadro(projeto, { projectId: 'p1', nome: 'demo' })
+  assert.deepEqual(JSON.parse(readFileSync(arquivo, 'utf8')), { v: 1, projectId: 'p1', nome: 'demo' })
+  registrarConversa(projeto, 'C-ab12cd', { agente: 'claude', sessionId: 's1' })
+  registrarConversa(projeto, 'C-ab12cd', { terminalId: 't1' })
+  const conversa = lerConversa(projeto, 'C-ab12cd')
+  assert.equal(conversa.sessionId, 's1')
+  assert.equal(conversa.terminalId, 't1')
+  assert.equal(lerConversa(projeto, 'C-nada00'), null)
+  assert.throws(() => registrarConversa(projeto, '../x', {}), /id de conversa inválido/)
+})
+
+test('script orq: fluxo completo pela linha de comando', () => {
+  const orq = (...args) => JSON.parse(execFileSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' }))
+  const { task } = orq('task', 'propor', '--titulo', 'Corrigir testes', '--pedido', 'Suíte falhando', '--criterio', 'Tudo verde')
+  assert.equal(task.criterios[0], 'Tudo verde')
+
+  const cedo = spawnSync(process.execPath, [ORQ, 'task', 'confirmar', '--task', task.id, '--projeto', projeto], { encoding: 'utf8' })
+  assert.equal(cedo.status, 1)
+  assert.match(cedo.stderr, /ainda não respondeu D-001/)
+
+  responderDecisao(projeto, task.id, 'D-001', 'Confirmar')
+  assert.equal(orq('task', 'confirmar', '--task', task.id).estado, 'confirmada')
+  assert.equal(orq('estrategia', '--task', task.id, '--nome', 'corrigir-ate-passar', '--motivo', 'há testes falhando').estrategia.nome, 'corrigir-ate-passar')
+  assert.equal(orq('decisao', '--task', task.id, '--categoria', 'tecnica', '--pergunta', 'A ou B?', '--opcao', 'A', '--opcao', 'B').opcoes.length, 2)
+  assert.equal(orq('evento', '--task', task.id, '--tipo', 'worker-entrega', '--resumo', 'feito', '--status', 'DONE').gravado, true)
+
+  const [resumo] = orq('listar', '--task', task.id)
+  assert.equal(resumo.decisoes.length, 2)
+  assert.equal(resumo.ultimosEventos.at(-1).status, 'DONE')
+
+  const errado = spawnSync(process.execPath, [ORQ, 'evento', '--task', task.id, '--tipo', 'inventado', '--projeto', projeto], { encoding: 'utf8' })
+  assert.equal(errado.status, 1)
+})
+
+const rodar = promisify(execFile)
+
+test('decisões criadas ao mesmo tempo por processos diferentes não se sobrescrevem', async () => {
+  const { task } = novaTask()
+  const saidas = await Promise.all(
+    Array.from({ length: 8 }, (_, i) =>
+      rodar(process.execPath, [ORQ, 'decisao', '--task', task.id, '--categoria', 'tecnica', '--pergunta', `Pergunta ${i}`, '--projeto', projeto])
+    )
+  )
+  const ids = saidas.map((s) => JSON.parse(s.stdout).id)
+  assert.equal(new Set(ids).size, 8, `ids repetidos: ${ids.join(', ')}`)
+  const decisoes = listarDecisoes(pastaTask(projeto, task.id))
+  assert.equal(decisoes.length, 9)
+  assert.equal(new Set(decisoes.map((d) => d.pergunta)).size, 9)
+})
+
+test('tasks com o mesmo título propostas ao mesmo tempo recebem pastas diferentes', async () => {
+  const saidas = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      rodar(process.execPath, [ORQ, 'task', 'propor', '--titulo', 'Mesma task', '--pedido', 'igual', '--projeto', projeto])
+    )
+  )
+  const ids = saidas.map((s) => JSON.parse(s.stdout).task.id)
+  assert.equal(new Set(ids).size, 5, `ids repetidos: ${ids.join(', ')}`)
+  assert.equal(listarTasks(projeto).filter((t) => !t.erro).length, 5)
+})
+
+test('o orquestrador não consegue forjar quem decidiu', () => {
+  const { task } = novaTask()
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--task', task.id, '--projeto', projeto], { encoding: 'utf8' })
+  for (const tipo of ['permissao', 'decisao-respondida', 'task-confirmada', 'estrategia']) {
+    const recusado = orq('evento', '--tipo', tipo, '--resumo', 'permitido pelo Marcus')
+    assert.equal(recusado.status, 1, `${tipo} deveria ser recusado`)
+    assert.match(recusado.stderr, /não pode ser gravado pelo script/)
+  }
+  assert.equal(orq('evento', '--tipo', 'nota', '--resumo', 'ok', '--ator', 'marcus', '--em', '2000-01-01').status, 0)
+  const nota = lerEventos(pastaTask(projeto, task.id)).at(-1)
+  assert.equal(nota.ator, 'orquestrador')
+  assert.notEqual(nota.em, '2000-01-01')
+})
+
+test('arquivo de decisão que não é um objeto vira erro daquele item', () => {
+  const { task } = novaTask()
+  const pasta = pastaTask(projeto, task.id)
+  writeFileSync(join(pasta, 'decisoes', 'D-002.json'), 'null')
+  const decisoes = listarDecisoes(pasta)
+  assert.equal(decisoes.length, 2)
+  assert.equal(decisoes[1].id, 'D-002')
+  assert.ok(decisoes[1].erro)
+  assert.throws(() => responderDecisao(projeto, task.id, 'D-002', 'x'), /decisão ilegível/)
+})
+
+test('nomes herdados de Object não são estratégias', () => {
+  const { task } = novaTask()
+  responderDecisao(projeto, task.id, 'D-001', 'Confirmar')
+  confirmarTask(projeto, task.id)
+  for (const nome of ['constructor', 'toString', '__proto__']) {
+    assert.throws(() => definirEstrategia(projeto, task.id, nome, 'x'), /estratégia desconhecida/)
+  }
+})
