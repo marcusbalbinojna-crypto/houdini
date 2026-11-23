@@ -171,7 +171,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       canal.esquecer(id)
       fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
-      if (catalogo.obter(id)?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(catalogo.obter(id)?.worktree?.caminho, log)
+      if (catalogo.obter(id)?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(catalogo.obter(id)?.worktree, log)
       // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
       // parado, o aviso daquela parada já saiu ou está na fila; o orquestrador encerrando, ou o app saindo, não avisa.
       if (antes && antes !== 'done' && !pedidoPeloOrquestrador && !saindo && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)

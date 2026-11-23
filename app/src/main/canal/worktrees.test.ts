@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RecusaDeWorktree, criarWorktree, removerWorktree, validarNome } from './worktrees'
+import { RecusaDeWorktree, criarWorktree, raizDasLeituras, removerWorktree, validarNome } from './worktrees'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -91,6 +91,34 @@ describe('worktree de worker', () => {
     await removerWorktree(wt)
     expect(existsSync(wt.caminho)).toBe(false)
     expect(existsSync(join(p, 'app', 'node_modules', 'pacote.js'))).toBe(true)
+  })
+
+  it('num submódulo: a worktree do worker fica em .claude/worktrees do submódulo, não em .git/modules', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'orq-wt-sub-'))
+    pastas.push(base)
+    const g = (p: string, ...a: string[]) => execFileSync('git', ['-C', p, ...a], { windowsHide: true })
+    const origem = join(base, 'origem')
+    const sup = join(base, 'sup')
+    for (const d of [origem, sup]) {
+      mkdirSync(d)
+      g(d, 'init', '-q', '-b', 'main')
+      g(d, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i')
+    }
+    g(sup, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', origem, 'sub')
+    const sub = join(sup, 'sub')
+    const wt = await criarWorktree(sub, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(sub, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(sub).toLowerCase())
+    expect(existsSync(join(sup, '.git', 'modules', '.claude'))).toBe(false)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
+  it('raizDasLeituras: primeira entrada da lista; no submódulo (a lista traz o diretório git), o core.worktree', () => {
+    const lista = (p: string) => `worktree ${p}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${p}/.claude/worktrees/x\nHEAD abc\n`
+    expect(raizDasLeituras({ listaPorcelain: lista('C:/r'), diretorioComum: 'C:/r/.git', coreWorktree: () => null })).toBe(resolve('C:/r'))
+    expect(raizDasLeituras({ listaPorcelain: lista('C:/s/.git/modules/sub'), diretorioComum: 'C:/s/.git/modules/sub', coreWorktree: () => '../../../sub' })).toBe(resolve('C:/s/sub'))
+    expect(() => raizDasLeituras({ listaPorcelain: lista('C:/s/.git/modules/sub'), diretorioComum: 'C:/s/.git/modules/sub', coreWorktree: () => null })).toThrow(RecusaDeWorktree)
   })
 
   it('nome só com letras minúsculas, números e hífen', () => {

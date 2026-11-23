@@ -2,7 +2,7 @@
 // apagar a branch. Aplica a regra do Marcus sem depender de o agente lembrar dela.
 import { execFile } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 
 export class RecusaDeWorktree extends Error {}
@@ -23,14 +23,39 @@ export function validarNome(nome: string): string {
   return nome
 }
 
+export const mesmaPasta = (a: string, b: string): boolean => {
+  const n = (p: string) => resolve(p).replace(/[\\/]+$/, '')
+  return process.platform === 'win32' ? n(a).toLowerCase() === n(b).toLowerCase() : n(a) === n(b)
+}
+
+/** As três leituras do git de que a raiz principal depende; `coreWorktree` só é pedido no caso do submódulo. */
+export type LeiturasDaRaiz = { listaPorcelain: string; diretorioComum: string; coreWorktree: () => string | null }
+
+/**
+ * Raiz do repositório principal, também quando a pasta é uma worktree dele: a primeira entrada de
+ * `git worktree list --porcelain`. Num submódulo o git (2.54) lista ali o próprio diretório git (`.git/modules/<sub>`):
+ * nesse caso a raiz é o `core.worktree` desse diretório. Sem nenhum dos dois, lança.
+ */
+export function raizDasLeituras(l: LeiturasDaRaiz): string {
+  const linha = l.listaPorcelain.split(/\r?\n/).find((x) => x.startsWith('worktree '))
+  const entrada = linha ? linha.slice('worktree '.length).trim() : ''
+  if (entrada && !mesmaPasta(entrada, l.diretorioComum)) return resolve(entrada)
+  const core = l.coreWorktree()
+  if (!core) throw new RecusaDeWorktree(`não achei a pasta de trabalho do repositório de ${l.diretorioComum}`)
+  return resolve(l.diretorioComum, core)
+}
+
 /**
  * Cria a worktree a partir do HEAD da pasta do orquestrador (a branch da conversa, quando ele roda na worktree dela).
- * Fica em `.claude/worktrees` do repositório principal, nunca aninhada dentro de outra worktree: a raiz é o pai do
- * diretório git comum, que numa worktree aponta para o `.git` do principal.
+ * Fica em `.claude/worktrees` do repositório principal (`raizDasLeituras`), nunca aninhada dentro de outra worktree.
  */
 export async function criarWorktree(pastaDoOrquestrador: string, task: string, nome: string): Promise<WorktreeDoWorker> {
   validarNome(nome)
-  const raiz = dirname((await git(pastaDoOrquestrador, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim())
+  const listaPorcelain = await git(pastaDoOrquestrador, ['worktree', 'list', '--porcelain'])
+  const diretorioComum = (await git(pastaDoOrquestrador, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
+  // Sem `core.worktree` (o caso comum) o git sai com erro: vale nulo.
+  const core = (await git(pastaDoOrquestrador, [`--git-dir=${diretorioComum}`, 'config', '--get', 'core.worktree']).catch(() => '')).trim() || null
+  const raiz = raizDasLeituras({ listaPorcelain, diretorioComum, coreWorktree: () => core })
   const caminho = join(raiz, '.claude', 'worktrees', `${task}-${nome}`.slice(0, 80))
   if (existsSync(caminho)) throw new RecusaDeWorktree(`já existe uma worktree em ${caminho}`)
   const branch = `orq/${task}/${nome}`

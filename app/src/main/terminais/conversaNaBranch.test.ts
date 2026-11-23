@@ -1,11 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto } from '@shared/protocolo'
 import { criarCatalogo } from './catalogo'
-import { apagarPastaVaziaAoEncerrar, apagarPastaVaziaDaConversa, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa } from './conversaNaBranch'
+import { apagarPastaVaziaAoEncerrar, apagarPastaVaziaDaConversa, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, raizPrincipal } from './conversaNaBranch'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
 
@@ -242,16 +242,57 @@ describe('retomar a conversa', () => {
     expect(terceiro.app.sessoes()[0].workspace).toBe(c.branch)
   })
 
-  it('registro editado apontando para fora de .claude/worktrees: não recria nada lá', () => {
-    const p = repo()
-    const fora = join(pastaTemporaria(), 'fora')
+  /** Registro da conversa C-abc123 apontando para `worktree`, com a branch dada. */
+  function registroEditado(p: string, worktree: string, branch: string): void {
     mkdirSync(join(p, '.claude', 'orq', 'conversas'), { recursive: true })
-    writeFileSync(join(p, '.claude', 'orq', 'conversas', 'C-abc123.json'), JSON.stringify({ id: 'C-abc123', branch: 'orq/conversa/C-abc123', worktree: fora }))
+    writeFileSync(join(p, '.claude', 'orq', 'conversas', 'C-abc123.json'), JSON.stringify({ id: 'C-abc123', branch, worktree }))
+  }
+
+  for (const branch of ['orq/conversa/C-abc123', 'main']) {
+    it(`registro editado apontando para pasta vazia fora de .claude/worktrees (branch ${branch}): não recria e a pasta continua existindo`, () => {
+      const p = repo()
+      const fora = join(pastaTemporaria(), 'conversa-C-abc123')
+      mkdirSync(fora)
+      registroEditado(p, fora, branch)
+      if (branch !== 'main') g(p, 'branch', branch)
+      const logs: string[] = []
+      expect(pastaDaConversa(p, 'C-abc123', null, (l) => logs.push(l))).toEqual({ pasta: p, worktree: null })
+      expect(existsSync(fora)).toBe(true)
+      expect(readdirSync(fora)).toEqual([])
+      expect(logs).toHaveLength(1)
+    })
+  }
+
+  it('registro editado apontando para uma pasta vazia de .claude/worktrees que não é conversa-*: continua existindo', () => {
+    const p = repo()
+    const outra = join(p, '.claude', 'worktrees', 'importar-mapa')
+    mkdirSync(outra, { recursive: true })
+    registroEditado(p, outra, 'orq/conversa/C-abc123')
     g(p, 'branch', 'orq/conversa/C-abc123')
+    expect(pastaDaConversa(p, 'C-abc123', null, () => undefined)).toEqual({ pasta: p, worktree: null })
+    expect(existsSync(outra)).toBe(true)
+  })
+
+  it('registro editado apontando para uma worktree viva fora de .claude/worktrees: não a aceita', () => {
+    const p = repo()
+    const fora = join(pastaTemporaria(), 'conversa-C-abc123')
+    g(p, 'worktree', 'add', '-q', fora, '-b', 'orq/conversa/C-abc123', 'HEAD')
+    registroEditado(p, fora, 'orq/conversa/C-abc123')
+    expect(pastaDaConversa(p, 'C-abc123', null, () => undefined)).toEqual({ pasta: p, worktree: null })
+    expect(existsSync(join(fora, 'a.txt'))).toBe(true)
+  })
+
+  it('git falha antes de conhecer a raiz: retoma na pasta do projeto e não apaga nada', () => {
+    const p = repo()
+    const vazia = join(p, '.claude', 'worktrees', 'conversa-C-abc123')
+    mkdirSync(vazia, { recursive: true })
     const logs: string[] = []
-    expect(pastaDaConversa(p, 'C-abc123', null, (l) => logs.push(l))).toEqual({ pasta: p, worktree: null })
-    expect(existsSync(fora)).toBe(false)
-    expect(logs).toHaveLength(1)
+    const falha = () => {
+      throw new Error('fatal: git quebrado')
+    }
+    expect(pastaDaConversa(p, 'C-abc123', { caminho: vazia, branch: 'orq/conversa/C-abc123', repo: p }, (l) => logs.push(l), falha)).toEqual({ pasta: p, worktree: null })
+    expect(existsSync(vazia)).toBe(true)
+    expect(logs[0]).toContain('git quebrado')
   })
 
   it('mudancaParaReabrir: só orquestrador; conversa sem worktree fica na pasta do projeto', () => {
@@ -291,27 +332,69 @@ describe('pasta vazia da worktree da conversa', () => {
     expect(existsSync(join(viva, 'a.txt'))).toBe(true)
   })
 
-  it('apagarPastaVaziaDaConversa recusa pasta com conteúdo, com .git e caminho inexistente', () => {
+  it('apagarPastaVaziaDaConversa: só pasta conversa-* vazia em .claude/worktrees da raiz dada', () => {
     const p = repo()
-    const vazia = join(p, 'vazia')
-    mkdirSync(vazia)
-    expect(apagarPastaVaziaDaConversa(p)).toBe(false)
-    expect(apagarPastaVaziaDaConversa(join(p, 'nao-existe'))).toBe(false)
-    expect(apagarPastaVaziaDaConversa(null)).toBe(false)
-    expect(apagarPastaVaziaDaConversa(vazia)).toBe(true)
+    const worktrees = join(p, '.claude', 'worktrees')
+    const vazia = join(worktrees, 'conversa-C-abc123')
+    const naoConversa = join(worktrees, 'importar-mapa')
+    const fora = join(p, 'conversa-C-abc123')
+    for (const d of [vazia, naoConversa, fora]) mkdirSync(d, { recursive: true })
+    expect(apagarPastaVaziaDaConversa(p, p)).toBe(false)
+    expect(apagarPastaVaziaDaConversa(join(worktrees, 'conversa-nao-existe'), p)).toBe(false)
+    expect(apagarPastaVaziaDaConversa(null, p)).toBe(false)
+    expect(apagarPastaVaziaDaConversa(vazia, null)).toBe(false)
+    expect(apagarPastaVaziaDaConversa(naoConversa, p)).toBe(false)
+    expect(apagarPastaVaziaDaConversa(fora, p)).toBe(false)
+    for (const d of [vazia, naoConversa, fora]) expect(existsSync(d)).toBe(true)
+    expect(apagarPastaVaziaDaConversa(vazia, p)).toBe(true)
     expect(existsSync(vazia)).toBe(false)
     expect(existsSync(join(p, 'a.txt'))).toBe(true)
+  })
+
+  it('apagarPastaVaziaAoEncerrar não apaga pasta vazia fora de .claude/worktrees vinda do catálogo', () => {
+    const p = repo()
+    const fora = join(pastaTemporaria(), 'conversa-C-abc123')
+    mkdirSync(fora)
+    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: p }, () => undefined, 10)
+    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: dirname(dirname(dirname(fora))) }, () => undefined, 10)
+    expect(existsSync(fora)).toBe(true)
+  })
+})
+
+describe('submódulo', () => {
+  it('a conversa num submódulo fica em .claude/worktrees do submódulo, não em .git/modules', () => {
+    const base = pastaTemporaria()
+    const origem = join(base, 'origem')
+    mkdirSync(origem)
+    g(origem, 'init', '-q', '-b', 'main')
+    g(origem, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i')
+    const sup = join(base, 'sup')
+    mkdirSync(sup)
+    g(sup, 'init', '-q', '-b', 'main')
+    g(sup, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i')
+    g(sup, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', origem, 'sub')
+    const sub = join(sup, 'sub')
+    g(sub, 'checkout', '-q', '-b', 'trabalho')
+    mesma(raizPrincipal(sub), sub)
+    const c = criarConversaNaBranch(sub, 'C-abc123', () => undefined)
+    expect(c).not.toBeNull()
+    mesma(c!.worktree, join(sub, '.claude', 'worktrees', 'conversa-C-abc123'))
+    mesma(c!.catalogo.repo, sub)
+    expect(existsSync(join(sup, '.git', 'modules', '.claude'))).toBe(false)
+    // De dentro da worktree da conversa, a raiz continua sendo o submódulo.
+    mesma(raizPrincipal(c!.worktree), sub)
   })
 })
 
 describe.runIf(process.platform === 'win32')('pasta vazia presa por outro processo (Windows)', () => {
   it('a primeira tentativa falha enquanto um processo está na pasta; a segunda, depois que ele sai, apaga', async () => {
-    const vazia = join(pastaTemporaria(), 'conversa-C-abc123')
-    mkdirSync(vazia)
+    const raiz = pastaTemporaria()
+    const vazia = join(raiz, '.claude', 'worktrees', 'conversa-C-abc123')
+    mkdirSync(vazia, { recursive: true })
     const preso = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { cwd: vazia, windowsHide: true })
     await new Promise((r) => setTimeout(r, 300))
     const logs: string[] = []
-    apagarPastaVaziaAoEncerrar(vazia, (l) => logs.push(l), 2_500)
+    apagarPastaVaziaAoEncerrar({ caminho: vazia, branch: 'orq/conversa/C-abc123', repo: raiz }, (l) => logs.push(l), 2_500)
     expect(existsSync(vazia)).toBe(true)
     await new Promise((r) => preso.on('exit', r))
     await new Promise((r) => setTimeout(r, 2_800))
