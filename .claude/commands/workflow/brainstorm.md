@@ -53,8 +53,9 @@ The `/brainstorm` command explores ideas through dialogue before capturing forma
 3. **Collect** - Gather sample files, ground truth, or reference data for LLM grounding
 4. **Propose** - Present 2-3 approaches with trade-offs
 5. **Simplify** - Apply YAGNI to remove unnecessary features
-6. **Validate** - Incrementally confirm understanding
-7. **Document** - Generate BRAINSTORM document for /define
+6. **Break down** - Split the feature into units and list the premises to check
+7. **Validate** - Incrementally confirm understanding
+8. **Document** - Generate BRAINSTORM document for /define
 
 ---
 
@@ -116,7 +117,22 @@ For each feature, ask:
 
 Remove features that don't pass. Document what was removed and why.
 
-### Step 6: Validate Incrementally
+### Step 6: Break into Units
+
+Fill the "Quebra em unidades" section of the template:
+
+1. A unit is a vertical slice the user can test with real data. Never a layer ("schema", "back", "front" are not units).
+2. Dependencies are by contract (the data format one unit delivers and another consumes), not only by file. The unit that integrates several others runs last, alone.
+3. State what each unit delivers and its contract. Never the mechanism, values or the "how".
+4. Don't slice too thin: two small, similar units become one; narrow work is not broken up (a slice is one unit).
+5. List every premise the breakdown relies on under "Premissas a conferir". When any unit has "Paralela com" filled or Risco other than "nenhum", a premise reader (a worker that did not write the breakdown) checks each premise in the real code and database and fills "Conferida em" and "Resultado". A false premise changes the breakdown before the user approves it.
+6. "Paralela com" says what may run together; it does not force it.
+
+"Worker e modelo sugerido" is a suggestion only.
+
+**Outside the orchestrator (no workers):** do not check your own breakdown. Leave "Conferida em" and "Resultado" empty and tell the user the premises are still to be checked.
+
+### Step 7: Validate Incrementally
 
 Present design in sections (200-300 words each):
 
@@ -126,7 +142,7 @@ Section → Check with user → Adjust if needed → Next section
 
 **Minimum:** 2 validation checkpoints
 
-### Step 7: Generate Document
+### Step 8: Generate Document
 
 ```markdown
 Write(.claude/sdd/features/BRAINSTORM_{FEATURE}.md)
@@ -155,6 +171,9 @@ Before marking complete:
 [ ] YAGNI applied (features removed)
 [ ] Minimum 2 validations completed
 [ ] User confirmed selected approach
+[ ] Every unit is a slice testable with real data; none is a layer
+[ ] Breakdown has no dependency cycle
+[ ] Every unit with Paralela com or Risco has its premises checked by a reader who did not write the breakdown (outside the orchestrator: user told they are still to be checked)
 [ ] Draft requirements included
 ```
 
