@@ -74,6 +74,31 @@ const gancho = (app: SessoesDoApp, id: string, evento: Record<string, unknown>) 
   return enviar(env.ORQ_APP_CANAL, { tipo: 'gancho', terminal: id, ficha: env.ORQ_APP_FICHA, evento })
 }
 
+/**
+ * Orquestrador da task "importar" parado com o campo vazio na tela, e um worker aberto por ele já trabalhando.
+ * `comando` manda um comando de worker pelo canal como o orq.mjs de dentro do terminal do orquestrador.
+ */
+async function comWorker(agora?: () => number) {
+  let orq = ''
+  let vinculo: VinculoDoOrquestrador | null = null
+  const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), agora, () => orq)
+  orq = m.app.novaConversa(m.projeto, 'x').sessao
+  vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+  mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
+  writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
+  const envOrq = m.app.ambienteDoTerminal(orq)!
+  const comando = (mensagem: Record<string, unknown>) => enviar(envOrq.ORQ_APP_CANAL, { tipo: 'worker', terminal: orq, ficha: envOrq.ORQ_APP_FICHA, ...mensagem })
+  const aberto = await comando({ comando: 'abrir', task: 'importar', papel: 'Eco', brief: 'briefs/b.md' })
+  expect(aberto.ok, aberto.motivo).toBe(true)
+  const w = (aberto.resultado as { id: string }).id
+  await gancho(m.app, w, { hook_event_name: 'SessionStart', source: 'startup' })
+  await gancho(m.app, orq, { hook_event_name: 'Stop' })
+  m.processos[0].produzir('❯ ')
+  const terminou = (): number => m.eventos.filter(([, e]) => e.tipo === 'worker-terminou' && e.workerApp === w).length
+  const aviso = `Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`
+  return { ...m, orq, w, comando, terminou, aviso }
+}
+
 describe('sessões do app', () => {
   it('nova conversa: grava o pedido e a sessão do Claude Code na conversa; abre com --session-id, --settings e o pedido por último', async () => {
     const m = await montar()
@@ -287,6 +312,99 @@ describe('sessões do app', () => {
     expect(m.processos[0].escritas[0]).toBe(`Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`)
     await m.app.entregarAvisosPendentes()
     expect(m.processos[0].escritas).toHaveLength(2)
+  })
+
+  it('worker com a permissão recusada com Esc (waiting direto para done, pela tela): grava worker-terminou e avisa o orquestrador', async () => {
+    let tempo = 1_000_000
+    const m = await comWorker(() => tempo)
+    await gancho(m.app, m.w, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
+    m.processos[1].produzir('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\nEsc to cancel')
+    tempo += 5_000
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('waiting')
+    m.processos[1].produzir('\x1b[2J\x1b[H  ⎿  Interrupted · What should Claude do instead?\r\n❯ ')
+    tempo += 3_000
+    await m.app.atualizarAproximados()
+    tempo += 2_500
+    await m.app.atualizarAproximados()
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('done')
+    expect(m.terminou()).toBe(1)
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas[0]).toBe(m.aviso)
+  })
+
+  it('processo do worker que sai sozinho (crash, /exit): grava worker-terminou e avisa o orquestrador', async () => {
+    const m = await comWorker()
+    m.processos[1].sair(1)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.encerrada).toBe(true)
+    expect(m.terminou()).toBe(1)
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas[0]).toBe(m.aviso)
+  })
+
+  it('o Marcus fecha o terminal do worker pelo app: grava worker-terminou e avisa o orquestrador', async () => {
+    const m = await comWorker()
+    await gancho(m.app, m.w, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
+    await m.app.encerrar(m.w)
+    expect(m.terminou()).toBe(1)
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas[0]).toBe(m.aviso)
+  })
+
+  it('o orquestrador encerra o worker com "worker encerrar": sem worker-terminou e sem aviso', async () => {
+    const m = await comWorker()
+    const r = await m.comando({ comando: 'encerrar', id: m.w })
+    expect(r.ok, r.motivo).toBe(true)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.encerrada).toBe(true)
+    expect(m.terminou()).toBe(0)
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas).toEqual([])
+  })
+
+  it('o app saindo (encerrarTodos): o worker que sai não gera worker-terminou nem aviso', async () => {
+    const m = await comWorker()
+    m.app.encerrarTodos()
+    expect(m.terminou()).toBe(0)
+    // Nada ficou na fila: a conversa retomada e parada não recebe aviso.
+    m.app.retomar(m.orq)
+    await gancho(m.app, m.orq, { hook_event_name: 'Stop' })
+    m.processos[2].produzir('❯ ')
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[2].escritas).toEqual([])
+  })
+
+  it('worker que sai enquanto o orquestrador o espera: o esperar devolve encerrado, sem worker-terminou e sem aviso', async () => {
+    const m = await comWorker()
+    const espera = m.comando({ comando: 'esperar', id: m.w, limite: 30 })
+    await new Promise((r) => setTimeout(r, 50))
+    m.processos[1].sair(1)
+    const r = await espera
+    expect(r.ok, r.motivo).toBe(true)
+    expect(r.resultado).toMatchObject({ estado: 'encerrado', esgotou: false })
+    expect(m.terminou()).toBe(0)
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas).toEqual([])
+  })
+
+  it('worker já parado que depois sai: um só worker-terminou e um só aviso, com o aviso na fila ou já entregue', async () => {
+    const naFila = await comWorker()
+    await gancho(naFila.app, naFila.w, { hook_event_name: 'Stop' })
+    naFila.processos[1].sair(0)
+    expect(naFila.terminou()).toBe(1)
+    await naFila.app.entregarAvisosPendentes()
+    await gancho(naFila.app, naFila.orq, { hook_event_name: 'Stop' })
+    await naFila.app.entregarAvisosPendentes()
+    expect(naFila.processos[0].escritas).toEqual([naFila.aviso, '\r'])
+
+    const entregue = await comWorker()
+    await gancho(entregue.app, entregue.w, { hook_event_name: 'Stop' })
+    await entregue.app.entregarAvisosPendentes()
+    expect(entregue.processos[0].escritas).toEqual([entregue.aviso, '\r'])
+    await gancho(entregue.app, entregue.orq, { hook_event_name: 'Stop' })
+    entregue.processos[1].sair(0)
+    await entregue.app.entregarAvisosPendentes()
+    expect(entregue.terminou()).toBe(1)
+    expect(entregue.processos[0].escritas).toHaveLength(2)
   })
 
   it('processo que sai: sessão encerrada; retomar abre com --resume a mesma sessão do Claude Code', async () => {
