@@ -1,0 +1,151 @@
+{
+  "ok": true,
+  "result": {
+    "terminals": [
+      {
+        "handle": "term_h0008",
+        "worktreeId": "repo-0001::C:/projetos/projeto-a",
+        "worktreePath": "C:/projetos/projeto-a",
+        "tabId": "tab-0009",
+        "leafId": "leaf-0010",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0011",
+        "worktreeId": "repo-0001::C:/projetos/projeto-a",
+        "worktreePath": "C:/projetos/projeto-a",
+        "tabId": "tab-0012",
+        "leafId": "leaf-0013",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0014",
+        "worktreeId": "repo-0001::C:/projetos/projeto-a",
+        "worktreePath": "C:/projetos/projeto-a",
+        "tabId": "tab-0015",
+        "leafId": "leaf-0016",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0017",
+        "worktreeId": "repo-0006::C:/projetos/projeto-f",
+        "worktreePath": "C:/projetos/projeto-f",
+        "tabId": "tab-0018",
+        "leafId": "leaf-0019",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0020",
+        "worktreeId": "repo-0006::C:/projetos/projeto-f",
+        "worktreePath": "C:/projetos/projeto-f",
+        "tabId": "tab-0021",
+        "leafId": "leaf-0022",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0023",
+        "worktreeId": "repo-0007::C:/projetos/projeto-g",
+        "worktreePath": "C:/projetos/projeto-g",
+        "tabId": "tab-0024",
+        "leafId": "leaf-0025",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false
+      },
+      {
+        "handle": "term_h0026",
+        "worktreeId": "repo-0001::C:/projetos/projeto-a",
+        "worktreePath": "C:/projetos/projeto-a",
+        "tabId": "tab-0027",
+        "leafId": "leaf-0028",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0029",
+        "worktreeId": "repo-0001::C:/projetos/projeto-a",
+        "worktreePath": "C:/projetos/projeto-a",
+        "tabId": "tab-0030",
+        "leafId": "leaf-0031",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0032",
+        "worktreeId": "repo-0005::C:/projetos/projeto-e",
+        "worktreePath": "C:/projetos/projeto-e",
+        "tabId": "tab-0033",
+        "leafId": "leaf-0034",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0035",
+        "worktreeId": "repo-0005::C:/projetos/projeto-e",
+        "worktreePath": "C:/projetos/projeto-e",
+        "tabId": "tab-0036",
+        "leafId": "leaf-0037",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0038",
+        "worktreeId": "repo-0005::C:/projetos/projeto-e",
+        "worktreePath": "C:/projetos/projeto-e",
+        "tabId": "tab-0039",
+        "leafId": "leaf-0040",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      },
+      {
+        "handle": "term_h0041",
+        "worktreeId": "repo-0005::C:/projetos/projeto-e",
+        "worktreePath": "C:/projetos/projeto-e",
+        "tabId": "tab-0042",
+        "leafId": "leaf-0043",
+        "title": "terminal",
+        "connected": true,
+        "writable": true,
+        "orphaned": false,
+        "agentIdentity": "claude"
+      }
+    ],
+    "truncated": false
+  }
+}

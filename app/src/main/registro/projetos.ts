@@ -1,0 +1,293 @@
+// Tasks, decisões, eventos e conversas dos projetos, lidos pelo registro do plugin (fonte única do formato),
+// e a ligação de cada uma com as sessões que o Orca lista.
+import { join } from 'node:path'
+import {
+  ESTRATEGIAS,
+  deduzirFase,
+  lerEventos,
+  listarConversas,
+  listarDecisoes,
+  listarTasks,
+  pastaOrq,
+  pastaTask
+} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { andamentoDe } from '@shared/andamento'
+import type {
+  ConversaSemTask,
+  DecisaoCartao,
+  EstadoDoWorker,
+  EventoTask,
+  Projeto,
+  Sessao,
+  TaskCartao,
+  Vinculo,
+  WorkerDaTask
+} from '@shared/protocolo'
+
+const ROTULOS = ESTRATEGIAS as Record<string, string>
+const LIMITE_DE_EVENTOS = 200
+
+type Bruto = Record<string, unknown>
+
+export type TaskLida = { task: Bruto; decisoes: Bruto[]; eventos: Bruto[]; fase: string | null } | { id: string; erro: string }
+
+export type ConversaLida = {
+  id: string
+  pedido: string
+  iniciadaEm: string
+  sessionId: string | null
+  terminalId: string | null
+  paneKey: string | null
+  orcaSessionId: string | null
+}
+
+export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
+
+const texto = (valor: unknown): string | null => (typeof valor === 'string' && valor ? valor : null)
+
+export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
+  try {
+    const tasks: TaskLida[] = (listarTasks(projeto.caminho) as Bruto[]).map((task) => {
+      if (task.erro) return { id: String(task.id), erro: `${task.erro} (${join(pastaOrq(projeto.caminho), 'tasks', String(task.id))})` }
+      const pasta = pastaTask(projeto.caminho, String(task.id))
+      return {
+        task,
+        decisoes: listarDecisoes(pasta) as Bruto[],
+        eventos: lerEventos(pasta, LIMITE_DE_EVENTOS) as Bruto[],
+        fase: deduzirFase(projeto.caminho, task) as string | null
+      }
+    })
+    const conversas = (listarConversas(projeto.caminho) as Bruto[]).map(
+      (c): ConversaLida => ({
+        id: String(c.id),
+        pedido: String(c.pedido ?? '').slice(0, 400),
+        iniciadaEm: String(c.iniciadaEm ?? ''),
+        sessionId: texto(c.sessionId),
+        terminalId: texto(c.terminalId),
+        paneKey: texto(c.paneKey),
+        orcaSessionId: texto(c.orcaSessionId)
+      })
+    )
+    return { projeto, tasks, conversas, erro: null }
+  } catch (erro) {
+    return { projeto, tasks: [], conversas: [], erro: (erro as Error).message }
+  }
+}
+
+function paraDecisao(d: Bruto): DecisaoCartao {
+  return {
+    id: String(d.id),
+    tipo: d.tipo === 'confirmar-task' ? 'confirmar-task' : 'decisao',
+    categoria: String(d.categoria ?? ''),
+    pergunta: String(d.pergunta ?? ''),
+    opcoes: Array.isArray(d.opcoes) ? d.opcoes.map(String) : [],
+    origem: texto(d.origem),
+    criadaEm: String(d.criadaEm ?? ''),
+    resposta: texto(d.resposta),
+    respondidaEm: texto(d.respondidaEm),
+    avisadaEm: texto(d.avisadaEm),
+    erro: texto(d.erro)
+  }
+}
+
+export function paraEvento(e: Bruto): EventoTask {
+  const dados: Record<string, string> = {}
+  for (const [chave, valor] of Object.entries(e)) {
+    if (['v', 'em', 'tipo', 'ator'].includes(chave)) continue
+    if (typeof valor === 'string') dados[chave] = valor.slice(0, 600)
+  }
+  const nome = dados.nome ? (ROTULOS[dados.nome] ?? dados.nome) : ''
+  const resumo = dados.resumo || dados.pergunta || dados.resposta || dados.titulo || nome || dados.fase || dados.id || ''
+  return { em: String(e.em ?? ''), tipo: String(e.tipo ?? ''), ator: String(e.ator ?? ''), texto: resumo.slice(0, 200), dados }
+}
+
+/** Uma sessão do Claude Code aparece no Orca como `claude_<uuid com _>`; o plugin gravou o uuid. */
+const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(/_/g, '-')
+
+/**
+ * A sessão do orquestrador de uma conversa. Pistas, da mais forte para a mais fraca: o id do Orca que o app
+ * gravou, o terminal, o painel, o id da sessão gravado pelo plugin, e o id da conversa no título.
+ */
+export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
+  const doProjeto = sessoes.filter((s) => s.projetoId === projetoId)
+  const pistas: ((s: Sessao) => boolean)[] = [
+    (s) => s.id === conversa.orcaSessionId,
+    (s) => conversa.terminalId !== null && s.terminal === conversa.terminalId,
+    (s) => conversa.paneKey !== null && s.painel === conversa.paneKey,
+    (s) => conversa.sessionId !== null && (s.id === conversa.sessionId || uuidDaSessao(s.id) === conversa.sessionId),
+    (s) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)
+  ]
+  for (const pista of pistas) {
+    const achada = doProjeto.find(pista)
+    if (achada) return achada
+  }
+  return null
+}
+
+export const etiquetaDe = (titulo: string): string | null => /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/.exec(titulo)?.[1] ?? null
+
+/**
+ * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8). A sessão de cada um vem do terminal gravado
+ * no evento, do terminal do dispatch do Orca, ou da etiqueta `[orq:<task>]` no título.
+ */
+export function workersDaTask(
+  taskId: string,
+  eventos: EventoTask[],
+  sessoes: Sessao[],
+  projetoId: string,
+  terminalDoDispatch: (dispatch: string) => string | null
+): WorkerDaTask[] {
+  const porTerminal = new Map(sessoes.filter((s) => s.terminal).map((s) => [s.terminal as string, s]))
+  const usadas = new Set<string>()
+  const workers: WorkerDaTask[] = eventos
+    .filter((e) => e.tipo === 'worker-iniciado')
+    .map((e, i) => {
+      const dispatch = e.dados.dispatch || null
+      const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
+      const sessao = terminal ? porTerminal.get(terminal) : undefined
+      if (sessao) usadas.add(sessao.id)
+      return {
+        chave: dispatch ?? `evento-${i + 1}`,
+        agente: e.dados.agente || 'worker',
+        resumo: e.texto,
+        iniciadoEm: e.em,
+        dispatch,
+        sessao: sessao?.id ?? null,
+        estado: (sessao?.estado ?? (terminal ? 'fechada' : 'desconhecido')) as EstadoDoWorker,
+        entrega: null
+      }
+    })
+
+  for (const s of sessoes) {
+    if (usadas.has(s.id) || s.projetoId !== projetoId || etiquetaDe(s.titulo) !== taskId) continue
+    const livre = workers.find((w) => !w.sessao && w.agente === s.agente)
+    if (livre) {
+      livre.sessao = s.id
+      livre.estado = s.estado
+    } else {
+      workers.push({ chave: `sessao-${s.id}`, agente: s.agente, resumo: s.titulo, iniciadoEm: '', dispatch: null, sessao: s.id, estado: s.estado, entrega: null })
+    }
+  }
+
+  for (const e of eventos.filter((x) => x.tipo === 'worker-entrega')) {
+    const dispatch = e.dados.dispatch
+    const alvo =
+      (dispatch && workers.find((w) => w.dispatch === dispatch)) ||
+      workers.find((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente)) ||
+      null
+    if (alvo) alvo.entrega = { status: e.dados.status || 'DONE', resumo: e.texto, em: e.em }
+  }
+  return workers
+}
+
+export type Montagem = { tasks: TaskCartao[]; conversas: ConversaSemTask[]; vinculos: Map<string, Vinculo>; orquestradores: Map<string, string> }
+
+/** Monta os cartões de todas as tasks e marca cada sessão como orquestrador, worker ou avulsa. */
+export function montarTasks(
+  leituras: LeituraDoProjeto[],
+  sessoes: Sessao[],
+  terminalDoDispatch: (dispatch: string) => string | null
+): Montagem {
+  const tasks: TaskCartao[] = []
+  const conversas: ConversaSemTask[] = []
+  const vinculos = new Map<string, Vinculo>()
+  /** conversa (projeto/C-xxxx) → orcaSessionId do orquestrador, para o motor gravar a pista forte. */
+  const orquestradores = new Map<string, string>()
+  const porId = new Map(sessoes.map((s) => [s.id, s]))
+
+  for (const { projeto, tasks: lidas, conversas: conversasLidas } of leituras) {
+    const sessaoDe = new Map<string, Sessao | null>()
+    for (const c of conversasLidas) {
+      const s = sessaoDaConversa(c, sessoes, projeto.id)
+      sessaoDe.set(c.id, s)
+      if (s) {
+        orquestradores.set(`${projeto.id}/${c.id}`, s.id)
+        vinculos.set(s.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id })
+      }
+    }
+
+    const conversasComTask = new Set<string>()
+    for (const lida of lidas) {
+      if ('erro' in lida) {
+        tasks.push(cartaoComErro(projeto, lida.id, lida.erro))
+        continue
+      }
+      const t = lida.task
+      const id = String(t.id)
+      const conversa = texto(t.conversa)
+      if (conversa) conversasComTask.add(conversa)
+      const orquestrador = conversa ? (sessaoDe.get(conversa) ?? null) : null
+      const eventos = lida.eventos.map(paraEvento)
+      const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch)
+      const decisoes = lida.decisoes.map(paraDecisao)
+      const estrategia = t.estrategia as { nome?: string; motivo?: string } | null
+      const base = {
+        estado: (['proposta', 'confirmada', 'concluida', 'cancelada'].includes(String(t.estado)) ? t.estado : 'proposta') as TaskCartao['estado'],
+        decisoes,
+        orquestradorEstado: orquestrador?.estado ?? null,
+        workers
+      }
+      tasks.push({
+        chave: `${projeto.id}/${id}`,
+        projetoId: projeto.id,
+        projeto: projeto.nome,
+        id,
+        titulo: String(t.titulo ?? id),
+        pedido: String(t.pedido ?? ''),
+        criterios: Array.isArray(t.criterios) ? t.criterios.map(String) : [],
+        estado: base.estado,
+        andamento: andamentoDe(base),
+        fase: lida.fase,
+        estrategia: estrategia?.nome
+          ? { nome: estrategia.nome, rotulo: ROTULOS[estrategia.nome] ?? estrategia.nome, motivo: estrategia.motivo ?? '' }
+          : null,
+        conversa,
+        orquestrador: orquestrador?.id ?? null,
+        orquestradorEstado: orquestrador?.estado ?? null,
+        workers,
+        decisoes,
+        eventos,
+        criadaEm: String(t.criadaEm ?? ''),
+        erro: null
+      })
+      const titulo = { id, titulo: String(t.titulo ?? id) }
+      if (orquestrador) vinculos.get(orquestrador.id)?.tasks.push(titulo)
+      for (const w of workers) {
+        if (!w.sessao || !porId.has(w.sessao) || vinculos.get(w.sessao)?.papel === 'orquestrador') continue
+        vinculos.set(w.sessao, { papel: 'worker', projetoId: projeto.id, tasks: [titulo], conversa: null })
+      }
+    }
+
+    for (const c of conversasLidas) {
+      const sessao = sessaoDe.get(c.id)
+      // Conversa fechada e sem task não volta a aparecer: não há o que acompanhar nela.
+      if (conversasComTask.has(c.id) || !sessao) continue
+      conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id })
+    }
+  }
+  return { tasks, conversas, vinculos, orquestradores }
+}
+
+function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
+  return {
+    chave: `${projeto.id}/${id}`,
+    projetoId: projeto.id,
+    projeto: projeto.nome,
+    id,
+    titulo: id,
+    pedido: '',
+    criterios: [],
+    estado: 'proposta',
+    andamento: 'parada',
+    fase: null,
+    estrategia: null,
+    conversa: null,
+    orquestrador: null,
+    orquestradorEstado: null,
+    workers: [],
+    decisoes: [],
+    eventos: [],
+    criadaEm: '',
+    erro
+  }
+}

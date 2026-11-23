@@ -1,0 +1,65 @@
+// Lê o pedido que o Claude Code desenha na tela: a pergunta e as opções numeradas ("❯ 1. Yes", "  2. No").
+// Sem bloco reconhecido devolve null, e o cartão mostra as linhas cruas com botões de tecla.
+import type { Menu, OpcaoDeMenu } from './protocolo'
+
+const OPCAO = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
+const REGUA = /^\s*[─━═-]{8,}\s*$/
+const RODAPE = /(Enter to (select|confirm)|Esc to (cancel|exit)|↑\/↓)/i
+
+type Achado = { tecla: number; rotulo: string; linha: number }
+
+/** O último bloco numerado 1, 2, 3... da tela. Listas numeradas da conversa, mais acima, ficam de fora. */
+function ultimoBloco(linhas: string[]): Achado[] | null {
+  const achados: Achado[] = []
+  linhas.forEach((texto, linha) => {
+    const achado = OPCAO.exec(texto)
+    if (achado) achados.push({ tecla: Number(achado[1]), rotulo: achado[2], linha })
+  })
+  for (let inicio = achados.length - 1; inicio >= 0; inicio -= 1) {
+    if (achados[inicio].tecla !== 1) continue
+    const bloco = [achados[inicio]]
+    for (let i = inicio + 1; i < achados.length && achados[i].tecla === bloco.length + 1; i += 1) bloco.push(achados[i])
+    if (bloco.length >= 2) return bloco
+  }
+  return null
+}
+
+/** Linhas entre a régua (ou o começo da caixa) e a primeira opção. */
+function perguntaAntes(linhas: string[], primeira: number): string {
+  const trecho: string[] = []
+  for (let i = primeira - 1; i >= 0 && trecho.length < 8; i -= 1) {
+    if (REGUA.test(linhas[i])) break
+    trecho.unshift(linhas[i])
+  }
+  return trecho
+    .map((l) => l.replace(/^[\s│|☐☒✔]+/, '').replace(/[\s│|]+$/, ''))
+    .filter((l) => /\p{L}|\d/u.test(l))
+    .join('\n')
+}
+
+/** Assinatura curta do menu: muda quando a pergunta ou as opções mudam. */
+export function assinaturaDe(pergunta: string, opcoes: Pick<OpcaoDeMenu, 'tecla' | 'rotulo'>[]): string {
+  const texto = `${pergunta}\u0000${opcoes.map((o) => `${o.tecla}.${o.rotulo}`).join('\u0000')}`
+  let hash = 2166136261
+  for (let i = 0; i < texto.length; i += 1) {
+    hash ^= texto.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+export function lerMenu(linhas: string[]): Menu | null {
+  const bloco = ultimoBloco(linhas)
+  if (!bloco) return null
+  const opcoes: OpcaoDeMenu[] = bloco.map((achado, i) => {
+    const fim = i + 1 < bloco.length ? bloco[i + 1].linha : Math.min(linhas.length, achado.linha + 3)
+    const detalhe = linhas
+      .slice(achado.linha + 1, fim)
+      .filter((l) => !REGUA.test(l) && !RODAPE.test(l) && /\p{L}/u.test(l))
+      .map((l) => l.trim())
+      .join(' ')
+    return { tecla: String(achado.tecla), rotulo: achado.rotulo.replace(/^[❯›>]\s*/, ''), detalhe }
+  })
+  const pergunta = perguntaAntes(linhas, bloco[0].linha)
+  return { pergunta, opcoes, assinatura: assinaturaDe(pergunta, opcoes) }
+}

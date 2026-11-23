@@ -1,0 +1,49 @@
+{
+  "ok": true,
+  "result": {
+    "repos": [
+      {
+        "id": "repo-0001",
+        "path": "C:/projetos/projeto-a",
+        "displayName": "projeto-a",
+        "kind": "git"
+      },
+      {
+        "id": "repo-0002",
+        "path": "C:/projetos/projeto-b",
+        "displayName": "projeto-b",
+        "kind": "git"
+      },
+      {
+        "id": "repo-0003",
+        "path": "C:/projetos/projeto-c",
+        "displayName": "projeto-c",
+        "kind": "git"
+      },
+      {
+        "id": "repo-0004",
+        "path": "C:/projetos/projeto-d",
+        "displayName": "projeto-d",
+        "kind": "folder"
+      },
+      {
+        "id": "repo-0005",
+        "path": "C:/projetos/projeto-e",
+        "displayName": "projeto-e",
+        "kind": "folder"
+      },
+      {
+        "id": "repo-0006",
+        "path": "C:/projetos/projeto-f",
+        "displayName": "projeto-f",
+        "kind": "git"
+      },
+      {
+        "id": "repo-0007",
+        "path": "C:/projetos/projeto-g",
+        "displayName": "projeto-g",
+        "kind": "folder"
+      }
+    ]
+  }
+}

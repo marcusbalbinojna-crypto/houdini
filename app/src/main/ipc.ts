@@ -1,0 +1,129 @@
+// A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao Orca ou ao disco.
+// Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
+import { ipcMain, shell } from 'electron'
+import type { AlvoDeDecisao } from '@shared/protocolo'
+import { TECLAS_ESPECIAIS } from '@shared/protocolo'
+import type { Motor } from './estado'
+import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
+import type { Guarda } from './preferencias'
+
+const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
+const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
+const ID_DE_TASK = /^[a-z0-9][a-z0-9-]{0,63}$/
+const ID_DE_DECISAO = /^D-\d{3,}$/
+const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
+
+function exigir(condicao: unknown, mensagem: string): asserts condicao {
+  if (!condicao) throw new Recusa(mensagem)
+}
+
+const texto = (valor: unknown, limite = LIMITE_DO_TEXTO): string => {
+  exigir(typeof valor === 'string' && valor.length <= limite, 'texto inválido')
+  return valor as string
+}
+
+function sessaoValida(motor: Motor, valor: unknown): string {
+  exigir(typeof valor === 'string' && ID_DE_SESSAO.test(valor), 'id de sessão inválido')
+  exigir(motor.sessao(valor as string), 'esta sessão não está na lista atual do Orca')
+  return valor as string
+}
+
+function alvoValido(valor: unknown): AlvoDeDecisao {
+  const a = (valor ?? {}) as Record<string, unknown>
+  exigir(typeof a.projetoId === 'string' && ID_DE_PROJETO.test(a.projetoId), 'projeto inválido')
+  exigir(typeof a.task === 'string' && ID_DE_TASK.test(a.task), 'task inválida')
+  exigir(typeof a.id === 'string' && ID_DE_DECISAO.test(a.id), 'decisão inválida')
+  return { projetoId: a.projetoId as string, task: a.task as string, id: a.id as string }
+}
+
+/** Erros de validação voltam com a mensagem; erros inesperados, com uma frase só. */
+function tratar<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>) {
+  return async (_evento: Electron.IpcMainInvokeEvent, ...args: A): Promise<R> => {
+    try {
+      return await fn(...args)
+    } catch (erro) {
+      if (erro instanceof Recusa) throw new Error(erro.message)
+      throw new Error((erro as Error)?.message || 'falha inesperada no app')
+    }
+  }
+}
+
+export function registrarPonte(motor: Motor, guarda: Guarda): void {
+  ipcMain.handle('estado.obter', tratar(() => motor.estado()))
+  ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
+  ipcMain.handle('conversa.fechar', tratar(() => motor.fecharConversa()))
+
+  ipcMain.handle(
+    'sessao.enviar',
+    tratar((dados: { sessao?: unknown; texto?: unknown; anexos?: unknown }) => {
+      const sessao = sessaoValida(motor, dados?.sessao)
+      exigir(Array.isArray(dados?.anexos), 'anexos inválidos')
+      return motor.enviar(sessao, texto(dados.texto), dados.anexos as string[])
+    })
+  )
+
+  ipcMain.handle(
+    'pedido.responder',
+    tratar((dados: { sessao?: unknown; tecla?: unknown; assinatura?: unknown }) => {
+      const sessao = sessaoValida(motor, dados?.sessao)
+      const tecla = dados?.tecla
+      exigir(typeof tecla === 'string' && (/^[1-9]$/.test(tecla) || (TECLAS_ESPECIAIS as readonly string[]).includes(tecla)), 'tecla não permitida')
+      const assinatura = dados?.assinatura
+      exigir(assinatura === null || (typeof assinatura === 'string' && /^[0-9a-f]{8}$/.test(assinatura)), 'assinatura inválida')
+      return motor.responderPedido(sessao, tecla as string, assinatura as string | null)
+    })
+  )
+  ipcMain.handle('pedido.ler', tratar((sessao: unknown) => motor.lerPedido(sessaoValida(motor, sessao))))
+
+  ipcMain.handle(
+    'decisao.responder',
+    tratar((dados: { alvo?: unknown; resposta?: unknown }) => {
+      const resposta = texto(dados?.resposta, 4_000).trim()
+      exigir(resposta, 'escreva a resposta')
+      return motor.responderDecisao(alvoValido(dados?.alvo), resposta)
+    })
+  )
+  ipcMain.handle('decisao.reavisar', tratar((alvo: unknown) => motor.reavisarDecisao(alvoValido(alvo))))
+
+  ipcMain.handle(
+    'estrategia.trocar',
+    tratar((dados: { projetoId?: unknown; task?: unknown; nome?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
+      exigir(typeof dados?.nome === 'string' && ESTRATEGIA.test(dados.nome), 'estratégia inválida')
+      return motor.trocarEstrategia(dados.projetoId as string, dados.task as string, dados.nome as string)
+    })
+  )
+
+  ipcMain.handle(
+    'conversa.nova',
+    tratar((dados: { projetoId?: unknown; pedido?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido))
+    })
+  )
+
+  ipcMain.handle(
+    'anexo.imagem',
+    tratar((dados: { nome?: unknown; tipo?: unknown; bytes?: unknown }) => {
+      exigir(dados?.bytes instanceof Uint8Array, 'imagem inválida')
+      return gravarImagem(texto(dados.nome ?? 'imagem', 200), texto(dados.tipo, 60), dados.bytes as Uint8Array)
+    })
+  )
+
+  ipcMain.handle('orca.abrir', tratar((sessao: unknown) => motor.abrirNoOrca(sessaoValida(motor, sessao))))
+  ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
+
+  ipcMain.handle(
+    'link.abrir',
+    tratar(async (url: unknown) => {
+      exigir(typeof url === 'string' && url.length < 2_000, 'link inválido')
+      const endereco = new URL(url as string)
+      exigir(endereco.protocol === 'https:' || endereco.protocol === 'http:', 'só links http e https abrem fora do app')
+      await shell.openExternal(endereco.toString())
+    })
+  )
+
+  ipcMain.handle('preferencias.obter', tratar(() => guarda.preferencias()))
+  ipcMain.handle('preferencias.salvar', tratar((preferencias: unknown) => guarda.salvarPreferencias(preferencias)))
+}

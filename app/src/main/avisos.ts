@@ -1,0 +1,80 @@
+// O que notifica, pela diferença entre dois retratos (Decisão 11): decisão ou proposta de task nova,
+// sessão que parou num pedido do agente, task que passou a concluída. Sessão que só terminou o turno, não.
+import { precisaDoMarcus } from '@shared/andamento'
+import type { MarcaDaSessao, Sessao, TaskCartao } from '@shared/protocolo'
+
+export type Retrato = { sessoes: Sessao[]; tasks: TaskCartao[] }
+
+export type Aviso = {
+  chave: string
+  tipo: 'decisao' | 'proposta' | 'pedido' | 'concluida'
+  titulo: string
+  corpo: string
+  /** Conversa que a notificação abre. */
+  sessao: string | null
+  task: string | null
+}
+
+const curto = (texto: string, limite = 180): string => (texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto)
+
+export function avisosEntre(antes: Retrato | null, depois: Retrato): Aviso[] {
+  if (!antes) return []
+  const avisos: Aviso[] = []
+
+  const decisoesAntes = new Set(antes.tasks.flatMap((t) => t.decisoes.map((d) => `${t.chave}/${d.id}`)))
+  for (const task of depois.tasks) {
+    for (const d of task.decisoes) {
+      const chave = `${task.chave}/${d.id}`
+      if (d.erro || d.resposta || decisoesAntes.has(chave)) continue
+      const proposta = d.tipo === 'confirmar-task'
+      avisos.push({
+        chave,
+        tipo: proposta ? 'proposta' : 'decisao',
+        titulo: proposta ? `Task para confirmar · ${task.projeto}` : `Decisão esperando você · ${task.projeto}`,
+        corpo: curto(proposta ? task.titulo : d.pergunta),
+        sessao: task.orquestrador,
+        task: task.chave
+      })
+    }
+  }
+
+  const estadoAntes = new Map(antes.sessoes.map((s) => [s.id, s.estado]))
+  for (const s of depois.sessoes) {
+    if (!precisaDoMarcus(s.estado) || precisaDoMarcus(estadoAntes.get(s.id))) continue
+    avisos.push({
+      chave: `pedido/${s.id}/${s.desde}`,
+      tipo: 'pedido',
+      titulo: `${s.agente} está esperando você · ${s.projeto}`,
+      corpo: curto(s.pedido?.menu?.pergunta || s.titulo || 'Pedido do agente no terminal'),
+      sessao: s.id,
+      task: null
+    })
+  }
+
+  const concluidaAntes = new Map(antes.tasks.map((t) => [t.chave, t.estado === 'concluida']))
+  for (const task of depois.tasks) {
+    if (task.estado !== 'concluida' || concluidaAntes.get(task.chave) !== false) continue
+    avisos.push({ chave: `concluida/${task.chave}`, tipo: 'concluida', titulo: `Task concluída · ${task.projeto}`, corpo: curto(task.titulo), sessao: task.orquestrador, task: task.chave })
+  }
+  return avisos
+}
+
+const PRIORIDADE: Record<MarcaDaSessao, number> = { pedido: 0, decisao: 1, concluida: 2 }
+
+/**
+ * Marca cada sessão com o que espera o Marcus e põe as marcadas no topo. `concluidas` são sessões de
+ * orquestrador cuja task terminou e que o Marcus ainda não abriu.
+ */
+export function marcarSessoes(sessoes: Sessao[], tasks: TaskCartao[], concluidas: Set<string>): Sessao[] {
+  const comDecisao = new Set(tasks.filter((t) => t.orquestrador && t.decisoes.some((d) => !d.erro && !d.resposta)).map((t) => t.orquestrador as string))
+  return sessoes
+    .map((s): Sessao => {
+      const marca: MarcaDaSessao | null = precisaDoMarcus(s.estado) ? 'pedido' : comDecisao.has(s.id) ? 'decisao' : concluidas.has(s.id) ? 'concluida' : null
+      return { ...s, marca }
+    })
+    .sort((a, b) => {
+      const pa = a.marca ? PRIORIDADE[a.marca] : 9
+      const pb = b.marca ? PRIORIDADE[b.marca] : 9
+      return pa - pb || b.atualizadaEm - a.atualizadaEm
+    })
+}

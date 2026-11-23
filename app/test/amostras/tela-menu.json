@@ -1,0 +1,34 @@
+{
+    "ok":  true,
+    "result":  {
+                   "terminal":  {
+                                    "handle":  "term_00000000-0000-0000-0000-000000000001",
+                                    "status":  "running",
+                                    "tail":  [
+                                                 " ▐▛███▛█   Claude Code v2.1.330",
+                                                 "▝▜██████▀  Opus 5.5 with high effort · Claude Ultra",
+                                                 " ▝▝   ▝▝   ~\\rascunho",
+                                                 "Aviso de login removido da amostra",
+                                                 "❯ Teste do app. Leia a imagem anexada e responda apenas com o texto escrito nela, sem mais nada.",
+                                                 "  C:\\rascunho\\anexos\\imagem.png",
+                                                 "  Read 1 file",
+                                                 "● GIRASSOL 7342",
+                                                 "✻ Cogitated for 4s · done 2:34 PM",
+                                                 "❯ Use a ferramenta AskUserQuestion para me perguntar qual cor eu prefiro, com duas opcoes: Azul e Verde. Depois responda so com a cor escolhida.",
+                                                 "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                                                 " ☐ Cor",
+                                                 "Qual cor você prefere?",
+                                                 "❯ 1. Azul",
+                                                 "     Escolher a cor azul.",
+                                                 "  2. Verde",
+                                                 "     Escolher a cor verde.",
+                                                 "  3. Type something.",
+                                                 "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+                                                 "  4. Chat about this",
+                                                 "Enter to select · ↑/↓ to navigate · Esc to cancel"
+                                             ],
+                                    "truncated":  false,
+                                    "source":  "screen"
+                                }
+               }
+}

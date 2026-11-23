@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { andamentoDe, type BaseDoAndamento } from './andamento'
+
+const base = (mudanca: Partial<BaseDoAndamento> = {}): BaseDoAndamento => ({
+  estado: 'confirmada',
+  decisoes: [],
+  orquestradorEstado: null,
+  workers: [],
+  ...mudanca
+})
+
+describe('andamentoDe', () => {
+  it('concluída e cancelada vão para Concluída', () => {
+    expect(andamentoDe(base({ estado: 'concluida' }))).toBe('concluida')
+    expect(andamentoDe(base({ estado: 'cancelada' }))).toBe('concluida')
+  })
+
+  it('proposta vai para A confirmar, mesmo com decisão pendente', () => {
+    expect(andamentoDe(base({ estado: 'proposta', decisoes: [{ resposta: null, avisadaEm: null, erro: null }] }))).toBe('a-confirmar')
+  })
+
+  it('decisão sem resposta deixa a task esperando o Marcus', () => {
+    expect(andamentoDe(base({ decisoes: [{ resposta: null, avisadaEm: null, erro: null }], orquestradorEstado: 'working' }))).toBe('esperando')
+  })
+
+  it('resposta com aviso pendente também espera', () => {
+    expect(andamentoDe(base({ decisoes: [{ resposta: 'A', avisadaEm: null, erro: null }] }))).toBe('esperando')
+  })
+
+  it('decisão ilegível não prende a task', () => {
+    expect(andamentoDe(base({ decisoes: [{ resposta: null, avisadaEm: null, erro: 'json inválido' }] }))).toBe('parada')
+  })
+
+  it('pedido aberto no orquestrador ou num worker espera o Marcus', () => {
+    expect(andamentoDe(base({ orquestradorEstado: 'waiting' }))).toBe('esperando')
+    expect(andamentoDe(base({ orquestradorEstado: 'done', workers: [{ estado: 'blocked' }] }))).toBe('esperando')
+  })
+
+  it('alguém trabalhando = em andamento', () => {
+    expect(andamentoDe(base({ orquestradorEstado: 'done', workers: [{ estado: 'working' }] }))).toBe('em-andamento')
+    expect(andamentoDe(base({ orquestradorEstado: 'working' }))).toBe('em-andamento')
+  })
+
+  it('confirmada sem ninguém trabalhando = parada', () => {
+    expect(andamentoDe(base({ orquestradorEstado: 'done', workers: [{ estado: 'fechada' }] }))).toBe('parada')
+    expect(andamentoDe(base())).toBe('parada')
+  })
+})

@@ -1,0 +1,228 @@
+// Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+
+/** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
+export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
+
+export type Projeto = { id: string; nome: string; caminho: string }
+
+export type Vinculo = {
+  papel: 'orquestrador' | 'worker'
+  projetoId: string
+  tasks: { id: string; titulo: string }[]
+  /** Conversa do orquestrador (C-xxxxxx), quando a sessão é um orquestrador. */
+  conversa: string | null
+}
+
+export type OpcaoDeMenu = { tecla: string; rotulo: string; detalhe: string }
+
+export type Menu = {
+  pergunta: string
+  opcoes: OpcaoDeMenu[]
+  /** Identifica este menu na tela. A resposta só é enviada se a tela ainda mostrar o mesmo menu. */
+  assinatura: string
+}
+
+/** O que a tela do terminal mostra quando o agente para pedindo algo ao Marcus. */
+export type PedidoDoAgente = {
+  /** Últimas linhas da tela, para quando o menu não é reconhecido. */
+  linhas: string[]
+  menu: Menu | null
+  lidoEm: number
+}
+
+export type MarcaDaSessao = 'decisao' | 'pedido' | 'concluida'
+
+export type Sessao = {
+  /** orcaSessionId. */
+  id: string
+  agente: string
+  tipo: 'terminal' | 'chat'
+  estado: EstadoSessao
+  projetoId: string | null
+  projeto: string
+  workspace: string
+  /** `repoId::caminho` do workspace, como o Orca informa. */
+  worktreeId: string
+  /** paneKey (`tabId:leafId`) do painel do Orca onde a sessão está aberta. */
+  painel: string | null
+  titulo: string
+  ultimaMensagem: string
+  atualizadaEm: number
+  /** Quando o app viu a sessão entrar no estado atual, em ms. */
+  desde: number
+  /** Handle do terminal (term_...), quando o terminal está vivo. */
+  terminal: string | null
+  aceitaEscrita: boolean
+  /** Listada pelo Orca, mas sem terminal vivo: workspace adormecido. Lê, não escreve. */
+  adormecida: boolean
+  vinculo: Vinculo | null
+  /** Aviso na lista; a sessão com marca sobe para o topo. */
+  marca: MarcaDaSessao | null
+  /** Só quando a sessão está em `waiting` ou `blocked` e a tela foi lida. */
+  pedido: PedidoDoAgente | null
+}
+
+export type DecisaoCartao = {
+  id: string
+  tipo: 'decisao' | 'confirmar-task'
+  categoria: string
+  pergunta: string
+  opcoes: string[]
+  origem: string | null
+  criadaEm: string
+  resposta: string | null
+  respondidaEm: string | null
+  /** Quando o orquestrador foi avisado da resposta. Nulo com resposta = aviso pendente. */
+  avisadaEm: string | null
+  erro: string | null
+}
+
+export type EventoTask = {
+  em: string
+  tipo: string
+  ator: string
+  /** Resumo legível do evento. */
+  texto: string
+  /** Campos de texto do evento como foram gravados (agente, dispatch, status...). */
+  dados: Record<string, string>
+}
+
+export type EstadoDoWorker = EstadoSessao | 'fechada' | 'desconhecido'
+
+export type WorkerDaTask = {
+  /** Estável dentro da task: o dispatch do Orca ou a posição do evento. */
+  chave: string
+  agente: string
+  resumo: string
+  iniciadoEm: string
+  dispatch: string | null
+  /** orcaSessionId da sessão do worker, quando foi possível ligar. */
+  sessao: string | null
+  estado: EstadoDoWorker
+  entrega: { status: string; resumo: string; em: string } | null
+}
+
+export type Andamento = 'a-confirmar' | 'esperando' | 'em-andamento' | 'parada' | 'concluida'
+
+export type TaskCartao = {
+  /** `${projetoId}/${id}`: único entre projetos. */
+  chave: string
+  projetoId: string
+  projeto: string
+  id: string
+  titulo: string
+  pedido: string
+  criterios: string[]
+  estado: 'proposta' | 'confirmada' | 'concluida' | 'cancelada'
+  andamento: Andamento
+  /** Fase do SDD, quando a task usa SDD. Só uma etiqueta. */
+  fase: string | null
+  estrategia: { nome: string; rotulo: string; motivo: string } | null
+  conversa: string | null
+  /** orcaSessionId do orquestrador desta task, quando a sessão está na lista do Orca. */
+  orquestrador: string | null
+  orquestradorEstado: EstadoSessao | null
+  workers: WorkerDaTask[]
+  decisoes: DecisaoCartao[]
+  eventos: EventoTask[]
+  criadaEm: string
+  erro: string | null
+}
+
+/** Conversa aberta que ainda não propôs task: o orquestrador está lendo o pedido. */
+export type ConversaSemTask = {
+  chave: string
+  projetoId: string
+  projeto: string
+  id: string
+  pedido: string
+  iniciadaEm: string
+  sessao: string | null
+}
+
+export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
+
+export type Estado = {
+  agora: number
+  orca: { aberto: boolean; versao: string | null; motivo: string | null }
+  skill: { estado: EstadoDaSkill; aviso: string | null }
+  projetos: { id: string; nome: string }[]
+  sessoes: Sessao[]
+  tasks: TaskCartao[]
+  conversas: ConversaSemTask[]
+  estrategias: { nome: string; rotulo: string }[]
+}
+
+export type EntradaDaConversa = {
+  papel: 'user' | 'assistant' | 'outro'
+  texto: string
+  ferramentas: string[]
+}
+
+export type Conversa = {
+  sessao: string
+  entradas: EntradaDaConversa[]
+  /** Estado do último turno segundo a transcrição; nulo = desconhecido. */
+  estado: string | null
+  lidaEm: number
+  erro: string | null
+}
+
+/** Resultado de uma mensagem do Marcus a uma sessão. */
+export type Recibo = {
+  situacao: 'entregue' | 'na-fila' | 'nao-entregue'
+  motivo: string | null
+}
+
+/** Resultado de responder uma decisão: a resposta grava sempre; o aviso pode ficar pendente. */
+export type Entrega = {
+  gravada: boolean
+  aviso: 'entregue' | 'pendente' | 'nao-entregue'
+  motivo: string | null
+}
+
+export type RespostaDePedido = {
+  ok: boolean
+  motivo: string | null
+  /** Tela depois da resposta, para o cartão mostrar o resultado. */
+  pedido: PedidoDoAgente | null
+}
+
+export type Tela = 'conversas' | 'quadro' | 'fluxo'
+
+export type Navegacao = { tela: Tela; sessao: string | null; task: string | null }
+
+export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
+
+export type Preferencias = { tela: Tela; sessao: string | null; task: string | null }
+
+/** Teclas que o cartão de pedido pode enviar quando o menu não foi reconhecido. */
+export const TECLAS_ESPECIAIS = ['enter', 'esc', 'cima', 'baixo', 'tab'] as const
+export type TeclaEspecial = (typeof TECLAS_ESPECIAIS)[number]
+
+/** A API que o preload expõe em `window.orq`. Nada além disto chega às telas. */
+export type PonteOrq = {
+  estado(): Promise<Estado>
+  aoMudar(ouvinte: (estado: Estado) => void): () => void
+  aoMudarConversa(ouvinte: (conversa: Conversa) => void): () => void
+  aoNavegar(ouvinte: (navegacao: Navegacao) => void): () => void
+  abrirConversa(sessao: string): Promise<Conversa>
+  fecharConversa(): Promise<void>
+  enviar(sessao: string, texto: string, anexos: string[]): Promise<Recibo>
+  /** `tecla`: um dígito de 1 a 9 ou uma de TECLAS_ESPECIAIS. `assinatura`: a do menu que o Marcus viu. */
+  responderPedido(sessao: string, tecla: string, assinatura: string | null): Promise<RespostaDePedido>
+  lerPedido(sessao: string): Promise<PedidoDoAgente | null>
+  responderDecisao(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega>
+  reavisarDecisao(alvo: AlvoDeDecisao): Promise<Entrega>
+  trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
+  novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string }>
+  /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
+  anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
+  /** Caminho no disco de um arquivo arrastado ou escolhido. */
+  caminhoDoArquivo(arquivo: File): string
+  abrirNoOrca(sessao: string): Promise<{ ok: boolean; motivo: string | null }>
+  instalarSkill(): Promise<{ ok: boolean; mensagem: string }>
+  abrirLink(url: string): Promise<void>
+  preferencias(): Promise<Preferencias>
+  salvarPreferencias(preferencias: Preferencias): Promise<void>
+}

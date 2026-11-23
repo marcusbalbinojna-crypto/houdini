@@ -1,0 +1,128 @@
+// Janela, ciclo de vida e ligação entre motor, ponte e notificações.
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { BrowserWindow, Notification, app, shell } from 'electron'
+import type { Navegacao } from '@shared/protocolo'
+import type { Aviso } from './avisos'
+import { criarMotor } from './estado'
+import { registrarPonte } from './ipc'
+import { criarCli } from './orca/cli'
+import { criarGuarda } from './preferencias'
+
+const raizDoRepo = process.env.ORQ_REPO || resolve(app.getAppPath(), '..')
+
+if (!app.requestSingleInstanceLock()) app.quit()
+
+let janela: BrowserWindow | null = null
+const notificacoes = new Set<Notification>()
+
+function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
+  const salva = guarda.janela()
+  const nova = new BrowserWindow({
+    x: salva.x,
+    y: salva.y,
+    width: salva.width,
+    height: salva.height,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    title: 'Orquestrador',
+    backgroundColor: '#0f1115',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false
+    }
+  })
+  if (salva.maximizada) nova.maximize()
+  nova.once('ready-to-show', () => nova.show())
+
+  const guardarJanela = () => {
+    if (nova.isDestroyed() || nova.isMinimized()) return
+    const { x, y, width, height } = nova.getNormalBounds()
+    guarda.salvarJanela({ x, y, width, height, maximizada: nova.isMaximized() })
+  }
+  nova.on('resize', guardarJanela)
+  nova.on('move', guardarJanela)
+  nova.on('close', guardarJanela)
+
+  // Nada navega dentro da janela: links de texto de agente abrem fora, e só http/https.
+  nova.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  nova.webContents.on('will-navigate', (evento, url) => {
+    if (url !== nova.webContents.getURL()) evento.preventDefault()
+  })
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void nova.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void nova.loadFile(join(__dirname, '../renderer/index.html'))
+  return nova
+}
+
+function navegar(navegacao: Navegacao): void {
+  if (!janela || janela.isDestroyed()) return
+  if (janela.isMinimized()) janela.restore()
+  janela.show()
+  janela.focus()
+  janela.webContents.send('navegar', navegacao)
+}
+
+function notificar(aviso: Aviso): void {
+  if (!Notification.isSupported()) return
+  const notificacao = new Notification({ title: aviso.titulo, body: aviso.corpo, silent: true })
+  notificacoes.add(notificacao)
+  notificacao.on('click', () => {
+    notificacoes.delete(notificacao)
+    navegar({ tela: 'conversas', sessao: aviso.sessao, task: aviso.task })
+  })
+  notificacao.on('close', () => notificacoes.delete(notificacao))
+  notificacao.show()
+}
+
+/** Teste visual (só com ORQ_CAPTURA): grava a imagem da janela depois da espera e fecha o app. */
+function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number): void {
+  setTimeout(async () => {
+    try {
+      const imagem = await alvo.webContents.capturePage()
+      writeFileSync(arquivo, imagem.toPNG())
+      console.log(`[orquestrador] captura gravada em ${arquivo}`)
+    } catch (erro) {
+      console.error(`[orquestrador] captura falhou: ${(erro as Error).message}`)
+    } finally {
+      app.quit()
+    }
+  }, esperaMs)
+}
+
+app.whenReady().then(() => {
+  app.setAppUserModelId(app.isPackaged ? 'orquestrador.app' : process.execPath)
+  const guarda = criarGuarda(app.getPath('userData'))
+  const motor = criarMotor({
+    orca: criarCli(),
+    raizDoRepo,
+    janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
+    janelaEmFoco: () => Boolean(janela && !janela.isDestroyed() && janela.isFocused()),
+    emitirEstado: (estado) => janela?.webContents.send('estado', estado),
+    emitirConversa: (conversa) => janela?.webContents.send('conversa', conversa),
+    notificar,
+    projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },
+    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
+  })
+  registrarPonte(motor, guarda)
+  janela = criarJanela(guarda)
+  for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
+    janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
+  }
+  motor.iniciar()
+  if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000))
+
+  app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
+  app.on('before-quit', () => motor.parar())
+})
+
+app.on('window-all-closed', () => app.quit())
