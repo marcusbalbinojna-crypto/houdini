@@ -110,7 +110,9 @@ export function criarAgentes(orca: OrcaWorkerApi, aoMudar: (motivo: string) => v
           desde: a.stateStartedAt,
           sessionId: a.sessionId ?? null,
           ultima: ultimas.get(a.terminalId) ?? null,
-          trecho: a.state === 'blocked' ? (anterior?.trecho ?? null) : null
+          trecho: a.state === 'blocked' ? (anterior?.trecho ?? null) : null,
+          tarefaOrca: a.task?.title ?? null,
+          vinculo: null
         }
         if (agente.estado === 'blocked' && !agente.trecho) await atualizarTrecho(agente)
         porTerminal.set(a.terminalId, agente)

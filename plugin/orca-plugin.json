@@ -3,7 +3,7 @@
   "id": "orquestrador",
   "name": "Orquestrador",
   "version": "0.1.0",
-  "description": "Quadro de tasks por fase do SDD, o que cada agente está fazendo e o que espera a sua decisão.",
+  "description": "Quadro com o andamento de cada task, o que cada agente está fazendo e o que espera a sua decisão.",
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -34,6 +34,9 @@
     "events": [
       {
         "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
       }
     ],
     "hooks": [

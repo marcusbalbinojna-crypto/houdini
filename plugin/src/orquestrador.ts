@@ -64,6 +64,13 @@ export function criarOrquestrador(orca: OrcaWorkerApi, agentes: Agentes, skill: 
     if (sessao.estado !== 'done') {
       throw new Error('a sessão do orquestrador está esperando por você no terminal; o aviso será entregue depois disso')
     }
+    // O Orca só deixa um plugin digitar em terminais do workspace que está em foco.
+    const emFoco = await orca.host.call('workspace.readContext', {})
+    if (emFoco?.workspaceId !== sessao.workspaceId) {
+      throw new Error(
+        `o workspace de ${sessao.projeto} não está em foco no Orca; o aviso será entregue quando você voltar a ele`
+      )
+    }
     const { accepted } = await orca.host.call('terminal.sendText', { terminalId, text: texto, enter: true })
     if (!accepted) throw new Error('o terminal recusou a mensagem')
   }
@@ -93,6 +100,8 @@ export function criarOrquestrador(orca: OrcaWorkerApi, agentes: Agentes, skill: 
     const { terminalId } = await orca.host.call('agent.launch', { workspaceId, agent: AGENTE })
     terminaisDoPlugin.add(terminalId)
     esperandoId.set(terminalId, { caminho: projeto.caminho, conversa })
+    // O terminal também fica registrado: é a segunda pista para achar a sessão aberta antes de retomar.
+    registrarConversa(projeto.caminho, conversa, { terminalId })
     const sessionId = await esperarPronto(workspaceId, terminalId)
     if (sessionId) {
       registrarConversa(projeto.caminho, conversa, { sessionId })
@@ -123,10 +132,21 @@ export function criarOrquestrador(orca: OrcaWorkerApi, agentes: Agentes, skill: 
       terminaisDoPlugin.add(aberta.terminalId)
       return aberta.terminalId
     }
-    await agentes.retrato()
-    const aberta = agentes.porSessao(sessionId)
+    // Retomar uma sessão que já está aberta cria um segundo terminal na mesma conversa. Por isso a busca
+    // usa o id da sessão e o terminal registrado, e é repetida uma vez antes de concluir que ela está fechada.
+    const procurar = async (): Promise<AgenteVivo | undefined> => {
+      await agentes.retrato()
+      const porTerminal = typeof registro?.terminalId === 'string' ? agentes.porTerminal(registro.terminalId) : undefined
+      return agentes.porSessao(sessionId) ?? (porTerminal && (porTerminal.sessionId ?? sessionId) === sessionId ? porTerminal : undefined)
+    }
+    let aberta = await procurar()
+    if (!aberta) {
+      await pausa(1500)
+      aberta = await procurar()
+    }
     if (aberta) return adotar(aberta)
 
+    orca.log(`retomando a sessão da conversa ${conversa ?? ''}: nenhum terminal aberto com ela`)
     const workspaceId = await workspaceDoProjeto(projeto)
     const { terminalId, started } = await orca.host.call('agent.resume', { workspaceId, agent: AGENTE, sessionId })
     if (!started) {
@@ -136,6 +156,7 @@ export function criarOrquestrador(orca: OrcaWorkerApi, agentes: Agentes, skill: 
       return adotar(jaAberta)
     }
     terminaisDoPlugin.add(terminalId)
+    registrarConversa(projeto.caminho, conversa as string, { terminalId })
     await esperarPronto(workspaceId, terminalId)
     await agentes.retrato()
     return terminalId

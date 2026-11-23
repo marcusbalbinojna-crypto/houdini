@@ -176,8 +176,23 @@ function desenharTopo(projectId: string): void {
   const pendentesAqui = (tarefas?.tasks ?? []).reduce((soma, t) => soma + t.pendentes.length, 0)
   const travados = estado.agentes.filter((a) => a.estado === 'blocked').length
   const total = pendentesAqui + travados
+  // O nome do projeto é um seletor: trocar leva ao quadro do outro projeto.
+  const seletor = el('select', 'projeto')
+  seletor.id = 'seletor-de-projeto'
+  seletor.setAttribute('aria-label', 'Projeto do quadro')
+  const atual = tarefas?.projeto?.nome ?? identidade.nome
+  const outros = estado.projetos.filter((p) => p.id !== projectId).sort((a, b) => a.nome.localeCompare(b.nome))
+  seletor.append(new Option(atual, projectId, true, true), ...outros.map((p) => new Option(p.nome, p.id)))
+  seletor.addEventListener('change', () => {
+    const destino = seletor.value
+    seletor.value = projectId
+    void executar(null, async () => {
+      await orca.plugin.request('quadro.abrirProjeto', { projectId: destino })
+      return null
+    })
+  })
   topo.replaceChildren(
-    el('h1', '', tarefas?.projeto?.nome ?? identidade.nome),
+    seletor,
     el('span', total ? 'selo alerta' : 'selo', total ? `${total} esperando por você` : 'nada esperando por você')
   )
   for (const outro of estado.pendencias.filter((p) => p.projectId !== projectId)) {
@@ -211,7 +226,7 @@ function desenharCartoes(projectId: string): void {
   const foco = document.activeElement instanceof HTMLElement ? document.activeElement.id : ''
   const novo = tarefas?.erro
     ? el('section', 'quadro vazio erro', `Não foi possível ler as tasks: ${tarefas.erro}`)
-    : desenharQuadro(tarefas?.tasks ?? [], estado, acoes(projectId))
+    : desenharQuadro(tarefas?.tasks ?? [], tarefas?.conversas ?? [], estado, acoes(projectId))
   ladoQuadro.replaceWith(novo)
   ladoQuadro = novo
   if (foco) document.getElementById(foco)?.focus()

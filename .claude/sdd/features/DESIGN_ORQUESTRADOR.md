@@ -261,6 +261,27 @@ Quem escreve o quê: o orquestrador cria e atualiza `task.json` e cria decisões
 
 ---
 
+### Decisão 12: Colunas por andamento; a fase do SDD é uma etiqueta
+
+| Atributo | Valor |
+|---|---|
+| **Status** | Aceita (substitui o uso da fase como coluna) |
+| **Data** | 23/11/2026 |
+
+**Contexto:** na primeira task real, no axion-hub, o cartão caiu na coluna "Brainstorm" só porque o único documento SDD da feature era o brainstorm, embora a task fosse de construção. O Marcus pediu a separação: nem toda task é um brainstorm.
+
+**Escolha:** cinco colunas, calculadas pelo plugin a partir do que já existe: **A confirmar** (task proposta, ou conversa que ainda não propôs task), **Esperando você** (decisão sem resposta, aviso pendente, ou sessão do orquestrador ou de um worker travada ou esperando), **Em andamento** (orquestrador ou worker trabalhando), **Parada** (confirmada, sem ninguém trabalhando) e **Concluída**. A fase do SDD aparece como etiqueta no cartão.
+
+**Motivo:** o andamento vale para qualquer task, com ou sem SDD, e responde à pergunta que o quadro existe para responder: o que precisa de mim agora.
+
+**Alternativas rejeitadas:**
+1. Fases do SDD sem a coluna Brainstorm: continua sem servir para task que não usa SDD.
+2. Duas visões com botão de troca: mais uma escolha na tela, sem pedido.
+
+**Consequências:** a coluna muda sozinha conforme os agentes trabalham; não há estado de coluna gravado. "Parada" passa a mostrar a task que ninguém está tocando.
+
+---
+
 ### Decisão 8: A fase vem dos documentos SDD, e o orquestrador pode fixá-la
 
 | Atributo | Valor |
@@ -278,7 +299,7 @@ Quem escreve o quê: o orquestrador cria e atualiza `task.json` e cria decisões
 1. Só campo manual: desatualiza.
 2. Só dedução: erra em casos como o CAT03.
 
-**Consequências:** task sem feature SDD e sem `fase` aparece numa faixa "Sem fase" acima das colunas.
+**Consequências:** a fase é mostrada como etiqueta no cartão (Decisão 12). Task sem feature SDD e sem `fase` não tem etiqueta.
 
 ---
 
@@ -616,6 +637,7 @@ Uma falha nunca aparece como sucesso: o cartão só sai do destaque depois de a 
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 23/11/2026 | Claude | Versão inicial, com os testes de iniciar, digitar, ler, retomar e fechar sessão |
+| 1.1 | 23/11/2026 | Claude | Decisão 12: colunas por andamento, fase do SDD como etiqueta, a pedido do Marcus |
 
 ---
 

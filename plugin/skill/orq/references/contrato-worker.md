@@ -17,6 +17,7 @@ Abaixo de 7, leia mais ou suba a dúvida ao Marcus antes de iniciar o worker.
 
 ## O brief, nesta ordem
 
+0. A primeira linha é a etiqueta e um título curto: `[orq:<id da task>] <o que este worker faz>`. O quadro usa a etiqueta para mostrar o worker embaixo da task.
 1. Uma linha dizendo onde esta unidade se encaixa na task.
 2. O objetivo e a definição de pronto, escritos como checagens que passam ou falham.
 3. Os caminhos que o worker possui e o que ele deve deixar intocado. Para worker de leitura, diga "somente leitura".

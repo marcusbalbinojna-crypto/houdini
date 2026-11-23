@@ -17,7 +17,19 @@ export type AgenteVivo = {
   ultima: { em: number; ferramenta: string; alvo: string } | null
   /** Últimas linhas da tela, só quando o agente está travado. */
   trecho: string[] | null
+  /** Título da tarefa que a orquestração do Orca despachou para esta sessão, quando ela é um worker. */
+  tarefaOrca: string | null
+  /** A que task do quadro esta sessão pertence, e em que papel. Nulo para sessões avulsas. */
+  vinculo: Vinculo | null
 }
+
+export type Vinculo = {
+  papel: 'orquestrador' | 'worker'
+  projectId: string
+  tasks: { id: string; titulo: string }[]
+}
+
+export type WorkerDaTask = Pick<AgenteVivo, 'terminalId' | 'agente' | 'titulo' | 'estado' | 'desde' | 'ultima' | 'tarefaOrca'>
 
 export type DecisaoCartao = {
   id: string
@@ -40,11 +52,16 @@ export type TaskCartao = {
   titulo: string
   pedido: string
   estado: 'proposta' | 'confirmada' | 'concluida' | 'cancelada'
+  /** Em que pé a task está; decide a coluna do quadro. */
+  andamento: 'a-confirmar' | 'esperando' | 'em-andamento' | 'parada' | 'concluida'
+  /** Fase do SDD, quando a task usa SDD. É só uma etiqueta no cartão. */
   fase: string | null
   estrategia: { nome: string; rotulo: string; motivo: string } | null
   conversa: string | null
   /** Estado da sessão do orquestrador desta task, quando ela está aberta no Orca. */
   sessao: { terminalId: string; estado: EstadoAgente } | null
+  /** Sessões de worker abertas agora que trabalham nesta task. */
+  workers: WorkerDaTask[]
   pendentes: DecisaoCartao[]
   respondidas: DecisaoCartao[]
   eventos: EventoCartao[]
@@ -59,15 +76,26 @@ export type EstadoQuadro = {
   /** Decisões pendentes por projeto, para o contador global. */
   pendencias: Pendencia[]
   estrategias: { nome: string; rotulo: string }[]
+  /** Todos os projetos locais do Orca, para trocar de quadro sem sair da tela. */
+  projetos: { id: string; nome: string }[]
   /** O Orca cortou a lista de workspaces: pode haver sessões que não aparecem. */
   incompleto: boolean
   /** Nulo quando a skill orq instalada bate com a do plugin; senão, o que fazer. */
   avisoDaSkill: string | null
 }
 
+/** Conversa aberta pelo plugin que ainda não tem task: o orquestrador está lendo o pedido. */
+export type ConversaSemTask = {
+  id: string
+  pedido: string
+  iniciadaEm: string
+  sessao: { terminalId: string; estado: EstadoAgente } | null
+}
+
 export type TarefasProjeto = {
   projeto: { id: string; nome: string; caminho: string } | null
   tasks: TaskCartao[]
+  conversas: ConversaSemTask[]
   erro: string | null
 }
 

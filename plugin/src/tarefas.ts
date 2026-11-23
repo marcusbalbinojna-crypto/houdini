@@ -7,17 +7,126 @@ import {
   deduzirFase,
   lerConversa,
   lerEventos,
+  listarConversas,
   listarDecisoes,
   listarTasks,
   pastaOrq,
   pastaTask
 } from '../skill/orq/scripts/registro.mjs'
 import type { Agentes } from './agentes.ts'
-import type { DecisaoCartao, EventoCartao, Pendencia, TaskCartao } from './protocol.ts'
+import type {
+  AgenteVivo,
+  ConversaSemTask,
+  DecisaoCartao,
+  EventoCartao,
+  Pendencia,
+  TaskCartao,
+  Vinculo,
+  WorkerDaTask
+} from './protocol.ts'
 
 export type Projeto = { id: string; nome: string; caminho: string }
 
 const ROTULOS = ESTRATEGIAS as Record<string, string>
+
+/**
+ * O orquestrador começa a tarefa de cada worker com `[orq:<id da task>]`. É por essa etiqueta,
+ * que aparece no título da tarefa despachada pelo Orca ou no título da sessão, que o quadro sabe de quem o worker é.
+ */
+export function etiquetaDe(agente: Pick<AgenteVivo, 'tarefaOrca' | 'titulo'>): string | null {
+  const achado = /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/.exec(`${agente.tarefaOrca ?? ''} ${agente.titulo}`)
+  return achado ? achado[1] : null
+}
+
+function workersDaTask(agentes: Agentes, projectId: string, task: string): WorkerDaTask[] {
+  return agentes
+    .lista()
+    .filter((a) => a.projectId === projectId && etiquetaDe(a) === task)
+    .map(({ terminalId, agente, titulo, estado, desde, ultima, tarefaOrca }) => ({
+      terminalId,
+      agente,
+      titulo,
+      estado,
+      desde,
+      ultima,
+      tarefaOrca
+    }))
+}
+
+const precisaDoMarcus = (estado: string | undefined): boolean => estado === 'blocked' || estado === 'waiting'
+
+/** A coluna do quadro: em que pé a task está, visto pelo que precisa da atenção do Marcus primeiro. */
+export function andamentoDe(
+  task: Pick<TaskCartao, 'estado' | 'pendentes' | 'respondidas' | 'sessao' | 'workers'>
+): TaskCartao['andamento'] {
+  if (task.estado === 'concluida') return 'concluida'
+  if (task.estado === 'proposta') return 'a-confirmar'
+  const semAviso = task.respondidas.some((d) => !d.avisadaEm)
+  if (task.pendentes.length || semAviso || precisaDoMarcus(task.sessao?.estado) || task.workers.some((w) => precisaDoMarcus(w.estado))) {
+    return 'esperando'
+  }
+  if (task.sessao?.estado === 'working' || task.workers.some((w) => w.estado === 'working')) return 'em-andamento'
+  return 'parada'
+}
+
+/** Conversas que ainda não viraram task. Sem isto, nada aparece no quadro entre o pedido e a proposta. */
+export function conversasSemTask(projeto: Projeto, agentes: Agentes): ConversaSemTask[] {
+  const comTask = new Set((listarTasks(projeto.caminho) as Record<string, any>[]).map((t) => t.conversa).filter(Boolean))
+  return (listarConversas(projeto.caminho) as Record<string, any>[])
+    .filter((c) => !comTask.has(c.id))
+    .map((c): ConversaSemTask => {
+      const aberta =
+        (typeof c.sessionId === 'string' ? agentes.porSessao(c.sessionId) : undefined) ??
+        (typeof c.terminalId === 'string' ? agentes.porTerminal(c.terminalId) : undefined)
+      return {
+        id: c.id,
+        pedido: String(c.pedido ?? '').slice(0, 280),
+        iniciadaEm: String(c.iniciadaEm ?? ''),
+        sessao: aberta ? { terminalId: aberta.terminalId, estado: aberta.estado } : null
+      }
+    })
+    // Conversa fechada e sem task não volta a aparecer: não há o que acompanhar nela.
+    .filter((c) => c.sessao)
+}
+
+/** Marca cada sessão como orquestrador de uma ou mais tasks, worker de uma task, ou avulsa. */
+export function comVinculos(agentes: AgenteVivo[], projetos: Projeto[]): AgenteVivo[] {
+  const titulos = new Map<string, string>()
+  const porSessao = new Map<string, Vinculo>()
+  for (const projeto of projetos) {
+    let tasks: Record<string, any>[] = []
+    try {
+      tasks = listarTasks(projeto.caminho)
+    } catch {
+      continue
+    }
+    // Conversa aberta que ainda não propôs task também é de um orquestrador.
+    for (const conversa of listarConversas(projeto.caminho) as Record<string, any>[]) {
+      if (typeof conversa.sessionId === 'string' && conversa.sessionId) {
+        porSessao.set(conversa.sessionId, { papel: 'orquestrador', projectId: projeto.id, tasks: [] })
+      }
+    }
+    for (const task of tasks) {
+      if (task.erro) continue
+      titulos.set(`${projeto.id}/${task.id}`, task.titulo)
+      const sessionId = lerConversa(projeto.caminho, task.conversa)?.sessionId
+      if (typeof sessionId !== 'string' || !sessionId) continue
+      const vinculo = porSessao.get(sessionId) ?? { papel: 'orquestrador' as const, projectId: projeto.id, tasks: [] }
+      vinculo.tasks.push({ id: task.id, titulo: task.titulo })
+      porSessao.set(sessionId, vinculo)
+    }
+  }
+  return agentes.map((agente): AgenteVivo => {
+    const comoOrquestrador = agente.sessionId ? porSessao.get(agente.sessionId) : undefined
+    if (comoOrquestrador && comoOrquestrador.projectId === agente.projectId) return { ...agente, vinculo: comoOrquestrador }
+    const etiqueta = etiquetaDe(agente)
+    const titulo = etiqueta && agente.projectId ? titulos.get(`${agente.projectId}/${etiqueta}`) : undefined
+    if (etiqueta && agente.projectId && titulo !== undefined) {
+      return { ...agente, vinculo: { papel: 'worker', projectId: agente.projectId, tasks: [{ id: etiqueta, titulo }] } }
+    }
+    return { ...agente, vinculo: null }
+  })
+}
 
 export async function listarProjetos(orca: OrcaWorkerApi): Promise<Projeto[]> {
   const { projects } = await orca.host.call('project.list', {})
@@ -62,10 +171,12 @@ export function tarefasDoProjeto(projeto: Projeto, agentes: Agentes): TaskCartao
         titulo: task.id,
         pedido: '',
         estado: 'proposta',
+        andamento: 'parada',
         fase: null,
         estrategia: null,
         conversa: null,
         sessao: null,
+        workers: [],
         pendentes: [],
         respondidas: [],
         eventos: [],
@@ -77,7 +188,7 @@ export function tarefasDoProjeto(projeto: Projeto, agentes: Agentes): TaskCartao
     const decisoes = listarDecisoes(pasta).map(paraCartaoDeDecisao)
     const sessionId = lerConversa(projeto.caminho, task.conversa)?.sessionId
     const aberta = typeof sessionId === 'string' ? agentes.porSessao(sessionId) : undefined
-    return {
+    const cartao: Omit<TaskCartao, 'andamento'> = {
       id: task.id,
       titulo: task.titulo,
       pedido: task.pedido,
@@ -92,6 +203,7 @@ export function tarefasDoProjeto(projeto: Projeto, agentes: Agentes): TaskCartao
         : null,
       conversa: task.conversa ?? null,
       sessao: aberta ? { terminalId: aberta.terminalId, estado: aberta.estado } : null,
+      workers: workersDaTask(agentes, projeto.id, task.id),
       pendentes: decisoes.filter((d) => !d.resposta),
       // As sem aviso entregue aparecem sempre; das demais, só as três últimas.
       respondidas: [
@@ -101,6 +213,7 @@ export function tarefasDoProjeto(projeto: Projeto, agentes: Agentes): TaskCartao
       eventos: lerEventos(pasta, 5).map(descreverEvento).reverse(),
       erro: null
     }
+    return { ...cartao, andamento: andamentoDe(cartao) }
   })
 }
 

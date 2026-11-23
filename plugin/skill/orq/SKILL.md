@@ -31,7 +31,7 @@ orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto
 
 Isso cria o cartão e a confirmação que o Marcus responde no quadro. Diga em uma linha que a proposta está no quadro e **encerre o turno**. Antes da confirmação você não inicia worker, não escolhe estratégia e não edita código: uma task mal entendida é o erro mais caro, e confirmar custa ao Marcus um clique.
 
-Use `--sdd` quando a task é uma feature do fluxo SDD do projeto: o quadro coloca o cartão na coluna da fase conforme os documentos que existem. Sem SDD, use `orq.mjs fase` quando a fase mudar.
+Use `--sdd` quando a task é uma feature do fluxo SDD do projeto: o cartão mostra a fase como etiqueta, conforme os documentos que existem. Se os documentos não refletem a fase real (uma feature em construção que só tem o brainstorm, por exemplo), informe-a com `orq.mjs fase`. As colunas do quadro não dependem disso: elas mostram o andamento, que o plugin calcula sozinho.
 
 ### 2. Receber a confirmação
 
@@ -64,6 +64,7 @@ Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task po
 ### 4. Conduzir
 
 - **Workers:** inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio. Escreva cada brief como `references/contrato-worker.md` descreve; leia esse arquivo antes do primeiro brief.
+- **Etiqueta:** a primeira linha da tarefa de todo worker começa com `[orq:<id da task>]`, seguida de um título curto: `[orq:importar-notas] Mapear o módulo de importação`. É por essa etiqueta que o quadro mostra o worker embaixo da task e de você. Sem ela, o worker aparece solto na lista e o Marcus não sabe de quem ele é.
 - **Marcos:** registre quando acontecem.
   ```bash
   orq.mjs evento --task <task> --tipo worker-iniciado --resumo "<papel e o que vai fazer>" --agente codex

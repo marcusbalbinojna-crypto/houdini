@@ -424,6 +424,26 @@ export function registrarConversa(projeto, conversa, dados) {
   return arquivo
 }
 
+/** Todas as conversas abertas pelo plugin neste projeto, com o pedido que abriu cada uma. */
+export function listarConversas(projeto) {
+  const pasta = join(pastaOrq(projeto), 'conversas')
+  if (!existsSync(pasta)) return []
+  const conversas = []
+  for (const nome of readdirSync(pasta).sort()) {
+    if (!/^C-[a-z0-9]{4,12}\.json$/.test(nome)) continue
+    try {
+      const dados = lerJson(join(pasta, nome))
+      if (!dados || typeof dados !== 'object') continue
+      const texto = join(pasta, nome.replace(/\.json$/, '.md'))
+      const pedido = existsSync(texto) ? readFileSync(texto, 'utf8').replace(/^#[^\n]*\n+/, '').trim() : ''
+      conversas.push({ ...dados, id: nome.replace(/\.json$/, ''), pedido })
+    } catch {
+      // arquivo de conversa ilegível: fica fora da lista
+    }
+  }
+  return conversas
+}
+
 export function lerConversa(projeto, conversa) {
   if (!conversa || !/^C-[a-z0-9]{4,12}$/.test(conversa)) return null
   const arquivo = join(pastaOrq(projeto), 'conversas', `${conversa}.json`)

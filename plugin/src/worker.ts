@@ -9,7 +9,15 @@ import { criarOrquestrador } from './orquestrador.ts'
 import { irParaTerminal } from './permissoes.ts'
 import './protocol.ts'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill } from './skill.ts'
-import { type Projeto, criarVigia, listarProjetos, pendenciasGlobais, tarefasDoProjeto } from './tarefas.ts'
+import {
+  type Projeto,
+  comVinculos,
+  conversasSemTask,
+  criarVigia,
+  listarProjetos,
+  pendenciasGlobais,
+  tarefasDoProjeto
+} from './tarefas.ts'
 
 const VALIDADE_DOS_PROJETOS_MS = 5000
 const VALIDADE_DO_RETRATO_MS = 5000
@@ -99,17 +107,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     await agentes.retratoSeVelho(VALIDADE_DO_RETRATO_MS)
     // Um erro ao ler os projetos não esconde a lista de agentes.
     let pendencias: ReturnType<typeof pendenciasGlobais> = []
+    let lista = agentes.lista()
+    let todosOsProjetos: { id: string; nome: string }[] = []
     try {
-      pendencias = pendenciasGlobais(await lerProjetos())
+      const todos = await lerProjetos()
+      todosOsProjetos = todos.map(({ id, nome }) => ({ id, nome }))
+      pendencias = pendenciasGlobais(todos)
+      lista = comVinculos(lista, todos)
     } catch (erro) {
       orca.log(`pendências: ${String(erro)}`)
     }
     const skill = estadoDaSkill()
     return {
       agora: Date.now(),
-      agentes: agentes.lista(),
+      agentes: lista,
       pendencias,
       estrategias: Object.entries(ESTRATEGIAS as Record<string, string>).map(([nome, rotulo]) => ({ nome, rotulo })),
+      projetos: todosOsProjetos,
       incompleto: agentes.incompleto(),
       avisoDaSkill: skill === 'ok' ? null : AVISO_DA_SKILL[skill]
     }
@@ -118,9 +132,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('quadro.tarefas', async ({ projectId }) => {
     try {
       const projeto = await projetoPorId(projectId)
-      return { projeto, tasks: tarefasDoProjeto(projeto, agentes), erro: null }
+      // Os cartões dependem das sessões abertas: garante um retrato recente antes de montá-los.
+      await agentes.retratoSeVelho(VALIDADE_DO_RETRATO_MS)
+      return { projeto, tasks: tarefasDoProjeto(projeto, agentes), conversas: conversasSemTask(projeto, agentes), erro: null }
     } catch (erro) {
-      return { projeto: null, tasks: [], erro: String((erro as Error).message ?? erro) }
+      return { projeto: null, tasks: [], conversas: [], erro: String((erro as Error).message ?? erro) }
     }
   })
 
@@ -182,6 +198,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!agente) return
     orquestrador.aoVerAgente(agente)
     if (agente.estado === 'done' && agente.sessionId) await reavisar(agente.sessionId)
+  })
+
+  // O plugin só digita no workspace em foco: quando o foco muda, tenta os avisos que ficaram pendentes.
+  let focoMudou: ReturnType<typeof setTimeout> | null = null
+  orca.events.on('workspace.changed', () => {
+    if (focoMudou) return
+    focoMudou = setTimeout(() => {
+      focoMudou = null
+      void reavisar().catch((erro) => orca.log(`reaviso: ${String(erro)}`))
+    }, 500)
   })
 
   // Só observa: o Orca não espera por este hook, então nenhum agente fica mais lento.

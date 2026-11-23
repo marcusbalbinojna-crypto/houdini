@@ -36,7 +36,7 @@ No teste de 23/11/2026 havia 7 projetos no Orca e 16 sessões de agente em 3 del
 
 | Prioridade | Objetivo |
 |---|---|
-| **MUST** | **M1. Quadro por projeto.** Uma aba no Orca com as tasks do projeto em colunas Brainstorm, Define, Design, Build e Ship |
+| **MUST** | **M1. Quadro por projeto.** Uma aba no Orca com as tasks do projeto em colunas por andamento: A confirmar, Esperando você, Em andamento, Parada e Concluída. A fase do SDD, quando a task usa SDD, é uma etiqueta no cartão. (Mudado pelo Marcus em 23/11/2026, ao usar o quadro: "nem todas as tasks são um brainstorm; o brainstorm não pode ser a coluna do kanban".) |
 | **MUST** | **M2. Agentes agora.** Lista de todas as sessões de agente abertas no Orca, de todos os projetos, com título, projeto, estado, há quanto tempo e a última ferramenta usada |
 | **MUST** | **M3. Esperando por você.** Toda pergunta que é decisão do Marcus aparece como cartão em destaque e é respondida no próprio cartão |
 | **MUST** | **M4. Filtro de decisão.** O agente orquestrador responde sozinho o que já está nos documentos da task, no CLAUDE.md e nas memórias do projeto, e sobe para o Marcus o que cai na regra abaixo |
@@ -124,7 +124,8 @@ As metas numéricas são propostas a partir dos testes de 23/11/2026; o Marcus a
 |---|---|---|---|---|
 | AT-001 | Lista de agentes | Orca com sessões abertas em 3 projetos | O Marcus abre o quadro | Todas as sessões aparecem com título, projeto, estado e tempo |
 | AT-002 | Última ferramenta | Um agente Claude Code em andamento | O agente termina de usar uma ferramenta | Em até 10 s a linha dele mostra o nome da ferramenta e o alvo |
-| AT-003 | Quadro por fase | Um projeto com tasks em fases diferentes do SDD | O Marcus abre o quadro do projeto | Cada task aparece na coluna da fase em que está |
+| AT-003 | Quadro por andamento | Um projeto com uma task proposta, uma com decisão pendente, uma com worker trabalhando, uma confirmada sem ninguém trabalhando e uma concluída | O Marcus abre o quadro do projeto | Cada task aparece na coluna do seu andamento; as que usam SDD mostram a fase como etiqueta |
+| AT-024 | Conversa antes da proposta | O Marcus acabou de iniciar uma conversa e o orquestrador ainda não propôs a task | O Marcus olha o quadro | A conversa aparece na coluna "A confirmar" com o pedido e a situação do orquestrador |
 | AT-004 | Orquestrador responde | Um worker pergunta algo cuja resposta está no DEFINE da task | O orquestrador recebe a pergunta | Ele responde, o worker segue, e o registro guarda pergunta, resposta e fonte; nenhum cartão é criado |
 | AT-005 | Pergunta de escopo | Um worker pergunta se pode cortar um critério de aceite | O orquestrador recebe a pergunta | Aparece um cartão "esperando por você" com a pergunta; o orquestrador não responde |
 | AT-006 | Ação difícil de desfazer | Um worker pede para rodar uma migration, e o documento da task diz que a migration faz parte da entrega | O orquestrador recebe o pedido | Sobe como cartão mesmo assim |
@@ -246,6 +247,7 @@ Nenhuma bloqueia o design.
 | 1.1 | 23/11/2026 | Claude | M8: cardápio de estratégias do cookbook, a pedido do Marcus; SC10, AT-019 a AT-023, A-010 |
 | 1.2 | 23/11/2026 | Claude | Status "desenhado"; A-001 substituída pela Decisão 4 do design; A-004 conferida |
 | 1.3 | 23/11/2026 | Claude | SC9 alinhado ao design: a instalação da skill grava em `~/.claude/skills/orq` (apontado pela revisão do build) |
+| 1.4 | 23/11/2026 | Claude | M1 e AT-003: colunas por andamento, fase do SDD como etiqueta; AT-024: conversa visível antes da proposta. Mudança pedida pelo Marcus ao usar o quadro numa task real |
 
 ---
 

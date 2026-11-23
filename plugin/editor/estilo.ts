@@ -20,6 +20,8 @@ const CSS = `
 
   .topo { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--orca-border); flex-wrap: wrap; }
   .topo h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .topo select.projeto { width: auto; max-width: 320px; font-size: 15px; font-weight: 600; border-color: transparent; background: transparent; padding: 2px 4px; }
+  .topo select.projeto:hover { border-color: var(--orca-input); }
   .topo .espaco { flex: 1; }
   .selo { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--orca-muted); color: var(--orca-muted-foreground); border: 0; }
   .selo.alerta { background: var(--orca-destructive); color: var(--orca-destructive-foreground); }
@@ -36,6 +38,15 @@ const CSS = `
   .agente.working .ponto { background: var(--orca-primary); box-shadow: 0 0 0 3px var(--orca-accent); }
   .agente.blocked .ponto, .agente.waiting .ponto { background: var(--orca-destructive); }
   .agente.done { opacity: .62; }
+  .agente.filho { padding-left: 34px; border-left: 2px solid var(--orca-border); margin-left: 17px; }
+  .agente .papel { color: var(--orca-foreground); }
+  .workers { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--orca-border); padding-top: 7px; }
+  .worker { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 2px 8px; font-size: 12px; }
+  .worker .ponto { width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; background: var(--orca-muted-foreground); }
+  .worker.working .ponto { background: var(--orca-primary); }
+  .worker.blocked .ponto, .worker.waiting .ponto { background: var(--orca-destructive); }
+  .worker .quem, .worker .oque { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .worker .oque { grid-column: 2; color: var(--orca-muted-foreground); }
   .agente .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agente .linha2, .agente .fazendo, .agente .tela, .agente .acoes { grid-column: 2; }
   .agente .linha2 { font-size: 12px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -51,6 +62,8 @@ const CSS = `
             border-radius: var(--orca-radius, 6px); padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
   .cartao.precisa { border-color: var(--orca-destructive); }
   .cartao .titulo { font-weight: 600; }
+  .cartao.conversa { border-style: dashed; }
+  .etiqueta { align-self: flex-start; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--orca-muted); color: var(--orca-muted-foreground); }
   .cartao .linha { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; flex-wrap: wrap; }
   .decisao { border-top: 1px solid var(--orca-border); padding-top: 7px; display: flex; flex-direction: column; gap: 6px; }
   .decisao .opcoes { display: flex; gap: 6px; flex-wrap: wrap; }

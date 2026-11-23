@@ -1,6 +1,6 @@
 // Cartão de uma task: estratégia, sessão do orquestrador, decisões esperando resposta e últimos eventos.
 import type { DecisaoCartao, EstadoQuadro, TaskCartao } from '../src/protocol.ts'
-import { ESTADOS, botao, el } from './estilo.ts'
+import { ESTADOS, botao, el, haQuanto } from './estilo.ts'
 
 export type Acoes = {
   responder(task: string, id: string, resposta: string): Promise<void>
@@ -13,6 +13,14 @@ export type Acoes = {
   rascunhos: Map<string, string>
   /** Resultado da última ação em cada task, para mostrar no cartão. */
   mensagens: Map<string, string>
+}
+
+const FASES_SDD: Record<string, string> = {
+  brainstorm: 'brainstorm',
+  define: 'define',
+  design: 'design',
+  build: 'build',
+  ship: 'ship'
 }
 
 const CATEGORIAS: Record<string, string> = {
@@ -77,6 +85,30 @@ function desenharSessao(task: TaskCartao, acoes: Acoes): HTMLElement {
   return linha
 }
 
+/** Os workers abertos agora nesta task: quem é, o que recebeu e o que está fazendo. */
+function desenharWorkers(task: TaskCartao, agora: number, acoes: Acoes): HTMLElement {
+  const caixa = el('div', 'workers')
+  caixa.append(el('strong', '', `Workers (${task.workers.length})`))
+  for (const worker of task.workers) {
+    const linha = el('div', `worker ${worker.estado}`)
+    const nome = (worker.tarefaOrca || worker.titulo || 'worker').replace(/\[orq:[^\]]*\]\s*/, '')
+    const quem = el('div', 'quem', `${worker.agente} · ${nome}`)
+    quem.title = nome
+    const fazendo = worker.ultima
+      ? `${worker.ultima.ferramenta}${worker.ultima.alvo ? `: ${worker.ultima.alvo}` : ''}`
+      : (ESTADOS[worker.estado] ?? worker.estado)
+    linha.append(el('span', 'ponto'), quem, el('div', 'oque', `${fazendo} · ${haQuanto(agora - worker.desde)}`))
+    if (worker.estado === 'blocked' || worker.estado === 'waiting') {
+      const ir = botao('Ir para o terminal', 'discreto', () => acoes.irPara(worker.terminalId))
+      ir.style.gridColumn = '2'
+      ir.style.justifySelf = 'start'
+      linha.append(ir)
+    }
+    caixa.append(linha)
+  }
+  return caixa
+}
+
 function desenharEstrategia(task: TaskCartao, estado: EstadoQuadro, acoes: Acoes): HTMLElement {
   const linha = el('div', 'linha')
   if (task.estado === 'proposta') {
@@ -104,15 +136,19 @@ export function desenharCartao(task: TaskCartao, estado: EstadoQuadro, acoes: Ac
   const avisoPendente = task.respondidas.some((d) => !d.avisadaEm)
   const cartao = el('article', task.pendentes.length || avisoPendente ? 'cartao precisa' : 'cartao')
   cartao.append(el('div', 'titulo', task.titulo))
+  if (task.fase) {
+    const etiqueta = el('span', 'etiqueta', `SDD: ${FASES_SDD[task.fase] ?? task.fase}`)
+    etiqueta.title = 'Fase do SDD desta task, pelos documentos que existem ou pelo que o orquestrador informou'
+    cartao.append(etiqueta)
+  }
   if (task.erro) {
     cartao.append(el('div', 'erro', task.erro))
     return cartao
   }
-  if (task.estado === 'proposta') cartao.append(el('div', 'apagado', 'proposta, esperando a sua confirmação'))
-  if (task.estado === 'concluida') cartao.append(el('div', 'apagado', 'concluída'))
   cartao.append(desenharEstrategia(task, estado, acoes))
   if (task.estrategia?.motivo) cartao.append(el('div', 'apagado', task.estrategia.motivo))
   cartao.append(desenharSessao(task, acoes))
+  if (task.workers.length) cartao.append(desenharWorkers(task, estado.agora, acoes))
 
   for (const decisao of task.pendentes) cartao.append(desenharDecisao(task, decisao, acoes))
 

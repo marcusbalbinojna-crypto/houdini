@@ -26,6 +26,9 @@ A numeração não é contínua: as linhas 9 a 15 entraram depois, com o que o b
 | 13 | `orca plugin test` | Roda também os `*.test.mjs` que achar na pasta do plugin, além dos `*.test.ts` | Manter os testes do script junto do plugin, ou contar com isso | Testado no build |
 | 14 | Worker `.ts` importando `.mjs` por caminho relativo | Funciona; `import.meta.url` aponta para a pasta de origem do plugin | Dá para achar arquivos do plugin a partir do worker | Testado no build |
 | 15 | Atributo `hidden` num elemento com `display` definido no CSS | O elemento continua visível | `[hidden] { display: none !important; }` no estilo da aba | Testado no build |
+| 16 | `terminal.sendText` com outro workspace em foco | Recusa com "terminal is outside the active worktree": o plugin só digita em terminais do workspace em foco | Conferir `workspace.readContext` antes; guardar o aviso como pendente e tentar de novo no evento `workspace.changed` | Testado no teste real |
+| 17 | Título da tarefa despachada pela orquestração | `agents.list` devolve em `task.title` a primeira linha da tarefa do worker; uma etiqueta `[orq:<task>]` nessa linha chega inteira | Usar a etiqueta para ligar o worker à task | Testado no teste real |
+| 18 | `agent.resume` de uma sessão que já tinha terminal | Abriu um segundo terminal na mesma sessão e devolveu `started: true`. Ocorreu uma vez, logo após recarregar o plugin; causa não reproduzida | Procurar a sessão por id e pelo terminal registrado, duas vezes, antes de retomar | Testado no teste real |
 | 8 | Sessão aberta pelo plugin | Herda o modo de permissão padrão do usuário (hoje "bypass permissions"): quase nunca para pedindo permissão | O filtro de decisão do prompt é a barreira; dizer isso no README | Testado |
 
 ## Documentadas, sem registro de teste nas fontes

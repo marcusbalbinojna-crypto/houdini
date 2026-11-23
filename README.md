@@ -1,6 +1,6 @@
 # Orquestrador
 
-Plugin do Orca que mostra, num quadro por projeto, as tasks por fase do SDD, o que cada agente está fazendo e o que está esperando a sua decisão. O registro de cada task fica dentro do próprio projeto.
+Plugin do Orca que mostra, num quadro por projeto, o andamento de cada task, o que cada agente está fazendo e o que está esperando a sua decisão. O registro de cada task fica dentro do próprio projeto.
 
 Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requisitos](.claude/sdd/features/DEFINE_ORQUESTRADOR.md), [desenho](.claude/sdd/features/DESIGN_ORQUESTRADOR.md).
 
@@ -8,8 +8,8 @@ Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requ
 
 | Pasta | Conteúdo |
 |---|---|
-| `plugin/` | O plugin: manifesto, worker (`src/`) e a aba do quadro (`editor/`) |
-| `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as sete estratégias |
+| `plugin/` | O plugin: manifesto, processo de fundo (`src/`) e a aba do quadro (`editor/`) |
+| `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as sete estratégias (mais a opção de fazer direto, sem workers) |
 | `plugin/skill/orq/scripts/` | `orq.mjs`, o comando que o orquestrador usa para gravar no registro, e `registro.mjs`, o formato dos arquivos |
 | `.claude/kb/orca-plugin/` | O que os testes ensinaram sobre plugins do Orca |
 
@@ -46,9 +46,12 @@ O plugin só digita em terminais de conversas que ele mesmo abriu ou retomou, e 
 
 1. No quadro, clique em **Nova conversa** e escreva o pedido. O plugin abre uma sessão do Claude Code no projeto e entrega o pedido.
 2. O orquestrador devolve o entendimento como um cartão **Confirmar a task**. Confirme ou escreva o ajuste. Antes disso ele não inicia nenhum worker.
-3. Confirmada a task, ele escolhe a estratégia e começa. A estratégia aparece no cartão e você pode trocá-la ali.
+3. Confirmada a task, ele escolhe a estratégia e começa. A estratégia aparece no cartão e você pode trocá-la ali. Os workers que ele iniciar (outras sessões de agente, abertas pelo Orca) aparecem no cartão e, na lista de agentes, recuados embaixo dele.
 4. Quando algo for decisão sua, aparece um cartão em destaque e o contador "Orq" na barra de status sobe. Responda no cartão.
 5. **Abrir registro** mostra o resumo da task: pedido, entregas e pendências.
+6. Na lista **Agentes agora**, o botão **Conversar** de um orquestrador leva ao terminal dele, para falar direto. O nome do projeto no topo é um seletor: troque para abrir o quadro de outro projeto.
+
+Uma conversa pode cuidar de mais de uma task, e a confirmação de uma task também conta como decisão esperando por você. As colunas mostram o andamento: **A confirmar**, **Esperando você**, **Em andamento**, **Parada** (confirmada, mas ninguém trabalhando nela) e **Concluída**. A conversa aparece em "A confirmar" assim que é aberta, antes mesmo de o orquestrador propor a task. Quando a task usa SDD, a fase aparece como etiqueta no cartão.
 
 ### O que sobe para você
 
@@ -59,6 +62,7 @@ Sempre: mudança de escopo, ação difícil de desfazer (banco, push, merge, dep
 - **O filtro de decisão é uma instrução ao agente, não uma trava técnica.** A sessão do orquestrador abre no seu modo de permissão padrão do Claude Code. Se esse modo for "bypass permissions", nada impede tecnicamente o agente de executar uma ação que deveria ter subido como decisão.
 - **Permitir e negar permissões pelo quadro não está implementado.** Uma sessão travada aparece em destaque na lista de agentes, com o trecho da tela e o botão "Ir para o terminal".
 - **A última ferramenta de cada agente só foi confirmada para o Claude Code.** Codex e Antigravity aparecem com estado e tempo; o detalhe da ferramenta depende do que o Orca informa.
+- **O plugin só consegue digitar no workspace que está em foco no Orca.** É uma regra do Orca. Respondendo pelo quadro isso não aparece, porque o quadro fica no mesmo workspace do orquestrador. Se a resposta for dada com outro workspace em foco, ela fica gravada e o aviso sai quando você voltar ao workspace do projeto.
 - **O aviso ao orquestrador só é digitado com a sessão dele parada.** Se ele estiver no meio de um turno ou com um menu aberto no terminal, a sua resposta fica gravada, o cartão mostra "o orquestrador ainda não foi avisado", e o plugin avisa sozinho assim que a sessão parar. Isso evita que o Enter do aviso confirme um pedido de permissão por acidente.
 - **Sem a skill instalada, ou com ela desatualizada, o quadro não abre conversa nova** e mostra o que fazer.
 - **Task aberta fora do quadro** (você usando a skill `orq` numa sessão que o plugin não abriu) aparece no quadro, mas o aviso de decisão não é entregue sozinho: o cartão avisa, e você volta à sessão.
@@ -90,4 +94,4 @@ Os tipos da API do Orca ficam em `plugin/.orca/types/` e são gerados por `orca 
 
 ## Créditos
 
-O contrato do worker e a nota do brief foram adaptados da skill [alethe-orchestrate](https://github.com/Kc1t/alethe-orchestrate-skill) (MIT). As sete estratégias vêm dos notebooks de `managed_agents` do [claude-cookbooks](https://github.com/anthropics/claude-cookbooks) da Anthropic, traduzidas para workers locais.
+O contrato do worker e a nota do brief foram adaptados da skill [alethe-orchestrate](https://github.com/Kc1t/alethe-orchestrate-skill) (MIT). As sete estratégias com workers vêm dos notebooks de `managed_agents` do [claude-cookbooks](https://github.com/anthropics/claude-cookbooks) da Anthropic, traduzidas para workers locais.
