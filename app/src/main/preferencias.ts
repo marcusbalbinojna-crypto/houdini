@@ -26,7 +26,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null },
+  preferencias: { tela: 'conversas', sessao: null, task: null, filtroDaLista: 'ativas' },
   projetos: [],
   terminal: TERMINAL_PADRAO
 }
@@ -43,7 +43,13 @@ function gravarJson(arquivo: string, valor: unknown): void {
 export function validarPreferencias(valor: unknown): Preferencias {
   const p = (valor ?? {}) as Record<string, unknown>
   const texto = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null)
-  return { tela: TELAS.includes(p.tela as Tela) ? (p.tela as Tela) : 'conversas', sessao: texto(p.sessao), task: texto(p.task) }
+  return {
+    tela: TELAS.includes(p.tela as Tela) ? (p.tela as Tela) : 'conversas',
+    sessao: texto(p.sessao),
+    task: texto(p.task),
+    // Na primeira execução (e com valor estranho), a lista começa só com as ativas.
+    filtroDaLista: p.filtroDaLista === 'todas' ? 'todas' : 'ativas'
+  }
 }
 
 export function criarGuarda(pasta: string) {

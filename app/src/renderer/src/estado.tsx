@@ -1,6 +1,6 @@
 // Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { Conversa, Estado, Navegacao, Tela } from '@shared/protocolo'
+import type { Conversa, Estado, FiltroDaLista, Navegacao, Tela } from '@shared/protocolo'
 
 export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string }
 
@@ -14,6 +14,9 @@ type Contexto = {
   fecharToast(id: number): void
   novaConversaAberta: boolean
   abrirNovaConversa(aberta: boolean): void
+  /** Lista lateral: só ativas ou todas. Guardado nas preferências. */
+  filtroDaLista: FiltroDaLista
+  escolherFiltroDaLista(filtro: FiltroDaLista): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -27,6 +30,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [nav, setNav] = useState<Navegacao>({ tela: 'conversas', sessao: null, task: null })
   const [toasts, setToasts] = useState<Toast[]>([])
   const [novaConversaAberta, abrirNovaConversa] = useState(false)
+  const [filtroDaLista, escolherFiltroDaLista] = useState<FiltroDaLista>('ativas')
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -48,6 +52,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
     void window.orq.estado().then(setEstado)
     void window.orq.preferencias().then((p) => {
       carregouPreferencias.current = true
+      escolherFiltroDaLista(p.filtroDaLista)
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
@@ -92,13 +97,13 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!carregouPreferencias.current) return
-    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task }), 400)
+    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, filtroDaLista }), 400)
     return () => window.clearTimeout(espera)
-  }, [nav])
+  }, [nav, filtroDaLista])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta]
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, filtroDaLista, escolherFiltroDaLista }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, filtroDaLista]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

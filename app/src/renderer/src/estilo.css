@@ -513,6 +513,44 @@ button:disabled {
   font-size: 13px;
 }
 
+.filtro-da-lista {
+  flex: none;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha);
+  background: var(--fundo);
+  color: var(--texto-2);
+  font-size: 12px;
+}
+.filtro-da-lista:hover {
+  border-color: var(--linha-forte);
+}
+.filtro-da-lista option {
+  background: var(--painel);
+}
+
+.mostrar-inativas {
+  display: block;
+  width: 100%;
+  padding: 10px var(--s-4);
+  border: 0;
+  border-top: 1px solid var(--linha);
+  background: transparent;
+  color: var(--texto-3);
+  font-size: 12px;
+  text-align: left;
+}
+.mostrar-inativas:hover {
+  color: var(--texto-2);
+  background: var(--elevado);
+}
+
+/* Rótulo derivado: o orquestrador está quieto, mas os workers dele não. */
+.sessao-meta .via-workers {
+  color: var(--texto-2);
+}
+
 .rolagem {
   flex: 1;
   overflow-y: auto;
