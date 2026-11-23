@@ -6,6 +6,7 @@ import {
   acrescentarEvento,
   confirmarTask,
   criarDecisao,
+  definirAgora,
   definirEstrategia,
   pastaTask,
   proporTask,
@@ -13,7 +14,7 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
-import { type ConversaLida, etiquetaDe, lerProjeto, montarTasks, sessaoDaConversa, workersDaTask } from './projetos'
+import { type ConversaLida, etiquetaDe, lerProjeto, montarTasks, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -193,6 +194,27 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
       ['quebrada', true]
     ])
     expect(tasks.find((t) => t.id === 'quebrada')?.erro).toContain('quebrada')
+  })
+
+  it('o resumo do agora chega ao cartão com a hora; task sem resumo fica com nulo', () => {
+    const projeto = projetoTemporario()
+    const { task: com } = proporTask(projeto.caminho, { titulo: 'Com resumo', pedido: 'a' })
+    proporTask(projeto.caminho, { titulo: 'Sem resumo', pedido: 'b' })
+    definirAgora(projeto.caminho, com.id, 'Lendo o pedido.')
+    const gravada = definirAgora(projeto.caminho, com.id, 'Worker codex nos testes.')
+    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const cartao = tasks.find((t) => t.id === com.id)
+    expect(cartao?.resumoDoAgora).toEqual({ texto: 'Worker codex nos testes.', em: gravada.agora.em })
+    expect(cartao?.eventos.filter((e) => e.tipo === 'agora').map((e) => e.texto)).toEqual(['Lendo o pedido.', 'Worker codex nos testes.'])
+    expect(tasks.find((t) => t.id === 'sem-resumo')?.resumoDoAgora).toBeNull()
+  })
+
+  it('resumo do agora mexido à mão não quebra o cartão', () => {
+    expect(resumoDoAgora(undefined)).toBeNull()
+    expect(resumoDoAgora('texto solto')).toBeNull()
+    expect(resumoDoAgora({ texto: '   ' })).toBeNull()
+    expect(resumoDoAgora({ texto: 'ok', em: 42 })).toEqual({ texto: 'ok', em: '' })
+    expect(resumoDoAgora({ texto: 'x'.repeat(900), em: '2026-11-23T10:00:00.000Z' })?.texto).toHaveLength(600)
   })
 
   it('projeto sem .claude/orq não tem tasks e não quebra', () => {

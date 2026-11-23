@@ -11,6 +11,7 @@ import { criarCatalogo } from './terminais/catalogo'
 import { gravarSettings, localizarNode } from './terminais/ganchos'
 import type { Spawn } from './terminais/gerente'
 import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
+import { executarProcesso } from './terminais/titulos'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
@@ -147,6 +148,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
     argumentosExtras: () => guarda.terminal().argumentosDoAgente,
     limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,
+    executarTitulo: executarProcesso,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
 }

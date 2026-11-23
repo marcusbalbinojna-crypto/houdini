@@ -21,7 +21,30 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   'decisao-respondida': 'você respondeu',
   permissao: 'permissão',
   sessao: 'sessão',
-  nota: 'nota'
+  nota: 'nota',
+  agora: 'resumo do agora'
+}
+
+/**
+ * O que está acontecendo agora na task, escrito pelo orquestrador, com a hora da última atualização.
+ * Task sem resumo não mostra nada aqui: o cartão e o painel seguem como eram.
+ */
+export function ResumoDoAgora({ task, compacto = false }: { task: TaskCartao; compacto?: boolean }) {
+  const agora = useAgora()
+  const resumo = task.resumoDoAgora
+  if (!resumo) return null
+  const quando = tempoDeIso(resumo.em, agora)
+  const hora = resumo.em && !Number.isNaN(Date.parse(resumo.em)) ? new Date(resumo.em).toLocaleString('pt-BR') : ''
+  return (
+    <div className={`resumo-agora${compacto ? ' compacto' : ''}`}>
+      <p className="texto">{resumo.texto}</p>
+      {quando && (
+        <span className="quando" title={hora ? `Atualizado em ${hora}` : undefined}>
+          {quando === 'agora' ? 'atualizado agora' : `atualizado ${quando}`}
+        </span>
+      )}
+    </div>
+  )
 }
 
 function TrocarEstrategia({ task }: { task: TaskCartao }) {
@@ -135,6 +158,13 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </div>
         {task.orquestradorRetomavel && <RetomarOrquestrador task={task} />}
       </div>
+
+      {task.resumoDoAgora && (
+        <div className="secao">
+          <span className="rotulo">Agora</span>
+          <ResumoDoAgora task={task} />
+        </div>
+      )}
 
       {mostrarCartoes && pendentes.length > 0 && (
         <div className="secao">

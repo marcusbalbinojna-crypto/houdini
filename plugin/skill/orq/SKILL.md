@@ -93,6 +93,10 @@ No app, você roda numa worktree da conversa, na branch dela (o pedido que abriu
   orq.mjs evento --task <task> --tipo worker-entrega --resumo "<o que entregou>" --status DONE
   orq.mjs evento --task <task> --tipo nota --resumo "<algo que o Marcus precisa saber>"
   ```
+  A cada marco (task confirmada e estratégia escolhida, workers abertos, entrega recebida, decisão subida ou respondida, integração, conclusão), atualize também o resumo do agora, que o Marcus vê no cartão do Quadro e no painel da task. De 1 a 3 linhas, até 300 caracteres, em linguagem dele: o que está acontecendo agora em todas as frentes da task, quem está fazendo o quê e o que vem depois. Cada chamada substitui o resumo anterior.
+  ```bash
+  orq.mjs agora --task <task> --texto "Worker codex escrevendo os testes da importação; worker claude revisando o desenho. Depois: integrar e rodar as checagens."
+  ```
 - **Registro:** ao fim de cada etapa, atualize `.claude/orq/tasks/<task>/registro.md`: o que cada agente entregou, com arquivos e checagens, e o que falta. É o texto que o Marcus lê dias depois para lembrar o que foi pedido, entregue e ficou pendente. Escreva para quem não acompanhou.
 - **Conferir:** o relato e o `STATUS` de um worker são afirmações. Leia o diff e rode as checagens antes de dar algo por entregue.
 

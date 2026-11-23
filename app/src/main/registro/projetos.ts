@@ -47,6 +47,14 @@ export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas:
 
 const texto = (valor: unknown): string | null => (typeof valor === 'string' && valor ? valor : null)
 
+/** O resumo do agora gravado na task. Campo ausente ou mexido à mão vira nulo, e o cartão mostra o que mostrava antes. */
+export function resumoDoAgora(valor: unknown): TaskCartao['resumoDoAgora'] {
+  if (!valor || typeof valor !== 'object') return null
+  const { texto: t, em } = valor as Bruto
+  const limpo = typeof t === 'string' ? t.trim().slice(0, 600) : ''
+  return limpo ? { texto: limpo, em: typeof em === 'string' ? em : '' } : null
+}
+
 export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
   try {
     const tasks: TaskLida[] = (listarTasks(projeto.caminho) as Bruto[]).map((task) => {
@@ -288,6 +296,7 @@ export function montarTasks(
         orquestrador: orquestrador?.id ?? null,
         orquestradorEstado: orquestrador?.estado ?? null,
         orquestradorRetomavel: !orquestrador && Boolean(conversa && conversaPorId.get(conversa)?.claudeSessionId) && base.estado !== 'concluida' && base.estado !== 'cancelada',
+        resumoDoAgora: resumoDoAgora(t.agora),
         workers,
         decisoes,
         eventos,
@@ -329,6 +338,7 @@ function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
     orquestrador: null,
     orquestradorEstado: null,
     orquestradorRetomavel: false,
+    resumoDoAgora: null,
     workers: [],
     decisoes: [],
     eventos: [],

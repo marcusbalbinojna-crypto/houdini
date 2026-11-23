@@ -65,6 +65,8 @@ export type Sessao = {
   /** paneKey (`tabId:leafId`) do painel do Orca onde a sessão está aberta. */
   painel: string | null
   titulo: string
+  /** Sessão do app aberta para uma conversa: o código dela (`C-xxxxxx`), mostrado discreto ao lado do título. */
+  conversa?: string | null
   ultimaMensagem: string
   atualizadaEm: number
   /** Quando o app viu a sessão entrar no estado atual, em ms. */
@@ -148,6 +150,8 @@ export type TaskCartao = {
    * (o app saiu, ou um `/clear` trocou a sessão): o cartão oferece retomá-la.
    */
   orquestradorRetomavel: boolean
+  /** O que está acontecendo agora na task, escrito pelo orquestrador (`orq.mjs agora`), com a hora. Nulo = nunca escreveu. */
+  resumoDoAgora: { texto: string; em: string } | null
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
   eventos: EventoTask[]
