@@ -1,26 +1,39 @@
 // Lista de todas as sessões (M1): primeiro o que espera o Marcus; depois cada projeto, com os orquestradores
-// e os workers recuados embaixo, e as sessões abertas direto.
+// e os workers recuados embaixo, e as sessões abertas direto. O filtro do topo esconde as inativas.
 import { BellRing, CheckCheck, Moon, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { Sessao } from '@shared/protocolo'
+import type { FiltroDaLista, Sessao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
-import { ROTULO_DO_ESTADO, agruparPorProjeto, estadoVisivel, filtrarSessoes, tempoDesde } from '../util'
+import { type Exibicao, agruparPorProjeto, exibicaoDaSessao, filtrarGrupos, filtrarSessoes, tempoDesde, visivelNoFiltro } from '../util'
 
-function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: Sessao; recuado: boolean; atual: boolean; agora: number; aoEscolher(): void }) {
-  const estado = estadoVisivel(sessao)
+function LinhaDaSessao({
+  sessao,
+  exibicao,
+  recuado,
+  atual,
+  agora,
+  aoEscolher
+}: {
+  sessao: Sessao
+  exibicao: Exibicao
+  recuado: boolean
+  atual: boolean
+  agora: number
+  aoEscolher(): void
+}) {
   const papel = sessao.vinculo?.papel
   const tasks = sessao.vinculo?.tasks ?? []
   return (
     <button
       type="button"
-      className={`sessao${recuado ? ' recuada' : ''}${sessao.adormecida ? ' adormecida' : ''}`}
+      className={`sessao${recuado ? ' recuada' : ''}${sessao.adormecida && !exibicao.viaWorkers ? ' adormecida' : ''}`}
       aria-current={atual}
       data-marca={sessao.marca ?? undefined}
       onClick={aoEscolher}
       title={sessao.conversa ? `${sessao.titulo} · ${sessao.conversa}` : sessao.titulo}
     >
-      <Lampada estado={estado} rotulo={ROTULO_DO_ESTADO[estado]} />
+      <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
       <span className="sessao-titulo">{sessao.titulo || `${sessao.agente} sem título`}</span>
       <span className="sessao-tempo">{tempoDesde(sessao.atualizadaEm || sessao.desde, agora)}</span>
       <span className="sessao-meta">
@@ -46,7 +59,7 @@ function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: 
         {papel === 'worker' && <span className="papel">worker</span>}
         <span>{sessao.agente}</span>
         <span>·</span>
-        <span>{ROTULO_DO_ESTADO[estado]}</span>
+        <span className={exibicao.viaWorkers ? 'via-workers' : undefined}>{exibicao.rotulo}</span>
         {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
         {tasks[0] && (
           <>
@@ -60,12 +73,16 @@ function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: 
 }
 
 export function ListaDeSessoes() {
-  const { estado, nav, irPara } = useOrq()
+  const { estado, nav, irPara, filtroDaLista, escolherFiltroDaLista } = useOrq()
   const agora = useAgora()
   const [busca, setBusca] = useState('')
-  const sessoes = useMemo(() => filtrarSessoes(estado?.sessoes ?? [], busca), [estado?.sessoes, busca])
-  const precisam = sessoes.filter((s) => s.marca)
-  const grupos = useMemo(() => agruparPorProjeto(sessoes), [sessoes])
+  const todas = useMemo(() => estado?.sessoes ?? [], [estado?.sessoes])
+  const sessoes = useMemo(() => filtrarSessoes(todas, busca), [todas, busca])
+  const precisam = sessoes.filter((s) => s.marca && visivelNoFiltro(s, todas, filtroDaLista))
+  const grupos = useMemo(() => filtrarGrupos(agruparPorProjeto(sessoes), todas, filtroDaLista), [sessoes, todas, filtroDaLista])
+  const exibicoes = useMemo(() => new Map(todas.map((s) => [s.id, exibicaoDaSessao(s, todas)])), [todas])
+  const exibicao = (s: Sessao) => exibicoes.get(s.id) ?? exibicaoDaSessao(s, todas)
+  const escondidas = filtroDaLista === 'ativas' ? sessoes.filter((s) => !visivelNoFiltro(s, todas, 'ativas')).length : 0
   const escolher = (id: string) => irPara({ sessao: id })
 
   return (
@@ -76,6 +93,19 @@ export function ListaDeSessoes() {
           <span className="sr">Buscar sessão</span>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por título, projeto ou task" />
         </label>
+        <label className="sr" htmlFor="filtro-da-lista">
+          Mostrar sessões
+        </label>
+        <select
+          id="filtro-da-lista"
+          className="filtro-da-lista"
+          value={filtroDaLista}
+          onChange={(e) => escolherFiltroDaLista(e.target.value as FiltroDaLista)}
+          title="Encerradas, fechadas e adormecidas são as inativas"
+        >
+          <option value="ativas">Só ativas</option>
+          <option value="todas">Todas</option>
+        </select>
       </div>
       <div className="rolagem">
         {!estado && <div className="vazio">Carregando…</div>}
@@ -92,7 +122,7 @@ export function ListaDeSessoes() {
               <span className="contador">{precisam.length}</span>
             </div>
             {precisam.map((s) => (
-              <LinhaDaSessao key={`p-${s.id}`} sessao={s} recuado={false} atual={nav.sessao === s.id} agora={agora} aoEscolher={() => escolher(s.id)} />
+              <LinhaDaSessao key={`p-${s.id}`} sessao={s} exibicao={exibicao(s)} recuado={false} atual={nav.sessao === s.id} agora={agora} aoEscolher={() => escolher(s.id)} />
             ))}
           </section>
         )}
@@ -103,10 +133,15 @@ export function ListaDeSessoes() {
               <span className="contador">{grupo.itens.length}</span>
             </div>
             {grupo.itens.map(({ sessao, recuado }) => (
-              <LinhaDaSessao key={sessao.id} sessao={sessao} recuado={recuado} atual={nav.sessao === sessao.id} agora={agora} aoEscolher={() => escolher(sessao.id)} />
+              <LinhaDaSessao key={sessao.id} sessao={sessao} exibicao={exibicao(sessao)} recuado={recuado} atual={nav.sessao === sessao.id} agora={agora} aoEscolher={() => escolher(sessao.id)} />
             ))}
           </section>
         ))}
+        {escondidas > 0 && (
+          <button type="button" className="mostrar-inativas" onClick={() => escolherFiltroDaLista('todas')}>
+            {escondidas === 1 ? '1 sessão inativa escondida' : `${escondidas} sessões inativas escondidas`} · mostrar
+          </button>
+        )}
       </div>
     </aside>
   )

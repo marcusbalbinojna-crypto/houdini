@@ -226,7 +226,10 @@ export type Navegacao = { tela: Tela; sessao: string | null; task: string | null
 
 export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
-export type Preferencias = { tela: Tela; sessao: string | null; task: string | null }
+/** Lista lateral: só as sessões ativas (sem as encerradas, fechadas e adormecidas) ou todas. */
+export type FiltroDaLista = 'ativas' | 'todas'
+
+export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; filtroDaLista: FiltroDaLista }
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
 export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }

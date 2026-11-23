@@ -1,5 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
-import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EstadoDoWorker, EstadoSessao, FiltroDaLista, Sessao, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -38,6 +38,47 @@ export function tempoDesde(ms: number, agora: number): string {
 
 export const tempoDeIso = (iso: string, agora: number): string => (iso ? tempoDesde(Date.parse(iso), agora) : '')
 
+/** Encerrada, fechada ou adormecida: some da lista lateral no filtro "Só ativas". Parada (done) não é inativa. */
+export const estaInativa = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): boolean => {
+  const estado = estadoVisivel(s)
+  return estado === 'encerrada' || estado === 'fechada' || estado === 'adormecida'
+}
+
+const ESTA_ATIVO = (estado: string) => estado === 'working' || estado === 'waiting' || estado === 'blocked'
+const ESPERA_VOCE = (estado: string) => estado === 'waiting' || estado === 'blocked'
+
+/** O worker trabalha numa das tasks do orquestrador, no mesmo projeto (a ligação que a lista recua). */
+export function ligadoAoOrquestrador(orq: Sessao, w: Sessao): boolean {
+  if (orq.vinculo?.papel !== 'orquestrador' || w.vinculo?.papel !== 'worker' || w.projeto !== orq.projeto) return false
+  const tasks = new Set(orq.vinculo.tasks.map((t) => t.id))
+  return w.vinculo.tasks.some((t) => tasks.has(t.id))
+}
+
+/** Lâmpada e rótulo da linha. Só exibição: o estado gravado da sessão não muda. */
+export type Exibicao = { estado: string; rotulo: string; viaWorkers: boolean }
+
+/**
+ * Um orquestrador parado (ou até encerrado, fechado, adormecido) com worker em andamento aparece aceso:
+ * "worker esperando você" tem prioridade sobre "worker trabalhando". Se o próprio orquestrador já trabalha
+ * ou espera o Marcus, vale o estado dele.
+ */
+export function exibicaoDaSessao(sessao: Sessao, sessoes: Sessao[]): Exibicao {
+  const proprio = estadoVisivel(sessao)
+  const base: Exibicao = { estado: proprio, rotulo: ROTULO_DO_ESTADO[proprio], viaWorkers: false }
+  if (sessao.vinculo?.papel !== 'orquestrador' || ESTA_ATIVO(proprio)) return base
+  const ativos = sessoes.filter((w) => w.id !== sessao.id && ligadoAoOrquestrador(sessao, w)).map(estadoVisivel).filter(ESTA_ATIVO)
+  if (!ativos.length) return base
+  const esperando = ativos.filter(ESPERA_VOCE).length
+  if (esperando) return { estado: 'waiting', rotulo: esperando > 1 ? 'workers esperando você' : 'worker esperando você', viaWorkers: true }
+  return { estado: 'working', rotulo: ativos.length > 1 ? 'workers trabalhando' : 'worker trabalhando', viaWorkers: true }
+}
+
+/** "Só ativas" esconde as inativas, menos o orquestrador inativo que tem worker em andamento. */
+export function visivelNoFiltro(sessao: Sessao, sessoes: Sessao[], filtro: FiltroDaLista): boolean {
+  if (filtro === 'todas' || !estaInativa(sessao)) return true
+  return exibicaoDaSessao(sessao, sessoes).viaWorkers
+}
+
 export type ItemDaLista = { sessao: Sessao; recuado: boolean }
 export type GrupoDeProjeto = { projeto: string; itens: ItemDaLista[]; atividade: number }
 
@@ -54,19 +95,27 @@ export function agruparPorProjeto(sessoes: Sessao[]): GrupoDeProjeto[] {
     for (const orq of orquestradores) {
       itens.push({ sessao: orq, recuado: false })
       usadas.add(orq.id)
-      const tasks = new Set((orq.vinculo?.tasks ?? []).map((t) => t.id))
       for (const w of recentes) {
-        if (w.vinculo?.papel !== 'worker' || usadas.has(w.id)) continue
-        if (w.vinculo.tasks.some((t) => tasks.has(t.id))) {
-          itens.push({ sessao: w, recuado: true })
-          usadas.add(w.id)
-        }
+        if (usadas.has(w.id) || !ligadoAoOrquestrador(orq, w)) continue
+        itens.push({ sessao: w, recuado: true })
+        usadas.add(w.id)
       }
     }
     for (const s of recentes) if (!usadas.has(s.id)) itens.push({ sessao: s, recuado: false })
     grupos.push({ projeto, itens, atividade: recentes[0]?.atualizadaEm ?? 0 })
   }
   return grupos.sort((a, b) => b.atividade - a.atividade)
+}
+
+/**
+ * Tira dos grupos o que o filtro esconde e descarta o grupo que ficou vazio; o tamanho de `itens` é o contador.
+ * `sessoes` é a lista inteira (sem a busca), para o orquestrador enxergar os workers dele.
+ */
+export function filtrarGrupos(grupos: GrupoDeProjeto[], sessoes: Sessao[], filtro: FiltroDaLista): GrupoDeProjeto[] {
+  if (filtro === 'todas') return grupos
+  return grupos
+    .map((g) => ({ ...g, itens: g.itens.filter((i) => visivelNoFiltro(i.sessao, sessoes, filtro)) }))
+    .filter((g) => g.itens.length > 0)
 }
 
 export function filtrarSessoes(sessoes: Sessao[], busca: string): Sessao[] {
