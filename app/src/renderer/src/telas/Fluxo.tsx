@@ -1,7 +1,7 @@
 // Fluxo (M7): mapa em nodes da task escolhida, ao vivo e só de leitura. Clicar num node abre a conversa ou a decisão.
 import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Bot, CircleCheck, FileQuestion, Flag, MessageSquareText, Workflow as IconeFluxo, X } from 'lucide-react'
+import { Bot, Workflow as IconeFluxo, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type AlvoDoNode, type EstadoDoNode, type NodeDoFluxo, type TipoDeNode, montarFluxo, posicionar } from '@shared/fluxo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
@@ -10,12 +10,8 @@ import { useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO } from '../util'
 
 const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot }> = {
-  pedido: { rotulo: 'Pedido', Icone: Flag },
   orquestrador: { rotulo: 'Orquestrador', Icone: IconeFluxo },
-  worker: { rotulo: 'Worker', Icone: Bot },
-  decisao: { rotulo: 'Decisão', Icone: FileQuestion },
-  pergunta: { rotulo: 'Pergunta', Icone: MessageSquareText },
-  entrega: { rotulo: 'Entrega', Icone: CircleCheck }
+  worker: { rotulo: 'Worker', Icone: Bot }
 }
 
 const ROTULO_DO_NODE: Record<EstadoDoNode, string> = {
@@ -109,7 +105,7 @@ export function Fluxo() {
           <div className="vazio">
             <IconeFluxo size={28} aria-hidden />
             <h2>Escolha uma task</h2>
-            <p>O mapa mostra o pedido, o orquestrador, os workers, as perguntas e as decisões, com o estado de cada um ao vivo.</p>
+            <p>O mapa mostra o orquestrador e os workers dele, com o estado de cada um ao vivo.</p>
           </div>
         )}
         {task && (
