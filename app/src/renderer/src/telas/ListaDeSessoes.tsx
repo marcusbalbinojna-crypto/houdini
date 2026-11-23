@@ -18,7 +18,7 @@ function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: 
       aria-current={atual}
       data-marca={sessao.marca ?? undefined}
       onClick={aoEscolher}
-      title={sessao.titulo}
+      title={sessao.conversa ? `${sessao.titulo} · ${sessao.conversa}` : sessao.titulo}
     >
       <Lampada estado={estado} rotulo={ROTULO_DO_ESTADO[estado]} />
       <span className="sessao-titulo">{sessao.titulo || `${sessao.agente} sem título`}</span>
@@ -39,6 +39,7 @@ function LinhaDaSessao({ sessao, recuado, atual, agora, aoEscolher }: { sessao: 
             <CheckCheck size={11} aria-hidden /> concluída
           </span>
         )}
+        {sessao.conversa && <span className="codigo-conversa">{sessao.conversa}</span>}
         {sessao.origem === 'orca' && <span className="origem-orca">Orca</span>}
         {papel === 'orquestrador' && <span className="papel">orq</span>}
         {papel === 'orquestrador' && !tasks.length && <span className="sem-task">ainda sem task</span>}

@@ -55,9 +55,14 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
       <header className="cabeca-conversa">
         <Lampada estado={visivel} rotulo={ROTULO_DO_ESTADO[visivel]} />
         <div className="titulo">
-          <h1 title={sessao.titulo}>{sessao.titulo || `${sessao.agente} sem título`}</h1>
+          <h1 title={sessao.conversa ? `${sessao.titulo} · ${sessao.conversa}` : sessao.titulo}>{sessao.titulo || `${sessao.agente} sem título`}</h1>
           <div className="sub">
             <span className="etiqueta projeto">{sessao.projeto}</span>
+            {sessao.conversa && (
+              <span className="codigo-conversa" title="Código da conversa">
+                {sessao.conversa}
+              </span>
+            )}
             <span className="etiqueta">
               <TerminalSquare size={11} aria-hidden /> terminal do app
             </span>

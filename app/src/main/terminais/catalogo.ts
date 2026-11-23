@@ -102,6 +102,15 @@ export function criarCatalogo(arquivo: string, agora: () => Date = () => new Dat
       else agendar()
       return novo
     },
+    /** Troca só o título, sem mexer em `atualizadaEm`: a sessão não sobe na lista nem parece ter mudado. */
+    renomear(id: string, titulo: string): RegistroDeSessao | null {
+      const atual = registros.get(id)
+      if (!atual) return null
+      const novo = { ...atual, titulo }
+      registros.set(id, novo)
+      gravarAgora()
+      return novo
+    },
     gravarAgora
   }
 }
