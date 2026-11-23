@@ -1,11 +1,11 @@
-// Mapa de uma task, calculado do registro e das sessões: pedido → orquestrador → workers → entrega,
-// com decisões e perguntas respondidas penduradas no orquestrador. Sem estado próprio.
+// Mapa de uma task, calculado do registro e das sessões: só os agentes, o orquestrador e os workers dele,
+// com o estado de cada um. Decisões, perguntas, pedido e entrega não são nodes: ficam nos cartões. Sem estado próprio.
 import dagre from '@dagrejs/dagre'
 import type { EstadoDoWorker, Sessao, TaskCartao } from './protocolo'
 
 export type EstadoDoNode = 'trabalhando' | 'esperando' | 'parado' | 'feito' | 'fechado' | 'pendente'
 
-export type TipoDeNode = 'pedido' | 'orquestrador' | 'worker' | 'decisao' | 'pergunta' | 'entrega'
+export type TipoDeNode = 'orquestrador' | 'worker'
 
 export type AlvoDoNode =
   | { tipo: 'sessao'; sessao: string }
@@ -39,6 +39,15 @@ function estadoDaSessao(estado: EstadoDoWorker | null): EstadoDoNode {
 
 const curto = (texto: string, limite = 140): string => (texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto)
 
+/** O orquestrador espera o Marcus quando há decisão sem resposta e ele não está trabalhando; task concluída fica como feita. */
+function estadoDoOrquestrador(task: TaskCartao, estado: EstadoDoWorker | null): EstadoDoNode {
+  const daSessao = estado === null ? 'fechado' : estadoDaSessao(estado)
+  if (daSessao === 'trabalhando' || daSessao === 'esperando') return daSessao
+  if (task.estado === 'concluida') return 'feito'
+  if (task.decisoes.some((d) => !d.erro && !d.resposta)) return 'esperando'
+  return daSessao
+}
+
 export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'estado'>[]): Fluxo {
   const nodes: NodeDoFluxo[] = []
   const setas: SetaDoFluxo[] = []
@@ -46,18 +55,15 @@ export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'esta
   const estadoVivo = new Map(sessoes.map((s) => [s.id, s.estado]))
   const viva = { has: (id: string) => estadoVivo.has(id) }
 
-  nodes.push({ id: 'pedido', tipo: 'pedido', titulo: task.titulo, texto: curto(task.pedido), estado: 'feito', alvo: null })
-
   const orquestradorAberto = task.orquestrador !== null && viva.has(task.orquestrador)
   nodes.push({
     id: 'orquestrador',
     tipo: 'orquestrador',
     titulo: 'Orquestrador',
     texto: task.estrategia ? task.estrategia.rotulo : task.estado === 'proposta' ? 'Esperando a confirmação' : 'Sem estratégia',
-    estado: orquestradorAberto ? estadoDaSessao(estadoVivo.get(task.orquestrador as string) ?? null) : 'fechado',
+    estado: estadoDoOrquestrador(task, orquestradorAberto ? (estadoVivo.get(task.orquestrador as string) ?? null) : null),
     alvo: orquestradorAberto ? { tipo: 'sessao', sessao: task.orquestrador as string } : null
   })
-  ligar('pedido', 'orquestrador')
 
   for (const worker of task.workers) {
     const id = `worker:${worker.chave}`
@@ -74,48 +80,6 @@ export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'esta
     })
     ligar('orquestrador', id)
   }
-
-  for (const decisao of task.decisoes) {
-    if (decisao.erro) continue
-    const id = `decisao:${decisao.id}`
-    nodes.push({
-      id,
-      tipo: 'decisao',
-      titulo: decisao.tipo === 'confirmar-task' ? `${decisao.id} · Confirmar a task` : `${decisao.id} · Decisão`,
-      texto: curto(decisao.resposta ? `${decisao.pergunta} → ${decisao.resposta}` : decisao.pergunta),
-      estado: decisao.resposta ? 'feito' : 'esperando',
-      alvo: { tipo: 'decisao', projetoId: task.projetoId, task: task.id, id: decisao.id }
-    })
-    ligar('orquestrador', id)
-  }
-
-  task.eventos
-    .filter((e) => e.tipo === 'pergunta-respondida')
-    .forEach((evento, i) => {
-      const id = `pergunta:${i}`
-      const resposta = evento.dados.resposta ? ` → ${evento.dados.resposta}` : ''
-      nodes.push({
-        id,
-        tipo: 'pergunta',
-        titulo: 'Pergunta respondida',
-        texto: curto(`${evento.dados.pergunta ?? evento.texto}${resposta}`),
-        estado: 'feito',
-        alvo: null
-      })
-      ligar('orquestrador', id)
-    })
-
-  const concluida = task.estado === 'concluida'
-  nodes.push({
-    id: 'entrega',
-    tipo: 'entrega',
-    titulo: concluida ? 'Entregue' : task.estado === 'cancelada' ? 'Cancelada' : 'Entrega',
-    texto: concluida ? 'Task concluída' : 'Ainda não concluída',
-    estado: concluida ? 'feito' : 'pendente',
-    alvo: null
-  })
-  if (task.workers.length) for (const worker of task.workers) ligar(`worker:${worker.chave}`, 'entrega')
-  else ligar('orquestrador', 'entrega')
 
   return { nodes, setas }
 }

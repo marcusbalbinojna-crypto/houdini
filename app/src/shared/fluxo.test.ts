@@ -58,23 +58,32 @@ const sessoes = [
 ]
 
 describe('montarFluxo', () => {
-  it('tem nodes para pedido, orquestrador, cada worker, cada decisão e a entrega (SC11)', () => {
+  it('só os agentes viram nodes: o orquestrador e cada worker', () => {
     const { nodes, setas } = montarFluxo(task(), sessoes)
-    expect(nodes.map((n) => n.id)).toEqual(['pedido', 'orquestrador', 'worker:a', 'worker:b', 'decisao:D-001', 'entrega'])
-    expect(setas.map((s) => s.id)).toEqual([
-      'pedido->orquestrador',
-      'orquestrador->worker:a',
-      'orquestrador->worker:b',
-      'orquestrador->decisao:D-001',
-      'worker:a->entrega',
-      'worker:b->entrega'
-    ])
+    expect(nodes.map((n) => n.id)).toEqual(['orquestrador', 'worker:a', 'worker:b'])
+    expect(nodes.map((n) => n.tipo)).toEqual(['orquestrador', 'worker', 'worker'])
+    expect(setas.map((s) => s.id)).toEqual(['orquestrador->worker:a', 'orquestrador->worker:b'])
   })
 
-  it('o estado de cada node segue a sessão e a decisão', () => {
+  it('decisões e perguntas respondidas não entram no mapa', () => {
+    const t = task({ eventos: [{ em: '', tipo: 'pergunta-respondida', ator: 'orquestrador', texto: '', dados: { pergunta: 'Qual mês?', resposta: 'Outubro' } }] })
+    const { nodes } = montarFluxo(t, sessoes)
+    expect(nodes.every((n) => n.tipo === 'orquestrador' || n.tipo === 'worker')).toBe(true)
+  })
+
+  it('o estado de cada node segue a sessão', () => {
     const { nodes } = montarFluxo(task(), sessoes)
     const estado = Object.fromEntries(nodes.map((n) => [n.id, n.estado]))
-    expect(estado).toMatchObject({ orquestrador: 'trabalhando', 'worker:a': 'trabalhando', 'worker:b': 'parado', 'decisao:D-001': 'esperando', entrega: 'pendente' })
+    expect(estado).toEqual({ orquestrador: 'trabalhando', 'worker:a': 'trabalhando', 'worker:b': 'parado' })
+  })
+
+  it('orquestrador parado com decisão sem resposta espera o Marcus; com a task concluída fica feito', () => {
+    const parado = [{ id: 'sessao-orq', estado: 'done' as const }]
+    expect(montarFluxo(task({ workers: [] }), parado).nodes[0].estado).toBe('esperando')
+    expect(montarFluxo(task({ workers: [], decisoes: [] }), parado).nodes[0].estado).toBe('parado')
+    expect(montarFluxo(task({ workers: [], estado: 'concluida' }), parado).nodes[0].estado).toBe('feito')
+    expect(montarFluxo(task({ workers: [] }), []).nodes[0].estado).toBe('esperando')
+    expect(montarFluxo(task({ workers: [], decisoes: [] }), []).nodes[0].estado).toBe('fechado')
   })
 
   it('worker que entregou fica feito; worker sem sessão viva fica fechado e sem alvo', () => {
@@ -86,28 +95,15 @@ describe('montarFluxo', () => {
     expect(c?.alvo).toBeNull()
   })
 
-  it('clicar num worker leva à sessão dele; numa decisão, ao cartão', () => {
+  it('clicar num agente leva à sessão dele', () => {
     const { nodes } = montarFluxo(task(), sessoes)
+    expect(nodes.find((n) => n.id === 'orquestrador')?.alvo).toEqual({ tipo: 'sessao', sessao: 'sessao-orq' })
     expect(nodes.find((n) => n.id === 'worker:a')?.alvo).toEqual({ tipo: 'sessao', sessao: 'sessao-a' })
-    expect(nodes.find((n) => n.id === 'decisao:D-001')?.alvo).toEqual({ tipo: 'decisao', projetoId: 'p1', task: 'importar', id: 'D-001' })
-  })
-
-  it('sem workers, a entrega sai do orquestrador; perguntas respondidas aparecem', () => {
-    const t = task({
-      workers: [],
-      estado: 'concluida',
-      eventos: [{ em: '', tipo: 'pergunta-respondida', ator: 'orquestrador', texto: '', dados: { pergunta: 'Qual mês?', resposta: 'Outubro' } }]
-    })
-    const { nodes, setas } = montarFluxo(t, sessoes)
-    expect(setas.some((s) => s.id === 'orquestrador->entrega')).toBe(true)
-    expect(nodes.find((n) => n.id === 'pergunta:0')?.texto).toBe('Qual mês? → Outubro')
-    expect(nodes.find((n) => n.id === 'entrega')?.estado).toBe('feito')
   })
 
   it('posicionar dá uma posição a cada node, de cima para baixo', () => {
     const fluxo = posicionar(montarFluxo(task(), sessoes))
     expect(Object.keys(fluxo.posicoes)).toHaveLength(fluxo.nodes.length)
-    expect(fluxo.posicoes.pedido.y).toBeLessThan(fluxo.posicoes.orquestrador.y)
     expect(fluxo.posicoes.orquestrador.y).toBeLessThan(fluxo.posicoes['worker:a'].y)
   })
 })
