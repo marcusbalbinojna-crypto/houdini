@@ -9,6 +9,8 @@ Duas peças em cima do Orca, que usam o mesmo registro de tasks dentro de cada p
 
 Requer Windows 11, Node 24 (no PATH: é ele que roda os ganchos) e o Claude Code instalado (`~/.local/bin/claude.exe`). O Orca é opcional: se estiver aberto, as sessões dele aparecem também, como chat. O app não usa rede.
 
+**Projetos:** a lista é do próprio app e fica gravada nele, com o Orca aberto ou fechado. O botão **Projetos** (em cima da lista de sessões) mostra cada projeto com a pasta, marca "pasta não encontrada" e "sem git", e deixa adicionar, renomear e remover. **Adicionar pasta…** (também na Nova conversa) abre o seletor de pasta do Windows; uma pasta sem git é aceita, mas workers com worktree não abrem nela. Enquanto o Orca existir, todo projeto registrado nele entra sozinho na lista, com o id do Orca, e continua nela mesmo que suma do Orca. **Remover** tira só da lista do app, sem apagar nada no disco nem no Orca, e um projeto do Orca removido não volta; com terminal do app vivo no projeto a remoção é recusada, e com tasks não concluídas o app pede confirmação, porque elas saem do Quadro.
+
 Há duas origens de sessão:
 
 - **Terminais do app** (tudo o que você abre pelo app): o app roda o Claude Code num terminal de verdade, com cores, menus e digitação direta. Menus e permissões você responde no próprio terminal.
@@ -35,6 +37,8 @@ npm run dev                              # ou, da raiz: npm run app
 
 **Workers no app:** o orquestrador abre workers pelo comando `orq.mjs worker ...` (a skill explica). Cada worker tem terminal próprio, aparece embaixo do orquestrador e no Fluxo, e você pode digitar nele. Só o orquestrador de uma task confirmada abre workers, no máximo 8 por task; worker que edita código roda numa worktree em `.claude/worktrees` do projeto, numa branch `orq/<task>/<nome>`. O orquestrador não consegue responder pedido de permissão de um worker: isso é seu, no terminal do worker.
 
+**Trazer para o app:** numa sessão do Claude Code que vive no Orca, o botão **Trazer para o app** (ao lado de "Abrir no Orca") fecha o terminal dela no Orca e retoma a mesma conversa num terminal do app, na mesma pasta. Antes de fechar, o app acha a transcrição da sessão em `~/.claude/projects` (se houver mais de uma possível, você escolhe), relê o estado e a tela e confere que nenhum terminal do app já tem essa conversa; o terminal do app só abre depois que o Orca confirma o fechamento. Sessão trabalhando ou com pedido aberto é recusada com o motivo. Sessões do Codex e workers de uma orquestração do Orca ficam no Orca (a dica diz por quê). Um orquestrador trazido continua dono da conversa: os avisos de decisão passam a ir para o terminal do app; os workers dele que estão no Orca continuam lá, e o app não avisa quando eles param. Uma sessão adormecida também pode vir, com o aviso de que acordar o workspace no Orca depois pode abrir a mesma conversa duas vezes. A sessão trazida aparece uma vez só, como sessão do app.
+
 **Mensagens nas sessões do Orca:** Enter envia, Shift+Enter quebra a linha. Cole uma imagem no campo ou arraste arquivos: eles entram como caminhos no fim da mensagem. Ao lado da mensagem aparece o recibo: entregue, na fila do agente (se ele estava trabalhando) ou não entregue, com o motivo.
 
 **Notificações:** com a janela em segundo plano, sai uma notificação do Windows quando o orquestrador cria uma decisão ou propõe uma task, quando uma sessão para num pedido do agente e quando uma task é concluída. Sessão que só termina o turno não notifica.
@@ -48,7 +52,8 @@ npm run dev                              # ou, da raiz: npm run app
 - **Com uma sessão parada num pedido, o campo de mensagem fica desativado:** um Enter cairia no menu.
 - **As sessões abrem no seu modo de permissão do Claude Code** (hoje "bypass permissions"). O filtro de decisão da skill é uma instrução ao agente, não uma trava.
 - **Sessões de workspaces adormecidos** aparecem e podem ser lidas, mas não recebem mensagem: "Abrir no Orca" acorda o workspace.
-- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, conversas novas, eventos de worker e o id da sessão do orquestrador), `.claude/worktrees/` quando um worker pede worktree, a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela, lista de projetos, sessões do app e o arquivo dos ganchos), os anexos temporários e, quando você pede, `~/.claude/skills/orq`.
+- **Sessão trazida do Orca passa a pedir permissões.** O Orca abre o Claude Code com `--dangerously-skip-permissions`; no app ela retoma com a sua configuração normal, como todo terminal do app. A confirmação do "Trazer" avisa. A primeira mensagem depois de trazer relê a conversa inteira (o cache é recriado, como em qualquer retomada fria).
+- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, conversas novas, eventos de worker e o id da sessão do orquestrador), `.claude/worktrees/` quando um worker pede worktree, a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela, lista de projetos com os removidos, sessões trazidas do Orca, sessões do app e o arquivo dos ganchos), os anexos temporários e, quando você pede, `~/.claude/skills/orq`.
 
 ### Desenvolver o app
 
@@ -57,6 +62,7 @@ cd app
 npm run check     # tipos (processo de fundo e telas) e testes unitários (vitest)
 npm run aceite    # testes de aceite contra o Orca e o Claude Code reais, no projeto de rascunho "orq-probe"
 npm run aceite:terminal   # só o do terminal do app (orquestrador e workers em terminais próprios)
+npm run aceite -- sair-do-orca   # só o do "Trazer para o app": cria e fecha as próprias sessões no Orca
 ```
 
 O aceite abre sessões do Claude Code (gasta cota) e as fecha ao final; `ORQ_ACEITE_PROJETO=<nome no Orca>` troca o projeto. Para capturar a janela sem interação: `ORQ_CAPTURA=<arquivo.png>` (e `ORQ_CAPTURA_NAV='{"tela":"quadro","sessao":null,"task":null}'`) grava a imagem e fecha o app.

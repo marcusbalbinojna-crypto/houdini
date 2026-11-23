@@ -1,6 +1,7 @@
 // O motor: consulta o Orca em ciclo (Decisão 3), lê o registro dos projetos, junta tudo num retrato
 // e empurra às telas só quando muda. Também é por aqui que passam as ações do Marcus.
 import { type FSWatcher, existsSync, watch } from 'node:fs'
+import { resolve } from 'node:path'
 import { ESTRATEGIAS, acrescentarEvento, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
@@ -856,7 +857,7 @@ export function criarMotor(deps: DepsDoMotor) {
     async prepararTrazer(id: string): Promise<PreparoDoTrazer> {
       const sessao = await exigirTrazivel(id)
       const candidatas = await candidatasDe(sessao)
-      return { pasta: pastaDaSessao(sessao), candidatas, avisos: sessao.trazer?.avisos ?? [] }
+      return { pasta: resolve(pastaDaSessao(sessao)), candidatas, avisos: sessao.trazer?.avisos ?? [] }
     },
 
     /**
@@ -901,7 +902,7 @@ export function criarMotor(deps: DepsDoMotor) {
         const conversa = v?.papel === 'orquestrador' && v.conversa ? v.conversa : null
         let terminal: string
         try {
-          terminal = app.trazerDoOrca({ projeto, pasta: pastaDaSessao(sessao), claudeSessionId, titulo: sessao.titulo, papel: conversa ? 'orquestrador' : 'conversa', conversa })
+          terminal = app.trazerDoOrca({ projeto, pasta: resolve(pastaDaSessao(sessao)), claudeSessionId, titulo: sessao.titulo, papel: conversa ? 'orquestrador' : 'conversa', conversa })
         } catch (erro) {
           const quem = sessao.terminal ? 'O Orca fechou a sessão, mas o terminal do app' : 'O terminal do app'
           throw new envio.Recusa(`${quem} não abriu: ${(erro as Error).message}`)

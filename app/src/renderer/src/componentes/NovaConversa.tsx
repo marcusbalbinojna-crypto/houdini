@@ -30,13 +30,13 @@ export function NovaConversa() {
     ? 'Carregando…'
     : !estado.terminaisDoApp && !estado.orca.aberto
       ? 'O Orca não está aberto.'
-      : estado.skill.estado !== 'ok'
-      ? (estado.skill.aviso ?? 'A skill orq precisa ser instalada.')
       : !projetos.length
         ? 'Adicione a pasta de um projeto para começar.'
         : escolhido && !escolhido.pastaExiste
           ? `A pasta deste projeto não foi encontrada (${escolhido.caminho}). Ela foi renomeada, apagada ou está num disco desligado.`
-          : null
+          : estado.skill.estado !== 'ok'
+            ? (estado.skill.aviso ?? 'A skill orq precisa ser instalada.')
+            : null
 
   async function abrir() {
     if (!pedido.trim() || !projeto || bloqueio || enviando) return
