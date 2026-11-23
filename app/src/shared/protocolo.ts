@@ -39,9 +39,19 @@ export type PedidoDoAgente = {
 
 export type MarcaDaSessao = 'decisao' | 'pedido' | 'concluida'
 
+/** Quem roda a sessão: o próprio app, num terminal dele, ou o Orca (mostrada como chat). */
+export type OrigemDaSessao = 'app' | 'orca'
+
 export type Sessao = {
-  /** orcaSessionId. */
+  /** Sessão do Orca: orcaSessionId. Sessão do app: id do terminal (`T-<8 hex>`), que não muda com `/clear`. */
   id: string
+  origem: OrigemDaSessao
+  /** Sessão do app cujo processo terminou: aparece, pode ser retomada, não recebe tecla. */
+  encerrada: boolean
+  /** Sessão do app: id da sessão do Claude Code em curso (muda com `/clear`). */
+  claudeSessionId: string | null
+  /** Sessão do app sem ganchos (Codex, ou ganchos que não chegaram): estado lido da tela, aproximado. */
+  estadoAproximado: boolean
   agente: string
   tipo: 'terminal' | 'chat'
   estado: EstadoSessao
@@ -131,6 +141,11 @@ export type TaskCartao = {
   /** orcaSessionId do orquestrador desta task, quando a sessão está na lista do Orca. */
   orquestrador: string | null
   orquestradorEstado: EstadoSessao | null
+  /**
+   * A conversa da task foi aberta no app e a sessão do Claude Code dela não está em nenhum terminal vivo
+   * (o app saiu, ou um `/clear` trocou a sessão): o cartão oferece retomá-la.
+   */
+  orquestradorRetomavel: boolean
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
   eventos: EventoTask[]
@@ -205,6 +220,15 @@ export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
 export type Preferencias = { tela: Tela; sessao: string | null; task: string | null }
 
+/** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
+export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }
+
+/** Bytes novos de um terminal do app, só da sessão que a janela tem aberta. */
+export type DadosDoTerminal = { sessao: string; dados: string }
+
+/** Resultado de uma ação sobre um terminal do app. */
+export type Resultado = { ok: boolean; motivo: string | null }
+
 /** Teclas que o cartão de pedido pode enviar quando o menu não foi reconhecido. */
 export const TECLAS_ESPECIAIS = ['enter', 'esc', 'cima', 'baixo', 'tab'] as const
 export type TeclaEspecial = (typeof TECLAS_ESPECIAIS)[number]
@@ -234,4 +258,16 @@ export type PonteOrq = {
   abrirLink(url: string): Promise<void>
   preferencias(): Promise<Preferencias>
   salvarPreferencias(preferencias: Preferencias): Promise<void>
+  /** Liga a janela ao terminal de uma sessão do app: devolve o retrato da tela; depois chegam só os bytes novos. */
+  anexarTerminal(sessao: string, cols: number, rows: number): Promise<string>
+  desanexarTerminal(sessao: string): Promise<void>
+  aoReceberDoTerminal(sessao: string, ouvinte: (dados: string) => void): () => void
+  escreverNoTerminal(sessao: string, texto: string): Promise<void>
+  redimensionarTerminal(sessao: string, cols: number, rows: number): Promise<void>
+  encerrarTerminal(sessao: string): Promise<Resultado>
+  /** Sessão do app encerrada: abre um terminal novo na mesma pasta, com a conversa anterior do Claude Code. */
+  retomarSessao(sessao: string): Promise<Resultado>
+  /** Task cuja conversa do orquestrador não está em nenhum terminal vivo: retoma a sessão dela no app. */
+  retomarOrquestrador(projetoId: string, task: string): Promise<{ sessao: string }>
+  aparencia(): Promise<AparenciaDoTerminal>
 }

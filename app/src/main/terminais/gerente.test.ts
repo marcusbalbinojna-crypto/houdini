@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { type ProcessoDeTerminal, ambienteLimpo, comandoDeAbertura, criarGerente } from './gerente'
+
+/** node-pty falso: guarda o que foi aberto e deixa o teste produzir saída e encerrar. */
+function ptyFalso() {
+  const abertos: { arquivo: string; argumentos: string[]; opcoes: { cwd: string; env: Record<string, string>; cols: number; rows: number } }[] = []
+  const controles: { produzir(d: string): void; sair(c: number): void; escritas: string[]; tamanhos: [number, number][]; mortos: number }[] = []
+  const spawn = (arquivo: string, argumentos: string[], opcoes: { cwd: string; env: Record<string, string>; cols: number; rows: number; name: string }): ProcessoDeTerminal => {
+    let aoDado: (d: string) => void = () => undefined
+    let aoSair: (s: { exitCode: number }) => void = () => undefined
+    const controle = { produzir: (d: string) => aoDado(d), sair: (c: number) => aoSair({ exitCode: c }), escritas: [] as string[], tamanhos: [] as [number, number][], mortos: 0 }
+    abertos.push({ arquivo, argumentos, opcoes })
+    controles.push(controle)
+    return {
+      onData: (o) => (aoDado = o),
+      onExit: (o) => (aoSair = o),
+      write: (d) => controle.escritas.push(d),
+      resize: (c, r) => controle.tamanhos.push([c, r]),
+      kill: () => {
+        controle.mortos += 1
+      }
+    }
+  }
+  return { spawn, abertos, controles }
+}
+
+const pedido = (id = 'T-00000001') => ({ id, comando: 'C:/claude.exe', argumentos: ['--session-id', 'x'], pasta: 'C:/p', cols: 100, rows: 30, variaveis: { ORQ_APP_TERMINAL: id } })
+
+describe('ambiente do agente (Decisão 22, AT-T17)', () => {
+  it('tira marcas do Claude Code, do Orca e do Electron, e põe as do canal', () => {
+    const env = ambienteLimpo(
+      { PATH: 'p', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', CLAUDE_PID: '9', CLAUDE_EFFORT: 'high', ORCA_TERMINAL: 't', ELECTRON_RUN_AS_NODE: '1', USERPROFILE: 'u' },
+      { ORQ_APP_FICHA: 'f' }
+    )
+    expect(env).toEqual({ PATH: 'p', USERPROFILE: 'u', ORQ_APP_FICHA: 'f' })
+  })
+
+  it('.cmd passa pelo cmd.exe com argumentos em lista; .exe vai direto', () => {
+    expect(comandoDeAbertura('C:/x/codex.cmd', ['a b']).argumentos).toEqual(['/d', '/s', '/c', 'C:/x/codex.cmd', 'a b'])
+    expect(comandoDeAbertura('C:/x/claude.exe', ['a'])).toEqual({ arquivo: 'C:/x/claude.exe', argumentos: ['a'] })
+  })
+})
+
+describe('gerente de terminais', () => {
+  it('abre com o ambiente limpo, repassa a saída e alimenta o espelho', async () => {
+    const pty = ptyFalso()
+    const saidas: string[] = []
+    const g = criarGerente({ spawn: pty.spawn, aoProduzir: (_, d) => saidas.push(d), aoEncerrar: () => undefined, ambiente: { PATH: 'p', CLAUDECODE: '1' } })
+    g.abrir(pedido())
+    expect(pty.abertos[0].opcoes.env).toEqual({ PATH: 'p', ORQ_APP_TERMINAL: 'T-00000001' })
+    expect(pty.abertos[0].opcoes.cwd).toBe('C:/p')
+    pty.controles[0].produzir('\x1b[32molá\x1b[0m')
+    expect(saidas).toEqual(['\x1b[32molá\x1b[0m'])
+    expect(await g.espelho('T-00000001')!.retrato()).toContain('olá')
+  })
+
+  it('escreve e redimensiona só terminal vivo, com limites de tamanho', () => {
+    const pty = ptyFalso()
+    const g = criarGerente({ spawn: pty.spawn, aoProduzir: () => undefined, aoEncerrar: () => undefined })
+    expect(() => g.escrever('T-nada', 'x')).toThrow()
+    g.abrir(pedido())
+    g.escrever('T-00000001', 'oi\r')
+    g.redimensionar('T-00000001', 10, 1)
+    g.redimensionar('T-00000001', 10, 1)
+    expect(pty.controles[0].escritas).toEqual(['oi\r'])
+    expect(pty.controles[0].tamanhos).toEqual([[20, 5]])
+  })
+
+  it('não abre o mesmo id duas vezes; ao sair, avisa uma vez e guarda o espelho', () => {
+    const pty = ptyFalso()
+    const encerrados: [string, number][] = []
+    const g = criarGerente({ spawn: pty.spawn, aoProduzir: () => undefined, aoEncerrar: (id, c) => encerrados.push([id, c]) })
+    g.abrir(pedido())
+    expect(() => g.abrir(pedido())).toThrow()
+    pty.controles[0].sair(1)
+    expect(encerrados).toEqual([['T-00000001', 1]])
+    expect(g.vivo('T-00000001')).toBe(false)
+    expect(g.espelho('T-00000001')).not.toBeNull()
+    g.abrir(pedido())
+    expect(g.vivo('T-00000001')).toBe(true)
+    pty.controles[0].sair(0)
+    expect(encerrados).toHaveLength(1)
+  })
+
+  it('encerrar e encerrarTodos matam os processos vivos', () => {
+    const pty = ptyFalso()
+    const g = criarGerente({ spawn: pty.spawn, aoProduzir: () => undefined, aoEncerrar: () => undefined })
+    g.abrir(pedido('T-00000001'))
+    g.abrir(pedido('T-00000002'))
+    g.encerrarTodos()
+    expect(pty.controles.map((c) => c.mortos)).toEqual([1, 1])
+  })
+})

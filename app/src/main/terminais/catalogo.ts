@@ -1,0 +1,109 @@
+// Sessões abertas pelo app, em disco (Decisão 17): o que foi aberto, onde, com que sessão do Claude Code, para
+// listar e retomar depois que o processo terminou (o app saiu, travou ou o computador reiniciou).
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { EstadoSessao } from '@shared/protocolo'
+
+export type PapelNoApp = 'conversa' | 'orquestrador' | 'worker'
+
+export type WorktreeDoWorker = { caminho: string; branch: string; repo: string }
+
+export type RegistroDeSessao = {
+  id: string
+  agente: 'claude' | 'codex'
+  papel: PapelNoApp
+  projetoId: string
+  projeto: string
+  /** Pasta onde o agente roda: a do projeto ou a worktree do worker. */
+  pasta: string
+  /** Sessão do Claude Code em curso. Muda com `/clear`; as anteriores ficam em `sessoesAnteriores`. */
+  claudeSessionId: string | null
+  sessoesAnteriores: string[]
+  transcricao: string | null
+  titulo: string
+  task: string | null
+  conversa: string | null
+  /** Worker: o terminal do orquestrador que o abriu. */
+  orquestrador: string | null
+  worktree: WorktreeDoWorker | null
+  estado: EstadoSessao
+  ultimaMensagem: string
+  criadaEm: string
+  atualizadaEm: string
+  encerradaEm: string | null
+  codigoSaida: number | null
+}
+
+export const LIMITE_DO_CATALOGO = 200
+
+export function criarCatalogo(arquivo: string, agora: () => Date = () => new Date()) {
+  let registros = new Map<string, RegistroDeSessao>()
+  try {
+    if (existsSync(arquivo)) {
+      const lidos = JSON.parse(readFileSync(arquivo, 'utf8'))
+      if (Array.isArray(lidos?.sessoes)) {
+        for (const r of lidos.sessoes as RegistroDeSessao[]) if (r && typeof r.id === 'string' && /^T-[0-9a-f]{8}$/.test(r.id)) registros.set(r.id, r)
+      }
+    }
+  } catch {
+    registros = new Map()
+  }
+  let gravacao: ReturnType<typeof setTimeout> | null = null
+
+  function gravarAgora(): void {
+    if (gravacao) clearTimeout(gravacao)
+    gravacao = null
+    const lista = [...registros.values()].sort((a, b) => (b.atualizadaEm > a.atualizadaEm ? 1 : -1)).slice(0, LIMITE_DO_CATALOGO)
+    registros = new Map(lista.map((r) => [r.id, r]))
+    try {
+      mkdirSync(dirname(arquivo), { recursive: true })
+      const temporario = `${arquivo}.${process.pid}.tmp`
+      writeFileSync(temporario, `${JSON.stringify({ v: 1, sessoes: lista }, null, 2)}\n`, 'utf8')
+      renameSync(temporario, arquivo)
+    } catch {
+      // sem gravar, a lista segue na memória; a próxima mudança tenta de novo
+    }
+  }
+  const agendar = () => {
+    gravacao ??= setTimeout(gravarAgora, 500)
+  }
+
+  return {
+    lista: (): RegistroDeSessao[] => [...registros.values()],
+    obter: (id: string): RegistroDeSessao | null => registros.get(id) ?? null,
+    criar(dados: Omit<RegistroDeSessao, 'criadaEm' | 'atualizadaEm' | 'encerradaEm' | 'codigoSaida' | 'sessoesAnteriores' | 'transcricao' | 'ultimaMensagem' | 'estado'>): RegistroDeSessao {
+      const quando = agora().toISOString()
+      const registro: RegistroDeSessao = {
+        ...dados,
+        sessoesAnteriores: [],
+        transcricao: null,
+        ultimaMensagem: '',
+        estado: 'working',
+        criadaEm: quando,
+        atualizadaEm: quando,
+        encerradaEm: null,
+        codigoSaida: null
+      }
+      registros.set(registro.id, registro)
+      gravarAgora()
+      return registro
+    },
+    /** Mudança parcial. Uma sessão nova do Claude Code guarda a anterior em `sessoesAnteriores`. */
+    mudar(id: string, mudanca: Partial<RegistroDeSessao>, imediato = false): RegistroDeSessao | null {
+      const atual = registros.get(id)
+      if (!atual) return null
+      const anteriores =
+        mudanca.claudeSessionId && atual.claudeSessionId && mudanca.claudeSessionId !== atual.claudeSessionId && !atual.sessoesAnteriores.includes(atual.claudeSessionId)
+          ? [...atual.sessoesAnteriores, atual.claudeSessionId]
+          : atual.sessoesAnteriores
+      const novo = { ...atual, ...mudanca, sessoesAnteriores: anteriores, atualizadaEm: agora().toISOString() }
+      registros.set(id, novo)
+      if (imediato) gravarAgora()
+      else agendar()
+      return novo
+    },
+    gravarAgora
+  }
+}
+
+export type Catalogo = ReturnType<typeof criarCatalogo>

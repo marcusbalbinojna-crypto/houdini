@@ -1,0 +1,137 @@
+// Único ponto que usa o node-pty (Decisões 13 e 22): abre o agente num terminal próprio, escreve, redimensiona e
+// encerra. O ambiente sai limpo: herdar as marcas de outra sessão do Claude Code desliga a transcrição (visto em teste).
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { type Espelho, criarEspelho } from './espelho'
+
+export type ProcessoDeTerminal = {
+  onData(ouvinte: (dados: string) => void): unknown
+  onExit(ouvinte: (saida: { exitCode: number }) => void): unknown
+  write(dados: string): void
+  resize(cols: number, rows: number): void
+  kill(): void
+}
+
+export type Spawn = (
+  arquivo: string,
+  argumentos: string[],
+  opcoes: { name: string; cols: number; rows: number; cwd: string; env: Record<string, string> }
+) => ProcessoDeTerminal
+
+export type PedidoDeTerminal = {
+  id: string
+  comando: string
+  argumentos: string[]
+  pasta: string
+  cols: number
+  rows: number
+  /** Variáveis do canal (ORQ_APP_*) e outras que o app quer no terminal. */
+  variaveis: Record<string, string>
+}
+
+export type DepsDoGerente = {
+  spawn: Spawn
+  aoProduzir(id: string, dados: string): void
+  aoEncerrar(id: string, codigo: number): void
+  ambiente?: NodeJS.ProcessEnv
+}
+
+/** Marcas de outras sessões do Claude Code e do Orca que não podem passar para o agente. */
+export const FORA_DO_AMBIENTE = /^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_PID|CLAUDE_EFFORT|ORCA_.*|ELECTRON_.*)$/i
+
+export function ambienteLimpo(base: NodeJS.ProcessEnv, extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [chave, valor] of Object.entries(base)) {
+    if (typeof valor === 'string' && !FORA_DO_AMBIENTE.test(chave)) env[chave] = valor
+  }
+  return { ...env, ...extra }
+}
+
+/** O executável do agente: ~/.local/bin (instalação nativa do Claude Code) ou o PATH. */
+export function localizarAgente(agente: 'claude' | 'codex'): string | null {
+  if (agente === 'claude') {
+    const nativo = join(homedir(), '.local', 'bin', 'claude.exe')
+    if (existsSync(nativo)) return nativo
+  }
+  try {
+    const achados = execFileSync('where', [agente], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).filter(Boolean)
+    return achados.find((a) => /\.exe$/i.test(a)) ?? achados.find((a) => /\.(cmd|bat)$/i.test(a)) ?? achados[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** .cmd e .bat não rodam direto no ConPTY: passam pelo cmd.exe, com os argumentos em lista. */
+export function comandoDeAbertura(executavel: string, argumentos: string[]): { arquivo: string; argumentos: string[] } {
+  if (/\.(cmd|bat)$/i.test(executavel)) return { arquivo: process.env.ComSpec || 'cmd.exe', argumentos: ['/d', '/s', '/c', executavel, ...argumentos] }
+  return { arquivo: executavel, argumentos }
+}
+
+type Vivo = { processo: ProcessoDeTerminal; cols: number; rows: number }
+
+export function criarGerente(deps: DepsDoGerente) {
+  const vivos = new Map<string, Vivo>()
+  const espelhos = new Map<string, Espelho>()
+
+  function exigirVivo(id: string): Vivo {
+    const vivo = vivos.get(id)
+    if (!vivo) throw new Error('este terminal não está aberto')
+    return vivo
+  }
+
+  return {
+    abrir(pedido: PedidoDeTerminal): void {
+      if (vivos.has(pedido.id)) throw new Error('este terminal já está aberto')
+      const { arquivo, argumentos } = comandoDeAbertura(pedido.comando, pedido.argumentos)
+      const env = ambienteLimpo(deps.ambiente ?? process.env, pedido.variaveis)
+      const processo = deps.spawn(arquivo, argumentos, { name: 'xterm-256color', cols: pedido.cols, rows: pedido.rows, cwd: pedido.pasta, env })
+      // Um terminal retomado começa com a tela limpa: o agente redesenha tudo.
+      espelhos.get(pedido.id)?.descartar()
+      const espelho = criarEspelho(pedido.cols, pedido.rows)
+      espelhos.set(pedido.id, espelho)
+      vivos.set(pedido.id, { processo, cols: pedido.cols, rows: pedido.rows })
+      processo.onData((dados) => {
+        espelho.escrever(dados)
+        deps.aoProduzir(pedido.id, dados)
+      })
+      processo.onExit(({ exitCode }) => {
+        if (vivos.get(pedido.id)?.processo !== processo) return
+        vivos.delete(pedido.id)
+        deps.aoEncerrar(pedido.id, exitCode)
+      })
+    },
+    escrever(id: string, texto: string): void {
+      exigirVivo(id).processo.write(texto)
+    },
+    redimensionar(id: string, cols: number, rows: number): void {
+      const vivo = exigirVivo(id)
+      const c = Math.max(20, Math.min(500, Math.floor(cols)))
+      const r = Math.max(5, Math.min(300, Math.floor(rows)))
+      if (c === vivo.cols && r === vivo.rows) return
+      vivo.cols = c
+      vivo.rows = r
+      vivo.processo.resize(c, r)
+      espelhos.get(id)?.redimensionar(c, r)
+    },
+    encerrar(id: string): void {
+      const vivo = vivos.get(id)
+      if (!vivo) return
+      try {
+        vivo.processo.kill()
+      } catch {
+        // já saiu
+      }
+    },
+    vivo: (id: string): boolean => vivos.has(id),
+    vivos: (): string[] => [...vivos.keys()],
+    /** A tela de um terminal, viva ou do processo que já saiu nesta execução do app. */
+    espelho: (id: string): Espelho | null => espelhos.get(id) ?? null,
+    encerrarTodos(): void {
+      for (const id of [...vivos.keys()]) this.encerrar(id)
+    }
+  }
+}
+
+export type Gerente = ReturnType<typeof criarGerente>

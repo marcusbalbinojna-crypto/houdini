@@ -1,0 +1,101 @@
+// Canal local (Decisão 16): pipe nomeado, uma mensagem JSON por conexão, ficha por terminal. A ficha identifica o
+// terminal; o papel dele é do app. Eventos de gancho voltam sem resposta; comandos de worker esperam a resposta.
+import { randomBytes } from 'node:crypto'
+import { type Server, type Socket, createServer } from 'node:net'
+
+export const LIMITE_DA_MENSAGEM = 256 * 1024
+
+export type MensagemDoCanal = { tipo: string; terminal?: unknown; ficha?: unknown; [campo: string]: unknown }
+
+export type DepsDoCanal = {
+  aoGancho(terminal: string, evento: Record<string, unknown>): void
+  /** Comando de worker já com a ficha conferida. Lança Recusa (ou Error) para responder com o motivo. */
+  aoComando(terminal: string, mensagem: MensagemDoCanal): Promise<unknown>
+  log?: (mensagem: string) => void
+}
+
+export const nomeDoCanal = (): string => `\\\\.\\pipe\\orquestrador-app-${randomBytes(6).toString('hex')}`
+
+export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
+  const fichas = new Map<string, string>()
+  const conexoes = new Set<Socket>()
+  let servidor: Server | null = null
+
+  function responder(socket: Socket, corpo: unknown): void {
+    if (!socket.destroyed) socket.end(`${JSON.stringify(corpo)}\n`)
+  }
+
+  async function tratar(socket: Socket, linha: string): Promise<void> {
+    let mensagem: MensagemDoCanal
+    try {
+      mensagem = JSON.parse(linha)
+    } catch {
+      return responder(socket, { ok: false, motivo: 'mensagem inválida' })
+    }
+    const terminal = typeof mensagem.terminal === 'string' ? mensagem.terminal : ''
+    const ficha = typeof mensagem.ficha === 'string' ? mensagem.ficha : ''
+    if (!terminal || !ficha || fichas.get(terminal) !== ficha) return responder(socket, { ok: false, motivo: 'ficha desconhecida' })
+    if (mensagem.tipo === 'gancho') {
+      const evento = mensagem.evento && typeof mensagem.evento === 'object' ? (mensagem.evento as Record<string, unknown>) : {}
+      try {
+        deps.aoGancho(terminal, evento)
+      } catch (erro) {
+        deps.log?.(`gancho de ${terminal}: ${(erro as Error).message}`)
+      }
+      return responder(socket, { ok: true })
+    }
+    if (mensagem.tipo === 'worker') {
+      try {
+        return responder(socket, { ok: true, resultado: await deps.aoComando(terminal, mensagem) })
+      } catch (erro) {
+        return responder(socket, { ok: false, motivo: (erro as Error).message })
+      }
+    }
+    responder(socket, { ok: false, motivo: `tipo desconhecido: ${String(mensagem.tipo)}` })
+  }
+
+  return {
+    caminho,
+    iniciar(): Promise<void> {
+      return new Promise((resolve, reject) => {
+        servidor = createServer((socket) => {
+          conexoes.add(socket)
+          socket.on('close', () => conexoes.delete(socket))
+          socket.on('error', () => socket.destroy())
+          socket.setEncoding('utf8')
+          let recebido = ''
+          let tratada = false
+          socket.on('data', (pedaco: string) => {
+            if (tratada) return
+            recebido += pedaco
+            if (recebido.length > LIMITE_DA_MENSAGEM) {
+              tratada = true
+              return responder(socket, { ok: false, motivo: 'mensagem grande demais' })
+            }
+            const fim = recebido.indexOf('\n')
+            if (fim < 0) return
+            tratada = true
+            void tratar(socket, recebido.slice(0, fim))
+          })
+        })
+        servidor.once('error', reject)
+        servidor.listen(caminho, () => resolve())
+      })
+    },
+    /** Ficha nova para o terminal; a anterior, se houver, deixa de valer. */
+    novaFicha(terminal: string): string {
+      const ficha = randomBytes(24).toString('hex')
+      fichas.set(terminal, ficha)
+      return ficha
+    },
+    esquecer(terminal: string): void {
+      fichas.delete(terminal)
+    },
+    fechar(): void {
+      for (const c of conexoes) c.destroy()
+      servidor?.close()
+    }
+  }
+}
+
+export type Canal = ReturnType<typeof criarCanal>
