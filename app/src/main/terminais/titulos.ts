@@ -21,6 +21,11 @@ export const INSTRUCAO_DO_TITULO =
 /** O que vai pela entrada padrão: o pedido entre marcas, para a instrução separar o pedido do resto. */
 export const entradaDoTitulo = (pedido: string): string => `<pedido>\n${pedido.slice(0, PEDIDO_MAXIMO)}\n</pedido>\n`
 
+/** Segunda tentativa: o mesmo pedido, a resposta recusada e o motivo da recusa. */
+export const entradaDaCorrecao = (pedido: string, recusada: string, motivo: string): string =>
+  `${entradaDoTitulo(pedido)}<resposta_recusada>\n${recusada.trim().slice(0, 500)}\n</resposta_recusada>\n` +
+  `A resposta acima foi recusada: ${motivo}. Não repita a resposta recusada: escreva outro título, mais curto, com no máximo 4 palavras.\n`
+
 /** Saída do processo: o que ele escreveu na saída padrão e o código de saída. */
 export type ResultadoDoProcesso = { saida: string; codigo: number | null }
 
@@ -102,26 +107,49 @@ export const executarProcesso: ExecutarProcesso = (comando, argumentos, opcoes) 
 
 const ASPAS = /^["'`“”‘’«»]+|["'`“”‘’«»]+$/g
 
-/** Título aceito, ou nulo quando a resposta é lixo: vazia, em várias linhas, longa demais. */
-export function limparTitulo(saida: string): string | null {
+/** A palavra "título" (com ou sem acento) solta no texto. */
+const PALAVRA_TITULO = /(^|[^\p{L}])t[íi]tulo([^\p{L}]|$)/iu
+
+/**
+ * Tira o rótulo que o modelo às vezes põe antes do título ("Título:", "Gerar título:", "Título sugerido:"). Só
+ * quando o que vem antes dos dois-pontos contém a palavra título: "Axion Flow: botão salvar" fica como está.
+ */
+export function semRotulo(linha: string): string {
+  const i = linha.indexOf(':')
+  if (i < 0 || !PALAVRA_TITULO.test(linha.slice(0, i))) return linha
+  return linha.slice(i + 1).trim()
+}
+
+/** Recusada: o motivo, dito como pedido de correção, e a resposta como veio. */
+export type Avaliacao = { titulo: string; motivo: null } | { titulo: null; motivo: string; saida: string }
+
+/** O título aceito, ou o motivo da recusa (vazio, várias linhas, longo demais), dito como pedido de correção. */
+export function avaliarTitulo(saida: string): Avaliacao {
+  const recusa = (motivo: string): Avaliacao => ({ titulo: null, motivo, saida: String(saida ?? '') })
   const linhas = String(saida ?? '')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
-  if (linhas.length !== 1) return null
-  const titulo = linhas[0]
-    .replace(/^(t[íi]tulo|nome|sugest[ãa]o)[^:]{0,20}:\s*/i, '')
-    .replace(/^#+\s*/, '')
-    .replace(/\*\*/g, '')
+  if (linhas.length > 1) return recusa('veio em várias linhas: responda numa linha só')
+  const titulo = semRotulo(
+    (linhas[0] ?? '')
+      .replace(/^#+\s*/, '')
+      .replace(/\*\*/g, '')
+      .trim()
+  )
     .replace(ASPAS, '')
     .replace(/[.;:!]+$/, '')
     .replace(ASPAS, '')
     .replace(/\s+/g, ' ')
     .trim()
-  if (!titulo || titulo.length > CARACTERES_DO_TITULO) return null
-  if (titulo.split(' ').length > PALAVRAS_DO_TITULO) return null
-  return titulo
+  if (!titulo) return recusa('veio vazio: responda com o título')
+  if (titulo.split(' ').length > PALAVRAS_DO_TITULO) return recusa(`passou de ${PALAVRAS_DO_TITULO} palavras: encurte`)
+  if (titulo.length > CARACTERES_DO_TITULO) return recusa(`passou de ${CARACTERES_DO_TITULO} letras: encurte`)
+  return { titulo, motivo: null }
 }
+
+/** Título aceito, ou nulo quando a resposta é lixo. */
+export const limparTitulo = (saida: string): string | null => avaliarTitulo(saida).titulo
 
 /** Nome provisório que a conversa recebe ao abrir. Só ele é trocado pelo título curto. */
 export const tituloProvisorio = (conversa: string, pedido: string): string => `Conversa ${conversa} · ${pedido.split(/\r?\n/)[0].slice(0, 60)}`
@@ -170,29 +198,40 @@ export function criarTitulos(deps: DepsDosTitulos) {
   let fila: Promise<void> = Promise.resolve()
   let parado = false
 
-  async function pedirAoHaiku(pedido: string): Promise<string | null> {
+  /**
+   * Pede o título ao Haiku. Resposta recusada por tamanho ou formato ganha uma segunda tentativa na hora, com a
+   * resposta recusada e o motivo; falha do processo não. O limite de tempo vale para as duas juntas.
+   */
+  async function pedirAoHaiku(pedido: string): Promise<Avaliacao> {
     const comando = localizar()
     if (!comando) throw new Error('não achei o claude')
     const neutra = pasta()
     const controle = new AbortController()
     controles.add(controle)
     let relogio: ReturnType<typeof setTimeout> | null = null
+    const semResposta = () => new Error(`sem resposta em ${Math.round(limiteMs / 1000)} s`)
     try {
       const esgotado = new Promise<never>((_, reject) => {
         relogio = setTimeout(() => {
-          reject(new Error(`sem resposta em ${Math.round(limiteMs / 1000)} s`))
+          reject(semResposta())
           controle.abort()
         }, limiteMs)
       })
-      const entrada = entradaDoTitulo(pedido)
-      const { saida, codigo } = await Promise.race([
-        deps.executar(comando, argumentosDoTitulo(neutra), { entrada, pasta: neutra, env: ambienteDoTitulo(), sinal: controle.signal }),
-        esgotado
-      ])
-      // Resposta de um processo já abortado (tempo esgotado ou app saindo) não vale.
-      if (controle.signal.aborted) throw new Error(`sem resposta em ${Math.round(limiteMs / 1000)} s`)
-      if (codigo !== 0) throw new Error(`o claude saiu com código ${codigo}`)
-      return limparTitulo(saida)
+      esgotado.catch(() => undefined)
+      const perguntar = async (entrada: string): Promise<Avaliacao> => {
+        const { saida, codigo } = await Promise.race([
+          deps.executar(comando, argumentosDoTitulo(neutra), { entrada, pasta: neutra, env: ambienteDoTitulo(), sinal: controle.signal }),
+          esgotado
+        ])
+        // Resposta de um processo já abortado (tempo esgotado ou app saindo) não vale.
+        if (controle.signal.aborted) throw semResposta()
+        if (codigo !== 0) throw new Error(`o claude saiu com código ${codigo}`)
+        return avaliarTitulo(saida)
+      }
+      const primeira = await perguntar(entradaDoTitulo(pedido))
+      if (primeira.titulo !== null) return primeira
+      const segunda = await perguntar(entradaDaCorrecao(pedido, primeira.saida, primeira.motivo))
+      return segunda.titulo !== null ? segunda : { ...segunda, motivo: `${primeira.motivo}; na segunda tentativa, ${segunda.motivo}` }
     } finally {
       if (relogio) clearTimeout(relogio)
       controles.delete(controle)
@@ -203,15 +242,16 @@ export function criarTitulos(deps: DepsDosTitulos) {
     if (parado) return
     const antes = deps.catalogo.obter(id)
     if (!antes || !precisaDeTitulo(antes)) return
-    let titulo: string | null
+    let avaliacao: Avaliacao
     try {
-      titulo = await pedirAoHaiku(pedido)
+      avaliacao = await pedirAoHaiku(pedido)
     } catch (erro) {
       deps.log(`título da conversa ${antes.conversa}: ${(erro as Error).message}; fica o nome de agora`)
       return
     }
-    if (!titulo) {
-      deps.log(`título da conversa ${antes.conversa}: resposta inválida do Haiku; fica o nome de agora`)
+    const titulo = avaliacao.titulo
+    if (titulo === null) {
+      deps.log(`título da conversa ${antes.conversa}: resposta do Haiku recusada (${avaliacao.motivo}); fica o nome de agora`)
       return
     }
     // Enquanto o Haiku respondia, a sessão pode ter ganhado outro nome: não sobrescreve.

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { criarSessoesDoApp } from './sessoesDoApp'
-import { type ExecutarProcesso, ambienteDoTitulo, argumentosDoTitulo, criarTitulos, limparTitulo, precisaDeTitulo, tituloProvisorio } from './titulos'
+import { type ExecutarProcesso, ambienteDoTitulo, avaliarTitulo, semRotulo, argumentosDoTitulo, criarTitulos, limparTitulo, precisaDeTitulo, tituloProvisorio } from './titulos'
 
 const pastas: string[] = []
 const pastaTemporaria = () => {
@@ -105,6 +105,48 @@ describe('título curto da conversa', () => {
     }
   })
 
+  it('resposta recusada por tamanho: segunda tentativa na hora, com a resposta recusada e o motivo', async () => {
+    const chamadas: Chamada[] = []
+    const respostas = ['Gerar o título curto para a conversa do orquestrador', 'Título curto da conversa']
+    const executar: ExecutarProcesso = async (comando, argumentos, o) => {
+      chamadas.push({ comando, argumentos, entrada: o.entrada, pasta: o.pasta, env: o.env })
+      return { saida: `${respostas[chamadas.length - 1]}\n`, codigo: 0 }
+    }
+    const m = montar(executar)
+    m.sessao('T-0000000a', 'C-abc123', tituloProvisorio('C-abc123', 'pedido do título'))
+    await m.titulos.gerar('T-0000000a', 'pedido do título')
+    expect(chamadas).toHaveLength(2)
+    expect(chamadas[1].entrada).toContain('<pedido>\npedido do título\n</pedido>')
+    expect(chamadas[1].entrada).toContain('<resposta_recusada>\nGerar o título curto para a conversa do orquestrador\n</resposta_recusada>')
+    expect(chamadas[1].entrada).toContain('passou de 6 palavras: encurte')
+    expect(m.catalogo.obter('T-0000000a')?.titulo).toBe('Título curto da conversa')
+    expect(m.logs).toEqual([])
+  })
+
+  it('segunda tentativa também recusada: fica o nome, com os dois motivos no log; falha do processo não tenta de novo', async () => {
+    const chamadas: Chamada[] = []
+    const respostas = ['um\ndois', 'um dois três quatro cinco seis sete']
+    const executar: ExecutarProcesso = async (comando, argumentos, o) => {
+      chamadas.push({ comando, argumentos, entrada: o.entrada, pasta: o.pasta, env: o.env })
+      return { saida: respostas[chamadas.length - 1], codigo: 0 }
+    }
+    const m = montar(executar)
+    const provisorio = tituloProvisorio('C-abc123', 'p')
+    m.sessao('T-0000000a', 'C-abc123', provisorio)
+    await m.titulos.gerar('T-0000000a', 'p')
+    expect(chamadas).toHaveLength(2)
+    expect(chamadas[1].entrada).toContain('veio em várias linhas')
+    expect(m.catalogo.obter('T-0000000a')?.titulo).toBe(provisorio)
+    expect(m.logs).toHaveLength(1)
+    expect(m.logs[0]).toMatch(/várias linhas.*segunda tentativa.*passou de 6 palavras/)
+
+    const falhas: Chamada[] = []
+    const n = montar(responde('Título bom', 1, falhas))
+    n.sessao('T-0000000a', 'C-abc123', provisorio)
+    await n.titulos.gerar('T-0000000a', 'p')
+    expect(falhas).toHaveLength(1)
+  })
+
   it('tempo esgotado: aborta o processo, mantém o nome e a fila segue', async () => {
     let abortado = false
     const executar: ExecutarProcesso = (_c, _a, o) =>
@@ -168,6 +210,16 @@ describe('processo do título', () => {
     expect(limparTitulo('um\ndois')).toBeNull()
     expect(limparTitulo('um dois três quatro cinco seis sete')).toBeNull()
     expect(limparTitulo('x'.repeat(61))).toBeNull()
+    expect(avaliarTitulo('um dois três quatro cinco seis sete')).toMatchObject({ titulo: null, motivo: 'passou de 6 palavras: encurte' })
+  })
+
+  it('tira o rótulo inicial só quando o que vem antes dos dois-pontos contém a palavra título', () => {
+    expect(limparTitulo('Gerar título: Título do Orquestrador com Haiku')).toBe('Título do Orquestrador com Haiku')
+    expect(limparTitulo('**Título:** Conferir CFOP')).toBe('Conferir CFOP')
+    expect(limparTitulo('TITULO: Conferir CFOP')).toBe('Conferir CFOP')
+    expect(limparTitulo('Axion Flow: botão salvar')).toBe('Axion Flow: botão salvar')
+    expect(semRotulo('Subtítulo: algo')).toBe('Subtítulo: algo')
+    expect(semRotulo('Sem dois-pontos aqui')).toBe('Sem dois-pontos aqui')
   })
 
   it('não é confundido com um terminal do app: sem ORQ_APP_*, sem marcas do Claude Code e do Orca, ganchos desligados, sem sessão gravada', () => {
