@@ -118,6 +118,15 @@ export function filtrarGrupos(grupos: GrupoDeProjeto[], sessoes: Sessao[], filtr
     .filter((g) => g.itens.length > 0)
 }
 
+/**
+ * Quantas sessões o filtro tirou da vista. A que tem marca não conta: ela segue no grupo "Precisa de você",
+ * que não obedece ao filtro.
+ */
+export function contarEscondidas(sessoes: Sessao[], todas: Sessao[], filtro: FiltroDaLista): number {
+  if (filtro === 'todas') return 0
+  return sessoes.filter((s) => !s.marca && !visivelNoFiltro(s, todas, filtro)).length
+}
+
 export function filtrarSessoes(sessoes: Sessao[], busca: string): Sessao[] {
   const termo = busca.trim().toLowerCase()
   if (!termo) return sessoes

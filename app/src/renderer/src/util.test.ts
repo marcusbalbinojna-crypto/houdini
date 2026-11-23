@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Sessao } from '@shared/protocolo'
-import { agruparPorProjeto, estaInativa, exibicaoDaSessao, filtrarGrupos, visivelNoFiltro } from './util'
+import { agruparPorProjeto, contarEscondidas, estaInativa, exibicaoDaSessao, filtrarGrupos, visivelNoFiltro } from './util'
 
 let relogio = 1000
 function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
@@ -142,6 +142,18 @@ describe('filtro "Só ativas"', () => {
     const o = orq('o', { adormecida: true })
     const todas = [o, worker('w', { fechada: true })]
     expect(filtrarGrupos(agruparPorProjeto(todas), todas, 'ativas')).toEqual([])
+  })
+
+  it('conta as escondidas sem as que já aparecem em "Precisa de você"', () => {
+    const todas = [
+      sessao('parada'),
+      sessao('enc', { encerrada: true }),
+      sessao('fech', { fechada: true }),
+      sessao('enc-com-decisao', { encerrada: true, marca: 'decisao' }),
+      sessao('dorm-com-pedido', { adormecida: true, marca: 'pedido' })
+    ]
+    expect(contarEscondidas(todas, todas, 'ativas')).toBe(2)
+    expect(contarEscondidas(todas, todas, 'todas')).toBe(0)
   })
 
   it('com busca, o orquestrador enxerga os workers pela lista inteira', () => {

@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import type { FiltroDaLista, Sessao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
-import { type Exibicao, agruparPorProjeto, exibicaoDaSessao, filtrarGrupos, filtrarSessoes, tempoDesde, visivelNoFiltro } from '../util'
+import { type Exibicao, agruparPorProjeto, contarEscondidas, exibicaoDaSessao, filtrarGrupos, filtrarSessoes, tempoDesde } from '../util'
 
 function LinhaDaSessao({
   sessao,
@@ -78,11 +78,12 @@ export function ListaDeSessoes() {
   const [busca, setBusca] = useState('')
   const todas = useMemo(() => estado?.sessoes ?? [], [estado?.sessoes])
   const sessoes = useMemo(() => filtrarSessoes(todas, busca), [todas, busca])
-  const precisam = sessoes.filter((s) => s.marca && visivelNoFiltro(s, todas, filtroDaLista))
+  // O que espera o Marcus nunca some, mesmo inativo: este grupo não segue o filtro.
+  const precisam = sessoes.filter((s) => s.marca)
   const grupos = useMemo(() => filtrarGrupos(agruparPorProjeto(sessoes), todas, filtroDaLista), [sessoes, todas, filtroDaLista])
   const exibicoes = useMemo(() => new Map(todas.map((s) => [s.id, exibicaoDaSessao(s, todas)])), [todas])
   const exibicao = (s: Sessao) => exibicoes.get(s.id) ?? exibicaoDaSessao(s, todas)
-  const escondidas = filtroDaLista === 'ativas' ? sessoes.filter((s) => !visivelNoFiltro(s, todas, 'ativas')).length : 0
+  const escondidas = contarEscondidas(sessoes, todas, filtroDaLista)
   const escolher = (id: string) => irPara({ sessao: id })
 
   return (
