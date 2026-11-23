@@ -3,8 +3,8 @@
 // ok do Marcus (skill orq, "Fechar"). Sem git, com HEAD destacado ou com falha do git, a conversa abre como antes, na
 // pasta do projeto.
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { lerConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { RegistroDeSessao, WorktreeDoWorker } from './catalogo'
 
@@ -65,27 +65,112 @@ export function criarConversaNaBranch(pastaDoProjeto: string, conversa: string, 
 export const camposDoRegistro = (c: ConversaNaBranch | null): BranchDaConversa | null => (c ? { branch: c.branch, worktree: c.worktree, branchBase: c.branchBase } : null)
 
 /**
- * Onde reabrir o orquestrador: a worktree que ele tinha, se ainda existe; senão a pasta do projeto. Vale o `.git` e não
- * só a pasta: no Windows, remover a worktree em que o orquestrador roda tira os arquivos e o registro do git e deixa a
- * pasta vazia (ela está em uso).
+ * Tem `.git`: é uma worktree de verdade. No Windows, remover a worktree em que o orquestrador roda tira os arquivos e
+ * o registro do git e deixa a pasta vazia (ela está em uso): por isso vale o `.git`, não só a pasta existir.
  */
-export const pastaParaRetomar = (pastaAnterior: string | null | undefined, pastaDoProjeto: string): string =>
-  pastaAnterior && existsSync(join(pastaAnterior, '.git')) ? pastaAnterior : pastaDoProjeto
+const ehWorktree = (pasta: string): boolean => existsSync(join(pasta, '.git'))
 
-/** Orquestrador cuja worktree da conversa foi removida: volta para a pasta do projeto, sem a worktree no catálogo. */
-export function mudancaParaReabrir(r: Pick<RegistroDeSessao, 'papel' | 'pasta'>, pastaDoProjeto: string | undefined): Partial<RegistroDeSessao> | null {
-  if (r.papel !== 'orquestrador' || !pastaDoProjeto) return null
-  const pasta = pastaParaRetomar(r.pasta, pastaDoProjeto)
-  return pasta === r.pasta ? null : { pasta, worktree: null }
+/**
+ * Apaga a pasta da worktree da conversa que ficou vazia depois de removida pelo git. Só pasta de verdade (não link),
+ * sem `.git` e sem nada dentro; o `rmdirSync` sem recursão também não apaga pasta com conteúdo.
+ */
+export function apagarPastaVaziaDaConversa(caminho: string | null | undefined, log: (m: string) => void = () => undefined): boolean {
+  if (!caminho) return false
+  try {
+    if (!lstatSync(caminho).isDirectory() || ehWorktree(caminho) || readdirSync(caminho).length > 0) return false
+    rmdirSync(caminho)
+    return true
+  } catch (erro) {
+    if ((erro as NodeJS.ErrnoException).code !== 'ENOENT') log(`pasta vazia da conversa ${caminho} não foi apagada: ${(erro as Error).message}`)
+    return false
+  }
 }
 
-/** Pasta de uma conversa sem terminal no catálogo: a worktree gravada no registro dela, se ainda existe. */
-export function pastaDaConversa(pastaDoProjeto: string, conversa: string): string {
-  let worktree: unknown = null
+/**
+ * O terminal do orquestrador encerrou: se a pasta da worktree da conversa ficou vazia (o orquestrador a removeu de
+ * dentro dela), apaga. Um processo filho que ainda segure a pasta faz a primeira tentativa falhar: tenta de novo uma vez.
+ */
+export function apagarPastaVaziaAoEncerrar(caminho: string | null | undefined, log: (m: string) => void, esperaMs = 3_000): void {
+  if (!caminho || apagarPastaVaziaDaConversa(caminho)) return
+  if (!existsSync(caminho)) return
+  setTimeout(() => apagarPastaVaziaDaConversa(caminho, log), esperaMs).unref?.()
+}
+
+/** A worktree da conversa pelo catálogo ou, sem ela, pelo registro da conversa (`branch` e `worktree`). */
+function worktreeConhecida(pastaDoProjeto: string, conversa: string | null, doCatalogo: WorktreeDoWorker | null): { caminho: string; branch: string } | null {
+  if (doCatalogo) return doCatalogo
+  if (!conversa) return null
   try {
-    worktree = (lerConversa(pastaDoProjeto, conversa) as { worktree?: unknown } | null)?.worktree ?? null
+    const r = lerConversa(pastaDoProjeto, conversa) as { worktree?: unknown; branch?: unknown } | null
+    if (typeof r?.worktree === 'string' && typeof r.branch === 'string') return { caminho: r.worktree, branch: r.branch }
   } catch {
-    // registro ilegível: pasta do projeto
+    // registro ilegível: sem worktree conhecida
   }
-  return pastaParaRetomar(typeof worktree === 'string' ? worktree : null, pastaDoProjeto)
+  return null
+}
+
+const dentroDe = (pasta: string, raiz: string): boolean => {
+  const r = relative(resolve(raiz), resolve(pasta))
+  return Boolean(r) && !r.startsWith('..') && !isAbsolute(r)
+}
+
+/**
+ * Onde retomar o orquestrador de uma conversa. A worktree dela, se ainda existe. Se sumiu mas a branch
+ * `orq/conversa/<C>` existe, recria a worktree no mesmo caminho a partir dessa branch: o Claude Code guarda a sessão
+ * por pasta, e o `--resume` em outra pasta não a acharia. Sem a branch (ou se o git falhar), a pasta do projeto, com
+ * uma linha no log. Conversa sem worktree (sem git, ou aberta antes): a pasta do projeto.
+ */
+export function pastaDaConversa(
+  pastaDoProjeto: string,
+  conversa: string | null,
+  doCatalogo: WorktreeDoWorker | null,
+  log: (m: string) => void,
+  git: GitSincrono = gitSincrono
+): { pasta: string; worktree: WorktreeDoWorker | null } {
+  const alvo = worktreeConhecida(pastaDoProjeto, conversa, doCatalogo)
+  if (!alvo) return { pasta: pastaDoProjeto, worktree: null }
+  let repo = doCatalogo?.repo ?? null
+  // A worktree da conversa é <repo>/.claude/worktrees/conversa-<C>: o repositório fica três pastas acima.
+  if (ehWorktree(alvo.caminho)) return { pasta: alvo.caminho, worktree: { caminho: alvo.caminho, branch: alvo.branch, repo: repo ?? dirname(dirname(dirname(alvo.caminho))) } }
+  const voltar = (motivo: string) => {
+    log(`conversa ${conversa ?? '?'}: ${motivo}; retoma na pasta do projeto`)
+    apagarPastaVaziaDaConversa(alvo.caminho, log)
+    return { pasta: pastaDoProjeto, worktree: null }
+  }
+  try {
+    repo = raizPrincipal(pastaDoProjeto, git)
+    // Só recria worktree de conversa, em `.claude/worktrees` do repositório principal: o registro é um arquivo editável.
+    if (!/^orq\/conversa\/C-[a-z0-9]{4,12}$/.test(alvo.branch) || !dentroDe(alvo.caminho, join(repo, '.claude', 'worktrees'))) {
+      return voltar(`a worktree ${alvo.caminho} sumiu e não é uma worktree de conversa que o app recria`)
+    }
+    try {
+      git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${alvo.branch}`])
+    } catch {
+      return voltar(`a worktree ${alvo.caminho} sumiu e a branch ${alvo.branch} não existe mais`)
+    }
+    // Pasta vazia deixada por uma remoção: some antes; com conteúdo, o git recusa e cai na pasta do projeto.
+    apagarPastaVaziaDaConversa(alvo.caminho, log)
+    // Registro de worktree cuja pasta foi apagada à mão impediria o `worktree add` no mesmo caminho.
+    git(repo, ['worktree', 'prune'])
+    git(repo, ['worktree', 'add', alvo.caminho, alvo.branch])
+    log(`conversa ${conversa ?? '?'}: worktree ${alvo.caminho} recriada a partir da branch ${alvo.branch}`)
+    return { pasta: alvo.caminho, worktree: { caminho: alvo.caminho, branch: alvo.branch, repo } }
+  } catch (erro) {
+    return voltar(`não recriei a worktree ${alvo.caminho} (${String((erro as Error).message).split(/\r?\n/)[0]})`)
+  }
+}
+
+/**
+ * Antes de retomar o orquestrador de uma conversa: a pasta e a worktree que ele deve usar (`pastaDaConversa`), como
+ * mudança do catálogo. Nulo quando nada muda ou não é orquestrador.
+ */
+export function mudancaParaReabrir(
+  r: Pick<RegistroDeSessao, 'papel' | 'pasta' | 'worktree' | 'conversa'>,
+  pastaDoProjeto: string | undefined,
+  log: (m: string) => void = () => undefined,
+  git: GitSincrono = gitSincrono
+): Partial<RegistroDeSessao> | null {
+  if (r.papel !== 'orquestrador' || !pastaDoProjeto) return null
+  const destino = pastaDaConversa(pastaDoProjeto, r.conversa, r.worktree, log, git)
+  return destino.pasta === r.pasta && destino.worktree?.caminho === r.worktree?.caminho ? null : destino
 }

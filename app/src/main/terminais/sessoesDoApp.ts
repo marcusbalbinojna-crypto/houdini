@@ -13,7 +13,7 @@ import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWork
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { pedidoDeAbertura } from '../orca/envio'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
-import { camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, pastaParaRetomar } from './conversaNaBranch'
+import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
 import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
 
@@ -171,6 +171,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       canal.esquecer(id)
       fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
+      if (catalogo.obter(id)?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(catalogo.obter(id)?.worktree?.caminho, log)
       // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
       // parado, o aviso daquela parada já saiu ou está na fila; o orquestrador encerrando, ou o app saindo, não avisa.
       if (antes && antes !== 'done' && !pedidoPeloOrquestrador && !saindo && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
@@ -570,7 +571,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const r = exigirRegistro(id)
       if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
       if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
-      const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho)
+      const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
       if (volta) catalogo.mudar(id, volta, true)
       iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null), false)
     },
@@ -582,24 +583,25 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     retomarConversa(projeto: Projeto, conversa: string, claudeSessionId: string): string {
       const dono = catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
       if (dono && !gerente.vivo(dono.id)) {
-        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho) }, true)
+        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
         iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
         return dono.id
       }
       const id = novoId()
+      const destino = pastaDaConversa(projeto.caminho, conversa, dono?.worktree ?? null, log)
       const registro = catalogo.criar({
         id,
         agente: 'claude',
         papel: 'orquestrador',
         projetoId: projeto.id,
         projeto: projeto.nome,
-        pasta: dono ? pastaParaRetomar(dono.pasta, projeto.caminho) : pastaDaConversa(projeto.caminho, conversa),
+        pasta: destino.pasta,
         claudeSessionId,
         titulo: dono?.titulo ?? `Conversa ${conversa}`,
         task: null,
         conversa,
         orquestrador: null,
-        worktree: null
+        worktree: destino.worktree
       })
       iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
       void titulos?.daConversa(id)

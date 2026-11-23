@@ -129,7 +129,7 @@ Se a conversa roda numa branch própria, antes desse `task concluir` leve o trab
 
 1. Na pasta principal do projeto, confira a branch atual (`git -C <projeto> branch --show-current`) e as mudanças pendentes (`git -C <projeto> status --porcelain`).
 2. Suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`: merge local na pasta principal, sem push. Diga o que entra (os commits e os arquivos). Se a pasta principal não estiver na `branchBase`, ou tiver mudanças em arquivos que o merge tocaria, diga isso na decisão em vez de forçar.
-3. Com o ok, faça o merge na pasta principal (`git -C <projeto> merge <branch da conversa>`). Depois remova a worktree da conversa, mantendo a branch: desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta (retomada, a conversa abre na pasta principal).
+3. Com o ok, faça o merge na pasta principal (`git -C <projeto> merge <branch da conversa>`). Depois remova a worktree da conversa, mantendo a branch: desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta: o app apaga a pasta vazia quando o seu terminal encerra.
 
 ## Limites
 
