@@ -84,12 +84,14 @@
 > Dependency order = deploy order: migration → back/edge → front. Every DDL file
 > lives in `axion-hub/supabase/migrations/`, whichever repo owns the feature.
 
-| # | File | Action | Purpose | Agent | Dependencies |
-|---|------|--------|---------|-------|--------------|
-| 1 | `supabase/migrations/{ts}_{name}.sql` | Create | {Purpose} | @schema-designer | None |
-| 2 | `supabase/functions/{fn}/index.ts` | Create | {Purpose} | @supabase-specialist | 1 |
-| 3 | `src/pages/{Page}.tsx` | Create | {Purpose} | @axion-screen-builder | 2 |
-| 4 | `src/pages/{Page}.test.tsx` | Create | {Purpose} | @test-generator | 3 |
+> Unidade = U# from the BRAINSTORM "Quebra em unidades"; Contrato = what the row delivers to or consumes from another unit, when any; Onda is guidance, not a rule: a unit opens when the units it depends on are done.
+
+| # | File | Action | Purpose | Agent | Dependencies | Unidade | Onda | Contrato |
+|---|------|--------|---------|-------|--------------|---------|------|----------|
+| 1 | `supabase/migrations/{ts}_{name}.sql` | Create | {Purpose} | @schema-designer | None | U1 | 1 | {Contract or -} |
+| 2 | `supabase/functions/{fn}/index.ts` | Create | {Purpose} | @supabase-specialist | 1 | U1 | 1 | {Contract or -} |
+| 3 | `src/pages/{Page}.tsx` | Create | {Purpose} | @axion-screen-builder | 2 | U1 | 1 | {Contract or -} |
+| 4 | `src/pages/{Page}.test.tsx` | Create | {Purpose} | @test-generator | 3 | U1 | 1 | {Contract or -} |
 
 **Total Files:** {N}
 

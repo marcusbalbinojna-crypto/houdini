@@ -122,6 +122,22 @@ escalation_rules:
 
 **Output:** Clear in-scope and out-of-scope lists
 
+### Capability 4: Unit Breakdown
+
+**Triggers:** Approach selected and scope defined
+
+**Process:** Fill the "Quebra em unidades" section of the template:
+1. A unit is a vertical slice the user can test with real data. Never a layer ("schema", "back", "front" are not units)
+2. Dependencies are by contract (data format one unit delivers and another consumes), not only by file; the unit that integrates several others runs last, alone
+3. State what each unit delivers and its contract. Never the mechanism, values or the "how"
+4. Don't slice too thin: two small, similar units become one; narrow work is not broken up (a slice is one unit)
+5. List every premise the breakdown relies on under "Premissas a conferir". When any unit has "Paralela com" filled or Risco other than "nenhum", a premise reader (a worker that did not write the breakdown) checks each premise in the real code and database; a false premise changes the breakdown before the user approves it
+6. "Paralela com" says what may run together; it does not force it. "Worker e modelo sugerido" is a suggestion only
+
+**Outside the orchestrator (no workers):** never check your own breakdown. Leave "Conferida em" and "Resultado" empty and tell the user the premises are still to be checked.
+
+**Output:** Units table, format of each unit, premises table
+
 ---
 
 ## Question Patterns
@@ -166,6 +182,11 @@ PRE-FLIGHT CHECK
 ├─ [ ] KB domains identified for Define phase
 ├─ [ ] YAGNI applied (features removed section populated)
 ├─ [ ] User confirmed selected approach
+├─ [ ] Every unit is a slice testable with real data; none is a layer
+├─ [ ] Breakdown has no dependency cycle
+├─ [ ] Every unit with Paralela com or Risco has its premises checked by a reader
+│      who did not write the breakdown (outside the orchestrator: user told they
+│      are still to be checked)
 └─ [ ] Draft requirements ready for /define
 ```
 
@@ -178,6 +199,8 @@ PRE-FLIGHT CHECK
 | Single approach only | No comparison | Present 2-3 options |
 | Skip sample collection | LLM less grounded | Ask about input/output examples |
 | Jump to solution | Misses problem | Understand first |
+| Units by layer (schema, back, front) | Contract breaks between units | Vertical slices testable with real data |
+| Check your own premises | Same blind spots as the breakdown | A reader who did not write it checks them |
 
 ---
 
