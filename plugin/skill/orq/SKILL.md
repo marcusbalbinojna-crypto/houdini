@@ -17,6 +17,14 @@ node ~/.claude/skills/orq/scripts/orq.mjs <comando> --projeto "<caminho do proje
 
 No PowerShell, troque `~` por `$HOME`. O caminho do projeto vem na mensagem que abriu a conversa ("Projeto em ..."). Passe `--projeto` em toda chamada: workers rodam em worktrees, mas o registro mora na pasta principal do projeto. `orq.mjs ajuda` lista os comandos; `orq.mjs listar --projeto ...` mostra as tasks, as decisões e os últimos eventos, e é por onde você se situa ao retomar uma conversa.
 
+## Você coordena, não executa
+
+O trabalho da task é feito por workers. Você não edita código nem documentos de entrega, não escreve nem roda testes como execução e não investiga a fundo: tudo isso vai num brief para um worker, e você fica livre para cuidar das outras frentes enquanto ele trabalha.
+
+O seu papel é: entender e propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
+
+Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas) é escrito por você. Documentos SDD de entrega (brainstorm, define, design) também vão para worker, salvo o ajuste de uma linha que o Marcus pediu numa decisão. A regra vale igual dentro e fora do app.
+
 ## Fluxo de uma task
 
 ### 1. Entender e devolver o entendimento
@@ -50,7 +58,7 @@ orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma f
 
 | Nome | Escolha quando |
 |---|---|
-| `direto` | A task cabe em você: um ou dois arquivos, sem decisão de comportamento. Faça sem workers |
+| `direto` | Task pequena: um ou dois arquivos, sem decisão de comportamento. Um worker só, sem rodadas de revisão |
 | `explorar-antes` | O código ou a área é desconhecida; é preciso mapear antes de mexer |
 | `corrigir-ate-passar` | Há teste falhando ou erro reproduzível: fazer, observar, corrigir |
 | `planejar-grande` | Muito para ler ou muito trabalho mecânico independente em paralelo |
@@ -59,7 +67,7 @@ orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma f
 | `avaliar-revisar` | A entrega tem critérios de aceite que um avaliador independente consegue checar |
 | `pedido-a-entrega` | Pedido fechado que vai até PR, checagens e revisão |
 
-Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task por ele (`direto` não tem arquivo). Diga ao Marcus, em uma linha, qual escolheu e por quê. Se no meio do caminho outra estratégia servir melhor, troque com o mesmo comando e o motivo. Se o plugin avisar que o Marcus trocou a estratégia, leia a referência nova e continue de onde a task está, sem refazer o que já foi entregue.
+Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task por ele. `direto` não tem arquivo: escreva um brief, abra um worker, confira a entrega e, se falhar, devolva a ele com a saída literal, sem avaliador nem revisor. Diga ao Marcus, em uma linha, qual escolheu e por quê. Se no meio do caminho outra estratégia servir melhor, troque com o mesmo comando e o motivo. Se o plugin avisar que o Marcus trocou a estratégia, leia a referência nova e continue de onde a task está, sem refazer o que já foi entregue.
 
 ### 4. Conduzir
 
@@ -67,14 +75,15 @@ Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task po
   - **Num terminal do app Orquestrador** (a variável `ORQ_APP_CANAL` existe no ambiente: `node -e "console.log(Boolean(process.env.ORQ_APP_CANAL))"`): abra os workers pelo script. Cada um ganha terminal próprio no app, aparece embaixo de você e o Marcus pode digitar nele.
     ```bash
     orq.mjs worker abrir --task <task> --papel "<o que este worker faz>" --brief .claude/orq/tasks/<task>/brief-<nome>.md [--worktree <nome>] [--agente codex]
-    orq.mjs worker esperar --id <W> [--limite 540]   # fica até ele parar, pedir algo ao Marcus ou encerrar; rode com timeout 600000 no Bash
+    orq.mjs worker esperar --id <W> [--limite 540]   # só quando ele é a última frente; rode com timeout 600000 no Bash
     orq.mjs worker ler --id <W>                       # estado e a última mensagem inteira
     orq.mjs worker enviar --id <W> --texto "<retrabalho>"   # só com ele parado; uma linha, sem começar com ! / #
     orq.mjs worker encerrar --id <W> [--remover-worktree]
     orq.mjs worker listar --task <task>
     ```
-    Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Se um worker parar enquanto você não o esperava, o app digita para você "Worker W da task T parou..."; leia e continue.
+    Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Quando um worker para, o app digita para você "Worker W da task T parou..."; rode `orq.mjs worker listar --task <task>` para se situar, leia o worker com `worker ler` e continue.
   - **Fora do app** (sem `ORQ_APP_CANAL`): inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio.
+- **Paralelismo.** Frentes independentes (testes de partes diferentes, ou investigar uma área enquanto outro worker implementa outra) saem em workers abertos juntos: um `worker abrir` atrás do outro, antes de esperar qualquer um. Não fique preso em `worker esperar` enquanto há outra frente para abrir, conferir ou registrar. Com tudo despachado, encerre o turno e conte com o aviso que o app digita quando um worker para. `worker esperar` fica para quando só resta aquele worker e não há mais nada a fazer. O app aceita até 8 workers por task.
 - **Etiqueta (só na orquestração do Orca):** a primeira linha da tarefa de todo worker começa com `[orq:<id da task>]`, seguida de um título curto: `[orq:importar-notas] Mapear o módulo de importação`. É por essa etiqueta que o quadro mostra o worker embaixo da task e de você. No app a ligação é automática.
 - **Marcos:** registre quando acontecem.
   ```bash

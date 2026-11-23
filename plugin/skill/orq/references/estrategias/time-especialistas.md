@@ -13,7 +13,7 @@
 - As partes são todas do mesmo tipo e independentes: use `planejar-grande`.
 - Uma tarefa longa de um papel só, com poucos pontos difíceis: use `conselheiro`.
 - Um pedido fechado que vai até PR: use `pedido-a-entrega`.
-- Tudo cabe a um agente só: faça direto, sem estratégia.
+- Tudo cabe a um agente só: use `direto` (um worker só, sem rodadas de revisão).
 
 ## Papéis
 
@@ -32,7 +32,7 @@
 5. A cada entrega, registre `--tipo worker-entrega` e confira o `STATUS:`. `NEEDS_CONTEXT` e `BLOCKED` voltam para você; `DONE_WITH_CONCERNS` exige ler as ressalvas antes de seguir.
 6. Pergunta de worker: aplique o filtro de decisão. Com fonte nos documentos, no CLAUDE.md ou nas memórias, responda e registre `--tipo pergunta-respondida`. Mudança de escopo, ação difícil de desfazer, escolha técnica com perda ou resposta sem fonte: `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
 7. Antes de montar o resultado final, confira você mesmo as escolhas centrais (o notebook pede um conselheiro para checar as escolhas e o enquadramento antes da escrita). Se quiser uma checagem independente, inicie um revisor, que devolve `VERDICT:`.
-8. Monte o resultado final com os retornos dos especialistas. O coordenador decide ordem e repasses; não refaça o trabalho de um especialista.
+8. Monte o resultado final com os retornos dos especialistas. Se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief. O coordenador decide ordem e repasses; não refaça o trabalho de um especialista.
 9. Registre `--tipo nota` com o resultado e entregue ao Marcus.
 
 ## Critério de parada

@@ -12,7 +12,7 @@
 - Código desconhecido, sem saber onde está o problema: use `explorar-antes` e depois esta.
 - Não há comando que diga passa ou falha, só critérios a interpretar: use `avaliar-revisar`.
 - A correção cruza várias áreas ou vai até PR: use `time-especialistas` ou `pedido-a-entrega`.
-- Correção de uma linha que você já enxerga: faça direto.
+- Correção de uma linha que você já enxerga: use `direto`, com um worker só e o comando no brief.
 
 ## Papéis
 
