@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
+  ESTRATEGIAS,
   ErroRegistro,
   acrescentarEvento,
   ajustarTask,
@@ -271,6 +272,23 @@ test('arquivo de decisão que não é um objeto vira erro daquele item', () => {
   assert.equal(decisoes[1].id, 'D-002')
   assert.ok(decisoes[1].erro)
   assert.throws(() => responderDecisao(projeto, task.id, 'D-002', 'x'), /decisão ilegível/)
+})
+
+test('executar-por-unidade é aceita e listada na ajuda', () => {
+  const { task } = novaTask()
+  responderDecisao(projeto, task.id, 'D-001', 'Confirmar')
+  confirmarTask(projeto, task.id)
+  const depois = definirEstrategia(projeto, task.id, 'executar-por-unidade', 'BRAINSTORM com quebra em unidades')
+  assert.equal(depois.estrategia.nome, 'executar-por-unidade')
+  assert.equal(ESTRATEGIAS['executar-por-unidade'], 'Executar por unidade')
+  assert.match(execFileSync(process.execPath, [ORQ, 'ajuda'], { encoding: 'utf8' }), /executar-por-unidade/)
+})
+
+test('toda estratégia, menos direto, tem a sua referência', () => {
+  const pasta = join(dirname(fileURLToPath(import.meta.url)), '..', 'references', 'estrategias')
+  for (const nome of Object.keys(ESTRATEGIAS).filter((n) => n !== 'direto')) {
+    assert.ok(existsSync(join(pasta, `${nome}.md`)), `falta references/estrategias/${nome}.md`)
+  }
 })
 
 test('nomes herdados de Object não são estratégias', () => {

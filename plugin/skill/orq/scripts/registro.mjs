@@ -21,7 +21,8 @@ export const ESTRATEGIAS = {
   'avaliar-revisar': 'Avaliar e revisar',
   'corrigir-ate-passar': 'Corrigir até passar',
   'explorar-antes': 'Explorar antes de agir',
-  'pedido-a-entrega': 'Do pedido à entrega revisada'
+  'pedido-a-entrega': 'Do pedido à entrega revisada',
+  'executar-por-unidade': 'Executar por unidade'
 }
 
 export const CATEGORIAS = ['escopo', 'irreversivel', 'tecnica', 'sem-fonte']
