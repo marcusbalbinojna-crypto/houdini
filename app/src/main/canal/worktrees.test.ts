@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RecusaDeWorktree, criarWorktree, removerWorktree, validarNome } from './worktrees'
 
@@ -61,6 +61,36 @@ describe('worktree de worker', () => {
     symlinkSync(join(p, 'node_modules'), join(wt.caminho, 'node_modules'), 'junction')
     await removerWorktree(wt)
     expect(existsSync(join(p, 'node_modules', 'pacote.js'))).toBe(true)
+  })
+
+  it('a partir da worktree da conversa: parte da branch dela e fica em .claude/worktrees do repositório principal', async () => {
+    const p = repo()
+    const conversa = join(p, '.claude', 'worktrees', 'conversa-C-abc123')
+    execFileSync('git', ['-C', p, 'worktree', 'add', conversa, '-b', 'orq/conversa/C-abc123', 'HEAD'], { windowsHide: true })
+    writeFileSync(join(conversa, 'da-conversa.txt'), 'c')
+    execFileSync('git', ['-C', conversa, 'add', '.'])
+    execFileSync('git', ['-C', conversa, 'commit', '-q', '-m', 'na conversa'])
+    const wt = await criarWorktree(conversa, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(p, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(p).toLowerCase())
+    expect(existsSync(join(wt.caminho, 'da-conversa.txt'))).toBe(true)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
+  it('desfaz a junção app/node_modules (subpasta de primeiro nível) antes de remover', async () => {
+    const p = repo()
+    mkdirSync(join(p, 'app', 'node_modules'), { recursive: true })
+    writeFileSync(join(p, 'app', 'node_modules', 'pacote.js'), 'x')
+    writeFileSync(join(p, 'app', 'index.js'), 'x')
+    writeFileSync(join(p, '.gitignore'), 'node_modules\n')
+    execFileSync('git', ['-C', p, 'add', '.'])
+    execFileSync('git', ['-C', p, 'commit', '-q', '-m', 'app'])
+    const wt = await criarWorktree(p, 'importar', 'subpasta')
+    symlinkSync(join(p, 'app', 'node_modules'), join(wt.caminho, 'app', 'node_modules'), 'junction')
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+    expect(existsSync(join(p, 'app', 'node_modules', 'pacote.js'))).toBe(true)
   })
 
   it('nome só com letras minúsculas, números e hífen', () => {

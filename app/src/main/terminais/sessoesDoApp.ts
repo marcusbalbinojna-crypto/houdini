@@ -13,6 +13,7 @@ import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWork
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { pedidoDeAbertura } from '../orca/envio'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
+import { camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, pastaParaRetomar } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
 
 export class RecusaDoApp extends Error {}
@@ -534,22 +535,23 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       writeFileSync(join(pasta, `${conversa}.md`), `# Pedido do Marcus\n\n${texto}\n`, 'utf8')
       const id = novoId()
       const claudeSessionId = randomUUID()
-      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id })
+      const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
+      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, ...camposDoRegistro(naBranch) })
       const registro = catalogo.criar({
         id,
         agente: 'claude',
         papel: 'orquestrador',
         projetoId: projeto.id,
         projeto: projeto.nome,
-        pasta: projeto.caminho,
+        pasta: naBranch?.worktree ?? projeto.caminho,
         claudeSessionId,
         titulo: `Conversa ${conversa} · ${texto.split(/\r?\n/)[0].slice(0, 60)}`,
         task: null,
         conversa,
         orquestrador: null,
-        worktree: null
+        worktree: naBranch?.catalogo ?? null
       })
-      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto)), true)
+      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch))), true)
       return { conversa, sessao: id }
     },
 
@@ -558,7 +560,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const r = exigirRegistro(id)
       if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
       if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
-      iniciarProcesso(r, argumentosDoClaude({ retomar: r.claudeSessionId }, null), false)
+      const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho)
+      if (volta) catalogo.mudar(id, volta, true)
+      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null), false)
     },
 
     /**
@@ -568,7 +572,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     retomarConversa(projeto: Projeto, conversa: string, claudeSessionId: string): string {
       const dono = catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
       if (dono && !gerente.vivo(dono.id)) {
-        catalogo.mudar(dono.id, { claudeSessionId }, true)
+        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho) }, true)
         iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
         return dono.id
       }
@@ -579,7 +583,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         papel: 'orquestrador',
         projetoId: projeto.id,
         projeto: projeto.nome,
-        pasta: dono?.pasta ?? projeto.caminho,
+        pasta: dono ? pastaParaRetomar(dono.pasta, projeto.caminho) : pastaDaConversa(projeto.caminho, conversa),
         claudeSessionId,
         titulo: dono?.titulo ?? `Conversa ${conversa}`,
         task: null,

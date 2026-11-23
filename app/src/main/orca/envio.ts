@@ -174,9 +174,22 @@ type LancamentoDoCli = { outcome?: { kind?: string; handle?: string; paneKey?: s
 
 export type ConversaAberta = { conversa: string; terminal: string | null; painel: string | null }
 
-export const pedidoDeAbertura = (conversa: string, projeto: Projeto): string =>
-  `Use a skill orq. Conversa ${conversa}. Projeto em ${projeto.caminho.replace(/\\/g, '/')}. ` +
-  `Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
+const barras = (p: string): string => p.replace(/\\/g, '/')
+
+/**
+ * A linha que abre o orquestrador. "Projeto em" é sempre a pasta principal (o registro `.claude/orq` mora lá). Com
+ * branch própria, o orquestrador roda na worktree da conversa: a linha diz a branch, a worktree e a branch base, e o
+ * caminho do pedido vai completo, porque a pasta dele não é a do projeto.
+ */
+export function pedidoDeAbertura(conversa: string, projeto: Projeto, naBranch?: { branch: string; worktree: string; branchBase: string } | null): string {
+  const raiz = barras(projeto.caminho)
+  if (!naBranch) return `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
+  return (
+    `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. ` +
+    `Você roda na worktree ${barras(naBranch.worktree)}, na branch ${naBranch.branch}, criada a partir da branch base ${naBranch.branchBase}. ` +
+    `Leia o pedido do Marcus em ${raiz}/.claude/orq/conversas/${conversa}.md e siga a skill.`
+  )
+}
 
 /** Abre o orquestrador no projeto. O pedido vai para um arquivo; no terminal entra só a linha fixa. */
 export async function novaConversa(orca: Cli, projeto: Projeto, pedido: string): Promise<ConversaAberta> {
