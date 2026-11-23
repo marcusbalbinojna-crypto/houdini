@@ -24,7 +24,7 @@ npm run dev                              # ou, da raiz: npm run app
 | Tela | O que mostra |
 |---|---|
 | **Conversas** (Ctrl+1) | À esquerda, todas as sessões: o que espera você no topo; por projeto, os orquestradores com os workers recuados embaixo, e as sessões abertas direto. No centro, o terminal da sessão do app (com os cartões de decisão do orquestrador numa faixa recolhível em cima) ou, para sessão do Orca, a conversa ao vivo com o cartão do pedido do agente. À direita, a task: estratégia (trocável), pedido, critérios, workers, decisões e eventos |
-| **Quadro** (Ctrl+2) | Tasks de todos os projetos em colunas por andamento: A confirmar, Esperando você, Em andamento, Parada, Concluída. Projeto e fase do SDD são etiquetas |
+| **Quadro** (Ctrl+2) | Tasks de todos os projetos em colunas por andamento: A confirmar, Esperando você, Em andamento, Parada, Concluída. Projeto e fase do SDD são etiquetas. Cada cartão mostra o resumo do que está acontecendo agora, escrito pelo orquestrador, com a hora da última atualização (o mesmo resumo aparece no painel da task nas Conversas) |
 | **Fluxo** (Ctrl+3) | Mapa dos agentes da task (orquestrador e workers, do app ou do Orca), ao vivo e só de leitura. Clicar num agente abre a conversa dele |
 
 **Nova conversa** (Ctrl+N): escolha o projeto e escreva o pedido. O app grava o pedido em `.claude/orq/conversas/` e abre o orquestrador num terminal do app, com a skill `orq`, mesmo com o Orca fechado. A skill precisa estar instalada e igual à do repositório; se não estiver, a faixa do topo oferece "Instalar a skill" (reinstale depois de atualizar o repositório: o comando `worker` é novo).

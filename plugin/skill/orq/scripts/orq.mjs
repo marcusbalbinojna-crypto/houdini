@@ -15,6 +15,8 @@ import {
   confirmarTask,
   criarDecisao,
   deduzirFase,
+  LIMITE_DO_AGORA,
+  definirAgora,
   definirEstrategia,
   definirFase,
   lerEventos,
@@ -34,6 +36,7 @@ const AJUDA = `orq: registro de tasks do orquestrador
   task concluir   --task ID
   estrategia      --task ID --nome <${Object.keys(ESTRATEGIAS).join('|')}> --motivo M
   fase            --task ID --fase <${FASES.join('|')}>
+  agora           --task ID --texto "<1 a 3 linhas, até ${LIMITE_DO_AGORA} caracteres: quem faz o quê agora e o que vem depois>"
   decisao         --task ID --categoria <${CATEGORIAS.join('|')}> --pergunta P [--opcao O]... [--origem X]
   evento          --task ID --tipo <tipo> [--resumo R] [--chave valor]...
   listar          [--task ID]
@@ -149,6 +152,10 @@ function executar(posicionais, opcoes) {
   if (comando === 'fase') {
     exigir(opcoes, 'task', 'fase')
     return definirFase(projeto, opcoes.task, opcoes.fase)
+  }
+  if (comando === 'agora') {
+    exigir(opcoes, 'task')
+    return definirAgora(projeto, opcoes.task, opcoes.texto)
   }
   if (comando === 'decisao') {
     exigir(opcoes, 'task', 'categoria', 'pergunta')
