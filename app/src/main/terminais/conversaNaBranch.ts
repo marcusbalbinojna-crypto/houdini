@@ -105,12 +105,28 @@ export function apagarPastaVaziaDaConversa(caminho: string | null | undefined, r
 
 /**
  * O terminal do orquestrador encerrou: se a pasta da worktree da conversa ficou vazia (o orquestrador a removeu de
- * dentro dela), apaga. Um processo filho que ainda segure a pasta faz a primeira tentativa falhar: tenta de novo uma vez.
+ * dentro dela), apaga. A raiz vem do git a partir da pasta do projeto, nunca do `repo` gravado no catálogo (arquivo
+ * editável); projeto desconhecido, ou git que falha, não apaga nada. Um processo filho que ainda segure a pasta faz
+ * a primeira tentativa falhar: tenta de novo uma vez.
  */
-export function apagarPastaVaziaAoEncerrar(worktree: WorktreeDoWorker | null | undefined, log: (m: string) => void, esperaMs = 3_000): void {
-  if (!worktree || !ehPastaDeConversa(worktree.caminho, worktree.repo)) return
-  if (apagarPastaVaziaDaConversa(worktree.caminho, worktree.repo) || !existsSync(worktree.caminho)) return
-  setTimeout(() => apagarPastaVaziaDaConversa(worktree.caminho, worktree.repo, log), esperaMs).unref?.()
+export function apagarPastaVaziaAoEncerrar(
+  worktree: WorktreeDoWorker | null | undefined,
+  pastaDoProjeto: string | null | undefined,
+  log: (m: string) => void,
+  esperaMs = 3_000,
+  git: GitSincrono = gitSincrono
+): void {
+  if (!worktree || !pastaDoProjeto || !basename(resolve(worktree.caminho)).startsWith('conversa-')) return
+  // Pasta que não está lá, ou que ainda é worktree: nada a fazer, e sem chamar o git.
+  if (!existsSync(worktree.caminho) || ehWorktree(worktree.caminho)) return
+  let raiz: string
+  try {
+    raiz = raizPrincipal(pastaDoProjeto, git)
+  } catch {
+    return
+  }
+  if (apagarPastaVaziaDaConversa(worktree.caminho, raiz) || !existsSync(worktree.caminho)) return
+  setTimeout(() => apagarPastaVaziaDaConversa(worktree.caminho, raiz, log), esperaMs).unref?.()
 }
 
 /** A worktree da conversa pelo catálogo ou, sem ela, pelo registro da conversa (`branch` e `worktree`). */
@@ -179,7 +195,8 @@ export function pastaDaConversa(
 
 /**
  * Antes de retomar o orquestrador de uma conversa: a pasta e a worktree que ele deve usar (`pastaDaConversa`), como
- * mudança do catálogo. Nulo quando nada muda ou não é orquestrador.
+ * mudança do catálogo. Nulo quando nada muda ou não é orquestrador. Projeto fora do cadastro: sem raiz para conferir,
+ * a worktree do catálogo não é aceita (vira nula, e o encerrar não tem o que apagar); a pasta fica como está.
  */
 export function mudancaParaReabrir(
   r: Pick<RegistroDeSessao, 'papel' | 'pasta' | 'worktree' | 'conversa'>,
@@ -187,7 +204,8 @@ export function mudancaParaReabrir(
   log: (m: string) => void = () => undefined,
   git: GitSincrono = gitSincrono
 ): Partial<RegistroDeSessao> | null {
-  if (r.papel !== 'orquestrador' || !pastaDoProjeto) return null
+  if (r.papel !== 'orquestrador') return null
+  if (!pastaDoProjeto) return r.worktree ? { worktree: null } : null
   const destino = pastaDaConversa(pastaDoProjeto, r.conversa, r.worktree, log, git)
   return destino.pasta === r.pasta && destino.worktree?.caminho === r.worktree?.caminho ? null : destino
 }

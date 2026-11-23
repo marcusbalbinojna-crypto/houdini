@@ -55,7 +55,14 @@ export async function criarWorktree(pastaDoOrquestrador: string, task: string, n
   const diretorioComum = (await git(pastaDoOrquestrador, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
   // Sem `core.worktree` (o caso comum) o git sai com erro: vale nulo.
   const core = (await git(pastaDoOrquestrador, [`--git-dir=${diretorioComum}`, 'config', '--get', 'core.worktree']).catch(() => '')).trim() || null
-  const raiz = raizDasLeituras({ listaPorcelain, diretorioComum, coreWorktree: () => core })
+  let raiz: string
+  try {
+    raiz = raizDasLeituras({ listaPorcelain, diretorioComum, coreWorktree: () => core })
+  } catch {
+    // Diretório git separado (`--separate-git-dir`): a lista traz o próprio diretório git e não há `core.worktree`.
+    // Vale a pasta de trabalho, como antes.
+    raiz = resolve((await git(pastaDoOrquestrador, ['rev-parse', '--show-toplevel'])).trim())
+  }
   const caminho = join(raiz, '.claude', 'worktrees', `${task}-${nome}`.slice(0, 80))
   if (existsSync(caminho)) throw new RecusaDeWorktree(`já existe uma worktree em ${caminho}`)
   const branch = `orq/${task}/${nome}`

@@ -114,6 +114,21 @@ describe('worktree de worker', () => {
     expect(existsSync(wt.caminho)).toBe(false)
   })
 
+  it('com --separate-git-dir: a worktree do worker fica em .claude/worktrees da pasta de trabalho (rev-parse --show-toplevel)', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'orq-wt-sep-'))
+    pastas.push(base)
+    const p = join(base, 'trabalho')
+    const gd = join(base, 'gd')
+    execFileSync('git', ['init', '-q', '-b', 'main', `--separate-git-dir=${gd}`, p], { windowsHide: true })
+    execFileSync('git', ['-C', p, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'i'], { windowsHide: true })
+    const wt = await criarWorktree(p, 'importar', 'mapa')
+    expect(resolve(wt.caminho).toLowerCase()).toBe(resolve(p, '.claude', 'worktrees', 'importar-mapa').toLowerCase())
+    expect(resolve(wt.repo).toLowerCase()).toBe(resolve(p).toLowerCase())
+    expect(existsSync(join(gd, '.claude'))).toBe(false)
+    await removerWorktree(wt)
+    expect(existsSync(wt.caminho)).toBe(false)
+  })
+
   it('raizDasLeituras: primeira entrada da lista; no submódulo (a lista traz o diretório git), o core.worktree', () => {
     const lista = (p: string) => `worktree ${p}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${p}/.claude/worktrees/x\nHEAD abc\n`
     expect(raizDasLeituras({ listaPorcelain: lista('C:/r'), diretorioComum: 'C:/r/.git', coreWorktree: () => null })).toBe(resolve('C:/r'))

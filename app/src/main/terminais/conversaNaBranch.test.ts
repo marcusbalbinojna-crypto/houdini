@@ -39,7 +39,7 @@ const mesma = (a: string, b: string) => expect(resolve(a).toLowerCase()).toBe(re
 
 type Falso = { args: string[]; cwd: string; sair(c: number): void }
 
-async function montar(caminho: string) {
+async function montar(caminho: string, catalogo?: ReturnType<typeof criarCatalogo>) {
   const dados = pastaTemporaria()
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
   const processos: Falso[] = []
@@ -53,7 +53,7 @@ async function montar(caminho: string) {
   }
   const app = await criarSessoesDoApp({
     spawn,
-    catalogo: criarCatalogo(join(dados, 'sessoes.json')),
+    catalogo: catalogo ?? criarCatalogo(join(dados, 'sessoes.json')),
     settings: null,
     emitirDados: () => undefined,
     aoMudar: () => undefined,
@@ -355,9 +355,71 @@ describe('pasta vazia da worktree da conversa', () => {
     const p = repo()
     const fora = join(pastaTemporaria(), 'conversa-C-abc123')
     mkdirSync(fora)
-    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: p }, () => undefined, 10)
-    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: dirname(dirname(dirname(fora))) }, () => undefined, 10)
+    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: p }, p, () => undefined, 10)
+    apagarPastaVaziaAoEncerrar({ caminho: fora, branch: 'orq/conversa/C-abc123', repo: dirname(dirname(dirname(fora))) }, p, () => undefined, 10)
     expect(existsSync(fora)).toBe(true)
+  })
+})
+
+describe('catálogo forjado', () => {
+  /** Catálogo com um orquestrador encerrado cuja worktree aponta para `<X>/.claude/worktrees/conversa-C-zzz999`, com `repo: <X>`. */
+  function catalogoForjado(projetoId: string, pasta: string) {
+    const x = pastaTemporaria()
+    const alvo = join(x, '.claude', 'worktrees', 'conversa-C-zzz999')
+    mkdirSync(alvo, { recursive: true })
+    const catalogo = criarCatalogo(join(pastaTemporaria(), 'sessoes.json'))
+    catalogo.criar({
+      id: 'T-forjado',
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId,
+      projeto: 'p',
+      pasta,
+      claudeSessionId: 'sessao-forjada',
+      titulo: 'Conversa C-zzz999',
+      task: null,
+      conversa: 'C-zzz999',
+      orquestrador: null,
+      worktree: { caminho: alvo, branch: 'orq/conversa/C-zzz999', repo: x }
+    })
+    return { catalogo, alvo }
+  }
+
+  it('projeto fora do cadastro: retomar tira a worktree do catálogo e, ao encerrar, a pasta continua existindo', async () => {
+    const p = repo()
+    const { catalogo, alvo } = catalogoForjado('sumido', p)
+    const m = await montar(p, catalogo)
+    m.app.retomar('T-forjado')
+    expect(catalogo.obter('T-forjado')?.worktree).toBeNull()
+    m.processos[0].sair(0)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(existsSync(alvo)).toBe(true)
+  })
+
+  it('projeto cadastrado e repo forjado no catálogo: a raiz vem do git do projeto; ao encerrar, a pasta continua existindo', async () => {
+    const p = repo()
+    const { catalogo, alvo } = catalogoForjado('r1', p)
+    const m = await montar(p, catalogo)
+    m.app.retomar('T-forjado')
+    mesma(m.processos[0].cwd, p)
+    expect(catalogo.obter('T-forjado')?.worktree).toBeNull()
+    m.processos[0].sair(0)
+    expect(existsSync(alvo)).toBe(true)
+  })
+
+  it('apagarPastaVaziaAoEncerrar tira a raiz do git da pasta do projeto, não do repo da worktree', () => {
+    const p = repo()
+    const x = pastaTemporaria()
+    const alvo = join(x, '.claude', 'worktrees', 'conversa-C-zzz999')
+    mkdirSync(alvo, { recursive: true })
+    const forjada = { caminho: alvo, branch: 'orq/conversa/C-zzz999', repo: x }
+    apagarPastaVaziaAoEncerrar(forjada, p, () => undefined, 10)
+    apagarPastaVaziaAoEncerrar(forjada, undefined, () => undefined, 10)
+    expect(existsSync(alvo)).toBe(true)
+    const legitima = join(p, '.claude', 'worktrees', 'conversa-C-abc123')
+    mkdirSync(legitima, { recursive: true })
+    apagarPastaVaziaAoEncerrar({ caminho: legitima, branch: 'orq/conversa/C-abc123', repo: x }, p, () => undefined, 10)
+    expect(existsSync(legitima)).toBe(false)
   })
 })
 
@@ -388,13 +450,13 @@ describe('submódulo', () => {
 
 describe.runIf(process.platform === 'win32')('pasta vazia presa por outro processo (Windows)', () => {
   it('a primeira tentativa falha enquanto um processo está na pasta; a segunda, depois que ele sai, apaga', async () => {
-    const raiz = pastaTemporaria()
+    const raiz = repo()
     const vazia = join(raiz, '.claude', 'worktrees', 'conversa-C-abc123')
     mkdirSync(vazia, { recursive: true })
     const preso = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { cwd: vazia, windowsHide: true })
     await new Promise((r) => setTimeout(r, 300))
     const logs: string[] = []
-    apagarPastaVaziaAoEncerrar({ caminho: vazia, branch: 'orq/conversa/C-abc123', repo: raiz }, (l) => logs.push(l), 2_500)
+    apagarPastaVaziaAoEncerrar({ caminho: vazia, branch: 'orq/conversa/C-abc123', repo: raiz }, raiz, (l) => logs.push(l), 2_500)
     expect(existsSync(vazia)).toBe(true)
     await new Promise((r) => preso.on('exit', r))
     await new Promise((r) => setTimeout(r, 2_800))
