@@ -60,6 +60,8 @@ export type DepsDoMotor = {
   emitirEstado(estado: Estado): void
   emitirConversa(conversa: Conversa): void
   notificar(aviso: Aviso): void
+  /** Troca as mensagens que o Orca cortou pelo texto inteiro da transcrição do agente. Sem ela, ficam cortadas. */
+  completarConversa?: (conversa: Conversa, caminhoDoWorkspace: string) => Conversa
   /** Última lista de projetos conhecida: com o Orca fechado, as tasks continuam visíveis (AT-018). */
   projetosGuardados: { ler(): Projeto[]; gravar(projetos: Projeto[]): void }
   agora?: () => number
@@ -362,12 +364,24 @@ export function criarMotor(deps: DepsDoMotor) {
     }
   }
 
+  function comTextoInteiro(conversa: Conversa): Conversa {
+    const sessao = sessoesPorId.get(conversa.sessao)
+    const caminho = sessao?.worktreeId.split('::')[1]
+    if (!deps.completarConversa || sessao?.agente !== 'claude' || !caminho) return conversa
+    try {
+      return deps.completarConversa(conversa, caminho)
+    } catch (erro) {
+      log(`não completou a conversa ${conversa.sessao}: ${(erro as Error).message}`)
+      return conversa
+    }
+  }
+
   async function atualizarConversa(): Promise<void> {
     const id = conversaAberta
     if (!id) return
     let conversa: Conversa
     try {
-      conversa = await lerConversa(orca, id, agora)
+      conversa = comTextoInteiro(await lerConversa(orca, id, agora))
       conversasLidas.set(id, conversa)
     } catch (erro) {
       const anterior = conversasLidas.get(id)

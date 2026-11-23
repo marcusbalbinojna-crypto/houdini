@@ -25,6 +25,13 @@ describe('andamentoDe', () => {
 
   it('resposta com aviso pendente também espera', () => {
     expect(andamentoDe(base({ decisoes: [{ resposta: 'A', avisadaEm: null, erro: null }] }))).toBe('esperando')
+    expect(andamentoDe(base({ decisoes: [{ resposta: 'A', avisadaEm: null, erro: null }], orquestradorEstado: 'done' }))).toBe('esperando')
+  })
+
+  it('aviso na fila de um orquestrador trabalhando não espera o Marcus', () => {
+    const respondida = { resposta: 'A', avisadaEm: null, erro: null }
+    expect(andamentoDe(base({ decisoes: [respondida], orquestradorEstado: 'working' }))).toBe('em-andamento')
+    expect(andamentoDe(base({ decisoes: [respondida, { resposta: null, avisadaEm: null, erro: null }], orquestradorEstado: 'working' }))).toBe('esperando')
   })
 
   it('decisão ilegível não prende a task', () => {

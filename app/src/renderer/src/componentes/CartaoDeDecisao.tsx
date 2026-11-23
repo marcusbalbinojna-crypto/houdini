@@ -97,7 +97,13 @@ export function CartaoDeDecisao({ task, decisao }: { task: Pick<TaskCartao, 'pro
 }
 
 /** Decisão já respondida: mostra a resposta e, se o aviso ainda não saiu, deixa avisar de novo. */
-export function DecisaoRespondida({ task, decisao }: { task: Pick<TaskCartao, 'projetoId' | 'id'>; decisao: DecisaoCartao }) {
+export function DecisaoRespondida({
+  task,
+  decisao
+}: {
+  task: Pick<TaskCartao, 'projetoId' | 'id' | 'orquestradorEstado'>
+  decisao: DecisaoCartao
+}) {
   const { avisar } = useOrq()
   const [enviando, setEnviando] = useState(false)
   async function reavisar() {
@@ -118,7 +124,13 @@ export function DecisaoRespondida({ task, decisao }: { task: Pick<TaskCartao, 'p
       <div style={{ marginTop: 4 }}>
         Resposta: <b>{decisao.resposta}</b>
       </div>
-      {!decisao.avisadaEm && (
+      {!decisao.avisadaEm && task.orquestradorEstado === 'working' && (
+        <div className="linha-acoes" style={{ marginTop: 6 }}>
+          <span className="etiqueta">aviso na fila</span>
+          <span className="motivo">sai sozinho quando o orquestrador parar</span>
+        </div>
+      )}
+      {!decisao.avisadaEm && task.orquestradorEstado !== 'working' && (
         <div className="linha-acoes" style={{ marginTop: 6 }}>
           <span className="etiqueta atencao">aviso pendente</span>
           <button type="button" className="botao pequeno" onClick={() => void reavisar()} disabled={enviando}>

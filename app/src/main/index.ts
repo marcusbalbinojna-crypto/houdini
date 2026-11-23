@@ -7,6 +7,7 @@ import type { Aviso } from './avisos'
 import { criarMotor } from './estado'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
+import { criarCompletador } from './orca/transcricao'
 import { criarGuarda } from './preferencias'
 
 const raizDoRepo = process.env.ORQ_REPO || resolve(app.getAppPath(), '..')
@@ -122,6 +123,7 @@ app.whenReady().then(() => {
     },
     emitirConversa: (conversa) => janela?.webContents.send('conversa', conversa),
     notificar,
+    completarConversa: criarCompletador(),
     projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })

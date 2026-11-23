@@ -24,8 +24,9 @@ export function andamentoDe(task: BaseDoAndamento): Andamento {
   if (task.estado === 'proposta') return 'a-confirmar'
   const validas = task.decisoes.filter((d) => !d.erro)
   const pendente = validas.some((d) => !d.resposta)
-  const semAviso = validas.some((d) => d.resposta && !d.avisadaEm)
-  if (pendente || semAviso || precisaDoMarcus(task.orquestradorEstado) || task.workers.some((w) => precisaDoMarcus(w.estado))) {
+  // Aviso na fila de um orquestrador que está trabalhando sai sozinho quando ele parar: não depende do Marcus.
+  const avisoPreso = task.orquestradorEstado !== 'working' && validas.some((d) => d.resposta && !d.avisadaEm)
+  if (pendente || avisoPreso || precisaDoMarcus(task.orquestradorEstado) || task.workers.some((w) => precisaDoMarcus(w.estado))) {
     return 'esperando'
   }
   if (task.orquestradorEstado === 'working' || task.workers.some((w) => w.estado === 'working')) return 'em-andamento'

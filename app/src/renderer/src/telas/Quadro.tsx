@@ -36,7 +36,14 @@ function CartaoTask({ task }: { task: TaskCartao }) {
             <BellRing size={11} aria-hidden /> {pendentes} {pendentes === 1 ? 'decisão' : 'decisões'}
           </span>
         )}
-        {semAviso > 0 && <span className="etiqueta atencao">aviso pendente</span>}
+        {semAviso > 0 &&
+          (task.orquestradorEstado === 'working' ? (
+            <span className="etiqueta" title="O orquestrador está trabalhando; o aviso da resposta sai sozinho quando ele parar">
+              aviso na fila
+            </span>
+          ) : (
+            <span className="etiqueta atencao">aviso pendente</span>
+          ))}
       </div>
       {task.estrategia && <div className="linha">{task.estrategia.rotulo}</div>}
       <div className="acoes">
