@@ -75,7 +75,7 @@ Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requ
 |---|---|
 | `app/` | O app: processo de fundo (`src/main`), ponte (`src/preload`), telas (`src/renderer`) e o contrato e a lógica pura que os dois lados usam (`src/shared`) |
 | `plugin/` | O plugin: manifesto, processo de fundo (`src/`) e a aba do quadro (`editor/`) |
-| `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as sete estratégias (mais a opção de fazer direto, sem workers) |
+| `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as sete estratégias, mais `direto` (um worker só, sem rodadas de revisão). O orquestrador coordena: o trabalho da task vai sempre para workers |
 | `plugin/skill/orq/scripts/` | `orq.mjs`, o comando que o orquestrador usa para gravar no registro, e `registro.mjs`, o formato dos arquivos |
 | `.claude/kb/orca-plugin/` | O que os testes ensinaram sobre plugins do Orca |
 
