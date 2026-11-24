@@ -2,7 +2,17 @@
 // pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { type AparenciaDoTerminal, LISTA_PADRAO, type Preferencias, type PreferenciasDaLista, type Projeto, type Tela } from '@shared/protocolo'
+import {
+  type AparenciaDoTerminal,
+  LISTA_PADRAO,
+  PAINEL_PADRAO,
+  type Preferencias,
+  type PreferenciasDaLista,
+  type PreferenciasDoPainel,
+  type Projeto,
+  SECOES_DO_PAINEL,
+  type Tela
+} from '@shared/protocolo'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -41,7 +51,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -82,6 +92,12 @@ export function validarLista(lista: unknown, filtroAntigo: unknown): Preferencia
   }
 }
 
+/** Seções do painel da task: cada uma fica como o Marcus deixou; a que faltar (ou vier estranha) volta ao padrão. */
+export function validarPainel(painel: unknown): PreferenciasDoPainel {
+  const p = (painel ?? {}) as Record<string, unknown>
+  return Object.fromEntries(SECOES_DO_PAINEL.map((s) => [s, typeof p[s] === 'boolean' ? p[s] : PAINEL_PADRAO[s]])) as PreferenciasDoPainel
+}
+
 export function validarPreferencias(valor: unknown): Preferencias {
   const p = (valor ?? {}) as Record<string, unknown>
   const texto = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null)
@@ -89,7 +105,8 @@ export function validarPreferencias(valor: unknown): Preferencias {
     tela: TELAS.includes(p.tela as Tela) ? (p.tela as Tela) : 'conversas',
     sessao: texto(p.sessao),
     task: texto(p.task),
-    lista: validarLista(p.lista, p.filtroDaLista)
+    lista: validarLista(p.lista, p.filtroDaLista),
+    painel: validarPainel(p.painel)
   }
 }
 

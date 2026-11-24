@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
+import { PAINEL_PADRAO, type Sessao, type TaskCartao, type WorkerDaTask } from '@shared/protocolo'
 import {
   LIMITE_DE_TRAVADA_MS,
   agruparPorProjeto,
   alternarRecolhido,
+  alternarSecaoDoPainel,
   duracao,
   estaInativa,
   estaTravada,
@@ -367,5 +368,16 @@ describe('ideia 8: tempo no estado e alerta de travada', () => {
     expect(estaTravada(sessao('a', { estado: 'waiting', atualizadaEm: velha }), agora)).toBe(false)
     expect(estaTravada(sessao('a', { estado: 'working', encerrada: true, atualizadaEm: velha }), agora)).toBe(false)
     expect(estaTravada(sessao('a', { estado: 'working', atualizadaEm: 0, desde: 0 }), agora)).toBe(false)
+  })
+})
+
+describe('seções recolhíveis do painel da task', () => {
+  it('alterna só a seção clicada e volta ao que era no segundo clique', () => {
+    const fechouPedido = alternarSecaoDoPainel(PAINEL_PADRAO, 'pedido')
+    expect(fechouPedido).toEqual({ ...PAINEL_PADRAO, pedido: false })
+    expect(alternarSecaoDoPainel(fechouPedido, 'pedido')).toEqual(PAINEL_PADRAO)
+    expect(alternarSecaoDoPainel(PAINEL_PADRAO, 'eventos').eventos).toBe(true)
+    // Não muda o objeto de antes: o React vê o estado novo.
+    expect(PAINEL_PADRAO.pedido).toBe(true)
   })
 })
