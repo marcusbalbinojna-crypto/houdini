@@ -14,6 +14,7 @@ import {
   lerStatusline,
   paraTela,
   respostaDoClaude,
+  semDadoNaTela,
   taskEmFoco,
   textoDaJanela,
   textoDoCusto,
@@ -87,7 +88,8 @@ describe('cota (M8 a M11, Decisões 55 a 58)', () => {
     const c = cotaNaTela([], 'claude', agora)
     expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
     expect(textoDaJanela(c.semana, agora, 'claude')).toBe('sem dado (nenhuma sessão do app respondeu ainda)')
-    expect(curtoDaJanela(c.semana)).toBe('sem dado')
+    expect(curtoDaJanela(c.semana, 'claude')).toBe('sem dado')
+    expect(curtoDaJanela(cotaNaTela([], 'codex', agora).semana, 'codex')).toBe('sem dado')
     expect(textoDaJanela(cotaNaTela([], 'codex', agora).semana, agora, 'codex')).toBe('sem dado (nenhum arquivo de sessão do Codex)')
     expect(cotaNaTela([], 'claude', agora, true).semana).toEqual({ tipo: 'semDado', motivo: 'sem-node' })
     expect(janelaNaTela(undefined, agora)).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
@@ -103,6 +105,30 @@ describe('cota (M8 a M11, Decisões 55 a 58)', () => {
     expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'zerou', zerouEm: zera5h })
     expect(textoDaJanela(c.cincoHoras, depois, 'claude')).toBe('zerou às 14:00, sem leitura nova')
     expect(textoDaJanela(c.semana, depois, 'claude')).toMatch(/^90% · zera .+ · lida há 2 h$/)
+  })
+
+  it('janela vencida: no Codex vira 0% (sem uso desde o reset), no Claude segue "zerou"', () => {
+    const zera5h = new Date(2026, 10, 24, 14, 0).getTime()
+    const depois = agora + 2 * 3_600_000 // 15:00
+    const codex = cotaDoCodex(
+      { limit_id: 'codex', primary: { used_percent: 85, window_minutes: 300, resets_at: zera5h / 1000 }, secondary: { used_percent: 44, window_minutes: 10080, resets_at: (agora + 3 * 86_400_000) / 1000 } },
+      agora,
+      'codex:~/.codex',
+      'arquivo'
+    )!
+    const c = cotaNaTela([codex], 'codex', depois)
+    expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'zerou', zerouEm: zera5h })
+    expect(curtoDaJanela(c.cincoHoras, 'codex')).toBe('0%')
+    expect(semDadoNaTela(c.cincoHoras, 'codex')).toBe(false)
+    expect(textoDaJanela(c.cincoHoras, depois, 'codex')).toBe('0% · zerou às 14:00, sem uso desde então')
+    expect(curtoDaJanela(c.semana, 'codex')).toBe('44%')
+
+    const claude = lerStatusline(null, 'claude:~/.claude', { five_hour: { used_percentage: 85, resets_at: zera5h / 1000 } }, agora, 'T-1')!
+    const k = cotaNaTela([claude], 'claude', depois)
+    expect(curtoDaJanela(k.cincoHoras, 'claude')).toBe('zerou')
+    expect(semDadoNaTela(k.cincoHoras, 'claude')).toBe(true)
+    expect(textoDaJanela(k.cincoHoras, depois, 'claude')).toBe('zerou às 14:00, sem leitura nova')
+    expect(curtoDaJanela(k.semana, 'claude')).toBe('sem dado')
   })
 
   it('statusline sem rate_limits não muda nada; só com seven_day, a de 5 h vira "a sessão não informou" (AT-U14)', () => {
