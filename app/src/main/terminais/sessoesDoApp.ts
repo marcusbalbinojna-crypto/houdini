@@ -5,9 +5,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import { type EventoDeGancho, efeitoDoGancho } from '@shared/estadoPorGancho'
+import { type EventoDeGancho, doSubagente, efeitoDoGancho } from '@shared/estadoPorGancho'
 import { menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
+import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
@@ -15,6 +16,7 @@ import { pedidoDeAbertura } from '../orca/envio'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
+import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
 import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
 
 export class RecusaDoApp extends Error {}
@@ -66,6 +68,16 @@ const DIVERGENCIA_TOLERADA_MS = 2_500
 const SAIDA_RECENTE_MS = 3_000
 /** Sem ganchos (settings ausente), o terminal recém-aberto só recebe aviso depois deste tempo. */
 const ABERTURA_SEM_GANCHOS_MS = 8_000
+
+/**
+ * Depois do SubagentStart, o .meta.json do subagente é procurado algumas vezes (descrição e pai certos, Decisão 43).
+ * No passo 0 ele apareceu entre 0,2 e 1,7 s depois do início: 8 tentativas de 300 ms cobrem 2,4 s.
+ */
+const TENTATIVAS_DO_META = 8
+const INTERVALO_DO_META_MS = 300
+/** Reserva do fim (M11): subagente trabalhando há mais que isto tem o .meta.json conferido, no máximo a cada 5 s. */
+const RESERVA_DO_FIM_APOS_MS = 10_000
+const RESERVA_DO_FIM_CADA_MS = 5_000
 
 /** O rodapé do Claude Code mostra "esc to interrupt" enquanto o agente trabalha. */
 const TRABALHANDO_NA_TELA = /esc to interrupt/i
@@ -129,6 +141,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const encerradosPeloOrquestrador = new Set<string>()
   /** O app está saindo e leva todos os terminais junto: nenhuma saída gera aviso. */
   let saindo = false
+  /** Subagentes de cada terminal, em memória (Decisão 45): nada é gravado. */
+  const subagentes = new Map<string, EstadoDosSubagentes>()
+  /** Sessões encerradas sem nada em memória (app reaberto): lidas uma vez da transcrição, por sessão do Claude Code. */
+  const subagentesLidos = new Map<string, SubagenteDaSessao[]>()
+  /** Última conferência da reserva do fim, por terminal. */
+  const conferidoEm = new Map<string, number>()
+  const esperasDoMeta = new Set<ReturnType<typeof setTimeout>>()
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -168,6 +187,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const antes = vivos.get(id)?.estado
       const pedidoPeloOrquestrador = encerradosPeloOrquestrador.delete(id)
       vivos.delete(id)
+      // O que ainda trabalhava morreu com o processo (Decisão 46).
+      const sub = subagentes.get(id)
+      if (sub) subagentes.set(id, { ...sub, lista: interromper(sub.lista, agora()), chamadas: [] })
+      conferidoEm.delete(id)
       canal.esquecer(id)
       fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
@@ -233,10 +256,90 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (Object.keys(mudanca).length) catalogo.mudar(id, mudanca, Boolean(mudanca.claudeSessionId))
     if (idNovo) log(`terminal ${id}: o terminal passou para outra sessão do Claude Code; o vínculo com a task anterior caiu`)
     if (efeito.estado) mudarEstado(id, efeito.estado)
-    // Gancho novo confirma o estado: a contagem da reserva pela tela recomeça.
-    vivo.divergenteDesde = null
-    vivo.divergente = null
+    aplicarAosSubagentesDe(id, evento, catalogo.obter(id) ?? registro)
+    // Gancho novo da própria sessão confirma o estado: a contagem da reserva pela tela recomeça. Gancho de dentro de
+    // um subagente não diz nada do estado da sessão (Decisão 44).
+    if (!doSubagente(evento) && evento.hook_event_name !== 'SubagentStart' && evento.hook_event_name !== 'SubagentStop') {
+      vivo.divergenteDesde = null
+      vivo.divergente = null
+    }
     deps.aoMudar()
+  }
+
+  // ---- subagentes ----
+
+  const pastaDe = (r: RegistroDeSessao): string | null => pastaDosSubagentes(r.transcricao, r.claudeSessionId)
+
+  /** Lista da transcrição: sem fim e sem processo vivo que o rode, interrompido (M6). */
+  const lerDaTranscricao = (r: RegistroDeSessao): SubagenteDaSessao[] => daTranscricao(lerTodosOsMetas(pastaDe(r)), false)
+
+  function aplicarAosSubagentesDe(id: string, evento: EventoDeGancho, r: RegistroDeSessao): void {
+    let antes = subagentes.get(id) ?? vazioDeSubagentes()
+    // Retomada: a lista parte do que a transcrição já tem; os ganchos novos somam a ela (M6).
+    if (evento.hook_event_name === 'SessionStart' && evento.source === 'resume' && !antes.lista.length) antes = { ...antes, lista: lerDaTranscricao(r) }
+    const depois = aplicarAosSubagentes(antes, evento, agora())
+    subagentes.set(id, depois)
+    const agentId = evento.agent_id
+    if (evento.hook_event_name === 'SubagentStart' && agentId && !antes.lista.some((x) => x.id === agentId) && depois.lista.some((x) => x.id === agentId)) {
+      completarPelaTranscricao(id, agentId, 0)
+    }
+  }
+
+  /** Descrição, pai e workflow pelo .meta.json, que aparece pouco depois do SubagentStart (Decisão 43). */
+  function completarPelaTranscricao(id: string, agentId: string, tentativa: number): void {
+    const espera = setTimeout(() => {
+      esperasDoMeta.delete(espera)
+      const r = catalogo.obter(id)
+      if (!r || !subagentes.get(id)?.lista.some((x) => x.id === agentId)) return
+      const lido = lerMeta(pastaDe(r), agentId)
+      if (!lido) {
+        if (tentativa + 1 < TENTATIVAS_DO_META) completarPelaTranscricao(id, agentId, tentativa + 1)
+        return
+      }
+      const atual = subagentes.get(id) as EstadoDosSubagentes
+      subagentes.set(id, { ...atual, lista: atual.lista.map((x) => (x.id === agentId ? mesclarMeta(x, lido.meta, lido.workflow) : x)) })
+      deps.aoMudar()
+    }, INTERVALO_DO_META_MS)
+    espera.unref?.()
+    esperasDoMeta.add(espera)
+  }
+
+  /**
+   * Reserva do fim (M11, Decisão 47): um SubagentStop que não chegou (canal, gancho lento) não deixa o subagente
+   * trabalhando para sempre. Trabalhando há mais de 10 s, com "finished" no .meta.json (ou resultado no journal do
+   * workflow): terminou. Cada terminal é conferido no máximo a cada 5 s.
+   */
+  function atualizarSubagentes(): boolean {
+    const tempo = agora()
+    let mudou = false
+    for (const [id, s] of subagentes) {
+      if (!vivos.has(id) || tempo - (conferidoEm.get(id) ?? 0) < RESERVA_DO_FIM_CADA_MS) continue
+      const velhos = s.lista.filter((x) => x.estado === 'trabalhando' && tempo - x.inicio > RESERVA_DO_FIM_APOS_MS)
+      if (!velhos.length) continue
+      conferidoEm.set(id, tempo)
+      const r = catalogo.obter(id)
+      if (!r) continue
+      const pasta = pastaDe(r)
+      const terminados = new Set(velhos.filter((x) => lerMeta(pasta, x.id)?.terminou).map((x) => x.id))
+      if (!terminados.size) continue
+      subagentes.set(id, { ...s, lista: s.lista.map((x) => (terminados.has(x.id) && x.estado === 'trabalhando' ? { ...x, estado: 'terminou', fim: tempo } : x)) })
+      mudou = true
+    }
+    return mudou
+  }
+
+  /** Subagentes para o retrato: os da memória; encerrada sem memória (app reaberto), os da transcrição, lidos uma vez. */
+  function subagentesDe(r: RegistroDeSessao, viva: boolean): SubagenteDaSessao[] {
+    const s = subagentes.get(r.id)
+    if (s) return s.lista
+    if (viva || !r.claudeSessionId) return []
+    const chave = [r.claudeSessionId, r.transcricao ?? ''].join('|')
+    let lidos = subagentesLidos.get(chave)
+    if (!lidos) {
+      lidos = lerDaTranscricao(r)
+      subagentesLidos.set(chave, lidos)
+    }
+    return lidos
   }
 
   function aoWorkerParar(id: string): void {
@@ -341,6 +444,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       canal.esquecer(registro.id)
       throw erro
     }
+    if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
     vivos.set(registro.id, { estado, desde: tempo, ganchos: false, abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
@@ -534,7 +638,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       fechada: false,
       vinculo: null,
       marca: null,
-      pedido: null
+      pedido: null,
+      subagentes: subagentesDe(r, Boolean(vivo))
     }
   }
 
@@ -550,6 +655,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     vivo: (id: string): boolean => gerente.vivo(id),
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
     atualizarAproximados,
+    atualizarSubagentes,
     entregarAvisosPendentes,
     digitarAviso,
 
@@ -722,6 +828,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       catalogo.gravarAgora()
     },
     fechar(): void {
+      for (const espera of esperasDoMeta) clearTimeout(espera)
+      esperasDoMeta.clear()
       titulos?.parar()
       canal.fechar()
     }

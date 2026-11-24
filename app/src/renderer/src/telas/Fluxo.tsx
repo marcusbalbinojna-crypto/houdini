@@ -1,7 +1,7 @@
 // Fluxo (M7): mapa em nodes da task escolhida, ao vivo e só de leitura. Clicar num node abre a conversa ou a decisão.
 import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Bot, Workflow as IconeFluxo, X } from 'lucide-react'
+import { Bot, Workflow as IconeFluxo, Layers, Network, Sparkle, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type AlvoDoNode, type EstadoDoNode, type NodeDoFluxo, type TipoDeNode, montarFluxo, posicionar } from '@shared/fluxo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
@@ -11,7 +11,10 @@ import { ROTULO_DO_ANDAMENTO } from '../util'
 
 const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot }> = {
   orquestrador: { rotulo: 'Orquestrador', Icone: IconeFluxo },
-  worker: { rotulo: 'Worker', Icone: Bot }
+  worker: { rotulo: 'Worker', Icone: Bot },
+  subagente: { rotulo: 'Subagente', Icone: Sparkle },
+  'grupo-subagentes': { rotulo: 'Subagentes', Icone: Layers },
+  workflow: { rotulo: 'Workflow', Icone: Network }
 }
 
 const ROTULO_DO_NODE: Record<EstadoDoNode, string> = {
@@ -33,7 +36,7 @@ function Etapa({ data }: NodeProps<NoDoMapa>) {
       <div className="node-cabeca">
         <Icone size={13} aria-hidden color="var(--texto-3)" />
         <span className="tipo">{rotulo}</span>
-        <span className="estado">{ROTULO_DO_NODE[data.estado]}</span>
+        <span className="estado">{data.rotuloDoEstado ?? ROTULO_DO_NODE[data.estado]}</span>
         <Lampada estado={data.estado} />
       </div>
       <h4>{data.titulo}</h4>
@@ -105,7 +108,7 @@ export function Fluxo() {
           <div className="vazio">
             <IconeFluxo size={28} aria-hidden />
             <h2>Escolha uma task</h2>
-            <p>O mapa mostra o orquestrador e os workers dele, com o estado de cada um ao vivo.</p>
+            <p>O mapa mostra o orquestrador, os workers e os subagentes deles, com o estado de cada um ao vivo.</p>
           </div>
         )}
         {task && (

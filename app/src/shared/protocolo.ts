@@ -1,4 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+import type { SubagenteDaSessao } from './subagentes'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
@@ -113,6 +114,11 @@ export type Sessao = {
   pedido: PedidoDoAgente | null
   /** Sessão do Orca: o botão "Trazer para o app" (Decisão 30). Nulo nas sessões do app. */
   trazer?: PodeTrazer | null
+  /**
+   * Subagentes que a sessão disparou (frente 4): ao vivo pelos ganchos, encerrada pela transcrição. Vazia nas sessões
+   * do Orca (Decisão 49). Opcional: retrato de formato antigo, sem o campo, vale como vazia (M9).
+   */
+  subagentes?: SubagenteDaSessao[]
 }
 
 export type DecisaoCartao = {

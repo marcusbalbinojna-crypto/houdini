@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto } from '@shared/protocolo'
+import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import type { VinculoDoOrquestrador } from '../canal/workers'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
@@ -589,5 +590,165 @@ describe('modelo e effort do worker na linha do claude (U1)', () => {
     expect(args.slice(0, 2)).toEqual(['--resume', '11111111-2222-4333-8444-555555555555'])
     expect(args).not.toContain('--model')
     expect(args).not.toContain('--effort')
+  })
+})
+
+describe('subagentes das sessões do app (frente 4)', () => {
+  const SID = '11111111-2222-4333-8444-555555555555'
+  const esperar = async (condicao: () => boolean, ms = 3000) => {
+    const ate = Date.now() + ms
+    while (!condicao() && Date.now() < ate) await new Promise((r) => setTimeout(r, 50))
+    return condicao()
+  }
+  /** Transcrição de mentira numa pasta de projeto, com a pasta subagents/ do jeito do Claude Code (F7). */
+  const transcricaoEm = (caminho: string, sid: string, arquivos: Record<string, unknown> = {}) => {
+    const pastaProjeto = join(caminho, 'projeto-claude')
+    mkdirSync(join(pastaProjeto, sid, 'subagents'), { recursive: true })
+    const transcricao = join(pastaProjeto, `${sid}.jsonl`)
+    writeFileSync(transcricao, '')
+    for (const [nome, conteudo] of Object.entries(arquivos)) {
+      const arquivo = join(pastaProjeto, sid, 'subagents', nome)
+      mkdirSync(join(arquivo, '..'), { recursive: true })
+      writeFileSync(arquivo, Array.isArray(conteudo) ? conteudo.map((l) => JSON.stringify(l)).join('\n') : JSON.stringify(conteudo))
+    }
+    return { transcricao, subagents: join(pastaProjeto, sid, 'subagents') }
+  }
+  const subs = (m: { app: SessoesDoApp }, id: string) => m.app.sessoes().find((s) => s.id === id)?.subagentes ?? []
+
+  it('SubagentStart cria o node trabalhando; o .meta.json corrige a descrição; SubagentStop termina; a sessão não muda (AT-S01, M2, M3)', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    const { transcricao, subagents } = transcricaoEm(m.projeto.caminho, sid)
+    await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao })
+    expect(subs(m, sessao)).toEqual([])
+
+    await gancho(m.app, sessao, { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Agent', tool_use_id: 'toolu_1', tool_input: { description: 'pareada', subagent_type: 'Explore' } })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', session_id: sid, agent_id: 'adf9a924a603a7d5a', agent_type: 'Explore' })
+    expect(subs(m, sessao)).toEqual([expect.objectContaining({ id: 'adf9a924a603a7d5a', tipo: 'Explore', descricao: 'pareada', estado: 'trabalhando', pai: null, fim: null })])
+    // A sessão termina o turno com o subagente ainda rodando (segundo plano).
+    await gancho(m.app, sessao, { hook_event_name: 'Stop', session_id: sid })
+
+    // O .meta.json aparece depois do início (passo 0) e vence o pareamento.
+    writeFileSync(join(subagents, 'agent-adf9a924a603a7d5a.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'listar arquivos fg', toolUseId: 'toolu_1', spawnDepth: 1 }))
+    expect(await esperar(() => subs(m, sessao)[0]?.descricao === 'listar arquivos fg')).toBe(true)
+
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', session_id: sid, agent_id: 'adf9a924a603a7d5a', agent_type: 'Explore' })
+    expect(subs(m, sessao)[0]).toMatchObject({ estado: 'terminou' })
+    expect(m.app.sessoes()[0].estado).toBe('done')
+  })
+
+  it('subagente em segundo plano depois do Stop: ferramentas dele não reacendem a sessão e o aviso fixo sai (AT-S07, M7)', async () => {
+    const m = await comWorker()
+    await gancho(m.app, m.orq, { hook_event_name: 'SubagentStart', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })
+    // O worker para: o aviso entra na fila do orquestrador.
+    await gancho(m.app, m.w, { hook_event_name: 'Stop', last_assistant_message: 'feito' })
+    // O subagente do orquestrador segue rodando Bash e Read.
+    await gancho(m.app, m.orq, { hook_event_name: 'PreToolUse', tool_name: 'Bash', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })
+    await gancho(m.app, m.orq, { hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })
+    await gancho(m.app, m.orq, { hook_event_name: 'PostToolUseFailure', tool_name: 'Read', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })
+    expect(m.app.sessoes().find((s) => s.id === m.orq)?.estado).toBe('done')
+    expect(subs(m, m.orq)[0]).toMatchObject({ estado: 'trabalhando' })
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas[0]).toBe(m.aviso)
+  })
+
+  it('PermissionRequest de subagente põe o worker em "esperando você"; o subagente continua trabalhando (AT-S08)', async () => {
+    const m = await comWorker()
+    await gancho(m.app, m.w, { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    await gancho(m.app, m.w, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', agent_id: 'a1', agent_type: 'Explore' })
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('waiting')
+    expect(subs(m, m.w)[0]).toMatchObject({ estado: 'trabalhando', tipo: 'Explore' })
+  })
+
+  it('a sessão sai com subagente trabalhando: fica interrompido; retomar mantém a lista e soma os novos (AT-S05, M6)', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'general-purpose' })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'a2', agent_type: 'general-purpose' })
+    m.processos[0].sair(0)
+    expect(subs(m, sessao).map((x) => [x.id, x.estado])).toEqual([
+      ['a1', 'interrompido'],
+      ['a2', 'terminou']
+    ])
+    m.app.retomar(sessao)
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a3', agent_type: 'Explore' })
+    expect(subs(m, sessao).map((x) => [x.id, x.estado])).toEqual([
+      ['a1', 'interrompido'],
+      ['a2', 'terminou'],
+      ['a3', 'trabalhando']
+    ])
+  })
+
+  it('app reaberto: sessão encerrada mostra os subagentes da transcrição, terminados e interrompidos (AT-S04, AT-S05)', async () => {
+    const encerrada = (caminho: string) => ({
+      id: 'T-0000abcd',
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: SID,
+      sessoesAnteriores: [],
+      transcricao: transcricaoEm(caminho, SID, { ...amostras.rodada1.subagents, ...amostras.rodada2.subagents }).transcricao,
+      titulo: 'orquestrador',
+      task: null,
+      conversa: 'C-abc123',
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: '',
+      criadaEm: '2026-11-24T10:00:00.000Z',
+      atualizadaEm: '2026-11-24T10:05:00.000Z',
+      encerradaEm: '2026-11-24T10:05:00.000Z',
+      codigoSaida: 0
+    })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (caminho) => [encerrada(caminho)] })
+    const lista = subs(m, 'T-0000abcd')
+    expect(lista).toHaveLength(8)
+    expect(lista.filter((x) => x.estado === 'trabalhando')).toEqual([])
+    expect(lista.find((x) => x.descricao === 'texto grande')?.estado).toBe('interrompido')
+    expect(lista.filter((x) => x.workflow?.id === 'wf_5ddbc129-ab8').map((x) => x.estado)).toEqual(['terminou', 'terminou'])
+    expect(lista.find((x) => x.descricao === 'neto fg')?.pai).toBe('a3f440b19301453fd')
+    // Lida uma vez só: o mesmo objeto nos retratos seguintes.
+    expect(subs(m, 'T-0000abcd')).toBe(lista)
+
+    // Retomar: a lista parte da transcrição (SessionStart de retomada) e os ganchos novos somam a ela.
+    m.app.retomar('T-0000abcd')
+    expect(subs(m, 'T-0000abcd')).toEqual([])
+    await gancho(m.app, 'T-0000abcd', { hook_event_name: 'SessionStart', source: 'resume', session_id: SID })
+    expect(subs(m, 'T-0000abcd')).toHaveLength(8)
+    await gancho(m.app, 'T-0000abcd', { hook_event_name: 'SubagentStart', session_id: SID, agent_id: 'b1', agent_type: 'Explore' })
+    expect(subs(m, 'T-0000abcd')).toHaveLength(9)
+  })
+
+  it('reserva do fim: sem SubagentStop, o "finished" do .meta.json termina o subagente depois de 10 s (M11, AT-S11)', async () => {
+    let tempo = 1_000_000
+    const m = await montar(undefined, () => tempo)
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    const { transcricao, subagents } = transcricaoEm(m.projeto.caminho, sid)
+    await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', session_id: sid, agent_id: 'a195356734c56276b', agent_type: 'general-purpose' })
+    writeFileSync(join(subagents, 'agent-a195356734c56276b.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'texto grande' }))
+    tempo += 11_000
+    expect(m.app.atualizarSubagentes()).toBe(false)
+    writeFileSync(join(subagents, 'agent-a195356734c56276b.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'texto grande', finished: true }))
+    // No máximo a cada 5 s por terminal.
+    expect(m.app.atualizarSubagentes()).toBe(false)
+    tempo += 5_000
+    expect(m.app.atualizarSubagentes()).toBe(true)
+    expect(subs(m, sessao)[0]).toMatchObject({ estado: 'terminou', fim: tempo })
+    expect(m.app.atualizarSubagentes()).toBe(false)
+  })
+
+  it('agentes internos (agent_type vazio) e SubagentStop sem início não criam nada (AT-S10, M8)', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'interno', agent_type: '' })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'interno', agent_type: '' })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'fantasma', agent_type: 'Explore' })
+    expect(subs(m, sessao)).toEqual([])
   })
 })

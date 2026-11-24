@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { montarFluxo, posicionar } from './fluxo'
+import { SESSOES_COM_SUBAGENTES, TERMINADOS_VISIVEIS, TRABALHANDO_VISIVEIS, duracao, montarFluxo, posicionar, tamanhoDoNode } from './fluxo'
 import type { TaskCartao, WorkerDaTask } from './protocolo'
+import type { SubagenteDaSessao } from './subagentes'
 
 const worker = (chave: string, mudanca: Partial<WorkerDaTask> = {}): WorkerDaTask => ({
   chave,
@@ -158,5 +159,154 @@ describe('modelo e effort no node do worker (U1)', () => {
   it('o orquestrador tem a dica igual ao texto', () => {
     const [orq] = montarFluxo(task(), sessoes).nodes
     expect(orq.dica).toBe(orq.texto)
+  })
+})
+
+describe('subagentes no Fluxo (frente 4, D-015)', () => {
+  const sub = (id: string, mudanca: Partial<SubagenteDaSessao> = {}): SubagenteDaSessao => ({
+    id,
+    tipo: 'general-purpose',
+    descricao: `descrição ${id}`,
+    estado: 'trabalhando',
+    pai: null,
+    inicio: 1_000,
+    fim: null,
+    workflow: null,
+    ...mudanca
+  })
+  const com = (orq: SubagenteDaSessao[], a: SubagenteDaSessao[] = [], b: SubagenteDaSessao[] = []) => [
+    { id: 'sessao-orq', estado: 'working' as const, subagentes: orq },
+    { id: 'sessao-a', estado: 'working' as const, subagentes: a },
+    { id: 'sessao-b', estado: 'done' as const, subagentes: b }
+  ]
+  const AGORA = 100_000
+
+  it('task sem subagentes, sessão do Orca (lista vazia) e retrato antigo (sem o campo): os mesmos nodes e setas de antes (M9, AT-S06, R8)', () => {
+    const antes = montarFluxo(task(), sessoes)
+    expect(montarFluxo(task(), com([], [], []))).toEqual(antes)
+    expect(antes.nodes.map((n) => n.id)).toEqual(['orquestrador', 'worker:a', 'worker:b'])
+    expect(antes.setas.map((s) => s.id)).toEqual(['orquestrador->worker:a', 'orquestrador->worker:b'])
+  })
+
+  it('subagente do orquestrador fica embaixo do orquestrador; do worker, embaixo do worker (M5, AT-S01, AT-S03, Q2)', () => {
+    const { nodes, setas } = montarFluxo(task(), com([sub('o1', { tipo: 'Explore', descricao: 'listar arquivos' })], [sub('w1', { tipo: 'Explore' })]), AGORA)
+    expect(setas.map((s) => s.id)).toEqual(['orquestrador->worker:a', 'orquestrador->worker:b', 'orquestrador->sub:o1', 'worker:a->sub:w1'])
+    const o1 = nodes.find((n) => n.id === 'sub:o1')
+    expect(o1).toMatchObject({ tipo: 'subagente', titulo: 'Explore', texto: 'listar arquivos', estado: 'trabalhando', alvo: { tipo: 'sessao', sessao: 'sessao-orq' } })
+    expect(nodes.find((n) => n.id === 'sub:w1')?.alvo).toEqual({ tipo: 'sessao', sessao: 'sessao-a' })
+  })
+
+  it('Q2 (a): os dois papéis entram', () => {
+    expect([...SESSOES_COM_SUBAGENTES].sort()).toEqual(['orquestrador', 'worker'])
+  })
+
+  it('neto embaixo do filho; pai desconhecido, embaixo da sessão (M5, AT-S12)', () => {
+    const { setas } = montarFluxo(task(), com([sub('filho'), sub('neto', { pai: 'filho' }), sub('orfao', { pai: 'nao-esta-na-lista' })]), AGORA)
+    expect(setas.map((s) => s.id)).toContain('sub:filho->sub:neto')
+    expect(setas.map((s) => s.id)).toContain('orquestrador->sub:orfao')
+  })
+
+  it('estados: terminou com a lâmpada de feito e o rótulo "terminou"; interrompido com a de fechado (Decisão 46)', () => {
+    const { nodes } = montarFluxo(task(), com([sub('t', { estado: 'terminou', fim: 5_000 }), sub('i', { estado: 'interrompido', fim: 6_000 })]), AGORA)
+    expect(nodes.find((n) => n.id === 'sub:t')).toMatchObject({ estado: 'feito', rotuloDoEstado: 'terminou' })
+    expect(nodes.find((n) => n.id === 'sub:i')).toMatchObject({ estado: 'fechado', rotuloDoEstado: 'interrompido' })
+  })
+
+  it('sem descrição: "sem descrição"; descrição longa cortada em 90 no node e inteira (até 300) na dica, com tempos (S1)', () => {
+    const longa = 'x'.repeat(200)
+    const { nodes } = montarFluxo(task(), com([sub('s', { descricao: null }), sub('l', { descricao: longa, inicio: AGORA - 125_000 }), sub('f', { estado: 'terminou', inicio: 10_000, fim: 55_000 })]), AGORA)
+    expect(nodes.find((n) => n.id === 'sub:s')?.texto).toBe('sem descrição')
+    const l = nodes.find((n) => n.id === 'sub:l')
+    expect(l?.texto).toHaveLength(90)
+    expect(l?.dica).toBe(`general-purpose\n${longa}\ncomeçou há 2 min`)
+    expect(nodes.find((n) => n.id === 'sub:f')?.dica).toBe('general-purpose\ndescrição f\ndurou 45 s')
+  })
+
+  it('Q1 (b): os 3 terminados mais recentes como node; os demais num grupo "N terminados" com tipo e descrição na dica', () => {
+    const terminados = [1, 2, 3, 4, 5].map((i) => sub(`t${i}`, { estado: 'terminou', fim: i * 1000, tipo: i === 1 ? 'Explore' : 'general-purpose' }))
+    const { nodes, setas } = montarFluxo(task(), com(terminados), AGORA)
+    expect(nodes.filter((n) => n.tipo === 'subagente').map((n) => n.id)).toEqual(['sub:t5', 'sub:t4', 'sub:t3'])
+    const grupo = nodes.find((n) => n.tipo === 'grupo-subagentes')
+    expect(grupo).toMatchObject({ id: 'grupo:orquestrador:terminados', titulo: '2 terminados', estado: 'feito', texto: 'general-purpose, Explore' })
+    expect(grupo?.dica).toBe('2 terminados\ngeneral-purpose: descrição t2\nExplore: descrição t1')
+    expect(setas.map((s) => s.id)).toContain('orquestrador->grupo:orquestrador:terminados')
+    expect(TERMINADOS_VISIVEIS).toBe(3)
+  })
+
+  it('Q3 (a): até 4 trabalhando como node (os mais antigos); do 5º em diante, "+N trabalhando"', () => {
+    const trabalhando = [1, 2, 3, 4, 5, 6].map((i) => sub(`w${i}`, { inicio: i * 1000 }))
+    const { nodes } = montarFluxo(task(), com(trabalhando), AGORA)
+    expect(nodes.filter((n) => n.tipo === 'subagente').map((n) => n.id)).toEqual(['sub:w1', 'sub:w2', 'sub:w3', 'sub:w4'])
+    expect(nodes.find((n) => n.tipo === 'grupo-subagentes')).toMatchObject({ id: 'grupo:orquestrador:trabalhando', titulo: '+2 trabalhando', estado: 'trabalhando' })
+    expect(TRABALHANDO_VISIVEIS).toBe(4)
+  })
+
+  it('12 subagentes, 6 ao mesmo tempo: no máximo 4 + 3 nodes + 2 grupos por sessão; orquestrador e workers continuam lá (AT-S09)', () => {
+    const doze = Array.from({ length: 12 }, (_, i) => sub(`s${i}`, i < 6 ? { estado: 'terminou', inicio: i, fim: 100 + i } : { inicio: i }))
+    const fluxo = posicionar(montarFluxo(task(), com(doze, [sub('wa')]), AGORA))
+    expect(fluxo.nodes.filter((n) => n.tipo === 'subagente' && fluxo.setas.some((s) => s.de === 'orquestrador' && s.para === n.id))).toHaveLength(7)
+    expect(fluxo.nodes.filter((n) => n.tipo === 'grupo-subagentes').map((n) => n.titulo)).toEqual(['+2 trabalhando', '3 terminados'])
+    expect(fluxo.nodes.slice(0, 3).map((n) => n.id)).toEqual(['orquestrador', 'worker:a', 'worker:b'])
+    expect(Object.keys(fluxo.posicoes)).toHaveLength(fluxo.nodes.length)
+  })
+
+  it('filhos de um subagente recolhido entram no mesmo grupo, sem node solto', () => {
+    const lista = [...[1, 2, 3, 4].map((i) => sub(`w${i}`, { inicio: i })), sub('w5', { inicio: 5 }), sub('neto', { pai: 'w5', inicio: 6 })]
+    const { nodes } = montarFluxo(task(), com(lista), AGORA)
+    expect(nodes.some((n) => n.id === 'sub:neto')).toBe(false)
+    expect(nodes.find((n) => n.tipo === 'grupo-subagentes')?.dica).toContain('descrição neto')
+  })
+
+  it('Q4 (a): agentes de um workflow viram um node só, "Workflow · nome", com "N agentes, M trabalhando"', () => {
+    const wf = { id: 'wf_5ddbc129-ab8', nome: 'ok-dois-agentes' }
+    const lista = [sub('a1', { tipo: 'workflow-subagent', workflow: wf, descricao: 'agente-1' }), sub('a2', { tipo: 'workflow-subagent', workflow: wf, descricao: 'agente-2', estado: 'terminou', fim: 3_000 }), sub('x')]
+    const { nodes, setas } = montarFluxo(task(), com(lista), AGORA)
+    const node = nodes.find((n) => n.tipo === 'workflow')
+    expect(node).toMatchObject({ id: 'wf:wf_5ddbc129-ab8@orquestrador', titulo: 'Workflow · ok-dois-agentes', texto: '2 agentes, 1 trabalhando', estado: 'trabalhando' })
+    expect(node?.dica).toContain('workflow-subagent: agente-1')
+    expect(nodes.filter((n) => n.tipo === 'subagente').map((n) => n.id)).toEqual(['sub:x'])
+    expect(setas.map((s) => s.id)).toContain('orquestrador->wf:wf_5ddbc129-ab8@orquestrador')
+    // Todos terminados: o workflow termina; algum interrompido: interrompido.
+    const fim = montarFluxo(task(), com([sub('a1', { workflow: wf, estado: 'terminou', fim: 1 }), sub('a2', { workflow: { id: wf.id, nome: null }, estado: 'interrompido', fim: 2 })]), AGORA)
+    expect(fim.nodes.find((n) => n.tipo === 'workflow')).toMatchObject({ estado: 'fechado', rotuloDoEstado: 'interrompido', texto: '2 agentes, 0 trabalhando' })
+  })
+
+  it('sessão fora do retrato não gera node; sessão encerrada no retrato mostra os subagentes dela, que abrem a sessão', () => {
+    const t = task({ workers: [worker('c', { sessao: 'sessao-c' })] })
+    const { nodes } = montarFluxo(t, [{ id: 'sessao-orq', estado: 'done', subagentes: [] }], AGORA)
+    expect(nodes.some((n) => n.id.startsWith('sub:'))).toBe(false)
+    const fechado = montarFluxo(task({ orquestrador: 'sessao-velha' }), [], AGORA)
+    expect(fechado.nodes).toHaveLength(3)
+    const comLista = montarFluxo(task({ workers: [] }), [{ id: 'sessao-orq', estado: 'done', subagentes: [sub('t', { estado: 'terminou', fim: 1 })] }], AGORA)
+    expect(comLista.nodes.find((n) => n.id === 'sub:t')?.alvo).toEqual({ tipo: 'sessao', sessao: 'sessao-orq' })
+  })
+
+  it('app reaberto: a task sem orquestrador ligado mostra os subagentes do último terminal do app da conversa, sem alvo (AT-S04)', () => {
+    const t = task({ orquestrador: null, workers: [] })
+    const encerrada = (id: string, atualizadaEm: number, lista: SubagenteDaSessao[]) => ({ id, estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm, subagentes: lista })
+    const sessoesDoApp = [
+      encerrada('T-velho', 1, [sub('velho', { estado: 'terminou', fim: 1 })]),
+      encerrada('T-novo', 2, [sub('a', { estado: 'terminou', fim: 2 }), sub('b', { estado: 'terminou', fim: 3 }), sub('c', { estado: 'terminou', fim: 4 })]),
+      { id: 'T-worker', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'worker' as const, conversa: 'C-abc123', atualizadaEm: 9, subagentes: [sub('w', { estado: 'terminou', fim: 9 })] },
+      { ...encerrada('T-outra', 9, [sub('outra')]), conversa: 'C-outra' }
+    ]
+    const { nodes, setas } = montarFluxo(t, sessoesDoApp, AGORA)
+    expect(nodes.filter((n) => n.tipo === 'subagente').map((n) => n.id)).toEqual(['sub:c', 'sub:b', 'sub:a'])
+    expect(setas.map((s) => s.de)).toEqual(['orquestrador', 'orquestrador', 'orquestrador'])
+    expect(nodes.find((n) => n.id === 'sub:c')).toMatchObject({ estado: 'feito', rotuloDoEstado: 'terminou', alvo: null })
+    expect(nodes[0].alvo).toBeNull()
+  })
+
+  it('posicionar usa o tamanho menor no subagente (S3) e põe o subagente abaixo de quem o disparou', () => {
+    expect(tamanhoDoNode('subagente')).toEqual({ largura: 200, altura: 64 })
+    expect(tamanhoDoNode('worker')).toEqual({ largura: 240, altura: 84 })
+    const fluxo = posicionar(montarFluxo(task(), com([], [sub('w1')]), AGORA))
+    expect(fluxo.posicoes['sub:w1'].y).toBeGreaterThan(fluxo.posicoes['worker:a'].y)
+  })
+
+  it('duracao: segundos, minutos e horas', () => {
+    expect(duracao(4_400)).toBe('4 s')
+    expect(duracao(185_000)).toBe('3 min')
+    expect(duracao(3_900_000)).toBe('1 h 05 min')
   })
 })

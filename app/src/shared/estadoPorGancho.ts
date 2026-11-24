@@ -2,6 +2,8 @@
 // - "esperando você" vem de PermissionRequest e do PreToolUse de ferramentas que abrem diálogo (AskUserQuestion,
 //   ExitPlanMode). O Notification de permissão chega só depois de ~6 s sem digitação, então é reserva.
 // - Stop traz a última mensagem inteira do agente.
+// - Ferramenta chamada dentro de um subagente (evento com agent_id) não muda o estado da sessão-pai (Decisão 44):
+//   um subagente em segundo plano que roda Bash depois do Stop não põe a sessão de volta em "trabalhando".
 import type { EstadoSessao } from './protocolo'
 
 export type EventoDeGancho = {
@@ -12,6 +14,12 @@ export type EventoDeGancho = {
   tool_name?: string
   notification_type?: string
   last_assistant_message?: string
+  /** Presentes quando o gancho dispara dentro de um subagente, e no SubagentStart/SubagentStop. */
+  agent_id?: string
+  agent_type?: string
+  tool_use_id?: string
+  tool_input?: Record<string, unknown>
+  tool_response?: unknown
 }
 
 export type Efeito = {
@@ -30,6 +38,9 @@ export type Efeito = {
 const DIALOGOS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const NOTIFICACOES_DE_PEDIDO = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog'])
 
+/** O evento veio de dentro de um subagente (o session_id é o da sessão-pai). */
+export const doSubagente = (evento: EventoDeGancho): boolean => typeof evento.agent_id === 'string' && evento.agent_id !== ''
+
 export function efeitoDoGancho(evento: EventoDeGancho, estadoAtual: EstadoSessao): Efeito {
   const efeito: Efeito = {
     estado: null,
@@ -47,12 +58,15 @@ export function efeitoDoGancho(evento: EventoDeGancho, estadoAtual: EstadoSessao
       efeito.estado = efeito.limpou ? 'done' : null
       break
     case 'UserPromptSubmit':
-    case 'PostToolUse':
-    case 'PostToolUseFailure':
       efeito.estado = 'working'
       break
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      efeito.estado = doSubagente(evento) ? null : 'working'
+      break
     case 'PreToolUse':
-      efeito.estado = DIALOGOS.has(String(evento.tool_name)) ? 'waiting' : 'working'
+      // Diálogo de subagente também espera o Marcus: aparece no terminal da sessão-pai.
+      efeito.estado = DIALOGOS.has(String(evento.tool_name)) ? 'waiting' : doSubagente(evento) ? null : 'working'
       break
     case 'PermissionRequest':
       efeito.estado = 'waiting'
@@ -69,13 +83,20 @@ export function efeitoDoGancho(evento: EventoDeGancho, estadoAtual: EstadoSessao
     case 'SessionEnd':
       efeito.terminando = true
       break
+    case 'SubagentStart':
+    case 'SubagentStop':
+      // Não mudam o estado da sessão: o subagente tem o próprio estado, no Fluxo.
+      break
     default:
       break
   }
   return efeito
 }
 
-/** Eventos que o app pede no --settings. Matcher "*" nos que filtram por ferramenta ou tipo. */
+/**
+ * Eventos que o app pede no --settings. Matcher "*" nos que filtram por ferramenta ou tipo. SubagentStart e
+ * SubagentStop sem matcher: pegam todos os tipos (o filtro de internos fica no app, `@shared/subagentes`).
+ */
 export const GANCHOS_DO_APP: { evento: string; comMatcher: boolean }[] = [
   { evento: 'SessionStart', comMatcher: false },
   { evento: 'UserPromptSubmit', comMatcher: false },
@@ -86,5 +107,7 @@ export const GANCHOS_DO_APP: { evento: string; comMatcher: boolean }[] = [
   { evento: 'Notification', comMatcher: true },
   { evento: 'Stop', comMatcher: false },
   { evento: 'StopFailure', comMatcher: false },
-  { evento: 'SessionEnd', comMatcher: false }
+  { evento: 'SessionEnd', comMatcher: false },
+  { evento: 'SubagentStart', comMatcher: false },
+  { evento: 'SubagentStop', comMatcher: false }
 ]

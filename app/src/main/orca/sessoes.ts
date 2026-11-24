@@ -110,7 +110,9 @@ export function juntarSessoes(
       fechada: false,
       vinculo: null,
       marca: null,
-      pedido: null
+      pedido: null,
+      // Sessões do Orca não têm os ganchos do app: sem subagentes nesta frente (Decisão 49).
+      subagentes: []
     })
   }
   return sessoes
