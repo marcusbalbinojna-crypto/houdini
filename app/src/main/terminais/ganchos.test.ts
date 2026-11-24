@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarCanal } from '../canal/servidor'
@@ -78,5 +79,59 @@ describe('gancho.cjs', () => {
   it('fora de um terminal do app, não faz nada', async () => {
     const r = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '' }, '{}')
     expect(r.codigo).toBe(0)
+  })
+})
+
+// ---- statusline do tracker de uso (Decisão 55) ----
+
+const STATUSLINE = resolve(__dirname, '..', '..', '..', 'scripts', 'statusline.cjs')
+const AMOSTRA_DA_STATUSLINE = readFileSync(resolve(__dirname, '..', 'uso', '__fixtures__', 'statusline-com-cota.json'), 'utf8')
+
+/** Roda o statusline.cjs de verdade, como o Claude Code roda, e guarda o que ele escreve na saída padrão. */
+function rodarStatusline(env: Record<string, string>, entrada: string): Promise<{ codigo: number | null; saida: string; ms: number }> {
+  return new Promise((done) => {
+    const inicio = Date.now()
+    let saida = ''
+    const p = spawn(process.execPath, [STATUSLINE], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] })
+    p.stdout.on('data', (d) => (saida += d))
+    p.stderr.on('data', (d) => (saida += d))
+    p.on('exit', (codigo) => done({ codigo, saida, ms: Date.now() - inicio }))
+    p.stdin.end(entrada)
+  })
+}
+
+describe('statusline do app (tracker de uso)', () => {
+  it('o --settings ganha statusLine com o comando do app, sem refreshInterval, só quando pedido (M12)', () => {
+    const com = montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs') as { statusLine?: Record<string, unknown>; hooks: object }
+    expect(com.statusLine).toEqual({ type: 'command', command: '"C:/node/node.exe" "C:/app/scripts/statusline.cjs"', padding: 0 })
+    expect(Object.keys(montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs'))).toEqual(['hooks'])
+  })
+
+  it('repassa só session_id, version, model.id, rate_limits e a conta; a saída padrão fica vazia (M13, AT-U11)', async () => {
+    const recebidos: [string, string, Record<string, unknown>][] = []
+    const canal = criarCanal({ aoGancho: () => undefined, aoComando: async () => null, aoStatusline: (t, conta, dados) => recebidos.push([t, conta, dados]) })
+    await canal.iniciar()
+    fechar.push(() => canal.fechar())
+    const ficha = canal.novaFicha('T-0000abcd')
+    const r = await rodarStatusline({ ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: ficha, CLAUDE_CONFIG_DIR: 'C:\\contas\\a' }, AMOSTRA_DA_STATUSLINE)
+    expect(r.codigo).toBe(0)
+    expect(r.saida).toBe('')
+    expect(recebidos).toEqual([
+      [
+        'T-0000abcd',
+        'C:\\contas\\a',
+        { session_id: 'd10158fa-c82d-4d48-9568-f0cfeb778827', version: '2.1.331', model: 'claude-haiku-5-5', rate_limits: { five_hour: { used_percentage: 12, resets_at: 1795548000 }, seven_day: { used_percentage: 90, resets_at: 1795590000 } } }
+      ]
+    ])
+  })
+
+  it('sem o app no ar ou fora de um terminal do app: sai com 0, rápido e sem imprimir', async () => {
+    const semApp = await rodarStatusline({ ORQ_APP_CANAL: join('\\\\.\\pipe', 'orquestrador-app-nao-existe'), ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: 'x' }, AMOSTRA_DA_STATUSLINE)
+    expect(semApp).toMatchObject({ codigo: 0, saida: '' })
+    expect(semApp.ms).toBeLessThan(2000)
+    const fora = await rodarStatusline({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '' }, AMOSTRA_DA_STATUSLINE)
+    expect(fora).toMatchObject({ codigo: 0, saida: '' })
+    const quebrado = await rodarStatusline({ ORQ_APP_CANAL: join('\\\\.\\pipe', 'x'), ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'x' }, 'não é json')
+    expect(quebrado).toMatchObject({ codigo: 0, saida: '' })
   })
 })

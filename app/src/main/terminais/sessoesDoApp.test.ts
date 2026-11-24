@@ -10,7 +10,7 @@ import type { VinculoDoOrquestrador } from '../canal/workers'
 import { avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
-import { type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
+import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -25,7 +25,7 @@ async function montar(
   vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
   agora?: () => number,
   orquestradorDaTask: (p: string, k: string) => string | null = () => null,
-  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[] } = {}
+  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp> } = {}
 ) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
   pastas.push(caminho)
@@ -60,7 +60,8 @@ async function montar(
     registrarEvento: (_, task, e) => eventos.push([task, e]),
     argumentosExtras: () => opcoes.extras ?? [],
     limiteDeWorkers: () => 8,
-    agora
+    agora,
+    ...opcoes.deps
   })
   abertos.push(app)
   return { app, projeto, processos, eventos, emitidos, mudancas: () => mudancas }
@@ -173,6 +174,24 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0].claudeSessionId).toBe('sessao-nova')
     expect(inicial).not.toBe('sessao-nova')
     expect(m.mudancas()).toBeGreaterThan(0)
+  })
+
+  it('tracker de uso: a statusline do terminal vai ao serviço com a sessão do Claude Code; Stop e SubagentStop pedem releitura', async () => {
+    const statuslines: [string, string | null, string, Record<string, unknown>][] = []
+    const paradas: (string | null)[] = []
+    const m = await montar(undefined, undefined, undefined, { deps: { aoStatusline: (t, s, conta, dados) => statuslines.push([t, s, conta, dados]), aoParar: (s) => paradas.push(s) } })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const claudeSessionId = m.app.sessoes()[0].claudeSessionId
+    const env = m.app.ambienteDoTerminal(sessao)!
+    const dados = { rate_limits: { seven_day: { used_percentage: 90, resets_at: 1795590000 } } }
+    expect(await enviar(env.ORQ_APP_CANAL, { tipo: 'statusline', terminal: sessao, ficha: env.ORQ_APP_FICHA, conta: '', dados })).toEqual({ ok: true })
+    expect(statuslines).toEqual([[sessao, claudeSessionId, '', dados]])
+    await gancho(m.app, sessao, { hook_event_name: 'Stop', last_assistant_message: 'ok' })
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'a1' })
+    await gancho(m.app, sessao, { hook_event_name: 'PreToolUse', tool_name: 'Bash' })
+    expect(paradas).toEqual([claudeSessionId, claudeSessionId])
+    // O processo abre com o --settings do app (onde está a statusline) e nada além disso muda (M12).
+    expect(m.processos[0].args).toContain('--settings')
   })
 
   it('permissão recusada com Esc (sem gancho): o pedido some da tela e a sessão volta a parada', async () => {

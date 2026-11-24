@@ -22,8 +22,10 @@ afterEach(() => {
 async function montar() {
   const ganchos: [string, Record<string, unknown>][] = []
   const comandos: [string, MensagemDoCanal][] = []
+  const statuslines: [string, string, Record<string, unknown>][] = []
   const canal = criarCanal({
     aoGancho: (t, e) => ganchos.push([t, e]),
+    aoStatusline: (t, conta, dados) => statuslines.push([t, conta, dados]),
     aoComando: async (t, m) => {
       comandos.push([t, m])
       if (m.comando === 'proibido') throw new Error('só o orquestrador de uma task confirmada abre workers')
@@ -32,10 +34,20 @@ async function montar() {
   })
   await canal.iniciar()
   fechar.push(() => canal.fechar())
-  return { canal, ganchos, comandos }
+  return { canal, ganchos, comandos, statuslines }
 }
 
 describe('canal local', () => {
+  it('statusline (tracker de uso): com a ficha certa repassa conta e dados; ficha errada e dados que não são objeto são recusados', async () => {
+    const { canal, statuslines } = await montar()
+    const ficha = canal.novaFicha('T-00000001')
+    const dados = { session_id: 's', rate_limits: { seven_day: { used_percentage: 90, resets_at: 1 } } }
+    expect(await pedir(canal.caminho, { tipo: 'statusline', terminal: 'T-00000001', ficha, conta: 'C:/x', dados })).toEqual({ ok: true })
+    expect(await pedir(canal.caminho, { tipo: 'statusline', terminal: 'T-00000001', ficha: 'errada', conta: '', dados })).toEqual({ ok: false, motivo: 'ficha desconhecida' })
+    expect(await pedir(canal.caminho, { tipo: 'statusline', terminal: 'T-00000001', ficha, dados: [1] })).toEqual({ ok: false, motivo: 'statusline sem dados' })
+    expect(statuslines).toEqual([['T-00000001', 'C:/x', dados]])
+  })
+
   it('aceita gancho com a ficha certa e repassa o evento', async () => {
     const { canal, ganchos } = await montar()
     const ficha = canal.novaFicha('T-00000001')

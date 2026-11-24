@@ -7,6 +7,8 @@ import type { Estado, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
+import type { ServicoDeUso } from './uso/servico'
+import type { UsoNoRetrato } from '@shared/uso'
 import { ErroDoOrca } from './orca/cli'
 import type { AgenteDoCli, TerminalDoCli } from './orca/sessoes'
 import { pastaDasTranscricoes } from './orca/transcricao'
@@ -18,7 +20,7 @@ afterEach(() => {
 })
 
 /** Orca falso: o teste muda agentes e terminais entre um ciclo e outro. */
-function cenario(opcoes: { guardarProjeto?: boolean } = {}) {
+function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso } = {}) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-motor-'))
   pastas.push(caminho)
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
@@ -75,6 +77,7 @@ function cenario(opcoes: { guardarProjeto?: boolean } = {}) {
     emitirConversa: () => undefined,
     notificar: (a) => avisos.push(a),
     projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
+    uso: opcoes.uso,
     agora: () => tempo
   })
   const ciclo = async (ms = 2_100) => {
@@ -112,6 +115,35 @@ describe('motor', () => {
     expect(e.sessoes[0].pedido?.menu?.opcoes.map((o) => o.rotulo)).toEqual(['Sim', 'Não'])
     expect(c.avisos).toEqual([])
     expect(c.guardados().map((p) => p.id)).toEqual(['r1'])
+  })
+
+  it('tracker de uso: o tick chama o passo, o retrato leva o uso e o catálogo mudado refaz as ligações (Decisão 59)', async () => {
+    const passos: boolean[] = []
+    let catalogoMudou = 0
+    let mudou = false
+    let retrato: UsoNoRetrato = { cotas: [], semNode: false, tasks: {}, parado: false }
+    const uso = {
+      passo: (visivel: boolean) => passos.push(visivel),
+      mudou: () => {
+        const m = mudou
+        mudou = false
+        return m
+      },
+      retrato: () => retrato,
+      catalogoMudou: () => (catalogoMudou += 1)
+    } as unknown as ServicoDeUso
+    const c = cenario({ uso })
+    await c.ciclo()
+    expect(passos).toEqual([true])
+    expect(c.motor.estado().uso).toEqual(retrato)
+    const enviados = c.emitidos.length
+    retrato = { ...retrato, cotas: [{ provedor: 'codex', conta: 'codex:~/.codex', plano: 'team', lidaEm: 1, fonte: 'codex', origem: null, cincoHoras: { tipo: 'naoInformada', lidaEm: 1 }, semana: { tipo: 'naoInformada', lidaEm: 1 } }] }
+    mudou = true
+    await c.ciclo()
+    expect(c.motor.estado().uso?.cotas).toHaveLength(1)
+    expect(c.emitidos.length).toBe(enviados + 1)
+    c.motor.marcarApp()
+    expect(catalogoMudou).toBe(1)
   })
 
   it('a troca de estratégia lista executar-por-unidade com o rótulo', () => {

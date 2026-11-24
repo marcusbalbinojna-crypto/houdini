@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SESSOES_COM_SUBAGENTES, TERMINADOS_VISIVEIS, TRABALHANDO_VISIVEIS, duracao, montarFluxo, posicionar, tamanhoDoNode } from './fluxo'
 import type { TaskCartao, WorkerDaTask } from './protocolo'
 import type { SubagenteDaSessao } from './subagentes'
+import { type ConsumoDaTask, paraTela } from './uso'
 
 const worker = (chave: string, mudanca: Partial<WorkerDaTask> = {}): WorkerDaTask => ({
   chave,
@@ -317,5 +318,30 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
     expect(duracao(4_400)).toBe('4 s')
     expect(duracao(185_000)).toBe('3 min')
     expect(duracao(3_900_000)).toBe('1 h 05 min')
+  })
+})
+
+describe('consumo na dica do worker (tracker de uso, Q2 a)', () => {
+  const t = { entrada: 215_000, saida: 12_300, cacheLido: 0, cacheGravado5m: 0, cacheGravado1h: 0, raciocinio: 0 }
+  const consumo: ConsumoDaTask = {
+    total: paraTela({ 'claude-haiku-5-5': t }),
+    orquestrador: null,
+    orquestradorOrigem: null,
+    workers: t,
+    subagentes: { ...t, entrada: 0, saida: 0 },
+    semTask: null,
+    porWorker: {
+      a: { ...paraTela({ 'claude-haiku-5-5': t }), subagentes: { ...t, entrada: 0, saida: 0 }, origem: 'app', agente: 'claude', semTranscricao: false, rotulo: 'a' },
+      b: { ...paraTela({}), subagentes: { ...t, entrada: 0, saida: 0 }, origem: 'app', agente: 'claude', semTranscricao: true, rotulo: 'b' }
+    },
+    lendo: false
+  }
+
+  it('a dica ganha a linha de consumo; sem transcrição diz isso; o node não muda de texto nem de título', () => {
+    const sem = montarFluxo(task(), [], Date.now())
+    const com = montarFluxo(task(), [], Date.now(), consumo)
+    expect(com.nodes[1].dica).toBe('worker a\nconsumo: 12 mil saída · 215 mil entrada · ≈ US$ 0,03 (preço de API)')
+    expect(com.nodes[2].dica).toBe('worker b\nconsumo: sem transcrição')
+    expect(com.nodes.map((n) => [n.titulo, n.texto])).toEqual(sem.nodes.map((n) => [n.titulo, n.texto]))
   })
 })
