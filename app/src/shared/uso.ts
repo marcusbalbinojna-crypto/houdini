@@ -227,6 +227,16 @@ export type LeituraDoFable = {
   proximaEm: number | null
 }
 
+/**
+ * Resposta do botão de recarregar a cota (nunca leva o token). `consultado`: o endpoint respondeu com a semana;
+ * `limite`: há um 429 em espera até `ate` (o endpoint não foi chamado, ou respondeu 429 agora); `desligado`: o app
+ * roda sem o leitor do Fable. A passada local (statusline, rollouts do Codex e transcrições) acontece em todos os casos.
+ */
+export type ResultadoDoRecarregar = {
+  fable: 'consultado' | 'limite' | 'sem-login' | 'token-vencido' | 'falha' | 'desligado'
+  ate?: number
+}
+
 /** Instante de `resets_at`: epoch em segundos ou ms, ou texto ISO. */
 function instante(v: unknown): number | null {
   if (typeof v === 'string' && v.trim()) {
@@ -337,6 +347,13 @@ export function quandoZera(zeraEm: number, agora: number): string {
   const mesmoDia = a.getFullYear() === z.getFullYear() && a.getMonth() === z.getMonth() && a.getDate() === z.getDate()
   return mesmoDia ? `às ${hora(zeraEm)}` : `${DIAS[z.getDay()]} ${hora(zeraEm)}`
 }
+
+/** Aviso do botão de recarregar durante a espera de um 429 do Fable. */
+export const textoDoLimiteDoFable = (ate: number): string => `limite de consultas do Fable até ${hora(ate)}`
+
+/** Fim da espera de um 429 do Fable, se ainda está correndo. */
+export const limiteDoFable = (f: LeituraDoFable | null | undefined, agora: number): number | null =>
+  f?.motivo === 'limite' && f.proximaEm && f.proximaEm > agora ? f.proximaEm : null
 
 /** "agora", "há 3 min", "há 2 h", "há 3 d". */
 export function idade(desde: number, agora: number): string {

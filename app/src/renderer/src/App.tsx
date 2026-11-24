@@ -1,7 +1,19 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
-import { useEffect } from 'react'
-import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
+import { CircleAlert, Plus, PlugZap, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  ALERTA_DE_COTA,
+  type Provedor,
+  cotaNaTela,
+  curtoDaJanela,
+  dicaDoFable,
+  fableNaTela,
+  idade,
+  limiteDoFable,
+  semDadoNaTela,
+  textoDaJanela,
+  textoDoLimiteDoFable
+} from '@shared/uso'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
@@ -98,6 +110,37 @@ function FaixaDeStatus() {
   )
 }
 
+/**
+ * Recarregar a cota (como o do Orca): passada local na hora e consulta do Fable fora do ciclo de 15 min, sem furar
+ * os limites (uma consulta por vez, nada durante a espera de um 429). Gira até a consulta terminar; clique durante
+ * o giro não dispara nada novo.
+ */
+function BotaoDeRecarregar() {
+  const { estado, avisar } = useOrq()
+  const agora = useAgora()
+  const [girando, setGirando] = useState(false)
+  if (!estado?.uso) return null
+  const limite = limiteDoFable(estado.uso.fable, agora)
+  const dica = limite ? `Recarregar a cota\n${textoDoLimiteDoFable(limite)}` : 'Recarregar a cota'
+  async function recarregar() {
+    if (girando) return
+    setGirando(true)
+    try {
+      const r = await window.orq.recarregarCota()
+      if (r.fable === 'limite' && r.ate) avisar(textoDoLimiteDoFable(r.ate), 'atencao')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setGirando(false)
+    }
+  }
+  return (
+    <button type="button" className="recarregar-cota" title={dica} aria-label="Recarregar a cota" aria-busy={girando} onClick={recarregar}>
+      <RefreshCw size={12} aria-hidden className={girando ? 'girando' : undefined} />
+    </button>
+  )
+}
+
 /** Barra fina do rodapé, em todas as telas, com os chips de cota à direita (como a status bar do Orca). */
 function Rodape() {
   return (
@@ -105,6 +148,7 @@ function Rodape() {
       <ChipDeCota provedor="claude" nome="Claude" />
       <ChipDoFable />
       <ChipDeCota provedor="codex" nome="Codex" />
+      <BotaoDeRecarregar />
     </footer>
   )
 }
