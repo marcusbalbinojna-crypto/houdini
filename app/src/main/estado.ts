@@ -595,6 +595,8 @@ export function criarMotor(deps: DepsDoMotor) {
       }
       const app = deps.app?.() ?? null
       if (app && (await app.atualizarAproximados())) appSujo = true
+      // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
+      if (app?.atualizarSubagentes()) appSujo = true
       if (mudou || registroSujo || appSujo) recalcular()
       if (retrato && situacaoDoOrca.aberto) {
         const leuPedidos = await lerPedidosNovos(retrato.sessoes)

@@ -21,6 +21,8 @@ process.stdin.on('end', () => {
   } catch {
     return sair()
   }
+  // A resposta final do subagente pode passar do limite do canal (256 KiB) e o app não a usa (Decisão 47).
+  if (evento && evento.hook_event_name === 'SubagentStop') delete evento.last_assistant_message
   const socket = net.createConnection(canal, () => socket.end(`${JSON.stringify({ tipo: 'gancho', terminal, ficha, evento })}\n`, sair))
   socket.on('error', sair)
 })
