@@ -1,6 +1,6 @@
 # BRAINSTORM: Modos de gasto na nova conversa (Econômico, Padrão, All In)
 
-> Fase 0. Mapeia o código que a feature toca, compara abordagens para o que cada modo muda e lista as perguntas que só o Marcus responde. Nada aqui está decidido além dos nomes dos modos e da regra do build no Opus 5.5.
+> Fase 0. Mapeia o código que a feature toca, compara abordagens para o que cada modo muda e lista as perguntas que só o Marcus responde. As 16 perguntas foram respondidas em D-002 a D-008 (24/11/2026) e as premissas conferidas em `premissas.md` da task; o que está marcado "respondida" vale sobre o texto original da pergunta.
 
 ## Metadata
 
@@ -9,7 +9,7 @@
 | **Feature** | MODOS_DE_GASTO |
 | **Date** | 2026-11-24 |
 | **Author** | brainstorm (worker da task `modo-de-esforco-e-gasto-na-nova-conversa`) |
-| **Status** | Esperando as respostas do Marcus (seção "Perguntas para o Marcus") |
+| **Status** | Respondido (D-002 a D-008, 24/11/2026); premissas 2, 4, 5 e 6 conferidas. Segue para o [DEFINE](./DEFINE_MODOS_DE_GASTO.md) (U1 e U4) e para `/slice` (U3) |
 
 ---
 
@@ -177,11 +177,11 @@ Comum às três: o modo é escolhido na janela Nova conversa, gravado no `C-xxxx
 
 | Attribute | Value |
 |-----------|-------|
-| **Chosen** | Recomendação: B. A escolha é do Marcus (perguntas 1 e 7) |
-| **User Confirmation** | Pendente |
-| **Reasoning** | É a única que cobre as alavancas que pesam (workers, paralelismo, revisões) sem desfazer a escolha na hora |
+| **Chosen** | B, só com modelo e effort (D-002): o modo controla modelo e effort do orquestrador e dos workers; paralelismo, rodadas de revisão e fila/paralelo ficam como hoje |
+| **User Confirmation** | D-002 (pergunta 1), D-003 (perguntas 2 a 6), D-004 (pergunta 7), 24/11/2026 |
+| **Reasoning** | Os workers são 62% a 78% do custo (premissa 6): mexer só no orquestrador não economiza. O orquestrador continua escolhendo na hora, dentro do perfil, e pode subir um degrau com motivo (D-004) |
 
-### Perfis sugeridos (recomendação para o Marcus ajustar nas perguntas 2 a 6)
+### Perfis (aceitos em D-003)
 
 | Item | Econômico | Padrão (= hoje) | All In |
 |---|---|---|---|
@@ -190,10 +190,10 @@ Comum às três: o modo é escolhido na janela Nova conversa, gravado no `C-xxxx
 | Julgamento (SDD, revisor, avaliador, leitor de premissa) | Sonnet 5.5 `high` | Opus 5.5 `high` | Fable 5.2 `high` |
 | Levantar fatos | Haiku 5.5 `low` | Sonnet 5.5 `medium` (Haiku `low` em volume) | Sonnet 5.5 `high` |
 | Mecânico com checagem | Sonnet 5.5 `low` | Sonnet 5.5 `medium` | Sonnet 5.5 `high` |
-| Fable 5.2 | Não | Só após duas devoluções ou revisão final de risco | Liberado para julgamento e revisão final |
-| Escritores ao mesmo tempo | 1 | 3 | 5 |
-| Rodadas de revisão (`avaliar-revisar`) | 1 | até 3 | até 5, com revisor independente sempre na entrega final |
-| Fila de tasks (frente 5) | Prefere fila | Orquestrador decide | Prefere paralelo |
+| Fable 5.2 | Nunca, nem subindo degrau (D-004) | Só após duas devoluções ou revisão final de risco | Liberado para julgamento e revisão final |
+| Sair do perfil (D-004) | Um degrau acima (um effort a mais, ou Sonnet→Opus), com motivo; regra da skill, o app não recusa | idem | idem |
+
+As linhas "Escritores ao mesmo tempo", "Rodadas de revisão" e "Fila de tasks" da recomendação saíram (D-002): o modo não mexe nelas.
 
 Por que o orquestrador fica no Opus em todos: ele confere diffs e aplica o filtro de decisão; errar ali sai mais caro que o que se economiza. A economia vem de effort e dos workers.
 
@@ -201,89 +201,103 @@ Por que o orquestrador fica no Opus em todos: ele confere diffs e aplica o filtr
 
 ## Perguntas para o Marcus
 
-Cada pergunta se entende sozinha. A recomendação vem marcada.
+Cada pergunta se entende sozinha. A recomendação vem marcada. Todas respondidas em 24/11/2026:
 
-1. **O que o modo de gasto escolhido na janela Nova conversa controla?**
+| Pergunta | Decisão | Resposta |
+|---|---|---|
+| 1 | D-002 | (b): orquestrador e workers, modelo e effort de todos. Paralelismo, revisões e fila/paralelo não mudam |
+| 2 a 6 | D-003 | Perfis da tabela acima: 2 (a), 3 (a), 4 (a), 5 (a), 6 (a) |
+| 7 | D-004 | (b): sobe só um degrau, com motivo; Fable nunca no Econômico. É regra da skill; o app não recusa (U2 sai) |
+| 8 e 9 | D-002 | (c) nas duas: o modo não mexe em escritores, fila/paralelo nem rodadas |
+| 10 | D-008 | (a): vale para a conversa inteira |
+| 11 | D-005 | (b): seletor no painel da conversa, vale para os próximos workers; o orquestrador fica no modelo/effort em que abriu até ser retomado (e na retomada abre no modo novo). O app não digita `/model` nem `/effort` (premissa 4) |
+| 12 | D-006 | (b): a janela mostra a cota de 5 horas e semanal; sem sugestão automática |
+| 13 | D-007 | (a), (b) e (c): node do orquestrador no Fluxo com modelo e effort, etiqueta no cartão do Quadro, linha da conversa na lista |
+| 14 | D-008 | (a): sempre Padrão |
+| 15 | D-008 | (a): subagentes seguem o cabeçalho; nada de `CLAUDE_CODE_SUBAGENT_MODEL*` |
+| 16 | D-008 | (b): sem modo, sem etiqueta, seguem como hoje |
+
+1. **O que o modo de gasto escolhido na janela Nova conversa controla?** *(respondida: D-002, (b))*
    - (a) Só o modelo e o effort do orquestrador (o agente que coordena a conversa); os workers seguem como hoje.
    - (b) Orquestrador e workers: modelo e effort de todos. **(recomendado)**
    - (c) Como (b), e também quantos workers rodam ao mesmo tempo e quantas rodadas de revisão a task faz. **(recomendado se você quer que o Econômico economize de verdade)**
    - (d) Só os workers; o orquestrador fica sempre como hoje (Opus 5.5, effort medium).
 
-2. **No modo Econômico, em que modelo e effort roda o orquestrador da conversa?** Hoje ele roda em Opus 5.5 com effort medium (vem da sua configuração do Claude Code).
+2. **No modo Econômico, em que modelo e effort roda o orquestrador da conversa?** *(respondida: D-003, (a))* Hoje ele roda em Opus 5.5 com effort medium (vem da sua configuração do Claude Code).
    - (a) Opus 5.5 effort low. **(recomendado: continua decidindo bem, gasta menos raciocínio)**
    - (b) Sonnet 5.5 effort medium.
    - (c) Igual ao Padrão (Opus 5.5 medium): o Econômico só mexe nos workers.
 
-3. **No modo Econômico, como ficam os workers?** (A regra do build no Opus 5.5 vale em todos os modos.)
+3. **No modo Econômico, como ficam os workers?** *(respondida: D-003, (a))* (A regra do build no Opus 5.5 vale em todos os modos.)
    - (a) Build no Opus 5.5 com effort medium; documentos SDD e revisão no Sonnet 5.5 high; levantar fatos no Haiku 5.5 low; mecânico no Sonnet 5.5 low; Fable proibido. **(recomendado)**
    - (b) Igual a (a), mas documentos SDD e revisão continuam no Opus 5.5 high (economiza só no build e no braçal).
    - (c) Tudo no Sonnet 5.5, menos o build (Opus 5.5 medium).
    - (d) Mandar o trabalho mecânico para o Codex sempre que couber, para poupar a cota do Claude.
 
-4. **O modo Padrão é exatamente o comportamento de hoje?** Hoje: orquestrador em Opus 5.5 medium; workers pelo critério da skill (build Opus 5.5 high, SDD/revisão Opus 5.5 high, fatos Sonnet 5.5 medium, Fable só depois de duas devoluções); até 3 escritores ao mesmo tempo; até 3 rodadas de revisão.
+4. **O modo Padrão é exatamente o comportamento de hoje?** *(respondida: D-003, (a))* Hoje: orquestrador em Opus 5.5 medium; workers pelo critério da skill (build Opus 5.5 high, SDD/revisão Opus 5.5 high, fatos Sonnet 5.5 medium, Fable só depois de duas devoluções); até 3 escritores ao mesmo tempo; até 3 rodadas de revisão.
    - (a) Sim, o Padrão é o de hoje. **(recomendado)**
    - (b) Sim, mas com o orquestrador em effort high.
    - (c) Não, quero ajustar (diga o quê).
 
-5. **No modo All In, o que muda?**
+5. **No modo All In, o que muda?** *(respondida: D-003, (a))*
    - (a) Orquestrador em Opus 5.5 high; build em Opus 5.5 xhigh; documentos SDD, revisão e avaliação no Fable 5.2 high; fatos no Sonnet 5.5 high. **(recomendado)**
    - (b) Orquestrador também no Fable 5.2 high.
    - (c) Tudo no maior effort (`max`) do modelo escolhido, inclusive o build.
    - (d) Igual a (a), mas o Fable só na revisão final.
 
-6. **A regra "build no Opus 5.5" muda o effort conforme o modo?**
+6. **A regra "build no Opus 5.5" muda o effort conforme o modo?** *(respondida: D-003, (a))*
    - (a) Sim: Econômico medium, Padrão high, All In xhigh. **(recomendado)**
    - (b) Não: build sempre Opus 5.5 high, só os outros trabalhos mudam.
    - (c) No All In o build pode ir para o Fable 5.2 com motivo.
 
-7. **O orquestrador pode sair do perfil do modo?** Exemplo: no Econômico, uma entrega foi devolvida duas vezes e ele quer abrir o worker em Opus high.
+7. **O orquestrador pode sair do perfil do modo?** *(respondida: D-004, (b), sem validação no app)* Exemplo: no Econômico, uma entrega foi devolvida duas vezes e ele quer abrir o worker em Opus high.
    - (a) Pode, sempre com o motivo registrado no worker (como hoje); o modo é ponto de partida. 
    - (b) Pode subir só um degrau (um effort acima, ou Sonnet→Opus) com motivo; Fable nunca no Econômico. **(recomendado)**
    - (c) Não pode: o app recusa o `worker abrir` acima do teto do modo, com a mensagem dizendo o teto.
    - (d) Pode, mas sobe uma decisão para você antes.
 
-8. **O modo muda quantos workers rodam ao mesmo tempo e se as tasks da conversa vão em fila ou em paralelo?**
+8. **O modo muda quantos workers rodam ao mesmo tempo e se as tasks da conversa vão em fila ou em paralelo?** *(respondida: D-002, (c))*
    - (a) Sim: Econômico 1 escritor e tasks em fila; Padrão 3 escritores e o orquestrador decide fila ou paralelo; All In 5 escritores e prefere paralelo. **(recomendado)**
    - (b) Só o número de escritores; fila ou paralelo continua decisão do orquestrador.
    - (c) Não: paralelismo fica como hoje em todos os modos.
 
-9. **O modo muda as rodadas de revisão?**
+9. **O modo muda as rodadas de revisão?** *(respondida: D-002, (c))*
    - (a) Sim: Econômico 1 rodada e revisão só em unidade de risco; Padrão até 3; All In até 5 e revisor independente sempre na entrega final. **(recomendado)**
    - (b) Só o All In ganha revisão extra; Econômico e Padrão como hoje.
    - (c) Não muda.
 
-10. **O modo vale para a conversa inteira ou para cada task?** Uma conversa pode cuidar de várias tasks.
+10. **O modo vale para a conversa inteira ou para cada task?** *(respondida: D-008, (a))* Uma conversa pode cuidar de várias tasks.
     - (a) Para a conversa: todas as tasks dela seguem o modo escolhido ao abrir. **(recomendado)**
     - (b) Cada task herda o da conversa, e o orquestrador ou você podem mudar por task.
 
-11. **Dá para trocar o modo no meio da conversa?**
+11. **Dá para trocar o modo no meio da conversa?** *(respondida: D-005, (b))*
     - (a) Não: o modo é fixo desde a abertura; para outro modo, nova conversa.
     - (b) Sim, por um seletor no painel da conversa; vale para os próximos workers e rodadas, e o orquestrador continua no modelo em que abriu até ser retomado. **(recomendado)**
     - (c) Sim, e o orquestrador também troca na hora (o app digita `/model` e `/effort` no terminal dele quando ele está parado).
     - (d) Sim, só pedindo ao orquestrador na conversa ("passa para econômico").
 
-12. **O modo usa a cota (tracker de uso)?** A cota de 5 horas e a semanal já aparecem na faixa de baixo do app.
+12. **O modo usa a cota (tracker de uso)?** *(respondida: D-006, (b))* A cota de 5 horas e a semanal já aparecem na faixa de baixo do app.
     - (a) Não, o modo é só escolha sua.
     - (b) A janela Nova conversa mostra a cota atual ao lado do seletor. **(recomendado)**
     - (c) Como (b), e o app sugere (sem trocar) o Econômico quando a cota semanal passa de um limite (ex.: 80%).
     - (d) Como (c), e o painel da task mostra o custo da task junto do modo, para comparar modos depois.
 
-13. **Onde o modo aparece depois que a conversa abre?** (pode marcar mais de uma)
+13. **Onde o modo aparece depois que a conversa abre?** *(respondida: D-007, (a), (b) e (c))* (pode marcar mais de uma)
     - (a) No node do orquestrador no Fluxo, com o modelo e o effort dele (como os workers já mostram). **(recomendado)**
     - (b) No cartão da task no Quadro, como etiqueta. **(recomendado)**
     - (c) Na linha da conversa na lista de conversas. **(recomendado)**
     - (d) Só no painel da task.
 
-14. **Qual modo vem marcado ao abrir a janela Nova conversa?**
+14. **Qual modo vem marcado ao abrir a janela Nova conversa?** *(respondida: D-008, (a))*
     - (a) Sempre Padrão. **(recomendado)**
     - (b) O último que você usou.
     - (c) Um padrão por projeto, guardado na lista de projetos.
 
-15. **O modo também força o modelo dos subagentes?** Hoje o modelo do worker não controla `/workflow:build` nem os agentes do workflow que têm modelo no cabeçalho (define, brainstorm, iterate e ship em Sonnet; design em Opus).
+15. **O modo também força o modelo dos subagentes?** *(respondida: D-008, (a))* Hoje o modelo do worker não controla `/workflow:build` nem os agentes do workflow que têm modelo no cabeçalho (define, brainstorm, iterate e ship em Sonnet; design em Opus).
     - (a) Não, os subagentes seguem os cabeçalhos; o modo vale para orquestrador e workers. **(recomendado nesta frente)**
     - (b) Sim, no Econômico os subagentes sem regra própria vão para o Sonnet (depende de o Claude Code permitir isso por variável de ambiente, a conferir).
 
-16. **Conversas sem modo (abertas antes da feature, pelo Orca ou trazidas do Orca) contam como qual?**
+16. **Conversas sem modo (abertas antes da feature, pelo Orca ou trazidas do Orca) contam como qual?** *(respondida: D-008, (b))*
     - (a) Padrão, e aparecem como "Padrão" na tela.
     - (b) Sem modo: aparecem sem etiqueta e seguem como hoje. **(recomendado: não inventa um dado que não foi escolhido)**
 
@@ -297,34 +311,37 @@ Cada pergunta se entende sozinha. A recomendação vem marcada.
 | Modelo do Codex por modo | O app recusa modelo no Codex até as contas de provedor (frente 7), `workers.ts:107` | Yes, na frente 7 |
 | Orçamento em dinheiro ou em tokens por task (parar quando passar de X) | Ninguém pediu; o tracker mede, não limita | Yes |
 | Quarto modo ou modo personalizado | Os três nomes estão decididos | Yes |
-| Trocar o modo sozinho pela cota | Decisão de gasto é do Marcus; no máximo sugerir (pergunta 12) | Yes |
+| Trocar o modo sozinho pela cota, ou sugerir o Econômico | D-006: a janela só mostra a cota; nem sugere | Yes |
+| Teto do modo validado no app (U2) | D-004: subir um degrau é regra da skill; o app não recusa | Yes |
+| Escritores ao mesmo tempo, rodadas de revisão e fila/paralelo por modo | D-002: o modo controla só modelo e effort | Yes |
+| Forçar o modelo dos subagentes (`CLAUDE_CODE_SUBAGENT_MODEL*`) | D-008: subagentes seguem o cabeçalho | Yes |
+| Trocar o modelo do orquestrador vivo (`/model`, `/effort` digitados) | D-005; `/effort` digitado grava no `settings.json` do Marcus (premissa 4) | Não pelo terminal |
 
 ---
 
 ## Quebra em unidades
 
-> Provisória: depende das respostas. Unidade é fatia vertical que o Marcus testa com dado real, nunca camada; dependência é por contrato; a quebra diz o quê e o contrato, nunca o como.
+> Fechada com as respostas de 24/11/2026. Unidade é fatia vertical que o Marcus testa com dado real, nunca camada; dependência é por contrato; a quebra diz o quê e o contrato, nunca o como. **U2 saiu** (D-004: o app não recusa; subir um degrau é regra da skill). U1 e U4 vão no [DEFINE](./DEFINE_MODOS_DE_GASTO.md) e no [DESIGN](./DESIGN_MODOS_DE_GASTO.md); U3 vai por `/slice`.
 
 | # | Unidade | O que entrega e como o Marcus confere com dado real | Contrato | Depende de | Paralela com | Risco | Worker e modelo sugerido |
 |---|---|---|---|---|---|---|---|
-| U1 | Modo escolhido na janela, gravado e aplicado ao orquestrador | A janela Nova conversa tem o seletor Econômico / Padrão / All In (padrão conforme pergunta 14, cota conforme 12); o modo fica no `C-xxxxxx.json` e na linha de abertura; o orquestrador abre no modelo e effort do modo e continua neles ao ser retomado (as três retomadas que hoje usam `PADRAO`); o modo aparece onde a pergunta 13 disser. O Marcus abre uma conversa em cada modo, vê a etiqueta, abre a transcrição do orquestrador e confere `message.model` e `effort`; fecha o app, retoma e confere de novo | Entrega: campo `gasto` (`economico`, `padrao`, `all-in`) no `C-xxxxxx.json`; a frase do modo na linha de abertura (o que a skill lê); a tabela dos três perfis num módulo compartilhado (`app/src/shared`), com modelo e effort do orquestrador e o teto/ponto de partida dos workers; `modelo`/`effort` na sessão do orquestrador no catálogo. Consome: nada | nada | U3 (texto da skill), se o contrato estiver fechado | dado existente: conversas e sessões sem `gasto` (pergunta 16); nome `modo` já reservado pela fila (frente 5) | Claude, build; Opus 5.5 |
-| U2 | Teto do modo no `worker abrir` (só se a pergunta 7 for (c)) | O app recusa o worker pedido acima do teto do modo da conversa, com a mensagem dizendo o teto; dentro do teto abre como hoje. O Marcus confere numa conversa Econômica pedindo um worker em Fable e vendo a recusa, e outro em Sonnet abrindo | Consome de U1: o `gasto` da conversa e a tabela de perfis. Entrega: a regra e o texto da recusa no canal | U1 | U3 | nenhum | Claude, build; Opus 5.5 |
-| U3 | Orquestrador segue o modo nos workers, no paralelismo e nas revisões | A skill `orq` lê o modo, usa o ponto de partida do modo em `contrato-worker.md`, o teto de escritores e de rodadas do modo, e cita o modo no motivo dos workers. O Marcus roda a mesma task pequena em Econômico e em All In e compara no Fluxo os modelos e efforts dos workers e, no painel, o consumo das duas | Consome de U1: onde o modo aparece para o orquestrador e a tabela de perfis; de U2, o texto da recusa (se existir). Entrega: só texto da skill | U1 (e U2, se existir) | U2 | nenhum | Claude, `/slice`; Opus 5.5 |
-| U4 | Trocar o modo no meio da conversa (só se a pergunta 11 não for (a)) | Seletor no painel da conversa grava o novo modo; o orquestrador fica sabendo e passa a abrir os workers no perfil novo (e, se 11 = (c), troca o próprio modelo). O Marcus troca de Padrão para Econômico com uma task em andamento e vê os workers seguintes no perfil novo | Consome de U1 e U3. Entrega: o evento de troca de modo e o aviso ao orquestrador | U1, U3 | nenhuma | aviso ao orquestrador só com ele parado (`digitarAviso`, `sessoesDoApp.ts:606`) | Claude, build; Opus 5.5 |
+| U1 | Modo escolhido na janela, gravado e aplicado ao orquestrador | A janela Nova conversa tem o seletor Econômico / Padrão / All In, sempre aberta em Padrão (D-008), com a cota de 5 horas e semanal ao lado (D-006); o modo fica no `C-xxxxxx.json` e na linha de abertura; o orquestrador abre no modelo e effort do modo e, ao ser retomado, abre no modo atual da conversa; o modo aparece no node do orquestrador no Fluxo (com modelo e effort), no cartão do Quadro e na linha da lista (D-007). O Marcus abre uma conversa em cada modo, vê a etiqueta, abre a transcrição do orquestrador e confere `message.model` e `effort`; fecha o app, retoma e confere de novo | Entrega: campo `gasto` (`economico`, `padrao`, `all-in`) no `C-xxxxxx.json`; a frase do modo na linha de abertura (o que a skill lê); a tabela dos três perfis em `app/src/shared/gasto.ts`, com o modelo e o effort do orquestrador e o ponto de partida dos workers por tipo de trabalho; `gasto`/`modelo`/`effort` na sessão do orquestrador no catálogo. Consome: nada | nada | U3 | dado existente: conversas e sessões sem `gasto` (D-008); nome `modo` reservado pela fila (frente 5) | Claude, build; Opus 5.5 |
+| U3 | Orquestrador segue o modo nos workers | A skill `orq` lê o modo (linha de abertura, aviso de troca, `gasto` do `C-xxxxxx.json`), usa o ponto de partida do modo em `contrato-worker.md`, sobe no máximo um degrau com motivo, nunca abre Fable no Econômico, e cita o modo no motivo dos workers. Paralelismo e revisões não mudam (D-002). O Marcus roda a mesma task pequena em Econômico e em All In e compara no Fluxo os modelos e efforts dos workers e, no painel, o consumo das duas | Consome de U1: a frase da linha de abertura, o campo `gasto` e a tabela de perfis; de U4: o texto do aviso de troca. Entrega: só texto da skill (e "Instalar a skill" no app) | U1 (e U4 para o aviso) | U4 | o texto da tabela na skill ficar diferente do `gasto.ts` | Claude, `/slice`; Opus 5.5 |
+| U4 | Trocar o modo no meio da conversa | Seletor no cabeçalho da conversa do orquestrador grava o novo modo; o orquestrador recebe um aviso fixo quando estiver parado e passa a abrir os workers no perfil novo; ele mesmo continua no modelo/effort em que abriu até ser retomado (D-005). O app não digita `/model` nem `/effort`. O Marcus troca de Padrão para Econômico com uma task em andamento, vê o aviso no terminal e, depois de U3, os workers seguintes no perfil novo | Consome de U1: `gasto` no `C-xxxxxx.json`, a tabela e a retomada pelo modo atual. Entrega: os campos `gastoAvisado`/`gastoTrocadoEm` e o texto do aviso | U1 | U3 | aviso ao orquestrador só com ele parado (`digitarAviso`, `sessoesDoApp.ts:606`) | Claude, build; Opus 5.5 |
 
-**Formato de cada unidade:** U1 define + design + build; U2 e U4 entram no mesmo define/design de U1 se existirem; U3 `/slice`.
+**Formato de cada unidade:** U1 e U4 num define/design/build só (ondas 1 e 2 do DESIGN); U3 `/slice` depois de U1 e U4 integradas.
 
-**Premissas a conferir:**
+**Premissas:** conferidas em 24/11/2026 (`.claude/orq/tasks/modo-de-esforco-e-gasto-na-nova-conversa/premissas.md`, documentação via Context7 `/websites/code_claude` e transcrições reais).
 
 | # | Premissa | Onde conferir | Conferida em | Resultado |
 |---|---|---|---|---|
-| 1 | O orquestrador aceita `--model`/`--effort` pela mesma `argumentosDoClaude` dos workers, sem mudar a linha de outra forma | `sessoesDoApp.ts:434-443`, `:714` | `sessoesDoApp.ts:434-443` | Confirmada no código; falta a prova na transcrição (U1) |
-| 2 | `--effort` na linha vence o `modelSettings` do `settings.json` (hoje `medium` para Opus 5.5) | Documentação do Claude Code (Context7), uma abertura real | | A conferir. O `DEFINE_MODELO_POR_WORKER` diz que vence o `effortLevel`; o `modelSettings` não foi testado |
-| 3 | Sem repassar, a retomada perde o effort do orquestrador (`--effort` não persiste) | `DEFINE_MODELO_POR_WORKER` A-M9; `sessoesDoApp.ts:739`, `:758`, `:794` | código lido | As três retomadas usam `PADRAO`; U1 precisa repassar |
-| 4 | `/model` e `/effort` digitados no terminal trocam o modelo e o effort da sessão em curso (só para a pergunta 11 (c)) | Documentação do Claude Code | | A conferir |
-| 5 | Existe variável de ambiente do Claude Code que fixa o modelo dos subagentes (só para a pergunta 15 (b)) | Documentação do Claude Code | | A conferir |
-| 6 | Numa task real, a maior parte do consumo é dos workers, não do orquestrador (pesa na pergunta 1) | Painel da task, bloco Consumo (`ConsumoDaTask.orquestrador` vs `workers`, `shared/uso.ts:343-358`) em 2 ou 3 tasks recentes | | A conferir antes do define |
-| 7 | O campo `gasto` não colide com nada no `C-xxxxxx.json` nem no `task.json` da fila | `registro.mjs:452-460`; `DESIGN_FILA_DE_TASKS.md:63` | lido | Sem colisão; `modo` está reservado pela fila |
+| 1 | O orquestrador aceita `--model`/`--effort` pela mesma `argumentosDoClaude` dos workers, sem mudar a linha de outra forma | `sessoesDoApp.ts:434-443`, `:714` | `sessoesDoApp.ts:434-443` | Confirmada no código; falta a prova na transcrição (aceite de U1) |
+| 2 | `--effort` na linha vence o `modelSettings` do `settings.json` (hoje `medium` para Opus 5.5) | Documentação do Claude Code | `premissas.md`, P2 | **Confirmada.** Ordem de resolução: `CLAUDE_CODE_EFFORT_LEVEL` > nível escolhido na sessão (`/effort`) > `--effort` > `modelSettings`/`effortLevel` > padrão do modelo. A variável não chega aos terminais do app: `ambienteLimpo` tira `CLAUDE_CODE_.*` e `CLAUDE_EFFORT` (`gerente.ts:42`) |
+| 3 | Sem repassar, a retomada perde o effort do orquestrador (`--effort` não persiste) | `DEFINE_MODELO_POR_WORKER` A-M9; `sessoesDoApp.ts:739`, `:758`, `:794` | código lido | As três retomadas usam `PADRAO`; U1 repassa o perfil do modo atual |
+| 4 | `/model` e `/effort` digitados no terminal trocam o modelo e o effort da sessão em curso | Documentação do Claude Code | `premissas.md`, P4 | **Confirmada, com efeito colateral:** `/effort <nível>` digitado numa sessão interativa grava o nível como padrão do modelo no `settings.json` do Marcus (v2.1.251+). Por isso a troca no meio não digita nada (D-005) |
+| 5 | Existe variável de ambiente do Claude Code que fixa o modelo dos subagentes | Documentação do Claude Code | `premissas.md`, P5 | **Confirmada, sem uso:** `CLAUDE_CODE_SUBAGENT_MODEL` não vence o `model` do cabeçalho nem o parâmetro da chamada; `_FORCE` existe. D-008 manda não usar nenhuma |
+| 6 | Numa task real, a maior parte do consumo é dos workers, não do orquestrador | Transcrições ligadas no `uso.json`, atribuição do `servico.ts` | `premissas.md`, P6 | **Confirmada:** workers são 62% a 78% do custo em 5 tasks recentes; o orquestrador, 22% a 38% |
+| 7 | O campo `gasto` não colide com nada no `C-xxxxxx.json` nem no `task.json` da fila | `registro.mjs:452-460`; `DESIGN_FILA_DE_TASKS.md:63` | lido | Sem colisão; `modo` está reservado pela fila. `grep gasto` em `app/src` e `plugin/` só acha texto de estratégia |
 
 ---
 
@@ -337,12 +354,12 @@ O Marcus não tem como dizer, ao abrir uma conversa, quanto quer gastar nela: o 
 | User | Pain Point |
 |------|------------|
 | Marcus | Controla o gasto só pedindo na conversa, e não vê em que modo cada conversa roda |
-| Orquestrador (skill `orq`) | Tem um ponto de partida só para modelo, effort, paralelismo e revisões |
+| Orquestrador (skill `orq`) | Tem um ponto de partida só para modelo e effort dos workers |
 
 ### Success Criteria (Draft)
 - [ ] Uma conversa aberta em cada modo tem o orquestrador no modelo e effort do modo (conferido na transcrição), também depois de retomada.
 - [ ] Numa task real, os workers abrem conforme o perfil do modo e o motivo cita o modo.
-- [ ] O modo aparece onde o Marcus escolheu (pergunta 13).
+- [ ] O modo aparece no node do orquestrador no Fluxo, no cartão do Quadro e na linha da lista (D-007).
 - [ ] Conversas e tasks de antes da feature continuam abrindo e aparecendo.
 
 ### Constraints Identified
@@ -359,14 +376,14 @@ O Marcus não tem como dizer, ao abrir uma conversa, quanto quer gastar nela: o 
 
 | Metric | Value |
 |--------|-------|
-| Questions Asked | 16 em aberto |
+| Questions Asked | 16, respondidas em D-002 a D-008 |
 | Approaches Explored | 3 |
-| Features Removed (YAGNI) | 5 |
-| Validations Completed | 0 |
+| Features Removed (YAGNI) | 9 |
+| Validations Completed | 7 premissas (2, 4, 5 e 6 pelo leitor de premissa) |
 | Duration | Uma sessão de worker |
 
 ---
 
 ## Next Step
 
-**Ready for:** respostas do Marcus às perguntas 1 a 16 e conferência das premissas 2 e 6; depois `/define .claude/sdd/features/BRAINSTORM_MODOS_DE_GASTO.md` para U1 (com U2 e U4 se as respostas pedirem) e `/slice` para U3.
+**Ready for:** [DEFINE_MODOS_DE_GASTO](./DEFINE_MODOS_DE_GASTO.md) e [DESIGN_MODOS_DE_GASTO](./DESIGN_MODOS_DE_GASTO.md) (U1 e U4), escritos em 24/11/2026; depois do build, `/slice` para U3.
