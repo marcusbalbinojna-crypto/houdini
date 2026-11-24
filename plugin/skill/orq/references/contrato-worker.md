@@ -45,9 +45,9 @@ No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo
 
 ### O modo de gasto da conversa
 
-Uma conversa aberta pelo app tem um modo de gasto: Econômico, Padrão ou All In. Você fica sabendo por três caminhos:
+Uma conversa aberta pelo app tem um modo de gasto, um de cinco, do mais barato ao mais caro: Ultra Econômico, Econômico, Padrão, Máximo ou All In. Você fica sabendo por três caminhos:
 
-- **A mensagem que abriu a conversa** traz, antes de "Leia o pedido", a frase `Modo de gasto: <Rótulo> (gasto=<valor>).`, com o valor `economico`, `padrao` ou `all-in`. É o modo inicial.
+- **A mensagem que abriu a conversa** traz, antes de "Leia o pedido", a frase `Modo de gasto: <Rótulo> (gasto=<valor>).`, com o valor `ultra-economico`, `economico`, `padrao`, `maximo` ou `all-in`. É o modo inicial.
 - **O aviso de troca**, que o app digita quando você está parado: `O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.` Dali em diante, todo worker novo abre no perfil novo, inclusive um worker novo para refazer uma entrega devolvida. Os workers já abertos não mudam: não os encerre nem os reabra por causa da troca, e o retrabalho mandado com `worker enviar` segue no modelo em que o worker abriu. Anote a troca no `registro.md` de cada task aberta da conversa.
 - **O campo `gasto` de `.claude/orq/conversas/C-xxxxxx.json`** (ao lado do pedido, na pasta principal do projeto) é a fonte da verdade do modo atual. Leia-o ao retomar a conversa e sempre que tiver dúvida. Se ele disser um modo diferente do da frase ou do último aviso, vale o do arquivo: o aviso pode estar na fila esperando você parar.
 
@@ -66,24 +66,26 @@ Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem 
 
 Ponto de partida de cada tipo de trabalho em cada modo. É a mesma tabela de `PERFIS` em `app/src/shared/gasto.ts`, no repositório do app; o teste `scripts/perfis.test.mjs` falha se as duas divergirem.
 
-| Trabalho | Econômico | Padrão | All In |
-|---|---|---|---|
-| Build | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` (`claude-opus-5-5` `xhigh` em unidade de risco) | `claude-opus-5-5` `xhigh` |
-| Julgamento | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` | `claude-fable-5-2` `high` |
-| Levantar fatos | `claude-haiku-5-5` `low` | `claude-sonnet-5-5` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-5` `high` |
-| Mecânico com checagem | Codex (`--agente codex`, sem modelo nem effort) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
-| Fable 5.2 | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.5, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final |
-| Orquestrador (você; quem escolhe é o app) | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` |
+| Trabalho | Ultra Econômico | Econômico | Padrão | Máximo | All In |
+|---|---|---|---|---|---|
+| Build | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` (`claude-opus-5-5` `xhigh` em unidade de risco) | `claude-opus-5-5` `xhigh` | `claude-opus-5-5` `max` |
+| Julgamento | `claude-sonnet-5-5` `medium` | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` | `claude-fable-5-2` `high` | `claude-fable-5-2` `xhigh` |
+| Levantar fatos | `claude-haiku-5-5` `low` | `claude-haiku-5-5` `low` | `claude-sonnet-5-5` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` |
+| Mecânico com checagem | Codex (`--agente codex`, sem modelo nem effort) | Codex (`--agente codex`, sem modelo nem effort) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
+| Fable 5.2 | Nunca, nem subindo um degrau | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.5, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final | Liberado para julgamento e revisão final |
+| Orquestrador (você; quem escolhe é o app) | `claude-sonnet-5-5` `medium` | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` | `claude-opus-5-5` `xhigh` |
+
+No Ultra Econômico você mesmo roda no Sonnet 5.5, o único modo com o orquestrador fora do Opus: o build continua no Opus 5.5, só com `low`.
 
 "Volume mecânico" é volume grande de listar, contar ou extrair um campo, em que a sua conferência pega o erro.
 
 ### Regras do modo
 
 - **O motivo cita o modo.** Comece o `--motivo-modelo` pelo rótulo do modo, por exemplo "Econômico: julgamento do define no Sonnet 5.5; high é o ponto de partida do modo".
-- **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo.
-- **Fable 5.2 segue a linha "Fable 5.2" da tabela.** No Econômico, nunca: nem como degrau, nem em revisão final.
-- **Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo` (o app recusa os três no Codex). Só o que é mecânico de fato vai para ele; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
-- **Padrão e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências.
+- **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo. No All In, o build já parte do Opus 5.5 `max`: não há degrau acima para ele.
+- **Fable 5.2 segue a linha "Fable 5.2" da tabela.** No Ultra Econômico e no Econômico, nunca: nem como degrau, nem em revisão final. No Padrão, só nas duas exceções. No Máximo e no All In, liberado para julgamento e revisão final.
+- **Ultra Econômico e Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo` (o app recusa os três no Codex). Só o que é mecânico de fato vai para ele; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
+- **Padrão, Máximo e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências.
 - **Subagentes não são forçados.** O modo vale para os workers que você abre, não para os subagentes deles nem para os seus: cada subagente roda no modelo do próprio cabeçalho (ver "O que o modelo do worker não controla").
 
 ### Conversa sem modo
