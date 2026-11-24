@@ -152,6 +152,32 @@ describe('leitor do Fable (D-003)', () => {
     expect(m.chamadas).toHaveLength(1)
   })
 
+  it('reaberto com tentativa recente: espera o fim do ciclo dela, sem consulta extra', async () => {
+    const tentadaEm = Date.parse('2026-11-24T14:55:00.000Z')
+    const semana = { tipo: 'valor' as const, usadoPct: 30, zeraEm: Date.parse(ZERA), lidaEm: tentadaEm }
+    const m = montar([{ status: 200, corpo: COM_FABLE }], { anterior: { conta: 'claude:~/.claude', semana, tentadaEm, motivo: null, proximaEm: null } })
+    credencial(m.pasta)
+    await m.avancar(FABLE_PRIMEIRA_MS)
+    expect(m.chamadas).toHaveLength(0)
+    await m.avancar(tentadaEm + FABLE_A_CADA_MS - m.tempo() - 1)
+    expect(m.chamadas).toHaveLength(0)
+    await m.avancar(1)
+    expect(m.chamadas).toHaveLength(1)
+  })
+
+  it('reaberto depois de "sem login" ou "token vencido": consulta em 5 s, porque o login pode ter mudado', async () => {
+    for (const motivo of ['sem-login', 'token-vencido'] as const) {
+      const tentadaEm = Date.parse('2026-11-24T14:58:00.000Z')
+      const m = montar([{ status: 200, corpo: COM_FABLE }], { anterior: { conta: 'claude:~/.claude', semana: null, tentadaEm, motivo, proximaEm: null } })
+      credencial(m.pasta)
+      await m.avancar(FABLE_PRIMEIRA_MS - 1)
+      expect(m.chamadas).toHaveLength(0)
+      await m.avancar(1)
+      expect(m.chamadas).toHaveLength(1)
+      expect(m.leituras.at(-1)).toMatchObject({ motivo: null, semana: { usadoPct: 37 } })
+    }
+  })
+
   it('401: "token vencido" e guarda o último valor; 5xx e erro de rede falham calados até o próximo ciclo', async () => {
     const m = montar([{ status: 200, corpo: COM_FABLE }, { status: 401 }, { status: 503 }, new TypeError('fetch failed')])
     credencial(m.pasta)

@@ -64,13 +64,19 @@ export function esperaDoLimite(valor: string | null, agora: number): number | nu
 
 /**
  * Leitor da semana do Fable. Movido pelo `passo` do serviço: uma consulta por vez, a primeira alguns segundos depois
- * de subir, depois a cada 15 min. 429 espera o `Retry-After` (nunca menos que o ciclo); 401/403 marcam token vencido;
+ * de subir (ou no fim do ciclo da última tentativa gravada), depois a cada 15 min. 429 espera o `Retry-After` (nunca menos que o ciclo); 401/403 marcam token vencido;
  * 5xx, rede e tempo esgotado falham calados até o próximo ciclo.
  */
 export function criarLeitorDoFable(deps: DepsDoFable) {
   const log = deps.log ?? (() => undefined)
   let atual = deps.anterior && deps.anterior.conta === deps.conta ? deps.anterior : null
-  let proxima = Math.max(deps.agora() + FABLE_PRIMEIRA_MS, atual?.proximaEm ?? 0)
+  // Reabrir o app não gera consulta extra (o Orca consulta o mesmo endpoint): espera o ciclo da última tentativa e o
+  // limite de consultas. Sem login ou token vencido: 5 s, porque o login pode ter mudado com o app fechado.
+  const credencialMudou = atual?.motivo === 'sem-login' || atual?.motivo === 'token-vencido'
+  let proxima =
+    atual && !credencialMudou
+      ? Math.max(deps.agora() + FABLE_PRIMEIRA_MS, atual.tentadaEm + FABLE_A_CADA_MS, atual.proximaEm ?? 0)
+      : deps.agora() + FABLE_PRIMEIRA_MS
   let emVoo: Promise<void> | null = null
 
   function registrar(motivo: MotivoDoFable | null, tentadaEm: number, extra: Partial<LeituraDoFable> = {}): void {
