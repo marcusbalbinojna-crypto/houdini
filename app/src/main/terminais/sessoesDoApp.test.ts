@@ -21,10 +21,15 @@ type Falso = { args: string[]; env: Record<string, string>; escritas: string[]; 
 async function montar(
   vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
   agora?: () => number,
-  orquestradorDaTask: (p: string, k: string) => string | null = () => null
+  orquestradorDaTask: (p: string, k: string) => string | null = () => null,
+  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[] } = {}
 ) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
   pastas.push(caminho)
+  if (opcoes.sessoesGravadas) {
+    mkdirSync(join(caminho, 'dados'), { recursive: true })
+    writeFileSync(join(caminho, 'dados', 'sessoes.json'), JSON.stringify({ sessoes: opcoes.sessoesGravadas(caminho) }))
+  }
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
   const processos: Falso[] = []
   const spawn: Spawn = (_arquivo, args, opcoes) => {
@@ -50,7 +55,7 @@ async function montar(
     vinculoDoTerminal: vinculo,
     orquestradorDaTask,
     registrarEvento: (_, task, e) => eventos.push([task, e]),
-    argumentosExtras: () => [],
+    argumentosExtras: () => opcoes.extras ?? [],
     limiteDeWorkers: () => 8,
     agora
   })
@@ -445,5 +450,144 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0]).toMatchObject({ id, encerrada: true, claudeSessionId: claude })
     m.app.retomar(id)
     expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', claude])
+  })
+})
+
+describe('modelo e effort do worker na linha do claude (U1)', () => {
+  /** Orquestrador da task "importar" num terminal do app, que abre workers pelo canal. */
+  async function comOrquestrador(extras: string[] = []) {
+    let orq = ''
+    let vinculo: VinculoDoOrquestrador | null = null
+    const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq, { extras })
+    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+    mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
+    writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
+    const env = m.app.ambienteDoTerminal(orq)!
+    const abrir = async (dados: Record<string, unknown>) => {
+      const r = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', comando: 'abrir', terminal: orq, ficha: env.ORQ_APP_FICHA, task: 'importar', papel: 'Eco', brief: 'briefs/b.md', ...dados })
+      expect(r.ok, r.motivo).toBe(true)
+      const id = (r.resultado as { id: string }).id
+      return { id, args: m.processos[m.processos.length - 1].args }
+    }
+    return { ...m, orq, abrir }
+  }
+  const antes = (args: string[], a: string, b: string) => args.indexOf(a) < args.indexOf(b)
+
+  it('abre com --model e --effort depois dos extras e antes do pedido; o motivo não vai à linha (AT-M01, AT-M14)', async () => {
+    const m = await comOrquestrador()
+    const { args } = await m.abrir({ modelo: 'claude-haiku-5-5', effort: 'low', motivoModelo: 'leitura curta, sem raciocínio' })
+    const i = args.indexOf('--model')
+    expect(args.slice(i, i + 4)).toEqual(['--model', 'claude-haiku-5-5', '--effort', 'low'])
+    expect(args.indexOf('--effort')).toBe(args.length - 3)
+    expect(args[args.length - 1]).toContain('Leia o brief em')
+    expect(args.indexOf('--settings')).toBeLessThan(i)
+    expect(args.join(' ')).not.toContain('leitura curta')
+  })
+
+  it('os quatro ids na posição certa (AT-M03)', async () => {
+    const m = await comOrquestrador()
+    for (const modelo of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {
+      const { args } = await m.abrir({ modelo })
+      expect(args[args.indexOf('--model') + 1]).toBe(modelo)
+      expect(args.indexOf('--model')).toBe(args.length - 3)
+      expect(args).not.toContain('--effort')
+    }
+  })
+
+  it('os cinco níveis, com e sem --modelo, depois dos extras e do --model e antes do pedido (AT-M15)', async () => {
+    const m = await comOrquestrador(['--verbose'])
+    for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) {
+      const com = (await m.abrir({ modelo: 'claude-opus-5-5', effort })).args
+      expect(com[com.indexOf('--effort') + 1]).toBe(effort)
+      expect(antes(com, '--verbose', '--model')).toBe(true)
+      expect(antes(com, '--model', '--effort')).toBe(true)
+      expect(com.indexOf('--effort')).toBe(com.length - 3)
+      const sem = (await m.abrir({ effort, motivoModelo: 'm' })).args
+      expect(sem).not.toContain('--model')
+      expect(antes(sem, '--verbose', '--effort')).toBe(true)
+      expect(sem.indexOf('--effort')).toBe(sem.length - 3)
+      // O limite é de 8 workers vivos por task: os dois saem antes do próximo nível.
+      for (const p of m.processos.slice(-2)) p.sair(0)
+    }
+  })
+
+  it('sem --modelo e sem --effort: nenhum dos dois na linha (AT-M06); só --modelo: sem --effort (AT-M18)', async () => {
+    const m = await comOrquestrador()
+    const padrao = (await m.abrir({})).args
+    expect(padrao).not.toContain('--model')
+    expect(padrao).not.toContain('--effort')
+    const soModelo = (await m.abrir({ modelo: 'claude-haiku-5-5' })).args
+    expect(soModelo).toContain('--model')
+    expect(soModelo).not.toContain('--effort')
+  })
+
+  it('o --model e o --effort do worker vêm depois dos da preferência (AT-M10, AT-M20)', async () => {
+    const m = await comOrquestrador(['--model', 'claude-opus-5-5', '--effort', 'max'])
+    const { args } = await m.abrir({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    expect(args.lastIndexOf('--model')).toBeGreaterThan(args.indexOf('--model'))
+    expect(args[args.lastIndexOf('--model') + 1]).toBe('claude-haiku-5-5')
+    expect(args.lastIndexOf('--effort')).toBeGreaterThan(args.indexOf('--effort'))
+    expect(args[args.lastIndexOf('--effort') + 1]).toBe('low')
+  })
+
+  it('o catálogo guarda modelo e effort; retomar repassa os dois depois dos extras (AT-M09, AT-M19)', async () => {
+    const m = await comOrquestrador(['--verbose'])
+    const { id } = await m.abrir({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    m.app.encerrarTodos()
+    const gravado = JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === id)
+    expect(gravado).toMatchObject({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    m.app.retomar(id)
+    const args = m.processos[m.processos.length - 1].args
+    expect(args.slice(0, 2)).toEqual(['--resume', gravado.claudeSessionId])
+    expect(args.slice(args.indexOf('--model'))).toEqual(['--model', 'claude-haiku-5-5', '--effort', 'low'])
+    expect(antes(args, '--verbose', '--model')).toBe(true)
+  })
+
+  it('worker só com modelo retoma sem --effort; conversa retomada sem --model nem --effort (AT-M21)', async () => {
+    const m = await comOrquestrador()
+    const { id } = await m.abrir({ modelo: 'claude-fable-5-2' })
+    m.app.encerrarTodos()
+    m.app.retomar(id)
+    const args = m.processos[m.processos.length - 1].args
+    expect(args).toContain('claude-fable-5-2')
+    expect(args).not.toContain('--effort')
+    m.app.retomar(m.orq)
+    const daConversa = m.processos[m.processos.length - 1].args
+    expect(daConversa).not.toContain('--model')
+    expect(daConversa).not.toContain('--effort')
+  })
+
+  it('sessão gravada antes desta frente (sem as chaves modelo e effort): lida e retomada sem --model nem --effort (AT-M08, AT-M21)', async () => {
+    const antigo = (pasta: string) => ({
+      id: 'T-0000abcd',
+      agente: 'claude',
+      papel: 'worker',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta,
+      claudeSessionId: '11111111-2222-4333-8444-555555555555',
+      sessoesAnteriores: [],
+      transcricao: null,
+      titulo: 'Eco antigo',
+      task: 'importar',
+      conversa: null,
+      orquestrador: 'T-0000dcba',
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: 'pronto',
+      criadaEm: '2026-11-01T10:00:00.000Z',
+      atualizadaEm: '2026-11-01T10:05:00.000Z',
+      encerradaEm: '2026-11-01T10:05:00.000Z',
+      codigoSaida: 0
+    })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (caminho) => [antigo(caminho)] })
+    expect(m.app.sessoes()).toHaveLength(1)
+    expect(m.app.sessoes()[0]).toMatchObject({ id: 'T-0000abcd', encerrada: true })
+    m.app.retomar('T-0000abcd')
+    const args = m.processos[0].args
+    expect(args.slice(0, 2)).toEqual(['--resume', '11111111-2222-4333-8444-555555555555'])
+    expect(args).not.toContain('--model')
+    expect(args).not.toContain('--effort')
   })
 })

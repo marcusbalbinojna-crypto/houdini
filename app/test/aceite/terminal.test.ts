@@ -3,7 +3,7 @@
 // Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota.
 // Rodar: npm run aceite:terminal
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import * as pty from 'node-pty'
@@ -61,6 +61,19 @@ function orq(id: string, args: string[]): Promise<{ codigo: number | null; saida
     p.stderr.on('data', (c) => (erro += c))
     p.on('exit', (codigo) => done({ codigo, saida, erro }))
   })
+}
+
+/** Linhas `"type":"assistant"` da transcrição da sessão do Claude Code (fora a `<synthetic>`), com modelo e effort. */
+function respostasDaTranscricao(claudeSessionId: string): { model: string; effort: string | undefined }[] {
+  const projetos = join(process.env.USERPROFILE ?? '', '.claude', 'projects')
+  const pasta = readdirSync(projetos).find((p) => existsSync(join(projetos, p, `${claudeSessionId}.jsonl`)))
+  if (!pasta) throw new Error(`transcrição ${claudeSessionId} não encontrada`)
+  return readFileSync(join(projetos, pasta, `${claudeSessionId}.jsonl`), 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('"type":"assistant"'))
+    .map((l) => JSON.parse(l))
+    .filter((l) => l.type === 'assistant' && l.message?.model !== '<synthetic>')
+    .map((l) => ({ model: l.message.model as string, effort: l.effort as string | undefined }))
 }
 
 async function digitar(id: string, texto: string): Promise<void> {
@@ -160,22 +173,42 @@ describe('aceite do terminal do app', () => {
     motor.escreverNoTerminal(orquestrador, '\x7f')
   }, 10_000)
 
-  it('AT-T08 / SC6 / AT-T09: o orquestrador abre um worker; ele aparece aninhado; esperar devolve a última mensagem inteira', async () => {
+  it('AT-T08 / SC6 / AT-T09 / AT-M01 / AT-M14: o orquestrador abre um worker em Haiku com effort low; ele aparece aninhado com o modelo; esperar devolve a última mensagem inteira', async () => {
     const pasta = join(projeto.caminho, '.claude', 'orq', 'tasks', task)
     mkdirSync(pasta, { recursive: true })
     writeFileSync(join(pasta, 'brief-eco.md'), '# Brief\n\nResponda apenas com a palavra WORKER-OK. Não use ferramentas.\n')
     const inicio = Date.now()
-    const r = await orq(orquestrador, ['worker', 'abrir', '--task', task, '--papel', 'Eco', '--brief', `.claude/orq/tasks/${task}/brief-eco.md`])
+    const motivo = 'leitura curta, sem raciocínio'
+    const r = await orq(orquestrador, ['worker', 'abrir', '--task', task, '--papel', 'Eco', '--brief', `.claude/orq/tasks/${task}/brief-eco.md`, '--modelo', 'claude-haiku-5-5', '--effort', 'low', '--motivo-modelo', motivo])
     expect(r.codigo, r.erro).toBe(0)
     const { id } = JSON.parse(r.saida)
     workers.push(id)
     await ate('worker aninhado', () => sessao(id)?.vinculo?.papel === 'worker' && aTask()?.workers.some((w) => w.sessao === id), 10_000)
     medicoes.workerNaLista = Date.now() - inicio
+    expect(aTask()?.workers.find((w) => w.sessao === id)?.modelo).toEqual({ id: 'claude-haiku-5-5', effort: 'low', motivo })
     const e = await orq(orquestrador, ['worker', 'esperar', '--id', id, '--limite', '180'])
     expect(e.codigo, e.erro).toBe(0)
     const lido = JSON.parse(e.saida)
     expect(lido.estado).toBe('done')
     expect(lido.ultimaMensagem).toContain('WORKER-OK')
+    expect(lido).toMatchObject({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    const respostas = respostasDaTranscricao(sessao(id)?.claudeSessionId as string)
+    expect(respostas.length).toBeGreaterThan(0)
+    expect(respostas.every((x) => x.model === 'claude-haiku-5-5' && x.effort === 'low')).toBe(true)
+  }, 300_000)
+
+  it('AT-M02: worker em Fable 5.2, sem effort (o padrão)', async () => {
+    const r = await orq(orquestrador, ['worker', 'abrir', '--task', task, '--papel', 'Eco Fable', '--brief', `.claude/orq/tasks/${task}/brief-eco.md`, '--modelo', 'claude-fable-5-2', '--motivo-modelo', 'teste do Fable'])
+    expect(r.codigo, r.erro).toBe(0)
+    const { id } = JSON.parse(r.saida)
+    workers.push(id)
+    const e = await orq(orquestrador, ['worker', 'esperar', '--id', id, '--limite', '180'])
+    expect(e.codigo, e.erro).toBe(0)
+    expect(JSON.parse(e.saida)).toMatchObject({ estado: 'done', modelo: 'claude-fable-5-2', effort: null })
+    expect(aTask()?.workers.find((w) => w.sessao === id)?.modelo).toEqual({ id: 'claude-fable-5-2', effort: null, motivo: 'teste do Fable' })
+    const respostas = respostasDaTranscricao(sessao(id)?.claudeSessionId as string)
+    expect(respostas.length).toBeGreaterThan(0)
+    expect(respostas.every((x) => x.model === 'claude-fable-5-2')).toBe(true)
   }, 300_000)
 
   it('AT-T12: worker não usa comandos de worker', async () => {
@@ -223,6 +256,22 @@ describe('aceite do terminal do app', () => {
     }
     await ate('workers encerrados', () => workers.every((id) => sessao(id)?.encerrada), 20_000)
   }, 60_000)
+
+  it('AT-M09 / AT-M19: retomar o worker Haiku mantém o modelo e o effort low na mesma transcrição', async () => {
+    const id = workers[0]
+    const claudeSessionId = sessao(id)?.claudeSessionId as string
+    const antes = respostasDaTranscricao(claudeSessionId).length
+    terminais!.retomar(id)
+    await ate('worker retomado', async () => (await motor.anexarTerminal(id, 120, 32)).includes('WORKER-OK') && sessao(id)?.encerrada === false, 30_000)
+    await pausa(3000)
+    await digitar(id, 'Responda apenas com a palavra DE-NOVO. Não use ferramentas.')
+    await ate('resposta nova', () => respostasDaTranscricao(claudeSessionId).length > antes && sessao(id)?.estado === 'done', 180_000)
+    const novas = respostasDaTranscricao(claudeSessionId).slice(antes)
+    expect(novas.every((x) => x.model === 'claude-haiku-5-5' && x.effort === 'low')).toBe(true)
+    expect(aTask()?.workers.find((w) => w.sessao === id)?.modelo).toMatchObject({ id: 'claude-haiku-5-5', effort: 'low' })
+    const r = await orq(orquestrador, ['worker', 'encerrar', '--id', id])
+    expect(r.codigo, r.erro).toBe(0)
+  }, 300_000)
 
   it('AT-T17: a sessão do app grava a própria transcrição (ambiente limpo)', () => {
     const id = sessao(orquestrador)?.claudeSessionId

@@ -1,6 +1,7 @@
 // Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos).
 import { GitBranch, Play, Repeat, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao, TaskCartao } from '@shared/protocolo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { Lampada } from '../componentes/basicos'
@@ -207,9 +208,21 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             return (
               <button key={w.chave} type="button" className="worker" disabled={!aberta} onClick={() => aberta && irPara({ tela: 'conversas', sessao: w.sessao })}>
                 <Lampada estado={w.entrega && w.estado !== 'working' ? 'feito' : w.estado} rotulo={rotuloDoWorker(w.estado)} />
-                <span className="worker-nome">{w.agente}</span>
+                <span className="worker-nome">
+                  {w.agente}
+                  {/* Modelo e effort do worker (Decisões 37 e 41); o id completo na dica (S2). Worker do Orca: nada. */}
+                  {w.modelo && (
+                    <>
+                      <span className="worker-modelo" title={w.modelo.id ?? 'o modelo da configuração do Claude Code'}>
+                        {rotuloDoModelo(w.modelo.id)}
+                      </span>
+                      <span className="worker-effort">{rotuloDoEffort(w.modelo.effort)}</span>
+                    </>
+                  )}
+                </span>
                 <span className="dica">{w.entrega ? w.entrega.status : rotuloDoWorker(w.estado)}</span>
                 <span className="worker-resumo">{w.entrega?.resumo || w.resumo}</span>
+                {w.modelo?.motivo && <span className="worker-motivo">{w.modelo.motivo}</span>}
               </button>
             )
           })}

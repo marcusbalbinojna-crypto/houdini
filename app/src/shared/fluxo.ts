@@ -1,7 +1,8 @@
 // Mapa de uma task, calculado do registro e das sessões: só os agentes, o orquestrador e os workers dele,
 // com o estado de cada um. Decisões, perguntas, pedido e entrega não são nodes: ficam nos cartões. Sem estado próprio.
 import dagre from '@dagrejs/dagre'
-import type { EstadoDoWorker, Sessao, TaskCartao } from './protocolo'
+import { rotuloDoEffort, rotuloDoModelo } from './modelos'
+import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
 
 export type EstadoDoNode = 'trabalhando' | 'esperando' | 'parado' | 'feito' | 'fechado' | 'pendente'
 
@@ -17,6 +18,8 @@ export type NodeDoFluxo = {
   tipo: TipoDeNode
   titulo: string
   texto: string
+  /** Dica ao passar o mouse: o texto e, no worker com modelo conhecido, o id, o effort e o motivo (Decisões 37 e 41). */
+  dica: string
   estado: EstadoDoNode
   alvo: AlvoDoNode
 }
@@ -48,6 +51,22 @@ function estadoDoOrquestrador(task: TaskCartao, estado: EstadoDoWorker | null): 
   return daSessao
 }
 
+/** "claude · Haiku 5.5 · low"; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
+function tituloDoWorker(worker: WorkerDaTask): string {
+  const agente = worker.agente || 'Worker'
+  if (!worker.modelo) return agente
+  const nivel = worker.modelo.effort ? ` · ${worker.modelo.effort}` : ''
+  return `${agente} · ${rotuloDoModelo(worker.modelo.id)}${nivel}`
+}
+
+/** "claude-haiku-5-5 · effort low: motivo" na primeira linha, o texto do node na segunda. */
+function dicaDoWorker(worker: WorkerDaTask, texto: string): string {
+  if (!worker.modelo) return texto
+  const { id, effort, motivo } = worker.modelo
+  const escolha = `${id ?? 'modelo padrão'} · ${rotuloDoEffort(effort)}`
+  return `${motivo ? `${escolha}: ${motivo}` : escolha}\n${texto}`
+}
+
 export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'estado'>[]): Fluxo {
   const nodes: NodeDoFluxo[] = []
   const setas: SetaDoFluxo[] = []
@@ -56,11 +75,13 @@ export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'esta
   const viva = { has: (id: string) => estadoVivo.has(id) }
 
   const orquestradorAberto = task.orquestrador !== null && viva.has(task.orquestrador)
+  const textoDoOrquestrador = task.estrategia ? task.estrategia.rotulo : task.estado === 'proposta' ? 'Esperando a confirmação' : 'Sem estratégia'
   nodes.push({
     id: 'orquestrador',
     tipo: 'orquestrador',
     titulo: 'Orquestrador',
-    texto: task.estrategia ? task.estrategia.rotulo : task.estado === 'proposta' ? 'Esperando a confirmação' : 'Sem estratégia',
+    texto: textoDoOrquestrador,
+    dica: textoDoOrquestrador,
     estado: estadoDoOrquestrador(task, orquestradorAberto ? (estadoVivo.get(task.orquestrador as string) ?? null) : null),
     alvo: orquestradorAberto ? { tipo: 'sessao', sessao: task.orquestrador as string } : null
   })
@@ -70,11 +91,13 @@ export function montarFluxo(task: TaskCartao, sessoes: Pick<Sessao, 'id' | 'esta
     const aberto = worker.sessao !== null && viva.has(worker.sessao)
     let estado = aberto ? estadoDaSessao(estadoVivo.get(worker.sessao as string) ?? worker.estado) : 'fechado'
     if (worker.entrega && estado !== 'trabalhando' && estado !== 'esperando') estado = 'feito'
+    const texto = curto(worker.entrega ? `${worker.entrega.status}: ${worker.entrega.resumo || worker.resumo}` : worker.resumo)
     nodes.push({
       id,
       tipo: 'worker',
-      titulo: worker.agente || 'Worker',
-      texto: curto(worker.entrega ? `${worker.entrega.status}: ${worker.entrega.resumo || worker.resumo}` : worker.resumo),
+      titulo: tituloDoWorker(worker),
+      texto,
+      dica: dicaDoWorker(worker, texto),
       estado,
       alvo: aberto ? { tipo: 'sessao', sessao: worker.sessao as string } : null
     })

@@ -28,7 +28,7 @@ type NoDoMapa = Node<NodeDoFluxo & Record<string, unknown>, 'etapa'>
 function Etapa({ data }: NodeProps<NoDoMapa>) {
   const { Icone, rotulo } = TIPO[data.tipo]
   return (
-    <div className={`node${data.alvo ? ' clicavel' : ''}`} data-estado={data.estado} data-tipo={data.tipo} title={data.texto}>
+    <div className={`node${data.alvo ? ' clicavel' : ''}`} data-estado={data.estado} data-tipo={data.tipo} title={data.dica}>
       <Handle type="target" position={Position.Top} isConnectable={false} />
       <div className="node-cabeca">
         <Icone size={13} aria-hidden color="var(--texto-3)" />

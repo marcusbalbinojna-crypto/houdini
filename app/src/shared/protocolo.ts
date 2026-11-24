@@ -153,6 +153,12 @@ export type WorkerDaTask = {
   sessao: string | null
   estado: EstadoDoWorker
   entrega: { status: string; resumo: string; em: string } | null
+  /**
+   * Modelo e effort com que o worker abriu e o motivo da escolha, do evento `worker-iniciado` (Decisões 37 e 40).
+   * Worker do app: sempre objeto, com `id`/`effort` nulos no padrão do Claude Code. Nulo: o app não sabe (worker da
+   * orquestração do Orca, D-009 resposta 3).
+   */
+  modelo: { id: string | null; effort: string | null; motivo: string | null } | null
 }
 
 export type Andamento = 'a-confirmar' | 'esperando' | 'em-andamento' | 'parada' | 'concluida'

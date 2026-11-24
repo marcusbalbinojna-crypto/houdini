@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LIMITE_DO_MOTIVO, MODELOS_DO_CLAUDE, ehModeloDoClaude, rotuloDoModelo } from './modelos'
+import { LIMITE_DO_MOTIVO, MODELOS_DO_CLAUDE, NIVEIS_DE_EFFORT, ehModeloDoClaude, ehNivelDeEffort, rotuloDoEffort, rotuloDoModelo } from './modelos'
 
 describe('modelos do Claude Code', () => {
   it('aceita só os quatro ids completos (Decisão 32)', () => {
@@ -24,5 +24,22 @@ describe('modelos do Claude Code', () => {
 
   it('o motivo tem limite de 300 caracteres', () => {
     expect(LIMITE_DO_MOTIVO).toBe(300)
+  })
+
+  it('aceita só os cinco níveis de effort do claude --help (Decisão 39, AT-M15)', () => {
+    expect([...NIVEIS_DE_EFFORT]).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    for (const nivel of NIVEIS_DE_EFFORT) expect(ehNivelDeEffort(nivel)).toBe(true)
+  })
+
+  it('recusa ultracode, maiúsculas, outra grafia, vazio e o que não é texto (AT-M16)', () => {
+    for (const valor of ['ultracode', 'HIGH', 'High', 'medio', 'médio', '', ' low', 'low ', 'includes', null, undefined, 3]) {
+      expect(ehNivelDeEffort(valor)).toBe(false)
+    }
+  })
+
+  it('dá "effort <nível>" e, sem nível, "effort padrão" (Decisão 41)', () => {
+    expect(rotuloDoEffort('low')).toBe('effort low')
+    expect(rotuloDoEffort('xhigh')).toBe('effort xhigh')
+    expect(rotuloDoEffort(null)).toBe('effort padrão')
   })
 })

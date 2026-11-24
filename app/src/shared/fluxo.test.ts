@@ -11,6 +11,7 @@ const worker = (chave: string, mudanca: Partial<WorkerDaTask> = {}): WorkerDaTas
   sessao: `sessao-${chave}`,
   estado: 'working',
   entrega: null,
+  modelo: null,
   ...mudanca
 })
 
@@ -107,5 +108,55 @@ describe('montarFluxo', () => {
     const fluxo = posicionar(montarFluxo(task(), sessoes))
     expect(Object.keys(fluxo.posicoes)).toHaveLength(fluxo.nodes.length)
     expect(fluxo.posicoes.orquestrador.y).toBeLessThan(fluxo.posicoes['worker:a'].y)
+  })
+})
+
+describe('modelo e effort no node do worker (U1)', () => {
+  const comModelo = (modelo: WorkerDaTask['modelo']) => montarFluxo(task({ workers: [worker('a', { agente: 'claude', modelo })] }), sessoes).nodes[1]
+
+  it('título com agente e modelo; dica com id, effort e motivo antes do texto (AT-M01, AT-M02)', () => {
+    const node = comModelo({ id: 'claude-haiku-5-5', effort: null, motivo: 'leitura curta, sem raciocínio' })
+    expect(node.titulo).toBe('claude · Haiku 5.5')
+    expect(node.dica).toBe('claude-haiku-5-5 · effort padrão: leitura curta, sem raciocínio\nworker a')
+    expect(comModelo({ id: 'claude-fable-5-2', effort: null, motivo: 'teste do Fable' }).titulo).toBe('claude · Fable 5.2')
+  })
+
+  it('os quatro rótulos no título (AT-M03)', () => {
+    expect(comModelo({ id: 'claude-opus-5-5', effort: null, motivo: null }).titulo).toBe('claude · Opus 5.5')
+    expect(comModelo({ id: 'claude-sonnet-5-5', effort: null, motivo: null }).titulo).toBe('claude · Sonnet 5.5')
+  })
+
+  it('com effort: o nível entra no título e "effort <nível>" na dica (AT-M14)', () => {
+    const node = comModelo({ id: 'claude-haiku-5-5', effort: 'low', motivo: 'leitura curta, sem raciocínio' })
+    expect(node.titulo).toBe('claude · Haiku 5.5 · low')
+    expect(node.dica).toBe('claude-haiku-5-5 · effort low: leitura curta, sem raciocínio\nworker a')
+  })
+
+  it('effort sem modelo: "modelo padrão" com o nível (AT-M15)', () => {
+    expect(comModelo({ id: null, effort: 'high', motivo: 'm' }).titulo).toBe('claude · modelo padrão · high')
+  })
+
+  it('sem modelo e sem effort: "modelo padrão" no título e "effort padrão" na dica, sem motivo (AT-M06, AT-M18)', () => {
+    const padrao = comModelo({ id: null, effort: null, motivo: null })
+    expect(padrao.titulo).toBe('claude · modelo padrão')
+    expect(padrao.dica).toBe('modelo padrão · effort padrão\nworker a')
+    const soModelo = comModelo({ id: 'claude-haiku-5-5', effort: null, motivo: null })
+    expect(soModelo.titulo).toBe('claude · Haiku 5.5')
+    expect(soModelo.dica).toBe('claude-haiku-5-5 · effort padrão\nworker a')
+  })
+
+  it('worker do Orca (modelo nulo): só o agente, dica igual ao texto (AT-M08, AT-M21)', () => {
+    const node = comModelo(null)
+    expect(node.titulo).toBe('claude')
+    expect(node.dica).toBe('worker a')
+  })
+
+  it('id fora da lista (evento escrito à mão) aparece como veio', () => {
+    expect(comModelo({ id: 'claude-escrito-a-mao', effort: null, motivo: null }).titulo).toBe('claude · claude-escrito-a-mao')
+  })
+
+  it('o orquestrador tem a dica igual ao texto', () => {
+    const [orq] = montarFluxo(task(), sessoes).nodes
+    expect(orq.dica).toBe(orq.texto)
   })
 })

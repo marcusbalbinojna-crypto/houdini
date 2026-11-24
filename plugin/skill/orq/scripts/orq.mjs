@@ -43,6 +43,9 @@ const AJUDA = `orq: registro de tasks do orquestrador
 
 Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
   worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex] [--worktree NOME] [--pasta CAMINHO]
+                  [--modelo <claude-opus-5-5|claude-sonnet-5-5|claude-haiku-5-5|claude-fable-5-2>]
+                  [--effort <low|medium|high|xhigh|max>] [--motivo-modelo "<uma linha, até 300 caracteres>"]
+                  (modelo e effort só com o Claude; sem eles, o padrão do Claude Code; o motivo vai com um dos dois)
   worker esperar  --id W [--limite SEGUNDOS]
   worker ler      --id W
   worker enviar   --id W --texto T
@@ -69,7 +72,10 @@ function worker(acao, opcoes) {
     ['pasta', 'pasta'],
     ['id', 'id'],
     ['texto', 'texto'],
-    ['limite', 'limite']
+    ['limite', 'limite'],
+    ['modelo', 'modelo'],
+    ['effort', 'effort'],
+    ['motivo-modelo', 'motivoModelo']
   ]) {
     if (opcoes[chave] !== undefined) dados[campo] = opcoes[chave]
   }

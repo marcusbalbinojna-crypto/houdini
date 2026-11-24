@@ -158,6 +158,13 @@ export const etiquetaDe = (titulo: string): string | null => /\[orq:([a-z0-9][a-
  * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8). A sessão de cada um vem do terminal gravado
  * no evento, do terminal do dispatch do Orca, ou da etiqueta `[orq:<task>]` no título.
  */
+/** Modelo, effort e motivo gravados no `worker-iniciado`; campo ausente é o padrão (M9, M16). */
+const modeloDoEvento = (e: EventoTask): NonNullable<WorkerDaTask['modelo']> => ({
+  id: e.dados.modelo || null,
+  effort: e.dados.effort || null,
+  motivo: e.dados.motivoModelo || null
+})
+
 export function workersDaTask(
   taskId: string,
   eventos: EventoTask[],
@@ -190,7 +197,9 @@ export function workersDaTask(
           dispatch: workerApp,
           sessao: sessao?.id ?? null,
           estado: (sessao && !sessao.encerrada ? sessao.estado : 'fechada') as EstadoDoWorker,
-          entrega: null
+          entrega: null,
+          // Worker do app: o app sempre sabe; sem o campo, abriu no padrão.
+          modelo: modeloDoEvento(e)
         }
       }
       const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
@@ -204,7 +213,9 @@ export function workersDaTask(
         dispatch,
         sessao: sessao?.id ?? null,
         estado: (sessao?.estado ?? (terminal ? 'fechada' : 'desconhecido')) as EstadoDoWorker,
-        entrega: null
+        entrega: null,
+        // Worker do Orca: o app não sabe em que modelo nem em que effort ele abriu, a não ser que o evento diga.
+        modelo: e.dados.modelo || e.dados.effort ? modeloDoEvento(e) : null
       }
     })
 
@@ -215,7 +226,7 @@ export function workersDaTask(
       livre.sessao = s.id
       livre.estado = s.estado
     } else {
-      workers.push({ chave: `sessao-${s.id}`, agente: s.agente, resumo: s.titulo, iniciadoEm: '', dispatch: null, sessao: s.id, estado: s.estado, entrega: null })
+      workers.push({ chave: `sessao-${s.id}`, agente: s.agente, resumo: s.titulo, iniciadoEm: '', dispatch: null, sessao: s.id, estado: s.estado, entrega: null, modelo: null })
     }
   }
 

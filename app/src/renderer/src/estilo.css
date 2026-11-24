@@ -1271,6 +1271,21 @@ button:disabled {
 .worker-nome {
   font: 500 12.5px/1.4 var(--f-mono);
 }
+.worker-modelo,
+.worker-effort {
+  margin-left: 8px;
+  font: 400 11.5px/1.4 var(--f-mono);
+  color: var(--texto-2);
+}
+.worker-effort {
+  color: var(--texto-3);
+}
+.worker-motivo {
+  grid-column: 2 / 4;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--texto-3);
+}
 .worker-resumo {
   grid-column: 2 / 4;
   font-size: 12.5px;

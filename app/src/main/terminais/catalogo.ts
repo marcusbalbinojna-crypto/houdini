@@ -31,6 +31,11 @@ export type RegistroDeSessao = {
    * nulo: o padrão do Claude Code (sessões gravadas antes desta frente não têm o campo).
    */
   modelo?: string | null
+  /**
+   * Worker: o effort pedido na abertura (um nível de `@shared/modelos`), repassado como `--effort` ao retomar, porque o
+   * `--effort` não persiste no `--resume` (A-M9). Ausente ou nulo: o padrão do Claude Code.
+   */
+  effort?: string | null
   estado: EstadoSessao
   ultimaMensagem: string
   criadaEm: string

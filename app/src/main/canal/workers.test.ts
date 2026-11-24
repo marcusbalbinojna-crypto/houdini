@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
-import { type PedidoDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
+import { type PedidoDeWorker, RECUSA_DO_CODEX_COM_MODELO, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -30,7 +30,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
     abrirTerminal: async (p) => {
       abertos.push(p)
       const id = `T-${String(proximo++).padStart(8, '0')}`
-      workers.set(id, { id, task: p.task, projetoId: p.projetoId, orquestrador: p.orquestrador, estado: 'working', encerrada: false, ultimaMensagem: '', titulo: p.titulo, pasta: p.pasta, agente: p.agente, worktree: p.worktree })
+      workers.set(id, { id, task: p.task, projetoId: p.projetoId, orquestrador: p.orquestrador, estado: 'working', encerrada: false, ultimaMensagem: '', titulo: p.titulo, pasta: p.pasta, agente: p.agente, worktree: p.worktree, modelo: p.modelo, effort: p.effort })
       return id
     },
     worker: (id) => workers.get(id) ?? null,
@@ -182,5 +182,117 @@ describe('comandos de worker', () => {
     c.workers.get(id)!.task = 'importar'
     expect(((await c.pedir('listar', { task: 'importar' })) as unknown[]).length).toBe(1)
     await expect(c.pedir('inventado')).rejects.toThrow(/desconhecido/)
+  })
+})
+
+describe('modelo e effort do worker (U1)', () => {
+  const abrir = (c: ReturnType<typeof cenario>, dados: Record<string, unknown>) => c.pedir('abrir', { task: 'importar', papel: 'Eco', brief: c.brief, ...dados })
+  /** Nada foi criado: nem terminal, nem worktree, nem evento (SC3). */
+  const nadaCriado = (c: ReturnType<typeof cenario>) => {
+    expect(c.abertos).toEqual([])
+    expect(c.worktrees).toEqual([])
+    expect(c.eventos).toEqual([])
+  }
+
+  it('abre no modelo e no effort pedidos e grava os dois e o motivo no evento (AT-M01, AT-M14)', async () => {
+    const c = cenario()
+    await abrir(c, { modelo: 'claude-haiku-5-5', effort: 'low', motivoModelo: 'leitura curta, sem raciocínio' })
+    expect(c.abertos[0]).toMatchObject({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    expect(c.abertos[0]).not.toHaveProperty('motivoModelo')
+    expect(c.eventos).toEqual([
+      { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', resumo: 'Eco', workerApp: 'T-00000001', modelo: 'claude-haiku-5-5', effort: 'low', motivoModelo: 'leitura curta, sem raciocínio' }
+    ])
+  })
+
+  it('aceita os quatro ids completos (AT-M02, AT-M03)', async () => {
+    for (const modelo of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {
+      const c = cenario()
+      await abrir(c, { modelo })
+      expect(c.abertos[0]).toMatchObject({ modelo, effort: null })
+      expect(c.eventos[0]).toMatchObject({ modelo })
+    }
+  })
+
+  it('sem --modelo e sem --effort abre no padrão, sem os campos no evento (AT-M06)', async () => {
+    const c = cenario()
+    await abrir(c, {})
+    expect(c.abertos[0]).toMatchObject({ modelo: null, effort: null })
+    expect(c.eventos[0]).not.toHaveProperty('modelo')
+    expect(c.eventos[0]).not.toHaveProperty('effort')
+    expect(c.eventos[0]).not.toHaveProperty('motivoModelo')
+  })
+
+  it('só --modelo: o evento não tem effort (AT-M18)', async () => {
+    const c = cenario()
+    await abrir(c, { modelo: 'claude-haiku-5-5' })
+    expect(c.abertos[0]).toMatchObject({ modelo: 'claude-haiku-5-5', effort: null })
+    expect(c.eventos[0]).toMatchObject({ modelo: 'claude-haiku-5-5' })
+    expect(c.eventos[0]).not.toHaveProperty('effort')
+  })
+
+  it('aceita os cinco níveis, com e sem --modelo; motivo só com --effort é aceito (AT-M15)', async () => {
+    for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) {
+      const c = cenario()
+      await abrir(c, { modelo: 'claude-sonnet-5-5', effort })
+      expect(c.abertos[0]).toMatchObject({ modelo: 'claude-sonnet-5-5', effort })
+      const d = cenario()
+      await abrir(d, { effort, motivoModelo: 'm' })
+      expect(d.abertos[0]).toMatchObject({ modelo: null, effort })
+      expect(d.eventos[0]).toMatchObject({ effort, motivoModelo: 'm' })
+      expect(d.eventos[0]).not.toHaveProperty('modelo')
+    }
+  })
+
+  it('recusa modelo fora da lista, com a lista dos quatro, antes de qualquer efeito (AT-M04)', async () => {
+    for (const modelo of ['haiku', 'claude-haiku-4-5', 'gpt-5.6-sol', '']) {
+      const c = cenario()
+      await expect(abrir(c, { modelo, worktree: 'w' })).rejects.toThrow('--modelo aceita claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2')
+      nadaCriado(c)
+    }
+  })
+
+  it('recusa effort fora da lista, com os cinco níveis, antes de qualquer efeito (AT-M16)', async () => {
+    for (const effort of ['ultracode', 'HIGH', 'medio', '']) {
+      const c = cenario()
+      await expect(abrir(c, { modelo: 'claude-haiku-5-5', effort, worktree: 'w' })).rejects.toThrow('--effort aceita low, medium, high, xhigh, max')
+      nadaCriado(c)
+    }
+  })
+
+  it('Codex com modelo, effort ou motivo é recusado com o motivo (AT-M05, AT-M17)', async () => {
+    expect(RECUSA_DO_CODEX_COM_MODELO).toBe('o Codex fica no modelo e no effort padrão nesta etapa; escolher os dois no Codex entra com as contas de provedor')
+    for (const dados of [{ modelo: 'claude-haiku-5-5' }, { motivoModelo: 'x' }, { effort: 'high' }]) {
+      const c = cenario()
+      await expect(abrir(c, { agente: 'codex', worktree: 'w', ...dados })).rejects.toThrow(RECUSA_DO_CODEX_COM_MODELO)
+      nadaCriado(c)
+    }
+    const c = cenario()
+    await abrir(c, { agente: 'codex' })
+    expect(c.abertos[0]).toMatchObject({ agente: 'codex', modelo: null, effort: null })
+  })
+
+  it('motivo sem modelo nem effort, com quebra de linha, vazio ou com 301 caracteres é recusado (AT-M07)', async () => {
+    const c = cenario()
+    await expect(abrir(c, { motivoModelo: 'sozinho' })).rejects.toThrow('--motivo-modelo vai junto de --modelo ou de --effort')
+    for (const motivoModelo of ['linha\noutra', 'a\rb', '', '   ', 'x'.repeat(301)]) {
+      await expect(abrir(c, { modelo: 'claude-haiku-5-5', motivoModelo })).rejects.toThrow('o motivo da escolha vai numa linha só, com até 300 caracteres')
+    }
+    nadaCriado(c)
+    await abrir(c, { modelo: 'claude-haiku-5-5', motivoModelo: 'x'.repeat(300) })
+    expect(c.eventos[0].motivoModelo).toHaveLength(300)
+  })
+
+  it('listar, ler e esperar devolvem modelo e effort, nulos no padrão (AT-M13, AT-M22)', async () => {
+    const c = cenario()
+    const a = (await abrir(c, { modelo: 'claude-haiku-5-5', effort: 'low' })) as { id: string }
+    const b = (await abrir(c, {})) as { id: string }
+    const lista = (await c.pedir('listar', { task: 'importar' })) as { id: string; modelo: string | null; effort: string | null }[]
+    expect(lista.map((x) => [x.id, x.modelo, x.effort])).toEqual([
+      [a.id, 'claude-haiku-5-5', 'low'],
+      [b.id, null, null]
+    ])
+    expect(await c.pedir('ler', { id: a.id })).toMatchObject({ modelo: 'claude-haiku-5-5', effort: 'low' })
+    c.workers.get(b.id)!.estado = 'done'
+    expect(await c.pedir('esperar', { id: b.id, limite: 1 })).toMatchObject({ modelo: null, effort: null, esgotou: false })
   })
 })

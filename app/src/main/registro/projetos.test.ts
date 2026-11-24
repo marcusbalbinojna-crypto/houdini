@@ -135,6 +135,37 @@ describe('workersDaTask (Decisão 8)', () => {
     expect(new Set(workers.map((w) => w.chave)).size).toBe(2)
   })
 
+  it('worker do app: modelo, effort e motivo do evento; sem os campos, o padrão (AT-M01, AT-M14, AT-M06, AT-M08, AT-M21)', () => {
+    const eventos = [
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001', modelo: 'claude-haiku-5-5', effort: 'low', motivoModelo: 'leitura curta' }),
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000002', modelo: 'claude-fable-5-2' }),
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000003', effort: 'high', motivoModelo: 'm' }),
+      // Gravado antes desta frente: sem modelo nem effort.
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000004' })
+    ]
+    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => w.modelo)).toEqual([
+      { id: 'claude-haiku-5-5', effort: 'low', motivo: 'leitura curta' },
+      { id: 'claude-fable-5-2', effort: null, motivo: null },
+      { id: null, effort: 'high', motivo: 'm' },
+      { id: null, effort: null, motivo: null }
+    ])
+  })
+
+  it('worker do Orca: sem modelo nem effort no evento, o app não sabe (null); com um deles, mostra (AT-M08, AT-M21)', () => {
+    const eventos = [
+      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }),
+      evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_b', modelo: 'claude-opus-5-5' }),
+      evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_c', effort: 'max' })
+    ]
+    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => w.modelo)).toEqual([
+      null,
+      { id: 'claude-opus-5-5', effort: null, motivo: null },
+      { id: null, effort: 'max', motivo: null }
+    ])
+    const pelaEtiqueta = workersDaTask('importar', [], [sessao('w', { titulo: '[orq:importar] Mapear' })], 'r1', semDispatch)
+    expect(pelaEtiqueta[0].modelo).toBeNull()
+  })
+
   it('a etiqueta [orq:<task>] no título liga worker sem outra pista', () => {
     expect(etiquetaDe('[orq:importar-notas] Mapear')).toBe('importar-notas')
     const workers = workersDaTask('importar-notas', [evento('worker-iniciado', { agente: 'claude' })], [sessao('w', { titulo: '[orq:importar-notas] Mapear' })], 'r1', semDispatch)

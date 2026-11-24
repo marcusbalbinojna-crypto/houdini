@@ -72,3 +72,41 @@ test('ação desconhecida é recusada antes de ir ao app', async () => {
   assert.equal(r.codigo, 1)
   assert.match(r.erro, /use abrir/)
 })
+
+test('worker abrir repassa --modelo, --effort e --motivo-modelo ao app (AT-M11, AT-M22)', async () => {
+  const canal = await canalFalso(() => ({ ok: true, resultado: { id: 'T-00000001' } }))
+  try {
+    const env = { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' }
+    const r = await orq(['worker', 'abrir', '--task', 'importar', '--papel', 'Eco', '--brief', 'b.md', '--modelo', 'claude-haiku-5-5', '--effort', 'low', '--motivo-modelo', 'm'], env)
+    assert.equal(r.codigo, 0, r.erro)
+    assert.deepEqual(
+      { modelo: canal.recebidas[0].modelo, effort: canal.recebidas[0].effort, motivoModelo: canal.recebidas[0].motivoModelo },
+      { modelo: 'claude-haiku-5-5', effort: 'low', motivoModelo: 'm' }
+    )
+    const semEscolha = await orq(['worker', 'abrir', '--task', 'importar', '--papel', 'Eco', '--brief', 'b.md'], env)
+    assert.equal(semEscolha.codigo, 0, semEscolha.erro)
+    for (const campo of ['modelo', 'effort', 'motivoModelo']) assert.equal(campo in canal.recebidas[1], false)
+  } finally {
+    canal.fechar()
+  }
+})
+
+test('a recusa do app para modelo ou effort fora da lista sai com código 1 e o motivo (AT-M04, AT-M16)', async () => {
+  const canal = await canalFalso(() => ({ ok: false, motivo: '--effort aceita low, medium, high, xhigh, max' }))
+  try {
+    const r = await orq(['worker', 'abrir', '--task', 'importar', '--papel', 'Eco', '--brief', 'b.md', '--effort', 'ultracode'], { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' })
+    assert.equal(r.codigo, 1)
+    assert.match(r.erro, /--effort aceita low, medium, high, xhigh, max/)
+    assert.equal(canal.recebidas[0].effort, 'ultracode')
+  } finally {
+    canal.fechar()
+  }
+})
+
+test('a ajuda mostra --modelo com os quatro ids, --effort com os cinco níveis e --motivo-modelo (AT-M11, AT-M22)', async () => {
+  const r = await orq([], {})
+  const ajuda = r.saida + r.erro
+  assert.match(ajuda, /--modelo <claude-opus-5-5\|claude-sonnet-5-5\|claude-haiku-5-5\|claude-fable-5-2>/)
+  assert.match(ajuda, /--effort <low\|medium\|high\|xhigh\|max>/)
+  assert.match(ajuda, /--motivo-modelo/)
+})

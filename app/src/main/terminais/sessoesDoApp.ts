@@ -300,10 +300,21 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- abrir terminais ----
 
-  function argumentosDoClaude(sessao: { nova?: string; retomar?: string }, pedido: string | null): string[] {
+  /** Modelo e effort pedidos para a linha do `claude`; nulos: o padrão. Conversas e orquestradores usam `PADRAO`. */
+  type EscolhaDaLinha = { modelo: string | null; effort: string | null }
+  const PADRAO: EscolhaDaLinha = { modelo: null, effort: null }
+
+  /**
+   * Linha do `claude`. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com dois na
+   * linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem aqui.
+   */
+  function argumentosDoClaude(sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
     if (deps.settings) args.push('--settings', deps.settings)
     args.push(...deps.argumentosExtras())
+    if (escolha.modelo) args.push('--model', escolha.modelo)
+    // --effort não persiste no --resume (A-M9): a retomada sempre repassa o gravado.
+    if (escolha.effort) args.push('--effort', escolha.effort)
     if (pedido) args.push(pedido)
     return args
   }
@@ -348,6 +359,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     orquestrador: string | null
     worktree: WorktreeDoWorker | null
     pedido: string
+    /** Worker: modelo e effort já validados (`@shared/modelos`); nulos abrem no padrão do Claude Code. */
+    modelo: string | null
+    effort: string | null
   }
 
   function abrirNovo(novo: NovoTerminal): RegistroDeSessao {
@@ -365,9 +379,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       task: novo.task,
       conversa: novo.conversa,
       orquestrador: novo.orquestrador,
-      worktree: novo.worktree
+      worktree: novo.worktree,
+      modelo: novo.modelo,
+      effort: novo.effort
     })
-    const argumentos = novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido) : [novo.pedido]
+    const escolha = { modelo: novo.modelo, effort: novo.effort }
+    const argumentos = novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : [novo.pedido]
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -387,7 +404,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       titulo: r.titulo,
       pasta: r.pasta,
       agente: r.agente,
-      worktree: r.worktree
+      worktree: r.worktree,
+      // Sessões gravadas antes desta frente não têm os campos: padrão (M9, M16).
+      modelo: r.modelo ?? null,
+      effort: r.effort ?? null
     }
   }
 
@@ -396,7 +416,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     async abrirTerminal(p) {
       const projeto = deps.projeto(p.projetoId)
       if (!projeto) throw new RecusaDeWorker('projeto desconhecido')
-      return abrirNovo({ agente: p.agente, papel: 'worker', projeto, pasta: p.pasta, titulo: p.titulo, task: p.task, conversa: null, orquestrador: p.orquestrador, worktree: p.worktree, pedido: p.pedidoInicial }).id
+      return abrirNovo({ agente: p.agente, papel: 'worker', projeto, pasta: p.pasta, titulo: p.titulo, task: p.task, conversa: null, orquestrador: p.orquestrador, worktree: p.worktree, pedido: p.pedidoInicial, modelo: p.modelo, effort: p.effort }).id
     },
     worker: (id) => {
       const r = catalogo.obter(id)
@@ -561,7 +581,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         orquestrador: null,
         worktree: naBranch?.catalogo ?? null
       })
-      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch))), true)
+      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch)), PADRAO), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       void titulos?.gerar(id, texto)
       return { conversa, sessao: id }
@@ -574,7 +594,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
       const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
       if (volta) catalogo.mudar(id, volta, true)
-      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null), false)
+      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false)
     },
 
     /**
@@ -585,7 +605,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const dono = catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
       if (dono && !gerente.vivo(dono.id)) {
         catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-        iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
+        iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false)
         return dono.id
       }
       const id = novoId()
@@ -604,7 +624,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         orquestrador: null,
         worktree: destino.worktree
       })
-      iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null), false)
+      iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false)
       void titulos?.daConversa(id)
       return id
     },
@@ -640,7 +660,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         orquestrador: null,
         worktree: null
       })
-      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null), false)
+      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null, PADRAO), false)
       return id
     },
 
