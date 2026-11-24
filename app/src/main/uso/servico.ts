@@ -32,7 +32,7 @@ import {
 } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
-import type { LeituraFeita } from './leitor'
+import { LINHA_MAXIMA, type LeituraFeita } from './leitor'
 import { type Ligacao, type ProjetoDoTracker, type TaskDoTracker, type TranscricaoConhecida, fimDaTask, montarLigacoes } from './ligacoes'
 import type { PedidoDaThread, ResultadoDaThread } from './varredura'
 
@@ -74,6 +74,8 @@ export type EstadoDoArquivo = {
   respostas?: [number, string, Tokens, string][]
   baseCodex?: TotaisDoCodex | null
   modeloCodex?: string | null
+  /** Linhas com uso maiores que `LINHA_MAXIMA`, atravessadas sem leitura: a task fica parcial (R5). */
+  longas?: number
 }
 
 type Gravado = {
@@ -430,7 +432,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
 
   function zerarArquivo(caminho: string, e: EstadoDoArquivo): void {
     for (const h of e.chaves) contadas.delete(h)
-    Object.assign(e, { deslocamento: 0, porModelo: {}, chaves: [], recentes: [], lido: false }, e.respostas ? { respostas: [] } : {}, e.tipo === 'codex' ? { baseCodex: null, modeloCodex: null } : {})
+    Object.assign(e, { deslocamento: 0, porModelo: {}, chaves: [], recentes: [], lido: false, longas: 0 }, e.respostas ? { respostas: [] } : {}, e.tipo === 'codex' ? { baseCodex: null, modeloCodex: null } : {})
     log(`uso: ${caminho} encolheu ou mudou de dono; relido do começo`)
   }
 
@@ -476,6 +478,11 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       if (!anterior || conta.lidaEm > anterior.lidaEm) cotas.set(conta.conta, conta)
     }
     if (r.ruins) log(`uso: ${a.caminho}: ${r.ruins} linha(s) que não são JSON ignorada(s)`)
+    if (r.longas) {
+      e.longas = (e.longas ?? 0) + r.longas
+      log(`uso: ${a.caminho}: ${r.longas} linha(s) com uso maiores que ${LINHA_MAXIMA / 1024 / 1024} MiB não lida(s); o total fica parcial`)
+      marcarMudanca()
+    }
     return r.bytes
   }
 
@@ -558,21 +565,24 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       return a
     }
     const pendente = (e: EstadoDoArquivo | undefined) => Boolean(e && e.existe && !e.lido)
+    /** Arquivo com linha de uso que não deu para ler inteira: o total é menor que o real, e diz isso (R5). */
+    const perdeu = (e: EstadoDoArquivo | undefined) => Boolean(e && e.existe && e.longas)
     const semArquivo = (l: Ligacao): boolean => {
       const p = l.arquivo ? g.arquivos[l.arquivo] : undefined
       return !l.arquivo || (p !== undefined && p.lido && !p.existe)
     }
     // O Claude Code só cria a transcrição na primeira mensagem: uma sessão aberta e largada (um /clear seguido de
     // outro, um --resume sem mensagem) não tem arquivo e não consumiu nada. Falta de verdade é o worker, ou o
-    // orquestrador da conversa, sem NENHUMA sessão achada (passo de verificação do build, desvio registrado).
+    // orquestrador da conversa, sem NENHUMA sessão achada (passo de verificação do build, desvio registrado), ou um
+    // arquivo dele com linha de uso que não deu para ler (R5).
     const grupoDe = (l: Ligacao): string => (l.papel === 'worker' ? `w:${l.projetoId}/${l.task}/${l.worker ?? l.sessao}` : `o:${l.projetoId}/${l.conversa}`)
     const gruposAchados = new Set(g.ligacoes.filter((l) => !semArquivo(l)).map(grupoDe))
 
     for (const l of g.ligacoes) {
       const principal = l.arquivo ? g.arquivos[l.arquivo] : undefined
       const semTranscricao = semArquivo(l)
-      const falta = semTranscricao && !gruposAchados.has(grupoDe(l))
       const subs = porSessao.get(l.sessao) ?? []
+      const falta = (semTranscricao && !gruposAchados.has(grupoDe(l))) || perdeu(principal) || subs.some(perdeu)
       const lendo = pendente(principal) || (!principal && Boolean(l.arquivo)) || subs.some(pendente)
       const doPrincipal = principal?.existe ? principal.porModelo : {}
       const dosSubs = subs.reduce<PorModelo>((acc, e) => juntarModelos(acc, e.porModelo), {})

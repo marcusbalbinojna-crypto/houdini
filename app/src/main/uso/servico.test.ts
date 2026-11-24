@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cotaNaTela, totalDeTokens } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
-import { RATE_LIMITS_DO_CODEX, gravarLinhas, linhaDoAssistente, rollout } from './__fixtures__/gerar'
+import { RATE_LIMITS_DO_CODEX, gravarLinhas, linhaDoAssistente, linhaDoUsuario, rollout } from './__fixtures__/gerar'
 import { nomeDaPasta, pastaDoDia } from './arquivos'
+import { LINHA_MAXIMA } from './leitor'
 import type { EventoBruto, ProjetoDoTracker } from './ligacoes'
 import { criarServicoDeUso } from './servico'
 import { type PedidoDaThread, executarPedidos } from './varredura'
@@ -385,5 +386,55 @@ describe('uso.json e leitura (M15, M16)', () => {
     expect(m.servico.tempoNaLinhaPrincipal()).toBeLessThan(20)
     // Mais de uma ida à thread: nenhum lote passou de 4 MiB.
     expect(m.pedidos.filter((p) => p.some((x) => x.tipo === 'claude')).length).toBeGreaterThan(10)
+  })
+})
+
+describe('linha maior que uma leitura (R5: nada some)', () => {
+  const MiB = 1024 * 1024
+  const comTexto = (linha: string, bytes: number) => linha.replace('"…"', `"${'x'.repeat(bytes)}"`)
+  const umWorker = () => {
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    return montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
+  }
+
+  it('respostas 100, 200 (numa linha de 5 MiB) e 300, com uma linha de usuário de 5 MiB no meio: soma 600, nem parcial nem lendo', { timeout: 60_000 }, async () => {
+    const m = umWorker()
+    gravarLinhas(m.transcricao(S(4)), [
+      linhaDoAssistente({ id: 'a', uso: { output: 100 } }),
+      // Como a linha real de 5.246.528 bytes: um resultado de ferramenta enorme, do usuário.
+      linhaDoUsuario(`resultado ${'u'.repeat(5 * MiB)}`),
+      comTexto(linhaDoAssistente({ id: 'b', uso: { output: 200 } }), 5 * MiB),
+      linhaDoAssistente({ id: 'c', uso: { output: 300 } })
+    ])
+    await m.passar()
+    const c = m.servico.retrato().tasks['p1/importar']
+    expect(c.total.tokens.saida).toBe(600)
+    expect(c.total.parcial).toBe(false)
+    expect(c.lendo).toBe(false)
+    // Leu até o fim: a próxima passada não pede nada.
+    const antes = m.pedidos.length
+    await m.passar()
+    expect(m.pedidos.slice(antes).flat().filter((p) => p.tipo === 'claude')).toEqual([])
+  })
+
+  it('resposta numa linha maior que o teto de memória: atravessada sem montar, o resto conta e a task fica parcial', { timeout: 60_000 }, async () => {
+    const m = umWorker()
+    gravarLinhas(m.transcricao(S(4)), [
+      linhaDoAssistente({ id: 'a', uso: { output: 100 } }),
+      comTexto(linhaDoAssistente({ id: 'b', uso: { output: 200 } }), LINHA_MAXIMA + MiB),
+      linhaDoAssistente({ id: 'c', uso: { output: 300 } })
+    ])
+    await m.passar()
+    const c = m.servico.retrato().tasks['p1/importar']
+    expect(c.total.tokens.saida).toBe(400)
+    expect(c.total.parcial).toBe(true)
+    expect(c.porWorker['T-0000000b'].parcial).toBe(true)
+    expect(c.lendo).toBe(false)
+    expect(m.log.some((l) => l.includes('não lida'))).toBe(true)
+    // Continua parcial depois de reaberto (o estado vai no uso.json).
+    m.servico.fechar()
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    const reaberto = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })], raiz: m.raiz })
+    expect(reaberto.servico.retrato().tasks['p1/importar'].total).toMatchObject({ parcial: true, tokens: { saida: 400 } })
   })
 })

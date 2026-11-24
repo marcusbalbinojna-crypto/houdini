@@ -648,6 +648,7 @@ Resultado do passo 0 e o que o build mudou neste desenho (detalhe e evidência n
 - "Parcial" só quando nenhuma sessão do worker (ou do orquestrador da conversa) foi achada: o Claude Code só grava a transcrição na primeira mensagem.
 - Faixa do topo: "sem." no chip e, abaixo de 1600 px, saem os itens opcionais e o total de sessões.
 - Worker movido: o consumo vai inteiro para a task atual. Pista 4 sem id: só transcrição que cita a conversa e nenhuma task.
+- Linha maior que a leitura (retrabalho R5): a ida de 4 MiB para no primeiro fim de linha depois do limite (a linha que o cruza é lida inteira); linha com uso acima de 16 MiB é atravessada sem montar, conta à parte (`longas`) e deixa a task parcial; citação e `metaDoRollout` leem o começo linha a linha até o pedido (orçamento de 1 MiB), não uma janela fixa de 64 KiB.
 
 ## Histórico
 

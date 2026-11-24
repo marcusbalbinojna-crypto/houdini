@@ -1,6 +1,7 @@
 // Leitura incremental das transcrições do Claude Code e dos arquivos de sessão do Codex (Decisão 52). Roda dentro da
 // thread (`varredura.ts`); não guarda estado: recebe o deslocamento e devolve as respostas compactas e o novo
-// deslocamento. Só lê até o último fim de linha: a linha sendo gravada fica para a próxima leitura (AT-U03).
+// deslocamento. Só lê até o último fim de linha: a linha sendo gravada fica para a próxima leitura (AT-U03). Uma linha
+// maior que a leitura é atravessada na mesma leitura, nunca prende o deslocamento (R5).
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { chaveDePreco } from '@shared/precos'
 import {
@@ -17,6 +18,14 @@ import {
 } from '@shared/uso'
 
 const PEDACO = 2 * 1024 * 1024
+/**
+ * Maior linha montada na memória da thread (R5). A maior resposta real medida nesta máquina tem 321 KiB (Claude) e
+ * 3,4 KiB (Codex, `token_count`): folga de 50 vezes. Linha maior é atravessada sem ser montada.
+ */
+export const LINHA_MAXIMA = 16 * 1024 * 1024
+
+/** O filtro barato de cada tipo, feito nos bytes antes de decodificar: só interessa resposta ou evento de uso. */
+const MARCAS = { claude: ['"assistant"'], codex: ['"token_count"', '"turn_context"'] } as const
 
 export type PercursoDeLinhas = {
   existe: boolean
@@ -26,52 +35,117 @@ export type PercursoDeLinhas = {
   tamanho: number
   mtimeMs: number
   bytes: number
+  /** Linhas maiores que `linhaMaxima` atravessadas sem leitura que tinham alguma das marcas (ou qualquer uma, sem marcas). */
+  longas: number
+}
+
+export type OpcoesDoPercurso = {
+  /** Depois de tantos bytes, para no próximo fim de linha (o resto fica para a próxima leitura, M16). */
+  limite?: number
+  /** Linha maior que isto é atravessada sem ser montada (padrão `LINHA_MAXIMA`). */
+  linhaMaxima?: number
+  /** Só as linhas com alguma destas marcas vão para `aoLer`. */
+  marcas?: readonly string[]
+  /** Bytes por leitura do disco (padrão 2 MiB; quem para cedo, como a leitura do começo, pede menos). */
+  pedaco?: number
 }
 
 /**
- * Percorre as linhas completas de `caminho` a partir de `deslocamento`, em pedaços de 2 MiB, chamando `aoLer` com
- * cada linha e o deslocamento em bytes do começo dela. Para no último '\n', ou depois de `limite` bytes (o resto fica
- * para a próxima leitura: a linha principal nunca recebe um lote enorme de uma vez, M16).
+ * Percorre as linhas completas de `caminho` a partir de `deslocamento`, chamando `aoLer` com cada linha e o
+ * deslocamento em bytes do começo dela; `aoLer` devolve `true` para parar logo depois daquela linha. Para no último
+ * '\n', ou no primeiro fim de linha depois de `limite` bytes: a linha principal nunca recebe um lote enorme de uma vez
+ * (M16), e uma linha maior que o limite é lida até o fim na mesma leitura, nunca deixa o deslocamento parado (R5).
+ * Linha maior que `linhaMaxima` é atravessada sem ser montada e só é contada em `longas` se tinha alguma das marcas.
  */
-export function percorrerLinhas(caminho: string, deslocamento: number, aoLer: (linha: string, inicio: number) => void, limite = Number.POSITIVE_INFINITY): PercursoDeLinhas {
+export function percorrerLinhas(
+  caminho: string,
+  deslocamento: number,
+  aoLer: (linha: string, inicio: number) => boolean | void,
+  opcoes: OpcoesDoPercurso = {}
+): PercursoDeLinhas {
+  const limite = opcoes.limite ?? Number.POSITIVE_INFINITY
+  const linhaMaxima = opcoes.linhaMaxima ?? LINHA_MAXIMA
+  const pedaco = opcoes.pedaco ?? PEDACO
+  const marcas = (opcoes.marcas ?? []).map((m) => Buffer.from(m))
+  const temMarca = (b: Buffer) => marcas.some((m) => b.includes(m))
+  /** Bytes do fim de um pedaço guardados para achar a marca partida entre dois pedaços. */
+  const sobra = Math.max(1, ...marcas.map((m) => m.length)) - 1
   let info: ReturnType<typeof statSync>
   try {
     info = statSync(caminho)
   } catch {
-    return { existe: false, trocado: false, deslocamento, tamanho: 0, mtimeMs: 0, bytes: 0 }
+    return { existe: false, trocado: false, deslocamento, tamanho: 0, mtimeMs: 0, bytes: 0, longas: 0 }
   }
   const tamanho = Number(info.size)
   const trocado = tamanho < deslocamento
   let pos = trocado ? 0 : deslocamento
   const inicioDaLeitura = pos
-  if (pos >= tamanho) return { existe: true, trocado, deslocamento: pos, tamanho, mtimeMs: Number(info.mtimeMs), bytes: 0 }
+  let longas = 0
+  const fim = () => ({ existe: true, trocado, deslocamento: pos, tamanho, mtimeMs: Number(info.mtimeMs), bytes: pos - inicioDaLeitura, longas })
+  if (pos >= tamanho) return fim()
   const fd = openSync(caminho, 'r')
   try {
-    let resto = Buffer.alloc(0)
-    let restoInicio = pos
+    // A linha em curso (começa em `pos`): montada em pedaços, ou atravessada se passou de `linhaMaxima`.
+    let partes: Buffer[] = []
+    let emCurso = 0
+    let longa = false
+    let marcada = false
+    let cauda = Buffer.alloc(0)
+    const procurar = (trecho: Buffer) => {
+      if (marcada || !marcas.length || !trecho.length) return
+      if (temMarca(trecho) || (cauda.length > 0 && temMarca(Buffer.concat([cauda, trecho.subarray(0, sobra)])))) {
+        marcada = true
+        return
+      }
+      const junto = trecho.length >= sobra ? trecho : Buffer.concat([cauda, trecho])
+      cauda = Buffer.from(junto.subarray(Math.max(0, junto.length - sobra)))
+    }
     let lido = pos
-    while (lido < tamanho) {
-      const quanto = Math.min(PEDACO, tamanho - lido)
+    let parar = false
+    while (lido < tamanho && !parar) {
+      const quanto = Math.min(pedaco, tamanho - lido)
       const buf = Buffer.allocUnsafe(quanto)
       const n = readSync(fd, buf, 0, quanto, lido)
       if (n <= 0) break
+      const dados = buf.subarray(0, n)
+      const base = lido
       lido += n
-      const dados = resto.length ? Buffer.concat([resto, buf.subarray(0, n)]) : buf.subarray(0, n)
-      const base = resto.length ? restoInicio : lido - n
-      let inicio = 0
-      for (;;) {
-        const fim = dados.indexOf(0x0a, inicio)
-        if (fim < 0) break
-        const linha = dados.toString('utf8', inicio, fim)
-        if (linha.trim()) aoLer(linha, base + inicio)
-        inicio = fim + 1
+      let i = 0
+      while (i < n) {
+        const nl = dados.indexOf(0x0a, i)
+        const trecho = dados.subarray(i, nl < 0 ? n : nl)
+        if (!longa && emCurso + trecho.length > linhaMaxima) {
+          // Passou do teto: o que já estava montado só serve para procurar a marca.
+          longa = true
+          for (const p of partes) procurar(p)
+          partes = []
+        }
+        if (longa) procurar(trecho)
+        else if (trecho.length) partes.push(trecho)
+        emCurso += trecho.length
+        if (nl < 0) break
+        if (longa) {
+          if (!marcas.length || marcada) longas += 1
+        } else {
+          const linha = partes.length === 1 ? partes[0] : Buffer.concat(partes, emCurso)
+          if (emCurso && (!marcas.length || temMarca(linha))) {
+            const texto = linha.toString('utf8')
+            if (texto.trim() && aoLer(texto, pos) === true) parar = true
+          }
+        }
+        pos = base + nl + 1
+        partes = []
+        emCurso = 0
+        longa = false
+        marcada = false
+        cauda = Buffer.alloc(0)
+        i = nl + 1
+        // O limite só é olhado num fim de linha: a linha que o cruza é lida até o fim, nunca descartada.
+        if (pos - inicioDaLeitura >= limite) parar = true
+        if (parar) break
       }
-      resto = Buffer.from(dados.subarray(inicio))
-      restoInicio = base + inicio
-      pos = restoInicio
-      if (lido - inicioDaLeitura >= limite) break
     }
-    return { existe: true, trocado, deslocamento: pos, tamanho, mtimeMs: Number(info.mtimeMs), bytes: pos - inicioDaLeitura }
+    return fim()
   } finally {
     closeSync(fd)
   }
@@ -94,7 +168,10 @@ export type LeituraFeita = PercursoDeLinhas & {
   tipo: 'claude' | 'codex'
   caminho: string
   respostas: RespostaLida[]
-  /** Linhas que não são JSON. */
+  /**
+   * Linhas que não são JSON. As linhas ruins por tamanho (com a marca de uso, maiores que `LINHA_MAXIMA`, não lidas)
+   * vêm à parte em `longas`: o serviço deixa a task parcial por elas (R5).
+   */
   ruins: number
   baseCodex: TotaisDoCodex | null
   modeloCodex: string | null
@@ -109,9 +186,7 @@ export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
   let modelo = p.modeloCodex ?? null
   let cota = null as LeituraDeCota | null
   const percurso = percorrerLinhas(p.caminho, p.deslocamento, (linha, inicio) => {
-    // Filtro barato antes do JSON.parse: só interessa resposta do assistente (Claude) ou evento de uso (Codex).
-    if (p.tipo === 'claude' && !linha.includes('"assistant"')) return
-    if (p.tipo === 'codex' && !linha.includes('"token_count"') && !linha.includes('"turn_context"')) return
+    // Só chegam aqui as linhas com a marca do tipo (o filtro barato, antes do JSON.parse).
     let j: Record<string, unknown>
     try {
       j = JSON.parse(linha)
@@ -143,7 +218,7 @@ export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
     const ultima = totaisDoCodex(info?.last_token_usage)
     const chave = chaveDePreco(modelo ?? 'codex (modelo desconhecido)', ultima ? ultima.entrada : entradaTotal(soma))
     respostas.push({ hash: hashCurto(`codex:${p.caminho}:${inicio}`), ts, modelo: chave, tokens: soma })
-  }, p.limite)
+  }, { limite: p.limite, marcas: MARCAS[p.tipo] })
   // Arquivo trocado: a base do Codex recomeça junto com a leitura.
   if (percurso.trocado && p.tipo === 'codex' && p.baseCodex) {
     return { ...lerArquivo({ ...p, deslocamento: 0, baseCodex: null, modeloCodex: null }), trocado: true }

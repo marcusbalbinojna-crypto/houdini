@@ -54,6 +54,22 @@ describe('arquivos do Claude Code', () => {
     expect(citacao(arquivo)).toEqual({ criadaEm: Date.parse('2026-11-24T10:00:00.000Z'), tasks: ['importar-notas', 'outra'], conversas: ['C-ab12cd'], achou: true })
   })
 
+  it('linhas grandes antes do primeiro pedido (como as api-request-shape de ~100 KiB) não escondem a citação (R5)', () => {
+    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
+    gravarLinhas(arquivo, [
+      JSON.stringify({ type: 'api-request-shape', timestamp: '2026-11-24T10:00:00.000Z', corpo: 'x'.repeat(100 * 1024) }),
+      JSON.stringify({ type: 'attachment', corpo: 'y'.repeat(160 * 1024) }),
+      linhaDoUsuario('Você é um worker. [orq:importar-notas]', '2026-11-24T10:00:02.000Z')
+    ])
+    expect(citacao(arquivo)).toEqual({ criadaEm: Date.parse('2026-11-24T10:00:00.000Z'), tasks: ['importar-notas'], conversas: [], achou: true })
+  })
+
+  it('primeiro pedido maior que 64 KiB: a citação no fim dele é achada (R5)', () => {
+    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
+    gravarLinhas(arquivo, [linhaDoUsuario(`${'texto colado '.repeat(20_000)}\nda conversa C-ab12cd [orq:importar-notas]`, '2026-11-24T10:00:00.000Z')])
+    expect(citacao(arquivo)).toMatchObject({ tasks: ['importar-notas'], conversas: ['C-ab12cd'], achou: true })
+  })
+
   it('transcrição recém-aberta, sem pedido ainda: achou = falso', () => {
     const arquivo = join(pasta(), `${SESSAO}.jsonl`)
     gravarLinhas(arquivo, [JSON.stringify({ type: 'system', timestamp: '2026-11-24T10:00:00.000Z' })])
@@ -72,6 +88,17 @@ describe('arquivos do Codex (A-U8, passo 0)', () => {
     const arquivo = join(pasta(), 'rollout-b.jsonl')
     gravarLinhas(arquivo, rollout({ id: 'r-2', cwd: 'C:\\w', ts: '2026-11-24T10:00:00.000Z', pedido: 'Você é um worker da task t (Eco).', formaInterativa: true }))
     expect(metaDoRollout(arquivo)?.pedido).toBe('Você é um worker da task t (Eco).')
+  })
+
+  it('pedido que cruza o fim do primeiro 1 MiB (depois de um AGENTS.md grande) é lido inteiro (R5)', () => {
+    const arquivo = join(pasta(), 'rollout-d.jsonl')
+    const pedido = `Você é um worker da task t (Eco). ${'contexto '.repeat(30_000)}`
+    const linhas = rollout({ id: 'r-4', cwd: 'C:\\w', ts: '2026-11-24T10:00:00.000Z', pedido, formaInterativa: true })
+    // ~900 KiB de AGENTS.md: o pedido começa antes de 1 MiB e termina depois.
+    const agents = JSON.stringify({ timestamp: '2026-11-24T10:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `# AGENTS.md instructions\n${'regra '.repeat(150_000)}` }] } })
+    linhas.splice(2, 0, agents)
+    gravarLinhas(arquivo, linhas)
+    expect(metaDoRollout(arquivo)).toMatchObject({ id: 'r-4', pedido: pedido.trim().slice(0, 600) })
   })
 
   it('sem session_meta na primeira linha: nulo', () => {

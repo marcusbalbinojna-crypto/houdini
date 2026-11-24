@@ -1,14 +1,21 @@
 // Onde estão os arquivos de uso: transcrições do Claude Code (e dos subagentes delas), arquivos de sessão do Codex,
 // e o começo de cada um (o primeiro pedido cita a task e a conversa; o `session_meta` do Codex diz pasta e hora).
 // Só leitura; qualquer erro vira "nada" (formato interno, F11 e F18). As leituras do começo rodam na thread.
-import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
+import { readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { percorrerLinhas } from './leitor'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const AGENTE = /^agent-[A-Za-z0-9_-]+\.jsonl$/
 const MAX_SUBAGENTES = 500
-const COMECO_BYTES = 64 * 1024
+/**
+ * Até onde procurar o primeiro pedido. Medido nesta máquina: 31 de 234 transcrições têm o primeiro pedido depois de
+ * 64 KiB (linhas `api-request-shape` e `attachment` de ~100 KiB antes dele, ou o próprio pedido com até 815 KiB).
+ */
+const COMECO_BYTES = 1024 * 1024
 const COMECO_DO_CODEX_BYTES = 1024 * 1024
+/** Leitura do disco em pedaços pequenos: o pedido costuma estar nos primeiros KiB e a leitura para nele. */
+const PEDACO_DO_COMECO = 64 * 1024
 
 function nomes(pasta: string): { nome: string; pasta: boolean }[] {
   try {
@@ -62,20 +69,15 @@ export function transcricoesDasPastas(pastas: string[]): { caminho: string; sess
   return lista
 }
 
-function lerComeco(caminho: string, limite: number): string {
-  let fd: number | null = null
+/**
+ * Linhas inteiras do começo de `caminho`, uma a uma, até `aoLer` devolver `true` ou passar de `limite` bytes. Uma
+ * linha longa no começo é atravessada e não esconde as seguintes (R5). Devolve falso se não havia nenhuma linha inteira.
+ */
+function percorrerComeco(caminho: string, limite: number, aoLer: (linha: string) => boolean | void): boolean {
   try {
-    fd = openSync(caminho, 'r')
-    const buf = Buffer.allocUnsafe(limite)
-    const n = readSync(fd, buf, 0, limite, 0)
-    const texto = buf.toString('utf8', 0, n)
-    // Só linhas inteiras.
-    const fim = texto.lastIndexOf('\n')
-    return fim < 0 ? '' : texto.slice(0, fim)
+    return percorrerLinhas(caminho, 0, (linha) => aoLer(linha), { limite, pedaco: PEDACO_DO_COMECO }).bytes > 0
   } catch {
-    return ''
-  } finally {
-    if (fd !== null) closeSync(fd)
+    return false
   }
 }
 
@@ -105,25 +107,26 @@ export function citacoesDoTexto(texto: string): { tasks: string[]; conversas: st
   return { tasks: [...tasks], conversas: [...new Set(limpo.match(CONVERSA) ?? [])] }
 }
 
-/** Lê até 64 KiB do começo: o primeiro pedido do usuário (texto, sem mensagens do próprio Claude Code). */
+/** Lê o começo, linha a linha, até o primeiro pedido do usuário (texto, sem mensagens do próprio Claude Code). */
 export function citacao(caminho: string): Citacao | null {
-  const texto = lerComeco(caminho, COMECO_BYTES)
-  if (!texto) return null
   let criadaEm = 0
-  for (const linha of texto.split('\n')) {
+  let achada = null as Citacao | null
+  const algo = percorrerComeco(caminho, COMECO_BYTES, (linha) => {
     let j: { type?: unknown; timestamp?: unknown; isMeta?: unknown; message?: { content?: unknown } }
     try {
       j = JSON.parse(linha)
     } catch {
-      continue
+      return
     }
     if (!criadaEm && typeof j.timestamp === 'string') criadaEm = Date.parse(j.timestamp) || 0
-    if (j.type !== 'user' || j.isMeta === true) continue
+    if (j.type !== 'user' || j.isMeta === true) return
     const pedido = textoDaMensagem(j.message?.content).trim()
-    if (!pedido || pedido.startsWith('<')) continue
-    return { criadaEm, ...citacoesDoTexto(pedido), achou: true }
-  }
-  return { criadaEm, tasks: [], conversas: [], achou: false }
+    if (!pedido || pedido.startsWith('<')) return
+    achada = { criadaEm, ...citacoesDoTexto(pedido), achou: true }
+    return true
+  })
+  if (!algo) return null
+  return achada ?? { criadaEm, tasks: [], conversas: [], achou: false }
 }
 
 /** Começo de um arquivo de sessão do Codex: id, pasta, hora e o primeiro pedido (A-U8, passo 0 do build). */
@@ -135,26 +138,28 @@ export type MetaDoRollout = { id: string; cwd: string; criadaEm: number; pedido:
  * `# AGENTS.md instructions`). Vale o primeiro texto que não é desses blocos, em qualquer das duas formas.
  */
 export function metaDoRollout(caminho: string): MetaDoRollout | null {
-  const texto = lerComeco(caminho, COMECO_DO_CODEX_BYTES)
-  if (!texto) return null
-  let meta: MetaDoRollout | null = null
-  for (const linha of texto.split('\n')) {
+  let meta = null as MetaDoRollout | null
+  let semMeta = false
+  percorrerComeco(caminho, COMECO_DO_CODEX_BYTES, (linha) => {
     let j: { type?: unknown; timestamp?: unknown; payload?: Record<string, unknown> }
     try {
       j = JSON.parse(linha)
     } catch {
-      continue
+      return
     }
     const p = j.payload ?? {}
     if (!meta) {
-      if (j.type !== 'session_meta') return null
+      if (j.type !== 'session_meta') {
+        semMeta = true
+        return true
+      }
       meta = {
         id: typeof p.id === 'string' ? p.id : '',
         cwd: typeof p.cwd === 'string' ? p.cwd : '',
         criadaEm: Date.parse(String(p.timestamp ?? j.timestamp)) || 0,
         pedido: ''
       }
-      continue
+      return
     }
     let pedido = ''
     if (j.type === 'event_msg' && p.type === 'user_message' && typeof p.message === 'string') pedido = p.message
@@ -165,11 +170,11 @@ export function metaDoRollout(caminho: string): MetaDoRollout | null {
         .join('\n')
     }
     pedido = pedido.trim()
-    if (!pedido || pedido.startsWith('<') || pedido.startsWith('# AGENTS.md')) continue
+    if (!pedido || pedido.startsWith('<') || pedido.startsWith('# AGENTS.md')) return
     meta.pedido = pedido.slice(0, 600)
-    return meta
-  }
-  return meta
+    return true
+  })
+  return semMeta ? null : meta
 }
 
 const dois = (v: number) => String(v).padStart(2, '0')
