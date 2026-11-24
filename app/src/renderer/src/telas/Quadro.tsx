@@ -1,11 +1,14 @@
-// Quadro (M6): tasks de todos os projetos em colunas por andamento; projeto e fase do SDD como etiquetas.
+// Quadro (M6): tasks de todos os projetos em colunas por andamento; projeto e fase do SDD como etiquetas. A pendente
+// na fila da conversa tem coluna própria, na ordem da fila; a task rápida vira um cartão de uma linha (frente 5).
 import { BellRing, MessagesSquare, Workflow } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { COLUNAS } from '@shared/andamento'
+import { filaDaTask } from '@shared/fila'
 import type { Andamento, ConversaSemTask, TaskCartao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
+import { linhaDoModo } from '../componentes/FilaDaConversa'
 import { ResumoDoAgora } from './PainelDaTask'
 
 function CartaoTask({ task }: { task: TaskCartao }) {
@@ -23,6 +26,7 @@ function CartaoTask({ task }: { task: TaskCartao }) {
       <button type="button" onClick={abrir} style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Abrir ${task.titulo}`}>
         <h3>{task.titulo}</h3>
       </button>
+      {task.andamento === 'na-fila' && linhaDoModo(task) && <span className="modo-fila">{linhaDoModo(task)}</span>}
       {task.erro ? (
         <span className="motivo">{task.erro}</span>
       ) : task.resumoDoAgora ? (
@@ -69,6 +73,23 @@ function CartaoTask({ task }: { task: TaskCartao }) {
   )
 }
 
+/** Pergunta ou consulta respondida no mesmo turno (Q1): uma linha em "Concluída", que abre a conversa. */
+function CartaoRapido({ task }: { task: TaskCartao }) {
+  const { estado, irPara } = useOrq()
+  const orquestradorAberto = Boolean(task.orquestrador && estado?.sessoes.some((s) => s.id === task.orquestrador))
+  return (
+    <button
+      type="button"
+      className="cartao-task rapida"
+      onClick={() => (orquestradorAberto ? irPara({ tela: 'conversas', sessao: task.orquestrador }) : irPara({ tela: 'fluxo', task: task.chave }))}
+      title={`${task.titulo} · ${task.projeto}`}
+    >
+      <span className="etiqueta">rápida</span>
+      <span className="titulo-rapida">{task.titulo}</span>
+    </button>
+  )
+}
+
 function CartaoSemTask({ conversa }: { conversa: ConversaSemTask }) {
   const { irPara } = useOrq()
   const agora = useAgora()
@@ -100,8 +121,11 @@ export function Quadro() {
   const [projeto, setProjeto] = useState('')
   const tasks = useMemo(() => (estado?.tasks ?? []).filter((t) => !projeto || t.projetoId === projeto), [estado?.tasks, projeto])
   const conversas = (estado?.conversas ?? []).filter((c) => !projeto || c.projetoId === projeto)
+  // "Na fila" vai na ordem da fila (a próxima no topo); as outras, da mais nova para a mais velha.
   const porColuna = (andamento: Andamento) =>
-    tasks.filter((t) => t.andamento === andamento).sort((a, b) => (b.criadaEm > a.criadaEm ? 1 : -1))
+    tasks
+      .filter((t) => t.andamento === andamento)
+      .sort((a, b) => (andamento === 'na-fila' ? filaDaTask(a).ordem - filaDaTask(b).ordem : b.criadaEm > a.criadaEm ? 1 : -1))
   const projetosComTask = (estado?.projetos ?? []).filter((p) => (estado?.tasks ?? []).some((t) => t.projetoId === p.id) || (estado?.conversas ?? []).some((c) => c.projetoId === p.id))
 
   return (
@@ -134,9 +158,7 @@ export function Quadro() {
                 {extra.map((c) => (
                   <CartaoSemTask key={c.chave} conversa={c} />
                 ))}
-                {lista.map((t) => (
-                  <CartaoTask key={t.chave} task={t} />
-                ))}
+                {lista.map((t) => (filaDaTask(t).rapida ? <CartaoRapido key={t.chave} task={t} /> : <CartaoTask key={t.chave} task={t} />))}
                 {!lista.length && !extra.length && <span className="dica" style={{ padding: 6 }}>Nada aqui.</span>}
               </div>
             </section>

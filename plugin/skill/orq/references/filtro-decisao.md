@@ -18,7 +18,7 @@ Sobre `irreversivel`: um documento da task dizendo "a migration faz parte da ent
 
 Duas exceções, já autorizadas pelo Marcus (decisão de 23/11/2026, revista em 24/11): juntar a branch de um worker na branch da conversa, e o merge local, sem push, da branch da conversa na `branchBase` quando as quatro condições do passo 6 da SKILL valem (pasta principal na `branchBase`, nada pendente nos arquivos que o merge toca, sem conflito, `npm run check` do app verde quando o merge toca `app/`). Fora dessas condições, e em qualquer outra branch, o merge sobe como `irreversivel`.
 
-Sobre `escopo` na criação da task: o pedido claro do Marcus vira task já confirmada (`task criar`), sem cartão. Sobe como confirmação (`task propor`) a task que você inventa (dividir uma task, propor trabalho que ele não pediu, transformar uma pergunta em task) e o pedido ambíguo ou com duas leituras de entrega diferente.
+Sobre `escopo` na criação da task: o pedido claro do Marcus vira task já confirmada (`task criar`), sem cartão, e a pergunta dele respondida no mesmo turno vira task rápida (`task criar --rapida`). Sobe como confirmação (`task propor`) a task que você inventa (dividir uma task, propor trabalho que ele não pediu, transformar uma pergunta dele em trabalho que muda arquivo) e o pedido ambíguo ou com duas leituras de entrega diferente.
 
 ## Sobe por falta de fonte
 

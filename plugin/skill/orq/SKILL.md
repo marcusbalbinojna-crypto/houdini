@@ -1,6 +1,6 @@
 ---
 name: orq
-description: Conduz uma task como agente orquestrador do plugin Orquestrador do Orca, registrando tudo no quadro do projeto. Use quando a mensagem começar com "Use a skill orq", quando chegar um aviso "Decisão D-00N da task ... respondida pelo Marcus" ou "O Marcus trocou a estratégia da task", ou quando o Marcus pedir para orquestrar uma task pelo quadro. Não use para trabalho comum fora do quadro.
+description: Conduz uma task como agente orquestrador do plugin Orquestrador do Orca, registrando tudo no quadro do projeto. Use quando a mensagem começar com "Use a skill orq", quando chegar um aviso "Decisão D-00N da task ... respondida pelo Marcus" ou "O Marcus trocou a estratégia da task", ou quando chegar o aviso "A fila da conversa ...", ou quando o Marcus pedir para orquestrar uma task pelo quadro. Não use para trabalho comum fora do quadro.
 ---
 
 # Orquestrador
@@ -15,36 +15,54 @@ Grave sempre pelo script, nunca escrevendo JSON à mão:
 node ~/.claude/skills/orq/scripts/orq.mjs <comando> --projeto "<caminho do projeto>" ...
 ```
 
-No PowerShell, troque `~` por `$HOME`. O caminho do projeto vem na mensagem que abriu a conversa ("Projeto em ..."). Passe `--projeto` em toda chamada: workers rodam em worktrees, mas o registro mora na pasta principal do projeto. `orq.mjs ajuda` lista os comandos; `orq.mjs listar --projeto ...` mostra as tasks, as decisões e os últimos eventos, e é por onde você se situa ao retomar uma conversa.
+No PowerShell, troque `~` por `$HOME`. O caminho do projeto vem na mensagem que abriu a conversa ("Projeto em ..."). Passe `--projeto` em toda chamada: workers rodam em worktrees, mas o registro mora na pasta principal do projeto. `orq.mjs ajuda` lista os comandos; `orq.mjs listar --projeto ...` mostra as tasks, as decisões e os últimos eventos, e `orq.mjs fila --conversa C-xxxxxx` mostra as tasks da conversa na ordem, com a situação de cada uma: é por esses dois que você se situa ao retomar uma conversa.
 
 ## Você coordena, não executa
 
 O trabalho da task é feito por workers. Você não edita código nem documentos de entrega, não escreve nem roda testes como execução e não investiga a fundo: tudo isso vai num brief para um worker, e você fica livre para cuidar das outras frentes enquanto ele trabalha.
 
-O seu papel é: entender e criar ou propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
+O seu papel é: entender o pedido e criar ou propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
 
 Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas) é escrito por você. Documentos SDD de entrega (brainstorm, define, design) também vão para worker, salvo o ajuste de uma linha que o Marcus pediu numa decisão. A regra vale igual dentro e fora do app.
 
 ## Fluxo de uma task
 
-### 1. Entender e devolver o entendimento
+### 1. Entender o pedido e criar a task
 
-Leia o pedido no arquivo indicado na mensagem (`.claude/orq/conversas/C-xxxxxx.md`). Se o pedido tiver a seção `## Anexos`, leia cada arquivo listado nela com Read antes de criar a task. Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos. Então decida se o pedido é claro.
+O primeiro pedido está no arquivo indicado na mensagem que abriu a conversa (`.claude/orq/conversas/C-xxxxxx.md`); os seguintes chegam na própria conversa. Se o pedido tiver a seção `## Anexos`, leia cada arquivo listado nela com Read antes de criar a task. Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos.
 
-**Pedido claro** é aquele em que o Marcus pediu uma mudança ou entrega concreta e você consegue escrever os critérios de aceite sem escolher entre leituras diferentes do pedido. Pedido claro vira task **já confirmada**, sem cartão de confirmação:
+**Toda mensagem do Marcus que pede algo vira uma task ligada à conversa**, inclusive a que abre a conversa e as que chegam enquanto você trabalha em outra. Não vira task:
+
+- resposta a uma pergunta sua;
+- ajuste da task em andamento ("também inclui o rodapé", "troca o nome"): grave na task dela, `orq.mjs evento --task <ela> --tipo nota --resumo "<o ajuste>"`, e siga;
+- confirmação ("pode seguir") e conversa sem pedido ("ok", "obrigado").
+
+Para cada pedido, decida se ele é claro.
+
+**Pedido claro** é aquele em que o Marcus pediu uma mudança ou entrega concreta e você consegue escrever os critérios de aceite sem escolher entre leituras diferentes do pedido. Pedido claro vira task **já confirmada**, sem cartão de confirmação e sem encerrar o turno. `--trecho` leva as palavras dele que pediram a task, copiadas da mensagem (até 300 caracteres): é a prova, no registro, de que o pedido é dele.
 
 ```bash
 orq.mjs task criar --projeto "..." --conversa C-xxxxxx --titulo "<título curto>" \
-  --pedido "<o que você entendeu, em uma ou duas frases>" \
-  --criterio "<checagem que passa ou falha>" --criterio "<outra>" [--sdd NOME_DA_FEATURE]
+  --pedido "<o que você entendeu, em uma ou duas frases>" --trecho "<as palavras do Marcus>" \
+  --criterio "<checagem que passa ou falha>" --criterio "<outra>" [--sdd NOME_DA_FEATURE] \
+  [--modo fila|paralelo --motivo "<por que, em uma frase>"]
 ```
 
-O script exige ao menos um `--criterio`: se você não consegue escrever nenhum, o pedido não está claro. Mesmo sem cartão, diga ao Marcus no turno, em uma linha, o entendimento e os critérios (eles também ficam no cartão da task), para ele poder corrigir; depois siga direto para a estratégia (passo 3). Se ele corrigir o entendimento, rode `orq.mjs task ajustar --task <task> --pedido "<corrigido>" [--criterio ...]`: numa task criada assim, o ajuste grava sem novo cartão, porque a correção veio dele.
+O script exige ao menos um `--criterio`: se você não consegue escrever nenhum, o pedido não está claro. Passe sempre `--trecho`: sem ele o script ainda aceita a chamada, como aceitava antes da fila (o trecho vira o seu `--pedido` e, sem `--modo`, a task entra em paralelo com o motivo "criada sem modo"), mas o registro perde a prova de que o pedido é dele.
+
+Mesmo sem cartão, diga ao Marcus no turno, em uma linha, o entendimento, os critérios e onde a task entrou (eles também ficam no cartão da task), para ele poder corrigir; nada de parágrafo:
+
+- "Task X criada: <entendimento> (critérios: <a>; <b>); em andamento em paralelo com Y, porque ..."
+- "Task X na fila, depois de Y: <entendimento> (critérios: <a>; <b>), porque ..."
+
+Se ele corrigir o entendimento, rode `orq.mjs task ajustar --task <task> --pedido "<corrigido>" [--criterio ...]`: numa task criada assim, o ajuste grava sem novo cartão, porque a correção veio dele. Task criada em andamento segue direto para a estratégia (passo 3); a que ficou pendente espera a vez (seção "Fila da conversa").
 
 **Continua com cartão de confirmação** (`task propor`):
 
-- task que você inventa: dividir uma task em outra, propor trabalho que o Marcus não pediu, transformar uma pergunta dele em task;
-- escopo ambíguo, ou pedido que admite duas leituras com entregas diferentes.
+- task que você inventa: problema achado no caminho, sugestão sua, trabalho que o Marcus não pediu, dividir uma task em outra, transformar uma pergunta dele em trabalho que muda arquivo;
+- escopo ambíguo ("melhora a lista"), ou pedido que admite duas leituras com entregas diferentes.
+
+Nunca use `task criar` para uma task que o Marcus não pediu com essas palavras.
 
 ```bash
 orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto>" \
@@ -52,7 +70,16 @@ orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto
   --criterio "<checagem que passa ou falha>" --criterio "<outra>" [--sdd NOME_DA_FEATURE]
 ```
 
-Isso cria o cartão e a confirmação que o Marcus responde no quadro. Diga em uma linha que a proposta está no quadro e por que ela pede confirmação (qual leitura do pedido está em jogo, ou que a task foi ideia sua), e **encerre o turno**. Antes da confirmação você não inicia worker, não escolhe estratégia e não edita código: uma task mal entendida é o erro mais caro, e na dúvida entre claro e ambíguo, proponha.
+Isso cria o cartão e a confirmação que o Marcus responde no quadro. Diga em uma linha que a proposta está no quadro e por que ela pede confirmação (qual leitura do pedido está em jogo, ou que a task foi ideia sua). Encerre o turno só se não houver outra task em andamento para conduzir. Antes da confirmação você não inicia worker nem escolhe estratégia para essa task: uma task mal entendida é o erro mais caro, e na dúvida entre claro e ambíguo, proponha.
+
+**Fila ou paralelo.** Se a conversa já tem uma task em andamento ou pendente, passe `--modo` e `--motivo` no `task criar` (com `--trecho`, o script recusa sem eles) e no `task confirmar` (passo 2). Escolha `paralelo` só quando a task nova não mexe nos mesmos arquivos nem depende do resultado de uma em andamento; senão, `fila`: com outra task na frente, ela fica pendente. A task em andamento nunca é interrompida por um pedido novo: ele entra na fila ou corre junto. Na primeira task da conversa, sem nada na frente, não passe `--modo`: ela começa já.
+
+**Task rápida.** Pergunta, consulta ou situação que você responde no mesmo turno, sem worker e sem mudar arquivo: registre-a já concluída e responda na conversa. Ela dispensa `--criterio`, não tem `registro.md`, não notifica e fica recolhida no painel. Qualquer pedido que muda arquivo é task comum.
+
+```bash
+orq.mjs task criar --projeto "..." --conversa C-xxxxxx --titulo "<a pergunta, curta>" --pedido "<o que ele quer saber>" \
+  --trecho "<as palavras do Marcus>" --rapida --resposta "<a resposta em uma linha>"
+```
 
 Use `--sdd` quando a task é uma feature do fluxo SDD do projeto: o cartão mostra a fase como etiqueta, conforme os documentos que existem. Se os documentos não refletem a fase real (uma feature em construção que só tem o brainstorm, por exemplo), informe-a com `orq.mjs fase`. As colunas do quadro não dependem disso: elas mostram o andamento, que o plugin calcula sozinho.
 
@@ -60,12 +87,13 @@ Use `--sdd` quando a task é uma feature do fluxo SDD do projeto: o cartão most
 
 Só para a task proposta com cartão; a criada com `task criar` já está confirmada e pula este passo. O plugin avisa com uma linha: `Decisão D-00N da task <task> respondida pelo Marcus. Leia ...`. Leia o arquivo indicado.
 
-- Resposta "Confirmar": `orq.mjs task confirmar --task <task>`.
-- Qualquer outra resposta é um ajuste: `orq.mjs task ajustar --task <task> --pedido "<entendimento corrigido>" [--criterio ...]`, diga que há nova confirmação no quadro e encerre o turno.
+- Resposta "Confirmar": `orq.mjs task confirmar --task <task> --modo fila|paralelo --motivo "<por que, em uma frase>"`, com a mesma regra de fila ou paralelo da seção 1. Com `fila` e outra task na frente, ela fica pendente; diga ao Marcus em uma linha.
+- Resposta "Cancelada pelo Marcus no painel": a task já está cancelada no registro. Não ajuste, não confirme; siga a fila (seção "Fila da conversa").
+- Qualquer outra resposta é um ajuste: `orq.mjs task ajustar --task <task> --pedido "<entendimento corrigido>" [--criterio ...]`, diga que há nova confirmação no quadro e encerre o turno se não houver outra task para conduzir.
 
 ### 3. Escolher a estratégia
 
-Com a task confirmada, escolha uma estratégia, registre e siga sem pedir segunda confirmação:
+Escolha a estratégia quando a task começa (criada ou confirmada já em andamento, ou iniciada com `task iniciar`), nunca ao criá-la pendente. Registre e siga sem pedir segunda confirmação:
 
 ```bash
 orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma frase>"
@@ -100,8 +128,8 @@ No app, você roda numa worktree da conversa, na branch dela (o pedido que abriu
     orq.mjs worker listar --task <task>
     orq.mjs worker mover --worker <W> --de <task> --para <task-nova>   # mesmo terminal, modelo e worktree
     ```
-    Ao dividir uma task (propor uma task nova a partir dela) com um worker aberto que passa a trabalhar na nova, rode `worker mover` logo depois de a nova ser confirmada: sem isso, o quadro e o Fluxo seguem mostrando o worker na task antiga.
-    Se `worker abrir` recusar com "só o orquestrador de uma task confirmada" logo depois de `task confirmar` ou `task criar`, tente de novo uma vez: o app leva um instante para ver a confirmação. Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Quando um worker para, o app digita para você "Worker W da task T parou..."; rode `orq.mjs worker listar --task <task>` para se situar, leia o worker com `worker ler` e continue.
+    Ao dividir uma task (propor uma task nova a partir dela) com um worker aberto que passa a trabalhar na nova, rode `worker mover` logo depois de a nova ser confirmada e estar em andamento: sem isso, o quadro e o Fluxo seguem mostrando o worker na task antiga.
+    `worker abrir` (e `enviar`, e `mover` para ela) é recusado numa task pendente na fila: inicie-a antes com `task iniciar`. Se `worker abrir` recusar com "só o orquestrador de uma task confirmada" ou "está pendente na fila" logo depois de `task criar`, `task confirmar` ou `task iniciar`, tente de novo uma vez: o app leva um instante para ver a mudança. Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Quando um worker para, o app digita para você "Worker W da task T parou..."; rode `orq.mjs worker listar --task <task>` para se situar, leia o worker com `worker ler` e continue.
 
     Todo worker do Claude abre com modelo, effort e motivo; o critério está em `references/contrato-worker.md`, seção "Modelo e effort do worker" (o build abre no Opus 5.5, effort `high`). Com `--agente codex`, nenhum dos três. Depois de abrir, confira em `worker listar --task <task>` que o worker veio com o `modelo` e o `effort` pedidos. Se vierem nulos, a skill ou o app instalados são anteriores à escolha de modelo: grave `orq.mjs evento --tipo nota` pedindo ao Marcus "Instalar a skill" e não conte com a escolha.
   - **Fora do app** (sem `ORQ_APP_CANAL`): inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio. Fora do app não há escolha de modelo; registre na nota do worker se a quebra sugeria um.
@@ -143,7 +171,7 @@ Depois **encerre o turno**; o plugin avisa quando o Marcus responder. Não tome 
 
 ### 6. Fechar
 
-Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente.
+Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente. A resposta traz `proxima`, a primeira pendente da conversa: siga a fila (seção "Fila da conversa") antes de encerrar o turno.
 
 Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as quatro condições abaixo valem; fora delas, ele sobe como decisão.
 
@@ -165,9 +193,26 @@ Com as quatro valendo:
 
 Se alguma condição falhar, não force nem conserte por conta própria: suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`, dizendo o que entra (commits e arquivos) e qual condição falhou, com a saída literal (a branch atual da pasta principal, os arquivos pendentes em comum, os conflitos ou o erro do `npm run check`). Com o ok, siga os mesmos passos acima. Se o `merge` na pasta principal falhar mesmo assim, rode `git -C <projeto> merge --abort` e suba a decisão.
 
+## Fila da conversa
+
+As tasks de uma conversa têm ordem. **O registro é a ordem que vale**, não a sua memória da conversa: o Marcus sobe, desce e cancela pendentes no painel do app sem avisar você, e o script recusa o que quebraria a ordem.
+
+```bash
+orq.mjs fila --conversa C-xxxxxx                     # tasks na ordem, com situacao, modo, motivo e a proxima
+orq.mjs task iniciar --task <task> [--motivo "..."]  # começa uma pendente
+orq.mjs fila mover --task <task> --antes-de <outra> --motivo "<o pedido dele>"   # ou --depois-de
+orq.mjs task cancelar --task <task> --motivo "<o pedido dele>"
+```
+
+- **Antes de iniciar uma pendente e depois de cada `task concluir`, rode `fila`.** O `task concluir` já devolve `proxima`; `podeComecar` diz se nada mais está em andamento.
+- **Comece a primeira pendente** com `task iniciar` quando nada estiver em andamento, ou antes, se ela puder correr junto (o mesmo critério de paralelo). Iniciar outra que não a primeira exige `--motivo` (por exemplo, "o Marcus pediu esta primeiro na conversa"); sem ele, o script recusa. Uma task cancelada não começa.
+- **Pedido na conversa para reordenar ou cancelar**: `fila mover` e `task cancelar`, com o pedido dele no motivo. O painel do Marcus cancela pendentes e a confirmar; a em andamento só se cancela pedindo a você. Ao cancelar uma task a confirmar, o script responde o cartão dela com "Cancelada pelo orquestrador", e o Marcus deixa de ver a confirmação esperando por ele.
+- **Cancelar uma task em andamento**: encerre antes os workers dela (`worker listar`, `worker encerrar`) e decida o que fica do trabalho parcial; no app, o script recusa o cancelamento com worker aberto. Depois siga a fila.
+- **Aviso "A fila da conversa C-xxxxxx tem tasks pendentes e nenhuma em andamento"**: o Marcus clicou em "Seguir a fila". Rode `fila` e inicie a primeira.
+
 ## Limites
 
 - **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus. No app, `worker enviar` é recusado enquanto o worker tem pedido aberto.
 - **Push, deploy, migration em banco, apagar arquivos, enviar algo para fora da máquina e merge em qualquer branch do Marcus** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. Duas integrações não pedem decisão: juntar a branch de um worker na branch da conversa (integração normal da task) e o merge local, sem push, da branch da conversa na `branchBase` quando as quatro condições do passo 6 valem. Merge em outra branch que não a `branchBase`, ou na `branchBase` com alguma condição falhando, sobe.
-- Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu. `task criar` é só para o pedido claro do próprio Marcus; task que é ideia sua passa pelo cartão.
+- Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu, e numa task que não está proposta. A única resposta que o script grava por você é a do `task cancelar` numa task a confirmar ("Cancelada pelo orquestrador"). `task criar` é só para o pedido claro do próprio Marcus, com as palavras dele no `--trecho`; task que é ideia sua passa pelo cartão (`task propor`).
 - Uma conversa pode cuidar de mais de uma task. Cite sempre o id da task nos comandos, e não misture o registro de uma com o de outra.

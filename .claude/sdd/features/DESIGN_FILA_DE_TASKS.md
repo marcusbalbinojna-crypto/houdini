@@ -9,10 +9,10 @@
 | **Feature** | FILA_DE_TASKS |
 | **Data** | 24/11/2026 |
 | **Autor** | Claude (worker da task `proxima-etapa-do-app-seis-frentes`) |
-| **DEFINE** | [DEFINE_FILA_DE_TASKS.md](./DEFINE_FILA_DE_TASKS.md) (v1.1, com Q1 a Q3 em aberto) |
+| **DEFINE** | [DEFINE_FILA_DE_TASKS.md](./DEFINE_FILA_DE_TASKS.md) (v1.2, com Q1 a Q3 decididas pelo Marcus em 24/11/2026, D-020) |
 | **Etapa anterior** | [DESIGN_TRACKER_DE_USO.md](./DESIGN_TRACKER_DE_USO.md). As Decisões 13 a 61 continuam valendo; as deste documento começam na 62 |
 | **Repositório / Camada** | `orquestrador` / `plugin/skill/orq/scripts` (registro e comando), `plugin/skill/orq/SKILL.md` (fluxo), `app/src/main` (motor, IPC, canal de workers, notificações), `app/src/shared` (andamento, fila, protocolo), `app/src/renderer` (painel e Quadro) |
-| **Status** | Desenhado pelas recomendações de Q1 a Q3; o build não começa enquanto as três marcas abaixo não forem respondidas. Cada marca diz o que muda se a resposta for outra |
+| **Status** | Aprovado. Q1 a Q3 decididas pelo Marcus em 24/11/2026 (D-020), todas pela recomendação; as Decisões 68, 70 e 71 passam a aceitas |
 | **Reinstalar a skill** | **Sim.** Mudam `SKILL.md`, `scripts/orq.mjs` e `scripts/registro.mjs`, os três arquivos que `app/src/main/registro/skill.ts` confere; depois do build o app mostra a skill como desatualizada e recusa conversa nova até "Instalar a skill" (Decisão 69) |
 | **Quem faz o build** | `/workflow:build` no modelo `claude-opus-5-5`, em `feat/orquestrador-app`, com `npm run check` na raiz e `npm --prefix app run check`, e o passo a passo no app |
 
@@ -29,7 +29,7 @@ Lido em 24/11/2026, na branch `feat/orquestrador-app`.
 | F3 | `proporTask` cria a task `proposta` e a decisão `confirmar-task`; `task confirmar` é recusado enquanto essa decisão não tem resposta | `registro.mjs:224-258`, `orq.mjs:145-154` |
 | F4 | `acrescentarEvento` recusa tipo fora de `TIPOS_EVENTO`; `lerEventos` não valida tipo | `registro.mjs:30-50`, `:150-172` |
 | F5 | O app lê o registro pelo mesmo `registro.mjs` do repositório; o orquestrador usa o instalado em `~/.claude/skills/orq`. O app grava no registro por funções do módulo (`definirEstrategia` com ator `marcus` na troca de estratégia) | `app/src/main/registro/projetos.ts:4-13`, `decisoes.ts:127-140` |
-| F6 | O motor relê o registro quando o vigia da pasta `.claude/orq` dispara (`watch` recursivo → `registroSujo`), num tique de 250 ms | `app/src/main/estado.ts:73`, `:346-371` |
+| F6 | O motor relê o registro quando o vigia da pasta `.claude/orq` dispara (`watch` recursivo → `registroSujo`), num tique de 250 ms. **Achado no build:** o vigia só era ligado quando o Orca respondia o `repo list` ou a lista de projetos mudava; com o Orca fechado desde a abertura, a releitura vinha só da revarredura de 10 s. O build liga o vigia no `iniciar()` do motor | `app/src/main/estado.ts:73`, `:346-371` |
 | F7 | `andamentoDe` põe `concluida` e `cancelada` em "Concluída", `proposta` em "A confirmar", e o resto pelo estado do orquestrador e dos workers. `ROTULO_DO_ANDAMENTO` é `Record<Andamento, string>`: um andamento novo obriga o rótulo | `app/src/shared/andamento.ts`, `app/src/renderer/src/util.ts:15` |
 | F8 | O painel mostra uma task por vez, com abas cortadas em 18 caracteres; as tasks vêm de `tasksDaSessao` (o `vinculo.tasks` da sessão) | `PainelDaTask.tsx:389-458`, `util.ts:253-257` |
 | F9 | A sessão do orquestrador tem `vinculo = { papel: 'orquestrador', conversa, tasks }` com todas as tasks da conversa | `projetos.ts:312-322`, `:371-373` |
@@ -96,9 +96,9 @@ O registro é a verdade. O script recusa o que quebraria a ordem (iniciar uma pe
 | Req. | Arquivo | Função ou tipo |
 |---|---|---|
 | M1 | `SKILL.md` | Seção "1. Entender o pedido e criar a task": o que vira task e o que não vira (lista fechada do M1); ajuste da task em andamento é `evento --tipo nota` |
-| M1, M2 | `registro.mjs` | `criarTask(projeto, { titulo, pedido, criterios, sdd, conversa, trecho, modo, motivo, rapida, resposta })`: estado `confirmada`, sem pasta `decisoes`, sem decisão; `fila.origem = 'marcus'`, `fila.trecho` (até 300 caracteres); evento `task-criada` |
-| M1, M2 | `orq.mjs` | `task criar --conversa C --titulo T --pedido P --trecho "<palavras do Marcus>" [--criterio C]... [--sdd F] [--modo fila\|paralelo --motivo M] [--rapida --resposta R]` |
-| M2 (cartão) | `registro.mjs` | `proporTask`: igual a hoje, mais `fila = { ordem, origem: 'orquestrador', modo: null, motivo: null, iniciadaEm: null, ... }` |
+| M1, M2 | `registro.mjs` | `criarTask(projeto, { titulo, pedido, criterios, sdd, conversa, trecho, modo, motivo, rapida, resposta })`: estado `confirmada`, sem pasta `decisoes`, sem decisão; `fila.origem = 'marcus'`, `fila.trecho` (até 300 caracteres; sem `trecho`, sai do pedido); ao menos um critério, salvo na task rápida; evento `task-criada` na chamada da fila e `task-confirmada` (origem `pedido-claro`) na chamada de antes da fila (Decisão 73) |
+| M1, M2 | `orq.mjs` | `task criar --titulo T --pedido P --criterio C [--criterio C]... --conversa C --trecho "<palavras do Marcus>" [--sdd F] [--modo fila\|paralelo --motivo M]`, ou `--rapida --resposta R` sem critério; recusa opções desconhecidas (Decisão 73) |
+| M2 (cartão) | `registro.mjs` | `proporTask`: igual a hoje, mais `fila = { ordem, origem: 'orquestrador', modo: null, motivo: null, ... }`, **sem a chave `iniciadaEm`** (ajuste do build, Decisão 63) |
 | M3, M13 | `registro.mjs` | `filaDe(task)` (normaliza; nunca grava) e `situacaoNaFila(task)`: Decisão 63 |
 | M4 | `registro.mjs` | `criarTask`/`confirmarTask`: regra de início da Decisão 65; `modo` e `motivo` obrigatórios quando a conversa tem outra task em andamento ou pendente |
 | M4 (compat.) | `registro.mjs` | `confirmarTask(projeto, id, { modo, motivo } = {})`: sem `modo`, começa já, com `modo: 'paralelo'` e motivo "confirmada sem modo" (AT-F19 b) |
@@ -187,7 +187,7 @@ O registro é a verdade. O script recusa o que quebraria a ordem (iniciar uma pe
 | `concluida` | qualquer | `concluida` |
 | `cancelada` | qualquer | `cancelada` |
 
-`filaDe(task)` devolve o objeto completo: para task sem `fila`, `ordem = Date.parse(criadaEm) || 0`, `origem`, `trecho`, `modo`, `motivo` e `cancelamento` nulos, `rapida: false`, `iniciadaEm = criadaEm` quando `confirmada`. `validarTask` passa a conferir `fila` quando existe: objeto; `ordem` número finito; `origem` em `marcus|orquestrador|null`; `modo` em `fila|paralelo|null`; `iniciadaEm` texto ou nulo; `rapida` booleano. O app (`projetos.ts`) e o script (`orq.mjs listar`, `fila`) chamam as mesmas duas funções.
+`filaDe(task)` devolve o objeto completo: para task sem `fila`, `ordem = Date.parse(criadaEm) || 0`, `origem`, `trecho`, `modo`, `motivo` e `cancelamento` nulos, `rapida: false`, `iniciadaEm = criadaEm` quando `confirmada`. **Ajuste do build:** vale o mesmo para `fila` sem a chave `iniciadaEm` (a proposta grava assim); só `iniciadaEm: null` gravado pelo código novo faz uma pendente. Sem isso, uma proposta gravada pelo script novo e confirmada pelo script de antes (que só troca o estado e mantém o resto) ficaria pendente; rodando o `orq.mjs` instalado numa pasta temporária, o build viu exatamente isso. `validarTask` passa a conferir `fila` quando existe: objeto; `ordem` número finito; `origem` em `marcus|orquestrador|null`; `modo` em `fila|paralelo|null`; `iniciadaEm` texto ou nulo; `rapida` booleano. O app (`projetos.ts`) e o script (`orq.mjs listar`, `fila`) chamam as mesmas duas funções.
 
 **Por quê:** uma só regra para o app, o script e os testes; nenhuma task antiga vira pendente (só `iniciadaEm: null` explícito faz uma pendente, e só o código novo grava isso).
 
@@ -238,11 +238,11 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 | `task criar` sem `--modo` | Começa já; `modo: 'fila'`, `motivo: 'nada na frente na conversa'` | **Recusa:** "a conversa C tem X em andamento (e Y pendente); diga --modo fila ou paralelo e --motivo" |
 | `task criar --modo paralelo --motivo M` | Começa já | Começa já |
 | `task criar --modo fila --motivo M` | Começa já | Fica pendente, no fim |
-| `task confirmar` sem `--modo` (texto antigo) | Começa já; `modo: 'paralelo'`, `motivo: 'confirmada sem modo'` | Igual: começa já, como hoje |
+| `task confirmar` sem `--modo` (texto antigo) | Começa já; `modo: 'paralelo'`, `motivo: 'confirmada sem modo'`; os mesmos eventos de antes (sem `task-iniciada` à parte) | Igual: começa já, como hoje |
 | `task confirmar --modo fila\|paralelo --motivo M` | Como `task criar` com o mesmo modo | Como `task criar` com o mesmo modo |
 | `task iniciar --task X [--motivo M]` | Recusa se X não é pendente; recusa se X não é a primeira pendente da conversa e não há `--motivo` | Igual (começar com outra em andamento é decisão do orquestrador; o motivo só é exigido para furar a ordem) |
 
-`--modo` sem `--motivo` é recusado. "Começa já" grava `fila.iniciadaEm` e o evento `task-iniciada`; a task pendente que começa por `task iniciar` grava o mesmo evento, com o motivo quando furou a ordem.
+`--modo` sem `--motivo` é recusado. "Começa já" grava `fila.iniciadaEm` e o evento `task-iniciada`, menos no `task confirmar` sem `--modo`, que grava os mesmos eventos de antes da fila (ajuste do build: um teste do app anterior à branch confere a lista exata de eventos de uma task confirmada, e o caminho sem modo é o "como hoje"); a task pendente que começa por `task iniciar` grava o mesmo evento, com o motivo quando furou a ordem.
 
 **Por quê:** o script força o motivo exatamente quando existe escolha, e o orquestrador aberto com o texto antigo da skill (que confirma sem modo) segue como hoje.
 
@@ -280,7 +280,7 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 
 **Contexto:** M2. Sem o cartão, a única proteção contra o orquestrador inventar uma task "como se fosse do Marcus" é o registro mostrar de onde ela veio.
 
-**Escolha:** `task criar` exige `--conversa` e `--trecho` (1 a 300 caracteres, as palavras do Marcus copiadas da mensagem). O painel mostra o trecho entre aspas no detalhe da task. A skill diz: pedido inventado por você, divisão de uma task ou escopo ambíguo vão por `task propor`, com cartão. `task criar` não cria decisão nem pasta `decisoes`.
+**Escolha:** `task criar` exige `--conversa` e `--trecho` (1 a 300 caracteres, as palavras do Marcus copiadas da mensagem). Na v1.3, `--trecho` passou a opcional para aceitar a chamada da skill de antes da fila (Decisão 73): sem ele, o trecho sai do pedido, e a skill manda passar sempre. O painel mostra o trecho entre aspas no detalhe da task. A skill diz: pedido inventado por você, divisão de uma task ou escopo ambíguo vão por `task propor`, com cartão. `task criar` não cria decisão nem pasta `decisoes`.
 
 **Alternativas rejeitadas:**
 1. O app conferir o trecho contra a transcrição antes de aceitar (C1): o script não tem a transcrição à mão e uma recusa no meio do turno custa mais que o aviso visual; fica como COULD, fora deste build.
@@ -294,12 +294,12 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Proposta (depende de Q3) |
+| **Status** | Aceita (Q3 decidida em 24/11/2026, D-020) |
 | **Data** | 24/11/2026 |
 
-[NEEDS CLARIFICATION: Q3 (do DEFINE) — o painel cancela uma task em andamento? Desenhado pela recomendação (a): o ✕ aparece em pendente e a confirmar; em andamento não tem ✕ e a dica diz "peça ao orquestrador na conversa". Se (b): `fila.cancelar` em andamento grava `fila.cancelamentoPedido = { em }` e digita pela fila de `decisoes.ts` "O Marcus pediu para cancelar a task X: encerre os workers dela e rode orq.mjs task cancelar"; a linha mostra "cancelamento pedido". Se (c): além de (b), o main chama `worker encerrar` de cada worker vivo da task antes do aviso]
+Decidido pelo Marcus em 24/11/2026 (D-020): o painel cancela pendentes e a confirmar; o ✕ não aparece em em andamento, e a dica diz "peça ao orquestrador na conversa". Nada de "cancelamento pedido" nem de o app encerrar workers sozinho.
 
-**Escolha (pela recomendação):** `fila.cancelar(projetoId, task)` no main:
+**Escolha:** `fila.cancelar(projetoId, task)` no main:
 
 | Situação | O que acontece |
 |---|---|
@@ -307,7 +307,9 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 | `a-confirmar` | `cancelarTask` como acima e, em seguida, `decisoes.responder` da decisão `confirmar-task` aberta com "Cancelada pelo Marcus no painel". O aviso de decisão já existente chega ao orquestrador quando ele parar; a skill diz que essa resposta não pede nada. Sem isso, o orquestrador que encerrou o turno esperando o cartão nunca saberia |
 | `em-andamento`, `concluida`, `cancelada` | Recusa com mensagem; o botão nem aparece (AT-F16) |
 
-**Alternativas rejeitadas:** ver o texto de Q3 no DEFINE.
+**v1.3, pelo script:** `task cancelar` numa task a confirmar faz o mesmo que o painel com o cartão: `fecharConfirmacaoDaCancelada` responde a `confirmar-task` aberta com "Cancelada pelo orquestrador", com `ator: 'orquestrador'` e já marcada como avisada (quem seria avisado é o próprio orquestrador, que cancelou). O cancelamento do painel continua deixando o cartão para `decisoes.responder`, que avisa o orquestrador.
+
+**Alternativas rejeitadas:** (b) o painel marcar "cancelamento pedido" numa em andamento e digitar um aviso ao orquestrador; (c) além disso, o app encerrar sozinho os workers dela. As duas deixam worker rodando ou branch pela metade sem o orquestrador decidir o que fica do trabalho parcial (Q3 do DEFINE).
 
 ---
 
@@ -334,12 +336,12 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Proposta (depende de Q1) |
+| **Status** | Aceita (Q1 decidida em 24/11/2026, D-020) |
 | **Data** | 24/11/2026 |
 
-[NEEDS CLARIFICATION: Q1 (do DEFINE) — como a lista não enche com todo pedido virando task. Desenhado pela recomendação (b): `task criar --rapida --resposta "<uma linha>"` grava a task já `concluida`, com `fila.rapida: true`, `origem: 'marcus'`, `iniciadaEm` igual à criação, sem `registro.md` nem pasta `decisoes`, e os eventos `task-criada` e `task-concluida` (este com `resumo` = a resposta); só para pedido sem entrega em arquivo (pergunta, consulta, situação); não notifica nem marca a sessão; no painel fica só dentro da linha recolhida; no Quadro, cartão de uma linha em "Concluída". Se (a): sai `--rapida` (arquivos 1, 2, 3, 13 e 16 do manifesto encolhem) e a pergunta vira task comum concluída no mesmo turno. Se (c): além de (b), `filaDaConversa` tira das recolhidas as concluídas há mais de 24 h, e a linha recolhida diz "e mais N no Quadro"]
+Decidido pelo Marcus em 24/11/2026 (D-020): task rápida. `task criar --rapida --resposta "<uma linha>"` grava a task já `concluida`, com `fila.rapida: true`, `origem: 'marcus'`, `iniciadaEm` igual à criação, sem `registro.md` nem pasta `decisoes`, e os eventos `task-criada` e `task-concluida` (este com `resumo` = a resposta); só para pedido sem entrega em arquivo (pergunta, consulta, situação); não notifica nem marca a sessão; no painel fica só dentro da linha recolhida; no Quadro, cartão de uma linha em "Concluída". As concluídas antigas continuam na linha recolhida do painel (a saída depois de 24 h não foi escolhida).
 
-**Por quê (b):** mantém "todo pedido vira task", que o Marcus escolheu, sem que as perguntas do dia empurrem as tasks de trabalho para fora da vista nem gerem uma notificação por resposta.
+**Por quê:** mantém "todo pedido vira task", que o Marcus escolheu, sem que as perguntas do dia empurrem as tasks de trabalho para fora da vista nem gerem uma notificação por resposta.
 
 ---
 
@@ -347,12 +349,12 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Proposta (depende de Q2) |
+| **Status** | Aceita (Q2 decidida em 24/11/2026, D-020) |
 | **Data** | 24/11/2026 |
 
-[NEEDS CLARIFICATION: Q2 (do DEFINE) — como o orquestrador fica sabendo de uma reordenação ou cancelamento feito no painel. Desenhado pela recomendação (a): nada é digitado a cada clique; o script garante a ordem (Decisões 65 e 66) e a skill manda consultar `fila` antes de iniciar; com a fila parada (S3) o painel mostra o botão "Seguir a fila", que digita uma linha fixa pela fila de `decisoes.ts`, só com o orquestrador parado. Se (b): `fila.mover` e `fila.cancelar` também chamam `decisoes.avisarFila(projetoId, conversa)`, que junta as mudanças por conversa e digita uma linha "O Marcus mudou a fila da conversa C. Rode orq.mjs fila --conversa C" quando ele parar (uma linha por parada, não por clique). Se (c): o motor chama `seguir` sozinho quando `filaParada` fica verdadeira, uma vez por conversa até a fila andar]
+Decidido pelo Marcus em 24/11/2026 (D-020): só pelo registro. Nada é digitado a cada clique; o script garante a ordem (Decisões 65 e 66) e a skill manda consultar `fila` antes de iniciar; com a fila parada (S3) o painel mostra o botão "Seguir a fila", que digita uma linha fixa pela fila de `decisoes.ts`, só com o orquestrador parado. O botão só age quando o Marcus clica.
 
-**Escolha (pela recomendação):** linha fixa do "Seguir a fila", em `decisoes.ts`:
+**Escolha:** linha fixa do "Seguir a fila", em `decisoes.ts`:
 
 ```text
 A fila da conversa C-xxxxxx tem tasks pendentes e nenhuma em andamento. Rode orq.mjs fila --conversa C-xxxxxx e inicie a primeira.
@@ -360,7 +362,7 @@ A fila da conversa C-xxxxxx tem tasks pendentes e nenhuma em andamento. Rode orq
 
 A sessão é a do orquestrador da primeira pendente (`deps.orquestrador(projetoId, task)`); a resposta ao painel é uma `Entrega` (`entregue`, ou `nao-entregue` com o motivo, como na troca de estratégia).
 
-**Alternativas rejeitadas:** ver o texto de Q2 no DEFINE.
+**Alternativas rejeitadas:** (b) aviso digitado a cada mudança ("O Marcus mudou a fila da conversa C ..."), que gasta turno e contexto do orquestrador a cada clique; (c) o motor clicar "Seguir a fila" sozinho com a fila parada há 2 minutos, que digita sem o Marcus pedir (Q2 do DEFINE).
 
 ---
 
@@ -385,6 +387,34 @@ A sessão é a do orquestrador da primeira pendente (`deps.orquestrador(projetoI
 **Alternativas rejeitadas:**
 1. Painel novo separado do painel da task (terceira coluna): a tela de Conversas já tem lista, conversa e painel; uma quarta coluna não cabe na largura do Marcus.
 2. Manter as abas e só acrescentar o estado: 30 abas não cabem (SC4) e abas não têm onde pôr ↑ ↓ ✕.
+
+---
+
+### Decisão 73: Um `task criar` só, unindo o da fila e o de `2b48122`
+
+| Atributo | Valor |
+|---|---|
+| **Status** | Aceita (decisão do orquestrador da task `proxima-etapa-do-app-seis-frentes`, na integração com `feat/orquestrador-app`) |
+| **Data** | 24/11/2026 |
+
+**Contexto:** enquanto a fila era construída, `feat/orquestrador-app` recebeu o commit `2b48122` ("pedido claro vira task confirmada"), já instalado em `~/.claude/skills/orq`, com outro `task criar`: exige critério, recusa opções desconhecidas, grava a task confirmada com o evento `task-confirmada` (origem `pedido-claro`) e sem `fila`; traz também `task ajustar` sem cartão, `task confirmar` só para proposta e o evento `integracao`. Os dois resolvem o mesmo pedido do Marcus.
+
+**Escolha:** a união compatível, sem perder comportamento de nenhum dos lados.
+
+| Chamada | Conversa sem nada na frente | Conversa com outra em andamento ou pendente | Eventos |
+|---|---|---|---|
+| De antes da fila: `--titulo --pedido --criterio... [--sdd] [--conversa]` | Começa já; `modo: 'fila'`, motivo "nada na frente na conversa" | **Não recusa**: começa já, `modo: 'paralelo'`, motivo "criada sem modo" (como o `task confirmar` sem modo) | `task-confirmada` com `origem: 'pedido-claro'` e o resumo de `2b48122`, só ele |
+| Da fila: traz `--trecho`, `--modo`, `--motivo`, `--rapida` ou `--resposta` | Como na Decisão 65 | Como na Decisão 65 (sem `--modo`, recusa) | `task-criada` e, quando começa, `task-iniciada` |
+
+- As duas gravam o mesmo `task.json`: estado `confirmada` (a rápida, `concluida`), sem pasta `decisoes`, e o campo `fila` com `origem: 'marcus'`. Sem `--trecho`, o trecho é o pedido numa linha, cortado em 300 caracteres. A chamada de antes da fila aceita conversa nula, como aceitava; a da fila exige conversa.
+- `--criterio`: ao menos um na task comum (regra de `2b48122`), vazio recusado; a task rápida dispensa, como a Decisão 70 previa. Os testes da fila que criavam task comum sem critério ganharam um critério na montagem; nenhuma asserção mudou.
+- O `orq.mjs` recusa opções que o `task criar` não conhece (as de `2b48122` mais `trecho`, `modo`, `motivo`, `rapida` e `resposta`) e cobra `--criterio` antes de chamar o registro, salvo com `--rapida`.
+- Fica de `2b48122`: `task ajustar` de uma task criada confirmada corrige sem novo cartão; `task confirmar` recusa task que não está proposta (o `orq.mjs` confere antes de `confirmarTask`, que continua devolvendo a confirmada como está a quem chama o registro); o evento `integracao`.
+- O script instalado antes da integração lê sem erro o que o integrado grava (teste com o instalado e com `2b48122` tirado do git).
+
+**Alternativas rejeitadas:**
+1. Exigir `--trecho` e `--modo` sempre: recusaria a chamada dos orquestradores abertos com a skill instalada.
+2. Gravar `task-confirmada` também na chamada da fila: mudaria a lista exata de eventos que os testes da fila conferem (AT-F01, AT-F02), sem ganho para o painel, que já distingue as duas pelo rótulo.
 
 ---
 
@@ -434,7 +464,7 @@ O que muda no texto, para o build escrever com estas regras (o build ajusta a re
 2. **Fila ou paralelo.** Paralelo só quando a task nova não mexe nos mesmos arquivos nem depende do resultado de uma em andamento; senão, fila. Motivo em uma frase. Diga ao Marcus uma linha por task: "Task X criada; em andamento em paralelo com Y, porque ..." ou "Task X na fila, depois de Y, porque ...".
 3. **Seção 2 (confirmação).** "Confirmar": `task confirmar --task X --modo fila|paralelo --motivo ...`. Resposta "Cancelada pelo Marcus no painel": a task já está cancelada; não ajuste, não confirme, siga a fila.
 4. **Seção nova "Fila da conversa".** O registro é a ordem que vale; o Marcus reordena e cancela no painel sem avisar você. Antes de iniciar uma pendente e depois de cada `task concluir`, rode `orq.mjs fila --conversa C` (o `task concluir` já devolve `proxima`). Comece a primeira pendente com `task iniciar --task X` quando nada estiver em andamento, ou antes, se ela puder correr junto. Iniciar outra que não a primeira exige `--motivo` (por exemplo, "o Marcus pediu esta primeiro na conversa"). Pedido na conversa para reordenar ou cancelar: `fila mover --task X --antes-de Y --motivo "<o pedido dele>"` e `task cancelar --task X --motivo ...`. Para cancelar uma task em andamento, encerre antes os workers dela (`worker listar`, `worker encerrar`). Aviso "A fila da conversa C tem tasks pendentes...": rode `fila` e inicie a primeira.
-5. **Task rápida (Q1 b).** Pergunta, consulta ou situação que você responde no mesmo turno, sem worker e sem mudar arquivo: `task criar --rapida --resposta "<a resposta em uma linha>" ...` e responda na conversa. Qualquer pedido que muda arquivo é task comum.
+5. **Task rápida (Q1).** Pergunta, consulta ou situação que você responde no mesmo turno, sem worker e sem mudar arquivo: `task criar --rapida --resposta "<a resposta em uma linha>" ...` e responda na conversa. Qualquer pedido que muda arquivo é task comum.
 6. **Seção 4 (workers).** `worker abrir` é recusado em task pendente: inicie-a antes. O "tente de novo uma vez" vale também logo depois de `task iniciar`.
 7. **Seção 3 (estratégia).** Escolha a estratégia ao iniciar a task, não ao criá-la pendente.
 8. **Frontmatter `description`:** acrescenta "ou quando chegar o aviso 'A fila da conversa ...'".
@@ -523,7 +553,7 @@ Pedido claro com outra task em andamento (AT-F02)
 
 Marcus reordena no painel (AT-F07)
 1. Clique ↑ em C (pendente) → IPC fila.mover → fila.ts lê vizinhaNaFila → moverNaFila (um arquivo) + evento fila-movida (ator marcus)
-2. Nada é digitado (Q2 a)
+2. Nada é digitado (Q2)
 3. A conclui: task concluir devolve proxima = C; orquestrador roda fila e task iniciar C
 4. Se ele rodasse task iniciar B sem --motivo: recusa "a primeira da fila ... é C"
 
@@ -606,7 +636,7 @@ Sem banco. Formato em arquivo:
 | `task iniciar` fora da ordem sem motivo | `orq:` dizendo qual é a primeira | Não |
 | `task concluir` de pendente ou proposta | `orq:` "inicie-a ou cancele-a" / "confirme ou cancele antes" | Não |
 | Clique em ↑ ↓ com a ordem mudada por outro (o retrato atrasou) | O main recalcula pela vizinha real; se não há vizinha, aviso "esta já é a primeira/última da fila" | Não |
-| Cancelar no painel uma task que acabou de começar | Recusa "a task começou; peça o cancelamento ao orquestrador na conversa" (Q3 a); nada gravado | Não |
+| Cancelar no painel uma task que acabou de começar | Recusa "a task começou; peça o cancelamento ao orquestrador na conversa" (Q3); nada gravado | Não |
 | "Seguir a fila" com o orquestrador trabalhando ou ausente | Aviso amarelo com o motivo de `digitarAviso` / "a sessão do orquestrador não está aberta" | O Marcus clica de novo |
 | `fila` inválido num `task.json` | Cartão de erro no Quadro com o caminho, como hoje | - |
 | Falha ao gravar a resposta do cartão depois de cancelar (a confirmar) | A task fica cancelada; aviso amarelo "o orquestrador não foi avisado"; o "Avisar de novo" do cartão continua valendo | Sim, pelo reaviso existente |
@@ -638,9 +668,12 @@ Sem banco. Formato em arquivo:
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial, a partir do DEFINE v1.1, assumindo as recomendações de Q1 a Q3 |
+| 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-020), todas pela recomendação: Decisões 68, 70 e 71 aceitas, sem as variantes não escolhidas; alternativas rejeitadas escritas por extenso; status aprovado |
+| 1.2 | 24/11/2026 | Claude (worker do build, continuação) | Ajustes do build, detalhados no [BUILD_REPORT_FILA_DE_TASKS](../reports/BUILD_REPORT_FILA_DE_TASKS.md): proposta sem a chave `iniciadaEm` (Decisão 63); `task confirmar` sem `--modo` com os eventos de antes (Decisão 65); vigia do registro ligado ao iniciar o motor (F6); `TaskCartao.situacao` e `fila` opcionais no protocolo, como `subagentes` |
+| 1.3 | 24/11/2026 | Claude (worker da integração) | Integração com `feat/orquestrador-app` (`2b48122`): `task criar` único, que aceita a chamada da skill de antes da fila e a da fila, com critério obrigatório salvo na task rápida, `--trecho` opcional e, sem `--modo` no formato antigo, paralelo "criada sem modo" (Decisão 73); `task cancelar` pelo script fecha o cartão da task a confirmar (Decisão 68) |
 
 ---
 
 ## Próximo passo
 
-Marcus responde Q1 a Q3 (no DEFINE; as marcas deste documento caem junto pelo `/workflow:iterate`). Depois: `/workflow:build .claude/sdd/features/DESIGN_FILA_DE_TASKS.md`, terminando com "Instalar a skill" e o aceite manual numa conversa nova.
+`/workflow:build .claude/sdd/features/DESIGN_FILA_DE_TASKS.md`, terminando com "Instalar a skill" (pelo Marcus) e o aceite manual numa conversa nova.

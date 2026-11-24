@@ -233,6 +233,29 @@ describe('motor', () => {
     expect(c.motor.estado().tasks.map((t) => t.titulo)).toEqual(['Guardada'])
   })
 
+  it('com o Orca fechado desde a abertura, uma mudança no registro aparece sem esperar a revarredura de 10 s (SC2 da fila)', async () => {
+    const c = cenario({ guardarProjeto: true })
+    proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    c.orca.aberto = false
+    c.motor.iniciar()
+    try {
+      // O primeiro ciclo (disparado pelo iniciar) faz a revarredura inicial; ele termina antes da segunda task existir.
+      await new Promise((r) => setTimeout(r, 300))
+      await c.ciclo(10)
+      expect(c.motor.estado().tasks.map((t) => t.titulo)).toEqual(['Primeira'])
+      proporTask(c.projeto.caminho, { titulo: 'Segunda', pedido: 'y' })
+      // O relógio do motor anda 10 ms por ciclo: a revarredura (10 s) não chega; só o vigia da pasta traz a task.
+      const inicio = Date.now()
+      while (c.motor.estado().tasks.length < 2 && Date.now() - inicio < 3_000) {
+        await new Promise((r) => setTimeout(r, 50))
+        await c.ciclo(10)
+      }
+      expect(c.motor.estado().tasks.map((t) => t.titulo).sort()).toEqual(['Primeira', 'Segunda'])
+    } finally {
+      c.motor.parar()
+    }
+  })
+
   it('antes de escrever, relê a lista: se a sessão abriu um pedido, a mensagem não sai', async () => {
     const c = cenario()
     c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]

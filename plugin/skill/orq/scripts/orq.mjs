@@ -9,14 +9,20 @@ import {
   ErroRegistro,
   FASES,
   TIPOS_DO_ORQUESTRADOR,
+  MODOS,
   acrescentarEvento,
   ajustarTask,
+  cancelarTask,
   concluirTask,
   confirmarTask,
   criarDecisao,
   criarTask,
   deduzirFase,
+  fecharConfirmacaoDaCancelada,
+  filaDe,
+  iniciarTask,
   LIMITE_DO_AGORA,
+  LIMITE_DO_TRECHO,
   definirAgora,
   definirEstrategia,
   definirFase,
@@ -24,21 +30,34 @@ import {
   lerTask,
   listarDecisoes,
   listarTasks,
+  moverNaFila,
   pastaTask,
-  proporTask
+  proporTask,
+  proximaDaFila,
+  situacaoNaFila,
+  tasksDaConversa
 } from './registro.mjs'
-import { pedir } from './canal.mjs'
+import { noApp, pedir } from './canal.mjs'
 
 const AJUDA = `orq: registro de tasks do orquestrador
 
+  task criar      --titulo T --pedido P --criterio C [--criterio C]... --conversa C-xxxx
+                  --trecho "<as palavras do Marcus, até ${LIMITE_DO_TRECHO} caracteres>" [--sdd FEATURE] [--modo <${MODOS.join('|')}> --motivo M]
+                  (pedido claro do Marcus: a task já entra confirmada, sem cartão; exige ao menos um critério.
+                   Com outra task em andamento ou pendente na conversa, --modo e --motivo são obrigatórios.
+                   Sem --trecho, o trecho sai do --pedido)
+  task criar      --conversa C-xxxx --titulo T --pedido P --trecho "..." --rapida --resposta "<a resposta em uma linha>"
+                  (task rápida: pergunta respondida no mesmo turno, já concluída; critério opcional)
   task propor     --titulo T --pedido P [--criterio C]... [--sdd FEATURE] [--conversa C-xxxx]
-                  (cria a task com o cartão de confirmação que o Marcus responde)
-  task criar      --titulo T --pedido P --criterio C [--criterio C]... [--sdd FEATURE] [--conversa C-xxxx]
-                  (pedido claro do Marcus: a task já entra confirmada, sem cartão; exige ao menos um critério)
+                  (escopo ambíguo, task inventada por você ou divisão de uma task: com o cartão de confirmação)
   task ajustar    --task ID [--titulo T] [--pedido P] [--criterio C]...
                   (task proposta: pede nova confirmação; task criada já confirmada: corrige sem cartão)
-  task confirmar  --task ID
-  task concluir   --task ID
+  task confirmar  --task ID [--modo <${MODOS.join('|')}> --motivo M]   (só task proposta, depois da resposta do Marcus)
+  task iniciar    --task ID [--motivo M]   (começa uma pendente; outra que não a primeira da fila exige --motivo)
+  task cancelar   --task ID --motivo M     (em andamento: encerre antes os workers dela; a confirmar: fecha o cartão)
+  task concluir   --task ID                (devolve "proxima": a primeira pendente da conversa)
+  fila            --conversa C-xxxx        (tasks da conversa na ordem, com a situação de cada uma)
+  fila mover      --task ID (--antes-de ID | --depois-de ID) --motivo M
   estrategia      --task ID --nome <${Object.keys(ESTRATEGIAS).join('|')}> --motivo M
   fase            --task ID --fase <${FASES.join('|')}>
   agora           --task ID --texto "<1 a 3 linhas, até ${LIMITE_DO_AGORA} caracteres: quem faz o quê agora e o que vem depois>"
@@ -58,13 +77,13 @@ Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestra
   worker encerrar --id W [--remover-worktree]
   worker listar   --task ID
   worker mover    --worker W --de TASK --para TASK
-                  (mesmo terminal, modelo, effort e worktree; as duas tasks são suas e estão confirmadas)
+                  (mesmo terminal, modelo, effort e worktree; as duas tasks são suas, confirmadas e iniciadas)
 
 Toda chamada aceita --projeto <caminho da raiz do projeto>; sem ela, usa a pasta atual.
 Tipos de evento: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`
 
 const REPETIVEIS = new Set(['criterio', 'opcao'])
-const SEM_VALOR = new Set(['remover-worktree'])
+const SEM_VALOR = new Set(['remover-worktree', 'rapida'])
 const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar', 'mover'])
 
 /** Comando de worker: vai ao app pelo canal local. O esperar segura a conexão até o limite. */
@@ -122,7 +141,19 @@ function lerArgumentos(argv) {
 }
 
 /** Opções que `task criar` aceita. Qualquer outra é recusada: estado, decisão e quem confirmou não vêm da linha de comando. */
-const OPCOES_DE_TASK_CRIAR = new Set(['projeto', 'titulo', 'pedido', 'criterio', 'sdd', 'conversa'])
+const OPCOES_DE_TASK_CRIAR = new Set([
+  'projeto',
+  'titulo',
+  'pedido',
+  'criterio',
+  'sdd',
+  'conversa',
+  'trecho',
+  'modo',
+  'motivo',
+  'rapida',
+  'resposta'
+])
 
 function recusarOpcoesDesconhecidas(opcoes, aceitas, comando) {
   const sobra = Object.keys(opcoes).filter((chave) => !aceitas.has(chave))
@@ -135,7 +166,42 @@ function exigir(opcoes, ...chaves) {
   for (const chave of chaves) if (!opcoes[chave]) throw new ErroRegistro(`falta --${chave}`)
 }
 
-function executar(posicionais, opcoes) {
+/** Uma task na lista da fila: o que o orquestrador precisa para se situar, sem o registro inteiro. */
+function naFila(task) {
+  const fila = filaDe(task)
+  return {
+    id: task.id,
+    titulo: task.titulo,
+    situacao: situacaoNaFila(task),
+    modo: fila.modo,
+    motivo: fila.motivo,
+    origem: fila.origem,
+    iniciadaEm: fila.iniciadaEm,
+    ...(fila.rapida ? { rapida: true } : {}),
+    ...(fila.cancelamento ? { cancelamento: fila.cancelamento } : {})
+  }
+}
+
+/**
+ * Cancelar uma task em andamento é do orquestrador, que encerra os workers dela antes (M8). Num terminal do app, o
+ * script confere pelo canal: com worker não encerrado, recusa. Sem conseguir conferir, segue e avisa.
+ */
+async function conferirWorkersAntesDeCancelar(projeto, id) {
+  if (situacaoNaFila(lerTask(projeto, id)) !== 'em-andamento' || !noApp()) return null
+  let workers
+  try {
+    workers = await pedir('listar', { task: id }, 15_000)
+  } catch (erro) {
+    return `não consegui conferir os workers da task pelo app (${erro.message}); confira com worker listar`
+  }
+  const vivos = (Array.isArray(workers) ? workers : []).filter((w) => w && w.estado !== 'encerrado').map((w) => w.id)
+  if (vivos.length) {
+    throw new ErroRegistro(`a task ${id} tem workers abertos (${vivos.join(', ')}): encerre cada um com worker encerrar antes de cancelar`)
+  }
+  return null
+}
+
+async function executar(posicionais, opcoes) {
   const [comando, acao] = posicionais
   if (comando === 'worker') return worker(acao, opcoes)
   const projeto = resolve(opcoes.projeto ?? process.cwd())
@@ -152,13 +218,20 @@ function executar(posicionais, opcoes) {
   }
   if (comando === 'task' && acao === 'criar') {
     recusarOpcoesDesconhecidas(opcoes, OPCOES_DE_TASK_CRIAR, 'task criar')
-    exigir(opcoes, 'titulo', 'pedido', 'criterio')
+    exigir(opcoes, 'titulo', 'pedido')
+    // Critério só a task rápida dispensa (pergunta respondida no mesmo turno).
+    if (opcoes.rapida !== true) exigir(opcoes, 'criterio')
     return criarTask(projeto, {
       titulo: opcoes.titulo,
       pedido: opcoes.pedido,
-      criterios: opcoes.criterio,
+      criterios: opcoes.criterio ?? [],
       sdd: opcoes.sdd ?? null,
-      conversa: opcoes.conversa ?? null
+      conversa: opcoes.conversa ?? null,
+      trecho: opcoes.trecho ?? null,
+      modo: opcoes.modo ?? null,
+      motivo: opcoes.motivo ?? null,
+      rapida: opcoes.rapida === true,
+      resposta: opcoes.resposta ?? null
     })
   }
   if (comando === 'task' && acao === 'ajustar') {
@@ -177,12 +250,43 @@ function executar(posicionais, opcoes) {
     if (pendente) {
       throw new ErroRegistro(`o Marcus ainda não respondeu ${pendente.id}; não confirme a task por conta própria`)
     }
-    if (lerTask(projeto, opcoes.task).estado !== 'proposta') throw new ErroRegistro(`a task ${opcoes.task} não está proposta`)
-    return confirmarTask(projeto, opcoes.task)
+    const atual = lerTask(projeto, opcoes.task)
+    if (atual.estado !== 'proposta') throw new ErroRegistro(`a task ${opcoes.task} não está proposta (${situacaoNaFila(atual)})`)
+    const task = confirmarTask(projeto, opcoes.task, { modo: opcoes.modo ?? null, motivo: opcoes.motivo ?? null })
+    return { ...task, situacao: situacaoNaFila(task) }
+  }
+  if (comando === 'task' && acao === 'iniciar') {
+    exigir(opcoes, 'task')
+    const task = iniciarTask(projeto, opcoes.task, { motivo: opcoes.motivo ?? '' })
+    return { ...task, situacao: situacaoNaFila(task) }
+  }
+  if (comando === 'task' && acao === 'cancelar') {
+    exigir(opcoes, 'task', 'motivo')
+    const aviso = await conferirWorkersAntesDeCancelar(projeto, opcoes.task)
+    const task = cancelarTask(projeto, opcoes.task, { motivo: opcoes.motivo })
+    // A confirmar: o cartão aberto é respondido "Cancelada pelo orquestrador", como o painel faz (Decisão 68).
+    const cartoesFechados = fecharConfirmacaoDaCancelada(projeto, task.id).map((d) => d.id)
+    return {
+      ...task,
+      situacao: situacaoNaFila(task),
+      proxima: proximaDaFila(projeto, task.conversa),
+      ...(cartoesFechados.length ? { cartoesFechados } : {}),
+      ...(aviso ? { aviso } : {})
+    }
   }
   if (comando === 'task' && acao === 'concluir') {
     exigir(opcoes, 'task')
-    return concluirTask(projeto, opcoes.task)
+    const task = concluirTask(projeto, opcoes.task)
+    return { ...task, situacao: situacaoNaFila(task), proxima: proximaDaFila(projeto, task.conversa) }
+  }
+  if (comando === 'fila' && acao === 'mover') {
+    exigir(opcoes, 'task', 'motivo')
+    const task = moverNaFila(projeto, opcoes.task, { antesDe: opcoes['antes-de'] ?? null, depoisDe: opcoes['depois-de'] ?? null }, { motivo: opcoes.motivo })
+    return { conversa: task.conversa, movida: task.id, tasks: tasksDaConversa(projeto, task.conversa).map(naFila) }
+  }
+  if (comando === 'fila' && !acao) {
+    exigir(opcoes, 'conversa')
+    return { conversa: opcoes.conversa, tasks: tasksDaConversa(projeto, opcoes.conversa).map(naFila), proxima: proximaDaFila(projeto, opcoes.conversa) }
   }
   if (comando === 'estrategia') {
     exigir(opcoes, 'task', 'nome', 'motivo')
@@ -224,6 +328,8 @@ function executar(posicionais, opcoes) {
         const pasta = pastaTask(projeto, id)
         return {
           ...task,
+          situacao: situacaoNaFila(task),
+          fila: filaDe(task),
           faseAtual: deduzirFase(projeto, task),
           decisoes: listarDecisoes(pasta),
           ultimosEventos: lerEventos(pasta, 8)

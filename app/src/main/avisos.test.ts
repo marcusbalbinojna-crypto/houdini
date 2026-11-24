@@ -82,3 +82,37 @@ describe('marcarSessoes', () => {
     ])
   })
 })
+
+describe('fila da conversa e notificações (S2, AT-F18)', () => {
+  const FILA = { ordem: 0, origem: 'marcus' as const, trecho: 'faz x', modo: 'fila' as const, motivo: 'm', iniciadaEm: null, rapida: false, cancelamento: null }
+
+  it('task criada pelo pedido do Marcus, sem cartão (pendente ou em andamento), não notifica', () => {
+    const depois = retrato([], [task({ chave: 'r1/b', situacao: 'pendente', fila: FILA }), task({ chave: 'r1/c', situacao: 'em-andamento', fila: { ...FILA, iniciadaEm: 'agora' } })])
+    expect(avisosEntre(retrato([], []), depois)).toEqual([])
+  })
+
+  it('task rápida concluída não notifica nem marca a sessão; a task comum concluída notifica como antes', () => {
+    const rapida = { ...FILA, rapida: true, iniciadaEm: 'agora' }
+    // A rápida nasce concluída; mesmo que um retrato a tivesse visto aberta, a conclusão dela não avisa.
+    const antes = retrato([], [task({ chave: 'r1/comum' }), task({ chave: 'r1/rapida-vista-aberta', fila: rapida })])
+    const depois = retrato(
+      [],
+      [
+        task({ chave: 'r1/comum', estado: 'concluida' }),
+        task({ chave: 'r1/rapida-vista-aberta', estado: 'concluida', fila: rapida }),
+        task({ chave: 'r1/rapida-nova', estado: 'concluida', fila: rapida })
+      ]
+    )
+    const avisos = avisosEntre(antes, depois)
+    expect(avisos.map((a) => [a.tipo, a.task])).toEqual([['concluida', 'r1/comum']])
+    const concluidas = new Set(avisos.filter((a) => a.tipo === 'concluida' && a.sessao).map((a) => a.sessao as string))
+    expect(marcarSessoes([sessao('orq', 'done')], depois.tasks, concluidas).map((s) => s.marca)).toEqual(['concluida'])
+    const soRapida = avisosEntre(antes, retrato([], [task({ chave: 'r1/comum' }), task({ chave: 'r1/rapida-vista-aberta', estado: 'concluida', fila: rapida })]))
+    expect(soRapida).toEqual([])
+  })
+
+  it('proposta com cartão continua notificando', () => {
+    const depois = retrato([], [task({ estado: 'proposta', situacao: 'a-confirmar', decisoes: [decisao('D-001', { tipo: 'confirmar-task' })] })])
+    expect(avisosEntre(retrato([], []), depois).map((a) => a.tipo)).toEqual(['proposta'])
+  })
+})

@@ -12,8 +12,8 @@
 | **Origem** | Brainstorm da etapa 2, seção 3.5 e linha "Fila de tasks" do formulário de 23/11; memória `ideia-fila-de-tasks-por-sessao` (respostas do Marcus de 23/11, não perguntadas de novo); leitura do código em 24/11/2026 (skill `orq`, registro, app) |
 | **Vem de** | [SAIR_DO_ORCA](./DEFINE_ORQUESTRADOR_SAIR_DO_ORCA.md) (conversas no terminal do app, avisos digitados no orquestrador parado), resumo do agora (`orq.mjs agora`) e `worker mover` |
 | **Conversa com** | [TRACKER_DE_USO](./DEFINE_TRACKER_DE_USO.md): o consumo de um orquestrador com várias tasks vai para a task do último evento (Decisão 54); com todo pedido virando task, a "conversa sem task" encolhe |
-| **Status** | Precisa de esclarecimento: Q1 a Q3 em "Decisões do Marcus" |
-| **Clarity Score** | 13/15 |
+| **Status** | Aprovado. Q1 a Q3 decididas pelo Marcus em 24/11/2026 (D-020), todas pela recomendação |
+| **Clarity Score** | 15/15 |
 
 ---
 
@@ -49,11 +49,11 @@ Os rótulos M, S e C são citados pelos testes de aceite e pelo DESIGN.
 | M4 | **Fila ou paralelo, com motivo.** Ao aceitar uma task (criada pelo pedido do Marcus ou confirmada no cartão), o orquestrador escolhe `fila` (fica pendente atrás das que estão na frente) ou `paralelo` (começa já, ao lado da que está em andamento) e grava o motivo em uma frase. O Marcus vê o modo e o motivo no painel |
 | M5 | **A task em andamento não é interrompida por um pedido novo.** Ela segue; o pedido novo entra pendente (fila) ou começa junto (paralelo). Uma task só sai de em andamento por concluir ou por ser cancelada |
 | M6 | **Ordem.** As tasks de uma conversa têm ordem. Task nova entra no fim. A pendente que começa é sempre a primeira pendente na ordem atual; começar outra exige um motivo explícito gravado no registro ("o Marcus pediu esta primeiro na conversa") |
-| M7 | **O Marcus reordena e cancela no painel.** Uma pendente sobe ou desce uma posição por clique. Cancelar pede uma confirmação curta na própria linha. Quais estados o painel cancela: ver Q3 |
+| M7 | **O Marcus reordena e cancela no painel.** Uma pendente sobe ou desce uma posição por clique. Cancelar pede uma confirmação curta na própria linha. O painel cancela pendentes e a confirmar; a em andamento se cancela pedindo na conversa (Q3) |
 | M8 | **O orquestrador reordena e cancela quando pedido na conversa**, pelo script, com o motivo. Cancelar uma task em andamento é dele: encerra os workers dela antes de gravar o cancelamento |
-| M9 | **O orquestrador respeita a ordem atual**, inclusive a que o Marcus mudou no painel enquanto ele trabalhava. Ao concluir uma task, ele consulta a fila no registro antes de começar a próxima; uma pendente cancelada não começa. Como ele fica sabendo da mudança: ver Q2 |
+| M9 | **O orquestrador respeita a ordem atual**, inclusive a que o Marcus mudou no painel enquanto ele trabalhava. Ao concluir uma task, ele consulta a fila no registro antes de começar a próxima; uma pendente cancelada não começa. Ele fica sabendo pelo registro, sem nada digitado a cada clique: a skill manda consultar a fila e o script recusa iniciar fora da ordem (sem motivo) ou cancelada; com a fila parada (S3), o botão "Seguir a fila" do painel digita uma linha fixa (Q2) |
 | M10 | **Painel ao lado da conversa.** Na tela de Conversas, com a sessão do orquestrador escolhida, o painel da direita mostra a lista das tasks da conversa na ordem, com estado, modo (fila/paralelo) e motivo; clicar numa linha abre o detalhe que o painel já tem hoje (estratégia, pedido, workers, decisões, consumo, eventos) |
-| M11 | **A lista não enche.** Pendentes, em andamento e a confirmar ficam sempre visíveis; concluídas e canceladas ficam recolhidas numa linha com a contagem, que abre ao clicar. Como tratar os pedidos pequenos (que vão encher a lista porque todo pedido vira task): ver Q1 |
+| M11 | **A lista não enche.** Pendentes, em andamento e a confirmar ficam sempre visíveis; concluídas e canceladas ficam recolhidas numa linha com a contagem, que abre ao clicar. Pedidos pequenos (pergunta, consulta, situação respondida no mesmo turno, sem worker e sem mudar arquivo) viram **task rápida**: criada e concluída no mesmo comando, aparecem só dentro da linha recolhida (Q1) |
 | M12 | **O Quadro continua com todas as tasks**, de todas as conversas e projetos. A pendente ganha coluna própria ("Na fila"), em vez de cair em "Parada" |
 | M13 | **Tasks antigas continuam iguais.** Uma task sem os campos novos é lida sem erro e sem regravar o arquivo: `proposta` aparece como a confirmar, `confirmada` como em andamento, `concluida` e `cancelada` como estão; a ordem é a de criação. Nenhuma task antiga vira pendente sozinha |
 | M14 | **Registro único.** O estado da fila, a ordem, o modo, o motivo e os cancelamentos moram no `task.json` e no `eventos.jsonl` de cada task, gravados pelo mesmo `registro.mjs` que o app e o script usam. Cada mudança gera um evento com quem fez (`marcus` ou `orquestrador`) |
@@ -64,7 +64,7 @@ Os rótulos M, S e C são citados pelos testes de aceite e pelo DESIGN.
 | ID | Objetivo |
 |---|---|
 | S1 | **Uma linha ao Marcus.** Ao criar a task, o orquestrador diz em uma linha na conversa o que ficou: "Task X criada; em andamento em paralelo com Y, porque ..." ou "Task X na fila, depois de Y, porque ...". Nada de parágrafo |
-| S2 | **Notificação só do que pede atenção.** Task criada pelo pedido do Marcus não notifica (ele acabou de pedir). Proposta com cartão notifica como hoje. A conclusão de uma task pequena (Q1) não notifica nem marca a sessão |
+| S2 | **Notificação só do que pede atenção.** Task criada pelo pedido do Marcus não notifica (ele acabou de pedir). Proposta com cartão notifica como hoje. A task rápida (Q1) não notifica nem marca a sessão |
 | S3 | **Fila parada visível.** Se a conversa tem pendentes, nenhuma em andamento e o orquestrador está parado há mais de 2 minutos, o painel mostra "Fila parada" no topo da lista |
 | S4 | **Lista também no `listar` do script.** `orq.mjs listar` e um comando de fila mostram, por conversa, as tasks na ordem com o estado de cada uma, para o orquestrador se situar ao retomar |
 
@@ -110,8 +110,8 @@ Todos podem falhar hoje: não existe criar task sem cartão, estado pendente, or
 | AT-F14 | Conversa com 30 tasks na mistura do SC4 | Abrir o painel | No máximo 6 linhas de task abertas e 1 linha "25 concluídas ou canceladas"; clicar na linha mostra as 25; clicar numa task abre o detalhe dela (M10, M11, SC4) |
 | AT-F15 | Painel aberto | O orquestrador grava pelo script uma task nova, uma mudança de ordem e um cancelamento | Cada mudança aparece no painel em até 3 s (SC2) |
 | AT-F16 | O Marcus tenta subir a primeira pendente, descer a última, ou mover uma task em andamento | Clica | O botão não aparece ou está desligado; nada é gravado (M7) |
-| AT-F17 | O orquestrador está parado, com aviso de decisão já entregue; o Marcus reordena duas pendentes | Ação no painel | Nada é digitado no terminal do orquestrador, a não ser o que Q2 decidir; a ordem nova está no registro (M9, Q2) |
-| AT-F18 | Pedido claro criado sem cartão e depois concluído | Olhar as notificações do Windows e a lista de sessões | Nenhuma notificação de "task para confirmar"; a conclusão notifica como hoje, salvo task pequena (Q1), que não notifica nem marca a sessão (S2) |
+| AT-F17 | O orquestrador está parado, com aviso de decisão já entregue; o Marcus reordena duas pendentes | Ação no painel | Nada é digitado no terminal do orquestrador (Q2); a ordem nova está no registro (M9, Q2) |
+| AT-F18 | Pedido claro criado sem cartão e depois concluído | Olhar as notificações do Windows e a lista de sessões | Nenhuma notificação de "task para confirmar"; a conclusão notifica como hoje, salvo task rápida (Q1), que não notifica nem marca a sessão (S2) |
 | AT-F19 | (a) Script antigo (skill instalada antes desta frente) roda `task confirmar --task X` com o app novo; (b) depois de reinstalar a skill, um orquestrador aberto antes, ainda com o texto antigo da skill, roda `task propor` e `task confirmar --task X` sem `--modo`, numa conversa que já tem outra task em andamento | Confirmação feita | Nos dois casos a task fica em andamento, como hoje; nenhum erro; em (b) o modo fica `paralelo` com o motivo "confirmada sem modo" (M13) |
 
 ---
@@ -126,6 +126,9 @@ Todos podem falhar hoje: não existe criar task sem cartão, estado pendente, or
 - **Fluxo** (a tela que desenha orquestrador e workers de uma task) não muda: ele continua por task.
 - **Editar pedido ou critérios de uma task já aceita** pelo painel. Ajuste vira `nota` (M1); mudança grande de escopo é cartão.
 - **Cancelar automaticamente** o que o orquestrador julgar duplicado. Ele pode sugerir na conversa; quem cancela é um dos dois, por ação explícita.
+- **Cancelar pelo painel uma task em andamento** (Q3): pede-se na conversa.
+- **Aviso digitado ao orquestrador a cada mudança da fila** e "Seguir a fila" automático (Q2): o botão é clicado pelo Marcus.
+- **Tirar do painel as concluídas com mais de 24 h** (Q1): ficam na linha recolhida.
 
 ---
 
@@ -201,10 +204,10 @@ Todos podem falhar hoje: não existe criar task sem cartão, estado pendente, or
 |---|---|---|
 | Problema | 3 | Quatro lacunas com arquivo e linha |
 | Usuários | 3 | Marcus e o orquestrador |
-| Objetivos | 2 | Regras fechadas; Q1 (lista com pedido pequeno), Q2 (como o orquestrador sabe) e Q3 (cancelar em andamento pelo painel) em aberto |
+| Objetivos | 3 | Regras fechadas; Q1 (task rápida), Q2 (só pelo registro, com "Seguir a fila") e Q3 (painel não cancela em andamento) decididas em 24/11/2026 (D-020) |
 | Sucesso | 3 | Conferível por contagem, hash e tempo |
-| Escopo | 2 | Fora do escopo explícito; depende de Q3 |
-| **Total** | **13/15** | |
+| Escopo | 3 | Fora do escopo explícito, com Q3 decidida |
+| **Total** | **15/15** | |
 
 ---
 
@@ -212,16 +215,16 @@ Todos podem falhar hoje: não existe criar task sem cartão, estado pendente, or
 
 Respondidas em 23/11/2026 e não perguntadas de novo: pedido dele vira task sem cartão (cartão só quando o orquestrador inventa a task ou o escopo é ambíguo); o orquestrador decide fila ou paralelo e registra o motivo; todo pedido vira task, mesmo pequeno; painel ao lado da conversa e o Quadro com todas; reordenar e cancelar pelos dois.
 
-Em aberto:
+Respondidas em 24/11/2026 (D-020), todas pela recomendação:
 
 **Q1. Como a lista não enche, já que todo pedido vira task.**
-[NEEDS CLARIFICATION: Q1 — o que fazer com pedidos pequenos (pergunta, consulta, ajuste de uma linha resolvido no mesmo turno, sem worker)? (a) task comum, e a lista só recolhe concluídas e canceladas numa linha com a contagem (M11); (b) "task rápida": o orquestrador cria e conclui no mesmo comando, ela aparece só dentro da linha recolhida do painel e como cartão compacto de uma linha na coluna Concluída do Quadro, sem notificação nem marca na sessão, e o registro dela é o evento com a resposta em uma linha, sem `registro.md` (recomendado: mantém "todo pedido vira task", que você escolheu, sem que as perguntas do dia empurrem as tasks de trabalho para fora da vista e sem notificação a cada resposta); (c) além de (b), concluídas com mais de 24 h saem do painel da conversa e ficam só no Quadro]
+Decidido pelo Marcus em 24/11/2026 (D-020): **task rápida**. Pedido pequeno (pergunta, consulta, situação respondida no mesmo turno, sem worker e sem mudar arquivo) vira uma task que o orquestrador cria e conclui no mesmo comando. Ela aparece só dentro da linha recolhida do painel e como cartão compacto de uma linha na coluna Concluída do Quadro, sem notificação nem marca na sessão, e o registro dela é o evento com a resposta em uma linha, sem `registro.md`. Concluídas antigas continuam no painel da conversa (a opção de tirá-las depois de 24 h não foi escolhida).
 
 **Q2. Como o orquestrador fica sabendo de uma reordenação ou cancelamento feito no painel.**
-[NEEDS CLARIFICATION: Q2 — (a) só pelo registro: a skill manda consultar a fila antes de começar qualquer pendente, e o script recusa iniciar uma pendente fora da ordem (sem motivo) ou cancelada, então ele nunca segue a ordem velha; nada é digitado no terminal; se a fila ficar parada (S3), o painel mostra um botão "Seguir a fila" que digita uma linha fixa quando ele estiver parado (recomendado: não gasta turno nem contexto a cada clique, e a regra é garantida pelo script, não pela memória dele); (b) aviso digitado a cada mudança, na mesma fila dos avisos de decisão, só quando ele parar ("O Marcus mudou a fila da conversa C: ..."); (c) como (a), e o botão vira automático: com a fila parada há 2 minutos e o orquestrador parado, o app digita a linha sozinho]
+Decidido pelo Marcus em 24/11/2026 (D-020): **só pelo registro**. A skill manda consultar a fila antes de começar qualquer pendente, e o script recusa iniciar uma pendente fora da ordem (sem motivo) ou cancelada, então ele nunca segue a ordem velha; nada é digitado no terminal a cada clique. Se a fila ficar parada (S3), o painel mostra o botão "Seguir a fila", que digita uma linha fixa quando ele estiver parado; o botão não dispara sozinho.
 
 **Q3. O painel cancela uma task em andamento?**
-[NEEDS CLARIFICATION: Q3 — (a) o painel cancela pendentes e a confirmar (esta responde o cartão com "Cancelada pelo Marcus no painel"); em andamento se cancela pedindo na conversa, porque o orquestrador precisa encerrar workers, desfazer worktrees e decidir o que fica do trabalho parcial (recomendado: cancelar pela metade sem o orquestrador deixa worker rodando e branch pela metade, e pedir na conversa custa uma frase); (b) o painel cancela também em andamento: marca "cancelamento pedido" e o app digita um aviso para o orquestrador encerrar os workers e gravar o cancelamento; (c) como (b), e o app ainda encerra sozinho os workers dela]
+Decidido pelo Marcus em 24/11/2026 (D-020): **não**. O painel cancela pendentes e a confirmar (esta responde o cartão com "Cancelada pelo Marcus no painel"); a em andamento se cancela pedindo na conversa, porque o orquestrador precisa encerrar workers, desfazer worktrees e decidir o que fica do trabalho parcial.
 
 ---
 
@@ -231,7 +234,8 @@ Em aberto:
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial, a partir do brainstorm 3.5, das respostas de 23/11 e da leitura do código |
 | 1.1 | 24/11/2026 | Claude (worker, continuação) | Conferida contra o código e o registro: seções do template completas. AT-F11 corrigido: as 5 tasks de `C-5d5cdd` estão todas concluídas; a `confirmada` em andamento é a de `C-706d8e`. AT-F19 ganha o caso do script novo chamado com os parâmetros antigos (orquestrador aberto antes de reinstalar a skill) |
+| 1.2 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-020), todas pela recomendação: task rápida, só pelo registro com o botão "Seguir a fila", painel cancela pendentes e a confirmar. M7, M9, M11, S2, AT-F17 e AT-F18 sem referência a pergunta aberta; fora do escopo ganha as opções não escolhidas; status aprovado, clareza 15/15 |
 
 ## Próximo passo
 
-Marcus responde Q1 a Q3; depois o build pelo [DESIGN_FILA_DE_TASKS](./DESIGN_FILA_DE_TASKS.md), que assume as recomendações e marca o que muda se a resposta for outra.
+Build pelo [DESIGN_FILA_DE_TASKS](./DESIGN_FILA_DE_TASKS.md); depois "Instalar a skill" e o aceite manual numa conversa nova.

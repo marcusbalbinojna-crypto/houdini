@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { andamentoDe, type BaseDoAndamento } from './andamento'
+import { COLUNAS, andamentoDe, type BaseDoAndamento } from './andamento'
 
 const base = (mudanca: Partial<BaseDoAndamento> = {}): BaseDoAndamento => ({
   estado: 'confirmada',
@@ -51,5 +51,24 @@ describe('andamentoDe', () => {
   it('confirmada sem ninguém trabalhando = parada', () => {
     expect(andamentoDe(base({ orquestradorEstado: 'done', workers: [{ estado: 'fechada' }] }))).toBe('parada')
     expect(andamentoDe(base())).toBe('parada')
+  })
+
+  it('pendente na fila vai para Na fila, mesmo com o orquestrador trabalhando em outra task (M12, AT-F13)', () => {
+    expect(andamentoDe(base({ situacao: 'pendente' }))).toBe('na-fila')
+    expect(andamentoDe(base({ situacao: 'pendente', orquestradorEstado: 'working' }))).toBe('na-fila')
+    expect(andamentoDe(base({ situacao: 'pendente', orquestradorEstado: 'waiting' }))).toBe('na-fila')
+    expect(andamentoDe(base({ situacao: 'pendente', decisoes: [{ resposta: null, avisadaEm: null, erro: null }] }))).toBe('esperando')
+  })
+
+  it('em andamento, a confirmar, concluída e cancelada seguem as regras de antes, com ou sem situação', () => {
+    expect(andamentoDe(base({ situacao: 'em-andamento', orquestradorEstado: 'working' }))).toBe('em-andamento')
+    expect(andamentoDe(base({ situacao: 'em-andamento', orquestradorEstado: 'done' }))).toBe('parada')
+    expect(andamentoDe(base({ estado: 'proposta', situacao: 'a-confirmar' }))).toBe('a-confirmar')
+    expect(andamentoDe(base({ estado: 'cancelada', situacao: 'cancelada' }))).toBe('concluida')
+  })
+
+  it('"Na fila" fica entre "Em andamento" e "Parada"', () => {
+    expect(COLUNAS.map((c) => c.andamento)).toEqual(['a-confirmar', 'esperando', 'em-andamento', 'na-fila', 'parada', 'concluida'])
+    expect(COLUNAS.find((c) => c.andamento === 'na-fila')?.titulo).toBe('Na fila')
   })
 })
