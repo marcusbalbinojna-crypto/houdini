@@ -185,8 +185,11 @@ export function rolloutsDoDia(casaDoCodex: string, dia: Date): string[] {
     .map((e) => join(pasta, e.nome))
 }
 
-/** O arquivo de sessão mais recente de todos (primeira leitura da cota do Codex). */
-export function rolloutMaisRecente(casaDoCodex: string): string | null {
+/**
+ * Os `quantos` arquivos de sessão mais recentes (primeira leitura da cota do Codex): o mais recente de todos pode
+ * não ter nenhum `token_count` (um `codex exec` interrompido), e a cota é a do último que tem.
+ */
+export function rolloutsMaisRecentes(casaDoCodex: string, quantos: number): string[] {
   const desc = (pasta: string) =>
     nomes(pasta)
       .filter((e) => e.pasta && /^\d+$/.test(e.nome))
@@ -194,6 +197,7 @@ export function rolloutMaisRecente(casaDoCodex: string): string | null {
       .sort()
       .reverse()
   const sessoes = join(casaDoCodex, 'sessions')
+  const achados: string[] = []
   for (const ano of desc(sessoes)) {
     for (const mes of desc(join(sessoes, ano))) {
       for (const dia of desc(join(sessoes, ano, mes))) {
@@ -201,13 +205,18 @@ export function rolloutMaisRecente(casaDoCodex: string): string | null {
         const arquivos = nomes(pasta)
           .filter((e) => !e.pasta && /^rollout-.*\.jsonl$/.test(e.nome))
           .map((e) => join(pasta, e.nome))
-        if (!arquivos.length) continue
-        return arquivos.map((a) => ({ a, m: mtime(a) })).sort((x, y) => y.m - x.m)[0].a
+          .map((a) => ({ a, m: mtime(a) }))
+          .sort((x, y) => y.m - x.m)
+          .map((x) => x.a)
+        achados.push(...arquivos)
+        if (achados.length >= quantos) return achados.slice(0, quantos)
       }
     }
   }
-  return null
+  return achados
 }
+
+export const rolloutMaisRecente = (casaDoCodex: string): string | null => rolloutsMaisRecentes(casaDoCodex, 1)[0] ?? null
 
 export function mtime(caminho: string): number {
   try {

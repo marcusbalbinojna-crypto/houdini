@@ -38,7 +38,7 @@ function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
             5h <b className={cota.cincoHoras.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.cincoHoras)}</b>
           </span>
           <span>
-            semana <b className={cota.semana.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.semana)}</b>
+            sem. <b className={cota.semana.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.semana)}</b>
           </span>
         </>
       )}
@@ -59,7 +59,7 @@ function FaixaDeStatus() {
       <span className="opcional">
         ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
       </span>
-      <span>
+      <span className="opcional-media">
         <b>{estado.sessoes.length}</b> sessões
       </span>
       <span>

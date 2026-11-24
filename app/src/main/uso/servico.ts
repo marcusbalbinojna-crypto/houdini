@@ -31,7 +31,7 @@ import {
   zero
 } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
-import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutMaisRecente, rolloutsDoDia, transcricoesDasPastas } from './arquivos'
+import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
 import type { LeituraFeita } from './leitor'
 import { type Ligacao, type ProjetoDoTracker, type TaskDoTracker, type TranscricaoConhecida, fimDaTask, montarLigacoes } from './ligacoes'
 import type { PedidoDaThread, ResultadoDaThread } from './varredura'
@@ -52,6 +52,8 @@ const SUBAGENTES_ATIVOS_MS = 10 * 60_000
 /** Começo de arquivo sem o primeiro pedido: só é guardado como "não cita nada" depois deste tempo. */
 const CITACAO_DEFINITIVA_MS = 5 * 60_000
 const UM_DIA_MS = 24 * 60 * 60_000
+/** Primeira leitura da cota do Codex: quantos arquivos recentes olhar. */
+const ROLLOUTS_SEM_LEITURA = 10
 
 export type EstadoDoArquivo = {
   tipo: 'claude' | 'codex'
@@ -295,7 +297,6 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     // O registro foi relido (tasks, eventos em foco): o retrato é refeito; o motor só manda se os números mudaram.
     cache = null
     mudou = true
-    podar()
     catalogoSujo = false
   }
 
@@ -386,12 +387,10 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         lista.push({ caminho: s, tipo: 'claude', sessao: l.sessao, subagente: true, orquestrador, aberta })
       }
     }
-    // Cota do Codex (Decisão 56): os arquivos de hoje e de ontem; na primeira vez sem leitura, o mais recente de todos.
+    // Cota do Codex (Decisão 56): os arquivos de hoje e de ontem; sem leitura ainda, os 10 mais recentes de todos
+    // (o mais recente pode não ter nenhum token_count). Vale o token_count com cota de maior horário.
     const daCota = new Set([...rolloutsDoDia(casaDoCodex, diaLocal(tempo)), ...rolloutsDoDia(casaDoCodex, diaLocal(tempo - UM_DIA_MS))])
-    if (![...cotas.values()].some((c) => c.provedor === 'codex')) {
-      const recente = rolloutMaisRecente(casaDoCodex)
-      if (recente) daCota.add(recente)
-    }
+    if (![...cotas.values()].some((c) => c.provedor === 'codex')) for (const r of rolloutsMaisRecentes(casaDoCodex, ROLLOUTS_SEM_LEITURA)) daCota.add(r)
     daCotaDoCodex = daCota
     for (const caminho of daCota) {
       if (vistos.has(caminho)) continue
@@ -485,7 +484,10 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       await atualizarLigacoes(tempo)
       proximoRegistro = tempo + RELER_REGISTRO_MS
     }
-    let pendentes = alvos(tempo, marcadas).filter(precisaLer)
+    const acompanhados = alvos(tempo, marcadas)
+    // Só depois de saber os arquivos da cota do Codex desta passada: senão, ao reabrir, eles seriam podados e relidos.
+    podar()
+    let pendentes = acompanhados.filter(precisaLer)
     const total = pendentes.length
     const desde = new Map(pendentes.map((a) => [a.caminho, g.arquivos[a.caminho]?.deslocamento ?? 0]))
     const lidosPorArquivo = new Map<string, number>()
@@ -556,10 +558,20 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       return a
     }
     const pendente = (e: EstadoDoArquivo | undefined) => Boolean(e && e.existe && !e.lido)
+    const semArquivo = (l: Ligacao): boolean => {
+      const p = l.arquivo ? g.arquivos[l.arquivo] : undefined
+      return !l.arquivo || (p !== undefined && p.lido && !p.existe)
+    }
+    // O Claude Code só cria a transcrição na primeira mensagem: uma sessão aberta e largada (um /clear seguido de
+    // outro, um --resume sem mensagem) não tem arquivo e não consumiu nada. Falta de verdade é o worker, ou o
+    // orquestrador da conversa, sem NENHUMA sessão achada (passo de verificação do build, desvio registrado).
+    const grupoDe = (l: Ligacao): string => (l.papel === 'worker' ? `w:${l.projetoId}/${l.task}/${l.worker ?? l.sessao}` : `o:${l.projetoId}/${l.conversa}`)
+    const gruposAchados = new Set(g.ligacoes.filter((l) => !semArquivo(l)).map(grupoDe))
 
     for (const l of g.ligacoes) {
       const principal = l.arquivo ? g.arquivos[l.arquivo] : undefined
-      const semTranscricao = !l.arquivo || (principal !== undefined && principal.lido && !principal.existe)
+      const semTranscricao = semArquivo(l)
+      const falta = semTranscricao && !gruposAchados.has(grupoDe(l))
       const subs = porSessao.get(l.sessao) ?? []
       const lendo = pendente(principal) || (!principal && Boolean(l.arquivo)) || subs.some(pendente)
       const doPrincipal = principal?.existe ? principal.porModelo : {}
@@ -575,12 +587,12 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         w.subagentes = somar(w.subagentes, totalDosModelos(dosSubs))
         // Um worker com várias sessões (/clear) só fica "sem transcrição" se nenhuma foi achada.
         if (!semTranscricao) w.semTranscricao = false
-        else w.parcial = true
+        if (falta) w.parcial = true
         a.porWorker.set(chave, w)
         a.porModelo = juntarModelos(juntarModelos(a.porModelo, doPrincipal), dosSubs)
         a.workers = somar(a.workers, totalDosModelos(doPrincipal))
         a.subagentes = somar(a.subagentes, totalDosModelos(dosSubs))
-        if (semTranscricao) a.parcial = true
+        if (falta) a.parcial = true
         if (lendo) a.lendo = true
         continue
       }
@@ -606,9 +618,11 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       }
       for (const t of daConversa) {
         const a = acumulado(`${l.projetoId}/${t.id}`)
-        a.orquestrador ??= {}
-        a.orquestradorOrigem = l.origem
-        if (semTranscricao) a.parcial = true
+        if (!semTranscricao) {
+          a.orquestrador ??= {}
+          a.orquestradorOrigem = l.origem
+        }
+        if (falta) a.parcial = true
         if (lendo) a.lendo = true
       }
       const arquivos: [EstadoDoArquivo, boolean][] = [...(principal?.existe ? [[principal, false] as [EstadoDoArquivo, boolean]] : []), ...subs.map((e): [EstadoDoArquivo, boolean] => [e, true])]

@@ -271,6 +271,7 @@ button:disabled {
 
 /* Chips de cota (tracker de uso, Q2 a): "sem dado" por extenso, nunca 0%. */
 .chip-cota {
+  flex-shrink: 0;
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--linha-forte);
@@ -2126,6 +2127,14 @@ button:disabled {
 @keyframes gira {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* Com os chips de cota (tracker de uso), a faixa abre mão primeiro do que a lista já mostra. */
+@media (max-width: 1600px) {
+  .faixa-status .opcional,
+  .faixa-status .opcional-media {
+    display: none;
   }
 }
 

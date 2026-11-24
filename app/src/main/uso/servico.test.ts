@@ -215,6 +215,36 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
     expect(c.total.parcial).toBe(true)
   })
 
+  it('sessão largada sem arquivo (o Claude Code só grava na primeira mensagem) não deixa parcial quem tem outra sessão achada', async () => {
+    const registroDoProjeto: ProjetoDoTracker = {
+      id: 'p1',
+      caminho: PROJETO,
+      conversas: [{ id: 'C-cccc01', claudeSessionId: S(61), sessionId: null }],
+      tasks: [{ id: 'importar', conversa: 'C-cccc01', criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a')] }]
+    }
+    const catalogo = [
+      registro({ id: 'T-00000001', papel: 'orquestrador', task: null, conversa: 'C-cccc01', claudeSessionId: S(61), sessoesAnteriores: [S(60)] }),
+      registro({ id: 'T-0000000a', claudeSessionId: S(63), sessoesAnteriores: [S(62)] })
+    ]
+    const m = montar({ registro: registroDoProjeto, catalogo })
+    gravarLinhas(m.transcricao(S(61)), [linhaDoAssistente({ id: 'o', uso: { output: 4 } })])
+    gravarLinhas(m.transcricao(S(62)), [linhaDoAssistente({ id: 'w', uso: { output: 6 } })])
+    await m.passar()
+    const c = m.servico.retrato().tasks['p1/importar']
+    expect(c.total.parcial).toBe(false)
+    expect(c.porWorker['T-0000000a']).toMatchObject({ semTranscricao: false, parcial: false })
+    expect(c.total.tokens.saida).toBe(10)
+  })
+
+  it('orquestrador sem nenhuma sessão achada: "sem transcrição" no painel e a task parcial', async () => {
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [{ id: 'C-dddd01', claudeSessionId: S(70), sessionId: null }], tasks: [{ id: 'importar', conversa: 'C-dddd01', criadaEm: 0, fimEm: null, eventos: [] }] }
+    const m = montar({ registro: registroDoProjeto })
+    await m.passar()
+    const c = m.servico.retrato().tasks['p1/importar']
+    expect(c.orquestrador).toBeNull()
+    expect(c.total.parcial).toBe(true)
+  })
+
   it('modelo fora da tabela: "sem preço" e custo parcial, sem somar 0 (AT-U23)', async () => {
     const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
@@ -266,6 +296,17 @@ describe('cota (M8 a M11)', () => {
     expect(cotas.find((c) => c.conta === 'claude:~/.claude')?.cincoHoras.tipo).toBe('naoInformada')
   })
 
+  it('Codex sem leitura: o arquivo mais recente sem token_count não esconde a cota de um anterior (SC3)', async () => {
+    const m = montar({ registro: vazioDoProjeto })
+    const sessoes = join(m.casa, '.codex', 'sessions', '2026', '11')
+    gravarLinhas(join(sessoes, '19', 'rollout-com-cota.jsonl'), rollout({ cwd: 'C:/w', ts: '2026-11-19T22:33:13.000Z', totais: [{ input: 10, cached: 0, output: 1 }], rateLimits: RATE_LIMITS_DO_CODEX }))
+    gravarLinhas(join(sessoes, '20', 'rollout-sem-token-count.jsonl'), rollout({ cwd: 'C:/w', ts: '2026-11-20T17:10:30.000Z', pedido: 'responda só: ok' }))
+    await m.passar()
+    const c = cotaNaTela(m.servico.retrato().cotas, 'codex', Date.parse('2026-11-19T23:00:00.000Z'))
+    expect(c.semana).toMatchObject({ tipo: 'valor', usadoPct: 44 })
+    expect(c.plano).toBe('team')
+  })
+
   it('Codex: a cota vem do último token_count do arquivo de hoje (AT-U15)', async () => {
     const m = montar({ registro: vazioDoProjeto })
     const hoje = pastaDoDia(join(m.casa, '.codex'), new Date(m.agora()))
@@ -282,6 +323,8 @@ describe('cota (M8 a M11)', () => {
 describe('uso.json e leitura (M15, M16)', () => {
   it('reaberto: os mesmos números na hora, e nenhum arquivo relido do começo (AT-U18)', async () => {
     const m = cenarioDaTask()
+    // Um arquivo da cota do Codex (pasta de hoje) também não pode ser relido ao reabrir.
+    gravarLinhas(join(pastaDoDia(join(m.casa, '.codex'), new Date(m.agora())), 'rollout-hoje.jsonl'), rollout({ cwd: 'C:/w', ts: '2026-11-24T14:00:00.000Z', totais: [{ input: 10, cached: 0, output: 1 }], rateLimits: RATE_LIMITS_DO_CODEX }))
     await m.passar()
     m.servico.lerStatusline('', JSON.parse(readFileSync(join(FIXTURES, 'statusline-com-cota.json'), 'utf8')), 'T-1')
     const antes = m.servico.retrato()
