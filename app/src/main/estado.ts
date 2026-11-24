@@ -12,6 +12,7 @@ import { menuAberto } from '@shared/menu'
 import type { ResultadoDoRecarregar } from '@shared/uso'
 import type {
   AlvoDeDecisao,
+  CancelamentoNaFila,
   Conversa,
   ConversaSemTask,
   Entrega,
@@ -23,6 +24,7 @@ import type {
   ProjetoNaTela,
   Recibo,
   RespostaDePedido,
+  Resultado,
   ResultadoDeProjeto,
   Sessao,
   TaskCartao
@@ -59,6 +61,7 @@ import {
   removerProjeto as tirarDaLista
 } from './projetos/lista'
 import { type AvisoNovo, criarDecisoes } from './registro/decisoes'
+import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
@@ -673,6 +676,22 @@ export function criarMotor(deps: DepsDoMotor) {
     agora
   })
 
+  /** Ações do Marcus na fila da conversa (frente 5): leem e gravam o registro na hora, pelo registro.mjs. */
+  const fila = criarFila({ projeto: (id) => projetos.find((p) => p.id === id), decisoes })
+
+  /** Erro do registro vira recusa com a mensagem para a tela; o resto sobe como está. */
+  async function naFila<T>(acao: () => T | Promise<T>): Promise<T> {
+    try {
+      return await acao()
+    } catch (erro) {
+      if (erro instanceof RecusaDaFila) throw new envio.Recusa(erro.message)
+      throw erro
+    } finally {
+      registroSujo = true
+      apressar()
+    }
+  }
+
   /** Conversas cujo `gasto` mudou e o orquestrador ainda não sabe (`gasto` diferente de `gastoAvisado`). */
   function pendentesDeGasto(): { projetoId: string; conversa: string }[] {
     return leituras.flatMap((l) => l.conversas.filter((c) => c.gasto && c.gasto !== (c.gastoAvisado ?? null)).map((c) => ({ projetoId: l.projeto.id, conversa: c.id })))
@@ -717,6 +736,9 @@ export function criarMotor(deps: DepsDoMotor) {
   return {
     iniciar(): void {
       if (relogio) return
+      // Vigia já na abertura: com o Orca fechado, o `repo list` não responde e, sem isto, uma mudança do registro
+      // (task criada, fila movida pelo script) só apareceria na revarredura de 10 s (SC2 da fila de tasks).
+      vigiar()
       recalcular()
       relogio = setInterval(() => void tick(), TICK_MS)
       void tick()
@@ -800,6 +822,23 @@ export function criarMotor(deps: DepsDoMotor) {
       registroSujo = true
       apressar()
       return entrega
+    },
+
+    // ---- fila da conversa (frente 5): subir, descer, cancelar e "Seguir a fila", pelo painel ----
+
+    moverNaFila(projetoId: string, task: string, direcao: 'subir' | 'descer'): Promise<Resultado> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.mover(projetoId, task, direcao))
+    },
+
+    cancelarNaFila(projetoId: string, task: string): Promise<CancelamentoNaFila> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.cancelar(projetoId, task))
+    },
+
+    seguirFila(projetoId: string, conversa: string): Promise<Entrega> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.seguir(projetoId, conversa))
     },
 
     /**
@@ -1002,8 +1041,10 @@ export function criarMotor(deps: DepsDoMotor) {
         projetoId: t.projetoId,
         projetoCaminho: projeto.caminho,
         task,
-        confirmada: t.estado === 'confirmada',
+        // Pendente na fila (M15): confirmada, mas ainda esperando a vez; abrir worker só depois de `task iniciar`.
+        confirmada: t.estado === 'confirmada' && t.situacao !== 'pendente',
         concluida: t.estado === 'concluida' || t.estado === 'cancelada',
+        pendente: t.situacao === 'pendente',
         pasta: sessao.worktreeId.split('::').slice(1).join('::')
       }
     },

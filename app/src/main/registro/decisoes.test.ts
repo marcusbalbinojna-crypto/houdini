@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { confirmarTask, criarAviso, criarDecisao, lerAviso, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, criarDecisoes } from './decisoes'
+import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
 
 const pastas: string[] = []
@@ -170,6 +170,21 @@ describe('criarDecisoes', () => {
     expect(m.avisos[0]).toContain('worker só, sem rodadas de revisão')
     expect(m.avisos[0]).not.toContain('você mesmo')
     await expect(m.decisoes.trocarEstrategia('r1', m.task, 'inventada')).rejects.toThrow()
+  })
+
+  it('seguir a fila digita a linha fixa, sem gravar nada; com o orquestrador trabalhando ou fechado, não digita (Decisão 71)', async () => {
+    const m = montar('done')
+    const decisaoAntes = m.arquivo('D-002')
+    expect(await m.decisoes.seguirFila('r1', 'C-abc123', m.task)).toEqual({ gravada: false, aviso: 'entregue', motivo: null })
+    expect(m.avisos).toEqual([avisoDeFila('C-abc123')])
+    expect(m.avisos[0]).toBe('A fila da conversa C-abc123 tem tasks pendentes e nenhuma em andamento. Rode orq.mjs fila --conversa C-abc123 e inicie a primeira.')
+    expect(m.arquivo('D-002')).toEqual(decisaoAntes)
+    const trabalhando = montar('working')
+    expect(await trabalhando.decisoes.seguirFila('r1', 'C-abc123', trabalhando.task)).toMatchObject({ aviso: 'nao-entregue', motivo: 'o orquestrador não está parado' })
+    expect(trabalhando.avisos).toEqual([])
+    const fechado = montar(null)
+    expect((await fechado.decisoes.seguirFila('r1', 'C-abc123', fechado.task)).motivo).toContain('não está aberta')
+    await expect(m.decisoes.seguirFila('r9', 'C-abc123', m.task)).rejects.toThrow(/projeto desconhecido/)
   })
 
   it('trocar estratégia sem o orquestrador parado: o aviso fica guardado; a troca repetida vale a última e sai uma vez', async () => {

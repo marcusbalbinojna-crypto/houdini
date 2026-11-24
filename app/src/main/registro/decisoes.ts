@@ -1,7 +1,7 @@
-// Resposta do Marcus a uma decisão, troca de estratégia e os outros avisos fixos ao orquestrador: grava no projeto e
-// avisa. A resposta (ou o aviso, em `avisos/`) é gravada primeiro; a linha fixa pode ficar pendente e sai sozinha
-// quando o orquestrador estiver vivo e parado, mesmo depois de reiniciar o app. Portado do plugin, com o aviso pelo
-// CLI (sem depender do foco).
+// Resposta do Marcus a uma decisão, troca de estratégia, "Seguir a fila" e os outros avisos fixos ao orquestrador:
+// grava no projeto e avisa. A resposta (ou o aviso, em `avisos/`) é gravada primeiro; a linha fixa pode ficar pendente
+// e sai sozinha quando o orquestrador estiver vivo e parado, mesmo depois de reiniciar o app. O "Seguir a fila" não
+// grava nada: só sai quando o Marcus clica. Portado do plugin, com o aviso pelo CLI (sem depender do foco).
 import {
   criarAviso,
   definirEstrategia,
@@ -22,6 +22,10 @@ export const avisoDeEstrategia = (task: string, nome: string): string =>
   (nome === 'direto'
     ? 'Abra um worker só, sem rodadas de revisão, a partir de onde a task está.'
     : `Leia references/estrategias/${nome}.md da skill orq e siga a partir de onde a task está.`)
+
+/** A linha fixa do "Seguir a fila" (Decisão 71, Q2): só sai quando o Marcus clica, nunca a cada mudança da fila. */
+export const avisoDeFila = (conversa: string): string =>
+  `A fila da conversa ${conversa} tem tasks pendentes e nenhuma em andamento. Rode orq.mjs fila --conversa ${conversa} e inicie a primeira.`
 
 /** Entre duas tentativas automáticas do mesmo aviso. */
 export const INTERVALO_DE_REAVISO_MS = 15_000
@@ -199,6 +203,24 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       definirEstrategia(projeto.caminho, task, nome, 'trocada pelo Marcus no app', 'marcus')
       const aviso = guardar(projetoId, task, { tipo: 'estrategia', chave: 'estrategia', texto: avisoDeEstrategia(task, nome) })
       return entregarAviso(projetoId, task, aviso.id)
+    },
+
+    /**
+     * "Seguir a fila" (Decisão 71): digita a linha fixa no orquestrador da conversa, pela mesma fila dos avisos e só
+     * com ele parado. `task` é a primeira pendente: o orquestrador dela é o da conversa. Nada é gravado no registro.
+     */
+    async seguirFila(projetoId: string, conversa: string, task: string): Promise<Entrega> {
+      projetoDe(projetoId)
+      return emFila(async (): Promise<Entrega> => {
+        const sessao = await deps.orquestrador(projetoId, task)
+        if (!sessao) return { gravada: false, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
+        try {
+          await deps.avisar(sessao, avisoDeFila(conversa))
+          return { gravada: false, aviso: 'entregue', motivo: null }
+        } catch (erro) {
+          return { gravada: false, aviso: 'nao-entregue', motivo: motivoDe(erro) }
+        }
+      })
     }
   }
 }

@@ -27,6 +27,13 @@ export const ESTRATEGIAS = {
 
 export const CATEGORIAS = ['escopo', 'irreversivel', 'tecnica', 'sem-fonte']
 
+/** Situação de uma task na fila da conversa. Derivada por situacaoNaFila, nunca gravada (Decisão 63). */
+export const SITUACOES = ['a-confirmar', 'pendente', 'em-andamento', 'concluida', 'cancelada']
+export const MODOS = ['fila', 'paralelo']
+export const ORIGENS = ['marcus', 'orquestrador']
+/** Tamanho máximo do trecho do pedido do Marcus e da resposta de uma task rápida. */
+export const LIMITE_DO_TRECHO = 300
+
 export const TIPOS_EVENTO = [
   'task-proposta',
   'task-confirmada',
@@ -49,7 +56,12 @@ export const TIPOS_EVENTO = [
   // branch, base, commits e arquivos que entraram. Tipo próprio para o histórico separar integração de nota solta.
   'integracao',
   // Gravado pelo comando `orq agora`: guarda a evolução do resumo do que está acontecendo na task.
-  'agora'
+  'agora',
+  // Fila de tasks da conversa (frente 5). Gravados só pelos comandos próprios do script e pelas ações do app.
+  'task-criada',
+  'task-iniciada',
+  'task-cancelada',
+  'fila-movida'
 ]
 
 /** O que o script orq aceita em `evento`. Decisão respondida e permissão só o plugin grava. */
@@ -69,6 +81,18 @@ export const TIPOS_DO_ORQUESTRADOR = ['worker-iniciado', 'worker-entrega', 'perg
  * @property {string | null} conversa id da conversa do orquestrador que criou a task
  * @property {string} criadaEm
  * @property {{texto: string, em: string} | null} [agora] resumo curto do que está acontecendo agora, escrito pelo orquestrador
+ * @property {Fila} [fila] lugar da task na fila da conversa; ausente numa task anterior à fila (normalizada por filaDe)
+ */
+/**
+ * @typedef {object} Fila
+ * @property {number} ordem          menor vem antes; task nova usa Date.now(), task antiga a hora de criação
+ * @property {'marcus'|'orquestrador'|null} origem  marcus: pedido dele, sem cartão; orquestrador: com cartão
+ * @property {string | null} trecho  as palavras do Marcus que originaram a task (origem marcus)
+ * @property {'fila'|'paralelo'|null} modo  nulo enquanto a confirmar
+ * @property {string | null} motivo  por que fila ou paralelo, em uma frase
+ * @property {string | null} iniciadaEm  quando saiu de pendente; nulo numa task confirmada = pendente
+ * @property {boolean} rapida        pergunta ou consulta respondida no mesmo turno: criada já concluída
+ * @property {{por: string, em: string, motivo: string} | null} cancelamento
  */
 /**
  * @typedef {object} Decisao
@@ -147,6 +171,26 @@ export function validarTask(task) {
   if (task.estrategia != null && !Object.hasOwn(ESTRATEGIAS, task.estrategia.nome)) {
     erros.push(`estratégia desconhecida: ${task.estrategia.nome}`)
   }
+  if (task.fila != null) erros.push(...errosDaFila(task.fila))
+  return erros
+}
+
+const textoOuNulo = (valor) => valor == null || typeof valor === 'string'
+
+/** O campo `fila` é opcional (task antiga não tem); quando existe, os tipos são conferidos (Decisão 63). */
+function errosDaFila(fila) {
+  if (typeof fila !== 'object' || Array.isArray(fila)) return ['fila deve ser um objeto']
+  const erros = []
+  if (typeof fila.ordem !== 'number' || !Number.isFinite(fila.ordem)) erros.push('fila.ordem deve ser um número')
+  if (fila.origem != null && !ORIGENS.includes(fila.origem)) erros.push(`fila.origem desconhecida: ${fila.origem}`)
+  if (fila.modo != null && !MODOS.includes(fila.modo)) erros.push(`fila.modo desconhecido: ${fila.modo}`)
+  if (!textoOuNulo(fila.iniciadaEm)) erros.push('fila.iniciadaEm deve ser texto ou nulo')
+  if (!textoOuNulo(fila.trecho)) erros.push('fila.trecho deve ser texto ou nulo')
+  if (!textoOuNulo(fila.motivo)) erros.push('fila.motivo deve ser texto ou nulo')
+  if (fila.rapida !== undefined && typeof fila.rapida !== 'boolean') erros.push('fila.rapida deve ser verdadeiro ou falso')
+  if (fila.cancelamento != null && (typeof fila.cancelamento !== 'object' || Array.isArray(fila.cancelamento))) {
+    erros.push('fila.cancelamento deve ser um objeto ou nulo')
+  }
   return erros
 }
 
@@ -219,11 +263,138 @@ function reservarPasta(projeto, base) {
   }
 }
 
-/** Pasta, task.json e registro.md de uma task nova. O estado decide se a confirmação vem do Marcus ou já veio no pedido. */
-function novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, estado }) {
+// ---- fila da conversa (frente 5) ----
+
+const ROTULO_DA_SITUACAO = {
+  'a-confirmar': 'a confirmar',
+  pendente: 'pendente',
+  'em-andamento': 'em andamento',
+  concluida: 'concluída',
+  cancelada: 'cancelada'
+}
+
+/** Texto numa linha só: o trecho do pedido, a resposta da task rápida e os motivos. */
+const limparLinha = (valor) => String(valor ?? '').replace(/\s+/g, ' ').trim()
+
+/** A fila da task, completa. Task antiga (sem `fila`) é normalizada aqui e nunca regravada (M13). */
+export function filaDe(task) {
+  const f = task.fila && typeof task.fila === 'object' ? task.fila : null
+  const ordem = typeof f?.ordem === 'number' && Number.isFinite(f.ordem) ? f.ordem : Date.parse(task.criadaEm) || 0
+  return {
+    ordem,
+    origem: f?.origem ?? null,
+    trecho: f?.trecho ?? null,
+    modo: f?.modo ?? null,
+    motivo: f?.motivo ?? null,
+    // Sem `iniciadaEm` gravado (task antiga, sem `fila`, ou proposta confirmada pelo script de antes, que só muda o
+    // estado), uma task confirmada começou quando foi criada: é o comportamento de antes. Só o código novo grava
+    // `iniciadaEm: null`, e só ele faz uma pendente.
+    iniciadaEm: f && Object.hasOwn(f, 'iniciadaEm') ? (f.iniciadaEm ?? null) : task.estado === 'confirmada' ? task.criadaEm : null,
+    rapida: f?.rapida === true,
+    cancelamento: f?.cancelamento ?? null
+  }
+}
+
+/** Situação da task na fila: uma de SITUACOES. Só `iniciadaEm: null` gravado pelo código novo faz uma pendente. */
+export function situacaoNaFila(task) {
+  if (task.estado === 'proposta') return 'a-confirmar'
+  if (task.estado === 'concluida' || task.estado === 'cancelada') return task.estado
+  return filaDe(task).iniciadaEm ? 'em-andamento' : 'pendente'
+}
+
+/** Ordem da fila: `fila.ordem`, depois a hora de criação, depois o id. */
+export function compararNaFila(a, b) {
+  return filaDe(a).ordem - filaDe(b).ordem || String(a.criadaEm).localeCompare(String(b.criadaEm)) || String(a.id).localeCompare(String(b.id))
+}
+
+/** Tasks válidas da conversa, na ordem da fila. Task sem conversa não tem fila: lista vazia. */
+export function tasksDaConversa(projeto, conversa) {
+  if (!conversa) return []
+  return listarTasks(projeto)
+    .filter((t) => !t.erro && t.conversa === conversa)
+    .sort(compararNaFila)
+}
+
+/** A primeira pendente da conversa e se ela pode começar já (nenhuma em andamento). Nula sem pendente. */
+export function proximaDaFila(projeto, conversa) {
+  const lista = tasksDaConversa(projeto, conversa)
+  const primeira = lista.find((t) => situacaoNaFila(t) === 'pendente')
+  if (!primeira) return null
+  return { id: primeira.id, titulo: primeira.titulo, podeComecar: !lista.some((t) => situacaoNaFila(t) === 'em-andamento') }
+}
+
+/**
+ * Branches de worker da task, como o registro já guarda: a `branch` do `worker-iniciado` (gravada pelo app ao abrir
+ * um worker com worktree) e a do `worker-movido` de chegada (o worker veio de outra task com a worktree dele). Sem
+ * repetição, na ordem dos eventos. Lê todos os eventos, não só os últimos.
+ */
+export function branchesDaTask(projeto, id) {
+  const branches = []
+  for (const e of lerEventos(pastaTask(projeto, id), Infinity)) {
+    const chegou = e.tipo === 'worker-iniciado' || (e.tipo === 'worker-movido' && typeof e.de === 'string')
+    if (chegou && typeof e.branch === 'string' && e.branch.trim() && !branches.includes(e.branch.trim())) branches.push(e.branch.trim())
+  }
+  return branches
+}
+
+/** Ordem de uma task nova: agora, e sempre depois da última da conversa (M6: task nova entra no fim). */
+function ordemNova(projeto, conversa) {
+  const ultima = tasksDaConversa(projeto, conversa).reduce((maior, t) => Math.max(maior, filaDe(t).ordem), -Infinity)
+  return Math.max(Date.now(), ultima + 1)
+}
+
+/** O que está na frente numa conversa: as tasks em andamento e as pendentes, menos `exceto`. */
+function naFrente(projeto, conversa, exceto = null) {
+  const lista = tasksDaConversa(projeto, conversa).filter((t) => t.id !== exceto)
+  return {
+    emAndamento: lista.filter((t) => situacaoNaFila(t) === 'em-andamento').map((t) => t.id),
+    pendentes: lista.filter((t) => situacaoNaFila(t) === 'pendente').map((t) => t.id)
+  }
+}
+
+function descreverFrente(conversa, frente) {
+  const partes = []
+  if (frente.emAndamento.length) partes.push(`${frente.emAndamento.join(', ')} em andamento`)
+  if (frente.pendentes.length) partes.push(`${frente.pendentes.join(', ')} ${frente.pendentes.length === 1 ? 'pendente' : 'pendentes'}`)
+  return `a conversa ${conversa} tem ${partes.join(' e ')}`
+}
+
+/** `--modo` e `--motivo` vão juntos. Devolve nulo quando nenhum dos dois veio. */
+function conferirModo(modo, motivo) {
+  const limpo = limparLinha(motivo)
+  if (modo == null || modo === '') {
+    if (limpo) throw new ErroRegistro('--motivo vai junto de --modo fila ou paralelo')
+    return null
+  }
+  if (!MODOS.includes(modo)) throw new ErroRegistro(`--modo aceita ${MODOS.join(' ou ')}`)
+  if (!limpo) throw new ErroRegistro('--modo vai junto de --motivo: diga em uma frase por que fila ou paralelo')
+  return { modo, motivo: limpo }
+}
+
+/** Paralelo começa já; fila começa já só sem nada em andamento nem pendente na frente (Decisão 65). */
+const comecaJa = (modo, frente) => modo === 'paralelo' || (!frente.emAndamento.length && !frente.pendentes.length)
+
+function escreverRegistro(pasta, { titulo, pedido, criterios, estrategia }) {
+  const lista = criterios.length ? criterios.map((c) => `- ${c}`).join('\n') : '- (a definir)'
+  writeFileSync(
+    join(pasta, 'registro.md'),
+    `# ${titulo}\n\n## Pedido\n\n${pedido}\n\n## Critérios de aceite\n\n${lista}\n\n` +
+      `## Estratégia\n\n${estrategia}\n\n` +
+      '## Entregas\n\n(nenhuma ainda)\n\n## Pendências\n\n(nenhuma ainda)\n',
+    'utf8'
+  )
+}
+
+/**
+ * Pasta e task.json de uma task nova, no fim da fila da conversa. O estado diz se a confirmação vem do Marcus
+ * (proposta, com a pasta `decisoes` para o cartão) ou já veio no pedido (criada). `estrategia` é o texto da seção no
+ * registro.md; sem ele (task rápida) não há registro.md.
+ */
+function novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, estado, fila, estrategia = null, criadaEm = agora() }) {
+  const ordem = ordemNova(projeto, conversa)
   const id = reservarPasta(projeto, slug(titulo))
   const pasta = pastaTask(projeto, id)
-  mkdirSync(join(pasta, 'decisoes'), { recursive: true })
+  if (estado === 'proposta') mkdirSync(join(pasta, 'decisoes'), { recursive: true })
   const task = gravarTask(projeto, {
     v: 1,
     id,
@@ -235,31 +406,33 @@ function novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, es
     sdd: sdd ? { feature: sdd } : null,
     fase: null,
     conversa,
-    criadaEm: agora()
+    criadaEm,
+    fila: { ordem, ...fila }
   })
-  const lista = criterios.length ? criterios.map((c) => `- ${c}`).join('\n') : '- (a definir)'
-  const estrategia =
-    estado === 'proposta'
-      ? '(definida depois que o Marcus confirmar a task)'
-      : '(a escolher; a task entrou confirmada: pedido claro do Marcus, sem cartão de confirmação)'
-  writeFileSync(
-    join(pasta, 'registro.md'),
-    `# ${titulo}\n\n## Pedido\n\n${pedido}\n\n## Critérios de aceite\n\n${lista}\n\n` +
-      `## Estratégia\n\n${estrategia}\n\n` +
-      '## Entregas\n\n(nenhuma ainda)\n\n## Pendências\n\n(nenhuma ainda)\n',
-    'utf8'
-  )
+  if (estrategia) escreverRegistro(pasta, { titulo, pedido, criterios, estrategia })
   return { task, pasta }
 }
 
 /**
- * Cria a pasta da task em estado "proposta" e a decisão de confirmação que o Marcus responde.
+ * Cria a pasta da task em estado "proposta" e a decisão de confirmação que o Marcus responde. Vai para o fim da
+ * fila da conversa, com `origem: 'orquestrador'`; fila ou paralelo só na confirmação.
  * @param {string} projeto
  * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null}} dados
  */
 export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null, conversa = null }) {
   if (!titulo || !pedido) throw new ErroRegistro('task propor exige --titulo e --pedido')
-  const { task, pasta } = novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, estado: 'proposta' })
+  const { task, pasta } = novaTaskNaPasta(projeto, {
+    titulo,
+    pedido,
+    criterios,
+    sdd,
+    conversa,
+    estado: 'proposta',
+    // Sem a chave `iniciadaEm`: se um script de antes da fila confirmar esta proposta (ele só troca o estado e mantém
+    // o resto), ela fica em andamento, como sempre ficou. A confirmação pelo script novo grava o início ou o null.
+    fila: { origem: 'orquestrador', trecho: null, modo: null, motivo: null, rapida: false, cancelamento: null },
+    estrategia: '(definida depois que o Marcus confirmar a task)'
+  })
   acrescentarEvento(pasta, { tipo: 'task-proposta', ator: 'orquestrador', titulo })
   const decisao = criarDecisao(projeto, task.id, {
     tipo: 'confirmar-task',
@@ -273,32 +446,123 @@ export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null
 /** Texto do evento de uma task que entrou confirmada: o painel mostra como "task confirmada · <isto>". */
 export const RESUMO_DA_TASK_CRIADA = 'Entrou confirmada pelo orquestrador: pedido claro do Marcus, sem cartão de confirmação'
 
+/** Motivo da task criada no formato de antes da fila, sem `--modo`, numa conversa com outra task na frente. */
+export const MOTIVO_SEM_MODO = 'criada sem modo'
+
+/** O pedido numa linha, cortado no tamanho do trecho: o trecho de uma task criada sem `--trecho`. */
+function trechoDoPedido(pedido) {
+  const linha = limparLinha(pedido)
+  return linha.length > LIMITE_DO_TRECHO ? `${linha.slice(0, LIMITE_DO_TRECHO - 1)}…` : linha
+}
+
 /**
- * Pedido claro do Marcus: cria a task já confirmada, sem a decisão `confirmar-task`. Exige ao menos um critério,
- * porque "claro" é justamente conseguir escrever os critérios sem escolher entre leituras do pedido.
+ * Pedido claro do Marcus: a task nasce confirmada, sem cartão nem decisão (M1, M2, Decisão 67), e entra no fim da
+ * fila da conversa. Exige ao menos um critério, porque "claro" é justamente conseguir escrever os critérios sem
+ * escolher entre leituras do pedido; só a task rápida (Decisão 70) dispensa: pergunta ou consulta respondida no
+ * mesmo turno, gravada já concluída, sem `registro.md`.
+ *
+ * Aceita duas formas de chamada, com o mesmo task.json (estado `confirmada` e o campo `fila`, origem `marcus`):
+ * - **A da fila** (traz `trecho`, `modo`, `motivo`, `rapida` ou `resposta`): exige a conversa. Com outra task em
+ *   andamento ou pendente na conversa, exige `modo` e `motivo` (Decisão 65); fila com algo na frente fica pendente.
+ *   Grava `task-criada` e, quando começa já, `task-iniciada`.
+ * - **A de antes da fila** (só título, pedido, critérios, sdd e conversa, como a skill instalada antes da fila
+ *   chama): nunca é recusada por falta de `modo`. Sem nada na frente, começa como a da fila; com outra task na
+ *   frente, começa já em paralelo com o motivo "criada sem modo", como o `task confirmar` sem modo. Grava o evento
+ *   de antes, `task-confirmada` com `origem: 'pedido-claro'`, e só ele. Conversa opcional, como era.
+ *
+ * Sem `trecho`, o trecho sai do pedido.
  * @param {string} projeto
- * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null}} dados
+ * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null,
+ *   trecho?: string | null, modo?: string | null, motivo?: string | null, rapida?: boolean, resposta?: string | null}} dados
  */
-export function criarTask(projeto, { titulo, pedido, criterios = [], sdd = null, conversa = null }) {
+export function criarTask(
+  projeto,
+  { titulo, pedido, criterios = [], sdd = null, conversa = null, trecho = null, modo = null, motivo = null, rapida = false, resposta = null }
+) {
   if (!String(titulo ?? '').trim() || !String(pedido ?? '').trim()) {
     throw new ErroRegistro('task criar exige --titulo e --pedido')
   }
-  const limpos = criterios.map((c) => String(c).trim()).filter(Boolean)
-  if (limpos.length !== criterios.length) throw new ErroRegistro('task criar recusa --criterio vazio')
-  if (!limpos.length) {
+  const daFila = trecho != null || modo != null || motivo != null || Boolean(rapida) || resposta != null
+  if (daFila && (typeof conversa !== 'string' || !/^C-[a-z0-9]{4,12}$/.test(conversa))) {
+    throw new ErroRegistro('task criar exige --conversa C-xxxxxx: a task nasce de um pedido do Marcus numa conversa')
+  }
+  const citado = trecho == null ? trechoDoPedido(pedido) : limparLinha(trecho)
+  if (!citado || citado.length > LIMITE_DO_TRECHO) {
     throw new ErroRegistro(
-      'task criar exige ao menos um --criterio: sem critérios o pedido não está claro; use task propor'
+      `task criar exige --trecho com as palavras do Marcus que pediram a task, de 1 a ${LIMITE_DO_TRECHO} caracteres (sem --trecho, vale o --pedido)`
     )
   }
-  const { task, pasta } = novaTaskNaPasta(projeto, { titulo, pedido, criterios: limpos, sdd, conversa, estado: 'confirmada' })
-  acrescentarEvento(pasta, {
-    tipo: 'task-confirmada',
-    ator: 'orquestrador',
-    origem: 'pedido-claro',
+  const limpos = criterios.map((c) => String(c).trim()).filter(Boolean)
+  if (limpos.length !== criterios.length) throw new ErroRegistro('task criar recusa --criterio vazio')
+  if (!limpos.length && !rapida) {
+    throw new ErroRegistro('task criar exige ao menos um --criterio: sem critérios o pedido não está claro; use task propor')
+  }
+  let escolha = conferirModo(modo, motivo)
+  let respostaLimpa = null
+  if (rapida) {
+    if (escolha) throw new ErroRegistro('task rápida não entra na fila: tire --modo e --motivo')
+    respostaLimpa = limparLinha(resposta)
+    if (!respostaLimpa || respostaLimpa.length > LIMITE_DO_TRECHO) {
+      throw new ErroRegistro(`task rápida exige --resposta: a resposta em uma linha, até ${LIMITE_DO_TRECHO} caracteres`)
+    }
+  } else if (limparLinha(resposta)) {
+    throw new ErroRegistro('--resposta vai só com --rapida')
+  }
+  const frente = naFrente(projeto, conversa)
+  if (!rapida && !escolha) {
+    const ocupada = frente.emAndamento.length > 0 || frente.pendentes.length > 0
+    if (!ocupada) escolha = { modo: 'fila', motivo: 'nada na frente na conversa' }
+    else if (daFila) throw new ErroRegistro(`${descreverFrente(conversa, frente)}; diga --modo fila ou paralelo e --motivo`)
+    else escolha = { modo: 'paralelo', motivo: MOTIVO_SEM_MODO }
+  }
+  const comeca = rapida || comecaJa(escolha.modo, frente)
+  const criadaEm = agora()
+  const { task, pasta } = novaTaskNaPasta(projeto, {
     titulo,
-    resumo: RESUMO_DA_TASK_CRIADA
+    pedido,
+    criterios: limpos,
+    sdd,
+    conversa,
+    estado: rapida ? 'concluida' : 'confirmada',
+    criadaEm,
+    fila: {
+      origem: 'marcus',
+      trecho: citado,
+      modo: escolha?.modo ?? null,
+      motivo: escolha?.motivo ?? null,
+      iniciadaEm: comeca ? criadaEm : null,
+      rapida: Boolean(rapida),
+      cancelamento: null
+    },
+    estrategia: rapida
+      ? null
+      : comeca
+        ? '(a escolher; a task entrou confirmada: pedido claro do Marcus, sem cartão de confirmação)'
+        : '(escolhida quando a task começar; ela entrou confirmada: pedido claro do Marcus, sem cartão de confirmação)'
   })
-  return { task }
+  if (!daFila) {
+    acrescentarEvento(pasta, {
+      tipo: 'task-confirmada',
+      ator: 'orquestrador',
+      origem: 'pedido-claro',
+      titulo,
+      resumo: RESUMO_DA_TASK_CRIADA,
+      modo: escolha.modo,
+      motivo: escolha.motivo
+    })
+    return { task, situacao: situacaoNaFila(task) }
+  }
+  acrescentarEvento(pasta, {
+    tipo: 'task-criada',
+    ator: 'orquestrador',
+    titulo,
+    trecho: citado,
+    ...(escolha ? { modo: escolha.modo, motivo: escolha.motivo } : {}),
+    ...(rapida ? { rapida: 'sim' } : {})
+  })
+  if (rapida) acrescentarEvento(pasta, { tipo: 'task-concluida', ator: 'orquestrador', resumo: respostaLimpa })
+  else if (comeca) acrescentarEvento(pasta, { tipo: 'task-iniciada', ator: 'orquestrador' })
+  return { task, situacao: situacaoNaFila(task) }
 }
 
 function mudarTask(projeto, id, mudanca) {
@@ -349,13 +613,190 @@ export function ajustarTask(projeto, id, { titulo, pedido, criterios }) {
   return { task, decisao }
 }
 
-export function confirmarTask(projeto, id) {
-  const task = mudarTask(projeto, id, { estado: 'confirmada' })
-  acrescentarEvento(pastaTask(projeto, id), { tipo: 'task-confirmada', ator: 'orquestrador' })
+/**
+ * Confirma a task proposta. Com `modo` e `motivo`, segue a regra da Decisão 65 (fila pode ficar pendente). Sem
+ * modo (o texto antigo da skill), começa já, com `modo: 'paralelo'` e o motivo "confirmada sem modo" (AT-F19), e
+ * grava os mesmos eventos de antes da fila: a confirmação é o início, sem `task-iniciada` à parte.
+ * Uma task já confirmada volta como está; cancelada ou concluída é recusada.
+ * @param {string} projeto
+ * @param {string} id
+ * @param {{modo?: string | null, motivo?: string | null}} [escolha]
+ */
+export function confirmarTask(projeto, id, { modo = null, motivo = null } = {}) {
+  const atual = lerTask(projeto, id)
+  if (atual.estado === 'cancelada') throw new ErroRegistro(`a task ${id} foi cancelada; não há o que confirmar`)
+  if (atual.estado === 'concluida') throw new ErroRegistro(`a task ${id} já está concluída`)
+  if (atual.estado === 'confirmada') return atual
+  const pedida = conferirModo(modo, motivo)
+  const escolha = pedida ?? { modo: 'paralelo', motivo: 'confirmada sem modo' }
+  const comeca = !pedida || comecaJa(escolha.modo, naFrente(projeto, atual.conversa, id))
+  const em = agora()
+  const task = gravarTask(projeto, {
+    ...atual,
+    estado: 'confirmada',
+    fila: { ...filaDe(atual), modo: escolha.modo, motivo: escolha.motivo, iniciadaEm: comeca ? em : null }
+  })
+  const pasta = pastaTask(projeto, id)
+  acrescentarEvento(pasta, { tipo: 'task-confirmada', ator: 'orquestrador', modo: escolha.modo, motivo: escolha.motivo })
+  if (pedida && comeca) acrescentarEvento(pasta, { tipo: 'task-iniciada', ator: 'orquestrador' })
   return task
 }
 
+/**
+ * Começa uma pendente. Recusa a que não é pendente e a que não é a primeira da fila sem `motivo` (M6, Decisão 65):
+ * o orquestrador nunca segue uma ordem velha, mesmo sem saber de um clique do Marcus no painel (Q2).
+ * @param {string} projeto
+ * @param {string} id
+ * @param {{motivo?: string, ator?: string}} [opcoes]
+ */
+export function iniciarTask(projeto, id, { motivo = '', ator = 'orquestrador' } = {}) {
+  const task = lerTask(projeto, id)
+  const situacao = situacaoNaFila(task)
+  if (situacao !== 'pendente') throw new ErroRegistro(`a task ${id} está ${ROTULO_DA_SITUACAO[situacao]}; só uma pendente começa`)
+  const limpo = limparLinha(motivo)
+  const primeira = tasksDaConversa(projeto, task.conversa).find((t) => situacaoNaFila(t) === 'pendente')
+  if (primeira && primeira.id !== id && !limpo) {
+    throw new ErroRegistro(`a primeira da fila da conversa ${task.conversa} é ${primeira.id}; para começar ${id} antes, diga --motivo`)
+  }
+  const nova = mudarTask(projeto, id, { fila: { ...filaDe(task), iniciadaEm: agora() } })
+  acrescentarEvento(pastaTask(projeto, id), { tipo: 'task-iniciada', ator, ...(limpo ? { motivo: limpo, resumo: limpo } : {}) })
+  return nova
+}
+
+/**
+ * Cancela uma task que ainda não terminou. Quem cancela uma em andamento encerra os workers dela antes (o script
+ * confere pelo app); o painel só cancela pendente e a confirmar (Decisão 68).
+ * @param {string} projeto
+ * @param {string} id
+ * @param {{ator?: string, motivo?: string}} [opcoes]
+ */
+export function cancelarTask(projeto, id, { ator = 'orquestrador', motivo = '' } = {}) {
+  const task = lerTask(projeto, id)
+  const situacao = situacaoNaFila(task)
+  if (situacao === 'concluida' || situacao === 'cancelada') {
+    throw new ErroRegistro(`a task ${id} já está ${ROTULO_DA_SITUACAO[situacao]}; não há o que cancelar`)
+  }
+  const limpo = limparLinha(motivo)
+  if (!limpo) throw new ErroRegistro('cancelar exige --motivo')
+  const nova = mudarTask(projeto, id, {
+    estado: 'cancelada',
+    fila: { ...filaDe(task), cancelamento: { por: ator, em: agora(), motivo: limpo } }
+  })
+  acrescentarEvento(pastaTask(projeto, id), { tipo: 'task-cancelada', ator, motivo: limpo, resumo: limpo, situacao })
+  return nova
+}
+
+/** Resposta gravada no cartão de confirmação de uma task a confirmar que o orquestrador cancelou pelo script. */
+export const RESPOSTA_DO_CANCELAMENTO_DO_ORQUESTRADOR = 'Cancelada pelo orquestrador'
+
+/**
+ * Fecha o cartão `confirmar-task` ainda aberto de uma task cancelada pelo orquestrador, como o painel faz quando o
+ * Marcus cancela (Decisão 68), para o cartão não ficar esperando uma resposta que já não pede nada. A resposta sai
+ * com `ator: 'orquestrador'` e já marcada como avisada: quem seria avisado é o próprio orquestrador, que cancelou.
+ * Só vale para task cancelada; devolve as decisões fechadas.
+ * @param {string} projeto
+ * @param {string} id
+ */
+export function fecharConfirmacaoDaCancelada(projeto, id) {
+  if (lerTask(projeto, id).estado !== 'cancelada') throw new ErroRegistro(`a task ${id} não está cancelada`)
+  const abertas = listarDecisoes(pastaTask(projeto, id)).filter((d) => !d.erro && d.tipo === 'confirmar-task' && !d.resposta)
+  return abertas.map(
+    (d) => responderDecisao(projeto, id, d.id, RESPOSTA_DO_CANCELAMENTO_DO_ORQUESTRADOR, { ator: 'orquestrador', avisada: true }).decisao
+  )
+}
+
+/**
+ * A pendente imediatamente antes (subir) ou depois (descer) desta na fila, ou nula. Lida do registro na hora.
+ * @param {string} projeto
+ * @param {string} id
+ * @param {'subir'|'descer'} direcao
+ * @returns {string | null}
+ */
+export function vizinhaNaFila(projeto, id, direcao) {
+  if (direcao !== 'subir' && direcao !== 'descer') throw new ErroRegistro('direção: subir ou descer')
+  const task = lerTask(projeto, id)
+  const situacao = situacaoNaFila(task)
+  if (situacao !== 'pendente') throw new ErroRegistro(`a task ${id} está ${ROTULO_DA_SITUACAO[situacao]}; só uma pendente muda de lugar na fila`)
+  const pendentes = tasksDaConversa(projeto, task.conversa).filter((t) => situacaoNaFila(t) === 'pendente')
+  const posicao = pendentes.findIndex((t) => t.id === id)
+  return pendentes[direcao === 'subir' ? posicao - 1 : posicao + 1]?.id ?? null
+}
+
+/** Espaço entre duas ordens vizinhas na ponta da fila. */
+const PASSO_DA_ORDEM = 1000
+
+/** Ordem entre a referência e a vizinha do lado pedido; nula quando o vão entre as duas se esgotou. */
+function ordemAoLado(lista, posicao, lado) {
+  const referencia = filaDe(lista[posicao]).ordem
+  const vizinha = lista[lado === 'antes' ? posicao - 1 : posicao + 1]
+  if (!vizinha) return lado === 'antes' ? referencia - PASSO_DA_ORDEM : referencia + PASSO_DA_ORDEM
+  const outra = filaDe(vizinha).ordem
+  const meio = (referencia + outra) / 2
+  return meio === referencia || meio === outra ? null : meio
+}
+
+/** Vão esgotado (Decisão 64): espaça as pendentes da conversa de 1000 em 1000, a partir da ordem da primeira. */
+function renumerarPendentes(projeto, conversa) {
+  const pendentes = tasksDaConversa(projeto, conversa).filter((t) => situacaoNaFila(t) === 'pendente')
+  const base = pendentes.length ? filaDe(pendentes[0]).ordem : 0
+  pendentes.forEach((t, i) => {
+    const ordem = base + i * PASSO_DA_ORDEM
+    if (filaDe(t).ordem !== ordem) mudarTask(projeto, t.id, { fila: { ...filaDe(t), ordem } })
+  })
+}
+
+/**
+ * Leva a pendente `id` para logo antes (`{ antesDe }`) ou logo depois (`{ depoisDe }`) de outra pendente da mesma
+ * conversa. Grava um arquivo só, a task movida, com a ordem entre as vizinhas (Decisão 64), e o evento `fila-movida`.
+ * @param {string} projeto
+ * @param {string} id
+ * @param {{antesDe?: string | null, depoisDe?: string | null}} alvo
+ * @param {{ator?: string, motivo?: string}} [opcoes]
+ */
+export function moverNaFila(projeto, id, alvo, { ator = 'orquestrador', motivo = '' } = {}) {
+  const task = lerTask(projeto, id)
+  const situacao = situacaoNaFila(task)
+  if (situacao !== 'pendente') throw new ErroRegistro(`a task ${id} está ${ROTULO_DA_SITUACAO[situacao]}; só uma pendente muda de lugar na fila`)
+  const antesDe = alvo?.antesDe || null
+  const depoisDe = alvo?.depoisDe || null
+  if (Boolean(antesDe) === Boolean(depoisDe)) throw new ErroRegistro('diga --antes-de ou --depois-de (um dos dois)')
+  const referencia = antesDe || depoisDe
+  if (referencia === id) throw new ErroRegistro('a task não muda de lugar em relação a ela mesma')
+  const limpo = limparLinha(motivo)
+  if (!limpo) throw new ErroRegistro('mover na fila exige --motivo')
+  const lado = antesDe ? 'antes' : 'depois'
+  const lugar = () => {
+    const outras = tasksDaConversa(projeto, task.conversa).filter((t) => t.id !== id)
+    const posicao = outras.findIndex((t) => t.id === referencia)
+    if (posicao < 0 || situacaoNaFila(outras[posicao]) !== 'pendente') {
+      throw new ErroRegistro(`a task ${referencia} não é uma pendente da conversa ${task.conversa}`)
+    }
+    return ordemAoLado(outras, posicao, lado)
+  }
+  let ordem = lugar()
+  if (ordem === null) {
+    renumerarPendentes(projeto, task.conversa)
+    ordem = lugar()
+    if (ordem === null) throw new ErroRegistro('não achei lugar na fila para a task; tente de novo')
+  }
+  const nova = mudarTask(projeto, id, { fila: { ...filaDe(lerTask(projeto, id)), ordem } })
+  acrescentarEvento(pastaTask(projeto, id), {
+    tipo: 'fila-movida',
+    ator,
+    motivo: limpo,
+    resumo: `${lado === 'antes' ? 'antes de' : 'depois de'} ${referencia}: ${limpo}`,
+    ...(antesDe ? { antesDe } : { depoisDe }),
+    ordem: String(ordem)
+  })
+  return nova
+}
+
+/** Conclui a task. Recusa pendente (inicie ou cancele), a confirmar (confirme ou cancele) e cancelada (Decisão 66). */
 export function concluirTask(projeto, id) {
+  const situacao = situacaoNaFila(lerTask(projeto, id))
+  if (situacao === 'pendente') throw new ErroRegistro(`a task ${id} está pendente na fila; inicie-a ou cancele-a`)
+  if (situacao === 'a-confirmar') throw new ErroRegistro(`a task ${id} ainda está a confirmar; confirme ou cancele antes`)
+  if (situacao === 'cancelada') throw new ErroRegistro(`a task ${id} foi cancelada; não há o que concluir`)
   const task = mudarTask(projeto, id, { estado: 'concluida' })
   acrescentarEvento(pastaTask(projeto, id), { tipo: 'task-concluida', ator: 'orquestrador' })
   return task
@@ -467,8 +908,11 @@ export function criarDecisao(projeto, id, { tipo = 'decisao', categoria, pergunt
   return decisao
 }
 
-/** Grava a resposta do Marcus. Uma decisão já respondida não é sobrescrita. */
-export function responderDecisao(projeto, id, decisaoId, resposta) {
+/**
+ * Grava a resposta do Marcus. Uma decisão já respondida não é sobrescrita. `ator` e `avisada` servem só ao
+ * cancelamento pelo orquestrador (fecharConfirmacaoDaCancelada): a resposta não é do Marcus e não há quem avisar.
+ */
+export function responderDecisao(projeto, id, decisaoId, resposta, { ator = 'marcus', avisada = false } = {}) {
   if (!/^D-\d{3,}$/.test(decisaoId)) throw new ErroRegistro(`id de decisão inválido: ${decisaoId}`)
   if (!String(resposta || '').trim()) throw new ErroRegistro('resposta vazia')
   const pasta = pastaTask(projeto, id)
@@ -477,12 +921,13 @@ export function responderDecisao(projeto, id, decisaoId, resposta) {
   const decisao = lerJson(arquivo)
   if (!decisao || typeof decisao.pergunta !== 'string') throw new ErroRegistro(`decisão ilegível: ${decisaoId}`)
   if (decisao.resposta) return { jaRespondida: true, decisao }
-  const respondida = { ...decisao, resposta: String(resposta).trim(), respondidaEm: agora() }
+  const em = agora()
+  const respondida = { ...decisao, resposta: String(resposta).trim(), respondidaEm: em, ...(avisada ? { avisadaEm: em } : {}) }
   gravarJson(arquivo, respondida)
   // A linha do evento fica curta; a resposta inteira mora no arquivo da decisão.
   acrescentarEvento(pasta, {
     tipo: 'decisao-respondida',
-    ator: 'marcus',
+    ator,
     id: decisaoId,
     resposta: respondida.resposta.slice(0, 200)
   })

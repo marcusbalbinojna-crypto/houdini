@@ -13,9 +13,15 @@ export type VinculoDoOrquestrador = {
   projetoId: string
   projetoCaminho: string
   task: string
+  /** Confirmada e já iniciada: só nela o orquestrador abre e escreve. */
   confirmada: boolean
   /** Task concluída ou cancelada: o orquestrador ainda lê, espera e encerra os workers dela, mas não abre nem escreve. */
   concluida: boolean
+  /**
+   * Pendente na fila da conversa (frente 5, M15): aceita, esperando a vez. Ler, esperar, listar e encerrar valem;
+   * abrir, enviar e mover para ela, não, até `task iniciar`. Ausente vale falso.
+   */
+  pendente?: boolean
   /** Pasta onde o orquestrador roda. */
   pasta: string
 }
@@ -143,14 +149,22 @@ export function criarWorkers(deps: DepsDosWorkers) {
   /** Aberturas em curso por task: o limite conta também as que ainda não chegaram ao catálogo. */
   const abrindo = new Map<string, number>()
 
+  /** Abrir, escrever ou mover para uma task que ainda espera a vez na fila (AT-F10): o orquestrador inicia antes. */
+  const recusaDePendente = (task: string): RecusaDeWorker =>
+    new RecusaDeWorker(`a task ${task} está pendente na fila; inicie-a antes (orq.mjs task iniciar --task ${task})`)
+
+  /** Ler, esperar, listar e encerrar valem em task confirmada, pendente, concluída ou cancelada. */
+  const podeLer = (v: VinculoDoOrquestrador): boolean => v.confirmada || v.concluida || v.pendente === true
+
   /**
    * Uma conversa pode cuidar de mais de uma task: o papel é conferido para a task pedida. `escrita`: abrir ou
-   * escrever, só com a task confirmada; ler, esperar, listar e encerrar valem também depois de concluída.
+   * escrever, só com a task confirmada e iniciada; ler, esperar, listar e encerrar valem também pendente ou concluída.
    */
   function exigirOrquestrador(terminal: string, task: unknown, escrita: boolean): VinculoDoOrquestrador {
     if (typeof task !== 'string' || !TASK.test(task)) throw new RecusaDeWorker('falta --task')
     const vinculo = deps.vinculoDoTerminal(terminal, task)
-    if (!vinculo || !(vinculo.confirmada || (!escrita && vinculo.concluida))) {
+    if (vinculo && escrita && vinculo.pendente) throw recusaDePendente(task)
+    if (!vinculo || !(escrita ? vinculo.confirmada : podeLer(vinculo))) {
       throw new RecusaDeWorker('só o orquestrador de uma task confirmada abre e controla os workers dela')
     }
     return vinculo
@@ -160,7 +174,8 @@ export function criarWorkers(deps: DepsDosWorkers) {
     if (typeof id !== 'string' || !ID_DE_WORKER.test(id)) throw new RecusaDeWorker('falta --id do worker')
     const worker = deps.worker(id)
     const vinculo = worker?.task ? deps.vinculoDoTerminal(terminal, worker.task) : null
-    const permitido = vinculo && (vinculo.confirmada || (!escrita && vinculo.concluida))
+    if (worker && vinculo && escrita && vinculo.pendente && worker.projetoId === vinculo.projetoId) throw recusaDePendente(vinculo.task)
+    const permitido = vinculo && (escrita ? vinculo.confirmada : podeLer(vinculo))
     if (!worker || !vinculo || !permitido || worker.projetoId !== vinculo.projetoId) throw new RecusaDeWorker(`o worker ${id} não é de uma task sua`)
     return { vinculo, worker }
   }
@@ -320,6 +335,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
       throw new RecusaDeWorker(`o worker ${m.worker} não está na task ${origem.task}`)
     }
     const destino = deps.vinculoDoTerminal(terminal, m.para)
+    if (destino && destino.pendente && destino.projetoId === origem.projetoId) throw recusaDePendente(m.para)
     if (!destino || !destino.confirmada || destino.projetoId !== origem.projetoId) {
       throw new RecusaDeWorker(`a task ${m.para} não existe neste projeto, não está confirmada ou não é sua`)
     }

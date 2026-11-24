@@ -4,13 +4,15 @@ import { join } from 'node:path'
 import {
   ESTRATEGIAS,
   deduzirFase,
+  filaDe,
   lerEventos,
   listarAvisos,
   listarConversas,
   listarDecisoes,
   listarTasks,
   pastaOrq,
-  pastaTask
+  pastaTask,
+  situacaoNaFila
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
@@ -20,8 +22,10 @@ import type {
   DecisaoCartao,
   EstadoDoWorker,
   EventoTask,
+  FilaDaTask,
   Projeto,
   Sessao,
+  SituacaoNaFila,
   TaskCartao,
   Vinculo,
   WorkerDaTask
@@ -63,6 +67,34 @@ export function resumoDoAgora(valor: unknown): TaskCartao['resumoDoAgora'] {
   const { texto: t, em } = valor as Bruto
   const limpo = typeof t === 'string' ? t.trim().slice(0, 600) : ''
   return limpo ? { texto: limpo, em: typeof em === 'string' ? em : '' } : null
+}
+
+const SITUACOES: readonly SituacaoNaFila[] = ['a-confirmar', 'pendente', 'em-andamento', 'concluida', 'cancelada']
+
+/** Fila de uma task sem o campo (a de antes da frente 5) e do cartão de erro: ordem zero, nada mais. */
+const FILA_VAZIA: FilaDaTask = { ordem: 0, origem: null, trecho: null, modo: null, motivo: null, iniciadaEm: null, rapida: false, cancelamento: null }
+
+/**
+ * A fila da task como o registro a normaliza (`filaDe`, Decisão 63): task antiga, sem o campo, vem com a ordem da
+ * criação e começada quando confirmada. Nada é gravado. Os textos são cortados para o retrato não carregar o arquivo.
+ */
+export function filaDoCartao(task: Bruto): { situacao: SituacaoNaFila; fila: FilaDaTask } {
+  const f = filaDe(task) as Record<string, unknown>
+  const situacao = situacaoNaFila(task) as SituacaoNaFila
+  const c = f.cancelamento && typeof f.cancelamento === 'object' ? (f.cancelamento as Bruto) : null
+  return {
+    situacao: SITUACOES.includes(situacao) ? situacao : 'a-confirmar',
+    fila: {
+      ordem: typeof f.ordem === 'number' && Number.isFinite(f.ordem) ? f.ordem : 0,
+      origem: f.origem === 'marcus' || f.origem === 'orquestrador' ? f.origem : null,
+      trecho: texto(f.trecho)?.slice(0, 300) ?? null,
+      modo: f.modo === 'fila' || f.modo === 'paralelo' ? f.modo : null,
+      motivo: texto(f.motivo)?.slice(0, 300) ?? null,
+      iniciadaEm: texto(f.iniciadaEm),
+      rapida: f.rapida === true,
+      cancelamento: c ? { por: String(c.por ?? ''), em: String(c.em ?? ''), motivo: String(c.motivo ?? '').slice(0, 300) } : null
+    }
+  }
 }
 
 export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
@@ -359,8 +391,10 @@ export function montarTasks(
       const decisoes = lida.decisoes.map(paraDecisao)
       const pendentes = avisosPendentes(lida.avisos)
       const estrategia = t.estrategia as { nome?: string; motivo?: string } | null
+      const { situacao, fila } = filaDoCartao(t)
       const base = {
         estado: (['proposta', 'confirmada', 'concluida', 'cancelada'].includes(String(t.estado)) ? t.estado : 'proposta') as TaskCartao['estado'],
+        situacao,
         decisoes,
         avisosPendentes: pendentes,
         orquestradorEstado: orquestrador?.estado ?? null,
@@ -375,6 +409,8 @@ export function montarTasks(
         pedido: String(t.pedido ?? ''),
         criterios: Array.isArray(t.criterios) ? t.criterios.map(String) : [],
         estado: base.estado,
+        situacao,
+        fila,
         andamento: andamentoDe(base),
         fase: lida.fase,
         estrategia: estrategia?.nome
@@ -422,6 +458,8 @@ function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
     pedido: '',
     criterios: [],
     estado: 'proposta',
+    situacao: 'a-confirmar',
+    fila: FILA_VAZIA,
     andamento: 'parada',
     fase: null,
     estrategia: null,

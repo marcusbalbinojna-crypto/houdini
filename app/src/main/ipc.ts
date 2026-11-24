@@ -100,12 +100,40 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
     })
   )
 
+  // ---- fila da conversa (frente 5): o main lê a vizinha e a situação no registro; a tela só diz qual e para onde ----
+
+  const taskDaFila = (dados: { projetoId?: unknown; task?: unknown } | undefined): [string, string] => {
+    exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+    exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
+    return [dados.projetoId as string, dados.task as string]
+  }
+  ipcMain.handle(
+    'fila.mover',
+    tratar((dados: { projetoId?: unknown; task?: unknown; direcao?: unknown }) => {
+      const [projetoId, task] = taskDaFila(dados)
+      exigir(dados.direcao === 'subir' || dados.direcao === 'descer', 'direção inválida')
+      return motor.moverNaFila(projetoId, task, dados.direcao as 'subir' | 'descer')
+    })
+  )
+  ipcMain.handle(
+    'fila.cancelar',
+    tratar((dados: { projetoId?: unknown; task?: unknown }) => motor.cancelarNaFila(...taskDaFila(dados)))
+  )
+  ipcMain.handle(
+    'fila.seguir',
+    tratar((dados: { projetoId?: unknown; conversa?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.conversa === 'string' && ID_DE_CONVERSA.test(dados.conversa), 'conversa inválida')
+      return motor.seguirFila(dados.projetoId as string, dados.conversa as string)
+    })
+  )
+
   ipcMain.handle(
     'conversa.nova',
     tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
-      // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos três valores (M4).
+      // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos cinco valores de GASTOS (M4).
       exigir(dados.gasto === undefined || ehGasto(dados.gasto), MENSAGEM_DO_GASTO)
       return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto)
     })

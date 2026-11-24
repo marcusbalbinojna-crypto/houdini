@@ -1,5 +1,6 @@
 // O que notifica, pela diferença entre dois retratos (Decisão 11): decisão ou proposta de task nova,
-// sessão que parou num pedido do agente, task que passou a concluída. Sessão que só terminou o turno, não.
+// sessão que parou num pedido do agente, task que passou a concluída (menos a task rápida). Sessão que só terminou
+// o turno, não; task criada pelo pedido do Marcus, sem cartão, também não (S2).
 import { precisaDoMarcus } from '@shared/andamento'
 import type { MarcaDaSessao, Sessao, TaskCartao } from '@shared/protocolo'
 
@@ -60,7 +61,8 @@ export function avisosEntre(antes: Retrato | null, depois: Retrato, vistas: Set<
 
   const concluidaAntes = new Map(antes.tasks.map((t) => [t.chave, t.estado === 'concluida']))
   for (const task of depois.tasks) {
-    if (task.estado !== 'concluida' || concluidaAntes.get(task.chave) !== false) continue
+    // Task rápida (Q1, S2): a resposta já está na conversa; não notifica nem marca a sessão.
+    if (task.estado !== 'concluida' || concluidaAntes.get(task.chave) !== false || task.fila?.rapida) continue
     avisos.push({ chave: `concluida/${task.chave}`, tipo: 'concluida', titulo: `Task concluída · ${task.projeto}`, corpo: curto(task.titulo), sessao: task.orquestrador, task: task.chave })
   }
   return avisos
