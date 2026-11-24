@@ -175,7 +175,8 @@ app.whenReady().then(async () => {
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
   const node = localizarNode()
   const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
-  // Tracker de uso (frente 6): lê transcrições e arquivos de sessão do Codex numa thread; nada de rede (M14).
+  // Tracker de uso (frente 6): lê transcrições e arquivos de sessão do Codex numa thread; nada de rede (M14), salvo a
+  // semana do Fable em /api/oauth/usage a cada 15 min (D-003).
   const thread = criarThreadDeLeitura(log)
   const uso = criarServicoDeUso({
     arquivo: join(app.getPath('userData'), 'uso.json'),
@@ -183,6 +184,7 @@ app.whenReady().then(async () => {
     catalogo: () => catalogo.lista(),
     ler: (pedidos) => thread.ler(pedidos),
     semNode: !node,
+    fable: { buscar: (url, init) => fetch(url, init) },
     log
   })
   const motor = criarMotor({
