@@ -3,7 +3,7 @@
 // O motor junta estas sessões às do Orca e cuida do retrato.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
-import { registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EventoDeGancho, efeitoDoGancho } from '@shared/estadoPorGancho'
 import { menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
@@ -436,6 +436,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await new Promise((r) => setTimeout(r, 100))
     },
     registrarEvento: deps.registrarEvento,
+    eventosDaTask: (caminho, task) => lerEventos(pastaTask(caminho, task), 100_000) as Record<string, unknown>[],
+    mudarTask(id, task) {
+      catalogo.mudar(id, { task }, true)
+      deps.aoMudar()
+    },
     criarWorktree,
     removerWorktree,
     limitePorTask: deps.limiteDeWorkers()

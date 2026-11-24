@@ -299,3 +299,16 @@ test('nomes herdados de Object não são estratégias', () => {
     assert.throws(() => definirEstrategia(projeto, task.id, nome, 'x'), /estratégia desconhecida/)
   }
 })
+
+test('worker-movido: o app grava pelo registro, mas o script não aceita como evento do orquestrador', () => {
+  const { task } = proporTask(projeto, { titulo: 'Dividir', pedido: 'p', criterios: [] })
+  const pasta = pastaTask(projeto, task.id)
+  acrescentarEvento(pasta, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', para: 'outra', resumo: 'passou para a task outra' })
+  assert.deepEqual(
+    { tipo: lerEventos(pasta).at(-1).tipo, para: lerEventos(pasta).at(-1).para },
+    { tipo: 'worker-movido', para: 'outra' }
+  )
+  const pelaLinha = spawnSync(process.execPath, [ORQ, 'evento', '--task', task.id, '--tipo', 'worker-movido', '--workerApp', 'T-1b50ef1f', '--projeto', projeto], { encoding: 'utf8' })
+  assert.equal(pelaLinha.status, 1)
+  assert.match(pelaLinha.stderr, /não pode ser gravado pelo script/)
+})

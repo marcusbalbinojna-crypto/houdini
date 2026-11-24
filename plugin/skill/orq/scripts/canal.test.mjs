@@ -110,3 +110,23 @@ test('a ajuda mostra --modelo com os quatro ids, --effort com os cinco níveis e
   assert.match(ajuda, /--effort <low\|medium\|high\|xhigh\|max>/)
   assert.match(ajuda, /--motivo-modelo/)
 })
+
+test('worker mover vai ao canal com --worker, --de e --para e aparece na ajuda', async () => {
+  const canal = await canalFalso((m) =>
+    m.para === 'nova' ? { ok: true, resultado: { movido: true, id: m.worker, de: m.de, para: m.para, aviso: null } } : { ok: false, motivo: 'a task x não existe neste projeto, não está confirmada ou não é sua' }
+  )
+  try {
+    const env = { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' }
+    const r = await orq(['worker', 'mover', '--worker', 'T-1b50ef1f', '--de', 'antiga', '--para', 'nova'], env)
+    assert.equal(r.codigo, 0, r.erro)
+    assert.deepEqual(JSON.parse(r.saida), { movido: true, id: 'T-1b50ef1f', de: 'antiga', para: 'nova', aviso: null })
+    assert.deepEqual(canal.recebidas[0], { tipo: 'worker', comando: 'mover', terminal: 'T-0000000a', ficha: 'f1', worker: 'T-1b50ef1f', de: 'antiga', para: 'nova' })
+    const recusa = await orq(['worker', 'mover', '--worker', 'T-1b50ef1f', '--de', 'antiga', '--para', 'x'], env)
+    assert.equal(recusa.codigo, 1)
+    assert.match(recusa.erro, /não está confirmada/)
+  } finally {
+    canal.fechar()
+  }
+  const ajuda = await orq([], {})
+  assert.match(ajuda.saida + ajuda.erro, /worker mover +--worker W --de TASK --para TASK/)
+})
