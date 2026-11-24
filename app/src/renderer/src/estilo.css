@@ -321,6 +321,29 @@ button:disabled {
   background: var(--esperando-fundo);
 }
 
+/* Recarregar a cota: só o ícone, discreto, na altura dos chips; gira (.girando) enquanto a consulta corre. */
+.recarregar-cota {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-3);
+  cursor: pointer;
+}
+.recarregar-cota:hover {
+  color: var(--texto);
+  background: var(--elevado);
+}
+.recarregar-cota[aria-busy='true'] {
+  cursor: progress;
+}
+
 /* ---------- botões ---------- */
 
 .botao {

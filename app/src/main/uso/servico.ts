@@ -17,6 +17,7 @@ import {
   type PorModelo,
   type RespostaLida,
   type Tokens,
+  type ResultadoDoRecarregar,
   type TotaisDoCodex,
   type UsoNoRetrato,
   contaDoClaude,
@@ -764,6 +765,15 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     marcar(claudeSessionId: string | null): void {
       if (claudeSessionId) marcadas.add(claudeSessionId)
       proximo = Math.min(proximo, agora() + DEPOIS_DO_STOP_MS)
+    },
+    /**
+     * Botão de recarregar a cota: a próxima passada local vem no tick seguinte e relê o registro (statusline, rollouts
+     * do Codex e transcrições), e o leitor do Fable consulta na hora, dentro dos limites dele.
+     */
+    recarregar(): Promise<ResultadoDoRecarregar> {
+      proximo = 0
+      proximoRegistro = 0
+      return leitorDoFable ? leitorDoFable.recarregar() : Promise.resolve({ fable: 'desligado' })
     },
     /** O catálogo do app mudou (sessão nova, /clear): as ligações são refeitas na próxima passada. */
     catalogoMudou(): void {

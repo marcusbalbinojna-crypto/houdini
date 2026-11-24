@@ -3,7 +3,7 @@
 // sem escrever nesse arquivo; o token fica nesta função e nunca vai para log, estado, `uso.json`, retrato ou tela.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type LeituraDoFable, type MotivoDoFable, fableDoUso } from '@shared/uso'
+import { type LeituraDoFable, type MotivoDoFable, type ResultadoDoRecarregar, fableDoUso } from '@shared/uso'
 
 export const URL_DO_USO = 'https://api.anthropic.com/api/oauth/usage'
 /** Ritmo da consulta (o mesmo do Orca). */
@@ -77,7 +77,30 @@ export function criarLeitorDoFable(deps: DepsDoFable) {
     atual && !credencialMudou
       ? Math.max(deps.agora() + FABLE_PRIMEIRA_MS, atual.tentadaEm + FABLE_A_CADA_MS, atual.proximaEm ?? 0)
       : deps.agora() + FABLE_PRIMEIRA_MS
-  let emVoo: Promise<void> | null = null
+  let emVoo: Promise<ResultadoDoRecarregar> | null = null
+
+  /** O que a última leitura diz para a tela do botão de recarregar. */
+  function resultado(): ResultadoDoRecarregar {
+    if (!atual || atual.motivo === 'falha') return { fable: 'falha' }
+    if (atual.motivo === 'limite') return { fable: 'limite', ...(atual.proximaEm ? { ate: atual.proximaEm } : {}) }
+    return { fable: atual.motivo ?? 'consultado' }
+  }
+
+  /** Começa uma consulta agora; o ciclo seguinte conta a partir dela. */
+  function iniciar(tempo: number): Promise<ResultadoDoRecarregar> {
+    proxima = tempo + FABLE_A_CADA_MS
+    const voo = consultar(tempo)
+      .then(resultado)
+      .catch((erro): ResultadoDoRecarregar => {
+        log(`uso: leitor do Fable (${(erro as Error)?.name ?? 'erro'})`)
+        return { fable: 'falha' }
+      })
+      .finally(() => {
+        if (emVoo === voo) emVoo = null
+      })
+    emVoo = voo
+    return voo
+  }
 
   function registrar(motivo: MotivoDoFable | null, tentadaEm: number, extra: Partial<LeituraDoFable> = {}): void {
     atual = { conta: deps.conta, semana: atual?.semana ?? null, tentadaEm, motivo, proximaEm: null, ...extra }
@@ -134,12 +157,18 @@ export function criarLeitorDoFable(deps: DepsDoFable) {
     passo(): void {
       const tempo = deps.agora()
       if (emVoo || tempo < proxima) return
-      proxima = tempo + FABLE_A_CADA_MS
-      emVoo = consultar(tempo)
-        .catch((erro) => log(`uso: leitor do Fable (${(erro as Error)?.name ?? 'erro'})`))
-        .finally(() => {
-          emVoo = null
-        })
+      void iniciar(tempo)
+    },
+    /**
+     * Botão de recarregar: consulta na hora, fora do ciclo, e o ciclo seguinte conta dela. Não fura os limites: com
+     * uma consulta em voo devolve a mesma; durante a espera de um 429 não chama o endpoint. Sem login ou com token
+     * vencido, o `.credentials.json` é relido (o login pode ter acabado de mudar) e o endpoint só é chamado com token válido.
+     */
+    recarregar(): Promise<ResultadoDoRecarregar> {
+      if (emVoo) return emVoo
+      const tempo = deps.agora()
+      if (atual?.motivo === 'limite' && atual.proximaEm && atual.proximaEm > tempo) return Promise.resolve({ fable: 'limite', ate: atual.proximaEm })
+      return iniciar(tempo)
     },
     /** Espera a consulta em voo (testes). */
     async esperar(): Promise<void> {

@@ -33,6 +33,7 @@ const ponte: PonteOrq = {
   prepararTrazer: (sessao) => ipcRenderer.invoke('sessao.prepararTrazer', sessao),
   trazer: (sessao, claudeSessionId) => ipcRenderer.invoke('sessao.trazer', { sessao, claudeSessionId }),
   instalarSkill: () => ipcRenderer.invoke('skill.instalar'),
+  recarregarCota: () => ipcRenderer.invoke('cota.recarregar'),
   abrirLink: (url) => ipcRenderer.invoke('link.abrir', url),
   preferencias: () => ipcRenderer.invoke('preferencias.obter'),
   salvarPreferencias: (preferencias) => ipcRenderer.invoke('preferencias.salvar', preferencias),

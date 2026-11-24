@@ -1,6 +1,6 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
 import type { SubagenteDaSessao } from './subagentes'
-import type { UsoNoRetrato } from './uso'
+import type { ResultadoDoRecarregar, UsoNoRetrato } from './uso'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
@@ -357,6 +357,8 @@ export type PonteOrq = {
   /** Fecha a sessão no Orca, confirma e retoma a conversa num terminal do app; `sessao` é o terminal novo. */
   trazer(sessao: string, claudeSessionId: string): Promise<{ sessao: string }>
   instalarSkill(): Promise<{ ok: boolean; mensagem: string }>
+  /** Botão do rodapé: passada local na hora e consulta do Fable fora do ciclo, sem furar os limites dele. */
+  recarregarCota(): Promise<ResultadoDoRecarregar>
   abrirLink(url: string): Promise<void>
   preferencias(): Promise<Preferencias>
   salvarPreferencias(preferencias: Preferencias): Promise<void>

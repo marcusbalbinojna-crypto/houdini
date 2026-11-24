@@ -202,6 +202,79 @@ describe('leitor do Fable (D-003)', () => {
   })
 })
 
+describe('recarregar a cota', () => {
+  it('consulta na hora, fora do ciclo, e o próximo ciclo conta a partir dela', async () => {
+    const m = montar([{ status: 200, corpo: COM_FABLE }, { status: 200, corpo: COM_FABLE }, { status: 200, corpo: COM_FABLE }])
+    credencial(m.pasta)
+    await m.avancar(FABLE_PRIMEIRA_MS)
+    expect(m.chamadas).toHaveLength(1)
+    await m.avancar(5 * 60_000)
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'consultado' })
+    expect(m.chamadas).toHaveLength(2)
+    // O ciclo antigo venceria 10 min depois; agora só 15 min depois do recarregar.
+    await m.avancar(10 * 60_000)
+    expect(m.chamadas).toHaveLength(2)
+    await m.avancar(FABLE_A_CADA_MS - 10 * 60_000 - 1)
+    expect(m.chamadas).toHaveLength(2)
+    await m.avancar(1)
+    expect(m.chamadas).toHaveLength(3)
+  })
+
+  it('dois recarregar seguidos com consulta em voo fazem uma chamada só e devolvem a mesma', async () => {
+    const pasta = join(temporaria(), '.claude')
+    credencial(pasta)
+    let soltar: () => void = () => undefined
+    let chamadas = 0
+    const tempo = Date.parse('2026-11-24T15:00:00.000Z')
+    const buscar: Buscar = () => {
+      chamadas += 1
+      return new Promise((ok) => {
+        soltar = () => ok({ status: 200, headers: { get: () => null }, json: async () => COM_FABLE })
+      })
+    }
+    const leitor = criarLeitorDoFable({ pasta, conta: 'claude:~/.claude', buscar, agora: () => tempo, anterior: null, aoLer: () => undefined })
+    const a = leitor.recarregar()
+    const b = leitor.recarregar()
+    leitor.passo()
+    expect(b).toBe(a)
+    expect(chamadas).toBe(1)
+    soltar()
+    expect(await a).toEqual({ fable: 'consultado' })
+    expect(await b).toEqual({ fable: 'consultado' })
+  })
+
+  it('durante a espera de um 429 não chama o endpoint e devolve "limite" com o horário', async () => {
+    const m = montar([{ status: 429, cabecalhos: { 'retry-after': '3600' } }, { status: 200, corpo: COM_FABLE }])
+    credencial(m.pasta)
+    await m.avancar(FABLE_PRIMEIRA_MS)
+    const ate = m.tempo() + 3_600_000
+    await m.avancar(60_000)
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'limite', ate })
+    expect(m.chamadas).toHaveLength(1)
+  })
+
+  it('429 gravado antes de fechar o app também barra o recarregar', async () => {
+    const proximaEm = Date.parse('2026-11-24T16:00:00.000Z')
+    const m = montar([{ status: 200, corpo: COM_FABLE }], { anterior: { conta: 'claude:~/.claude', semana: null, tentadaEm: 0, motivo: 'limite', proximaEm } })
+    credencial(m.pasta)
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'limite', ate: proximaEm })
+    expect(m.chamadas).toHaveLength(0)
+  })
+
+  it('sem login relê o .credentials.json: logou agora, consulta; sem token, não chama', async () => {
+    const m = montar([{ status: 200, corpo: COM_FABLE }])
+    await m.avancar(FABLE_PRIMEIRA_MS)
+    expect(m.leituras.at(-1)).toMatchObject({ motivo: 'sem-login' })
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'sem-login' })
+    credencial(m.pasta, { claudeAiOauth: { accessToken: TOKEN, expiresAt: Date.parse('2026-11-24T14:00:00Z') } })
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'token-vencido' })
+    expect(m.chamadas).toHaveLength(0)
+    credencial(m.pasta)
+    expect(await m.leitor.recarregar()).toEqual({ fable: 'consultado' })
+    expect(m.chamadas).toHaveLength(1)
+  })
+})
+
 describe('Fable no serviço de uso', () => {
   function servico(raiz: string, buscar: Buscar, tempo: { v: number }, log: string[] = []) {
     return criarServicoDeUso({
@@ -244,6 +317,43 @@ describe('Fable no serviço de uso', () => {
       expect(texto).not.toContain(TOKEN)
       expect(texto).not.toContain('SEGREDO')
     }
+  })
+
+  it('recarregar dispara a passada local (relendo o registro) e a consulta do Fable na hora', async () => {
+    const raiz = temporaria()
+    credencial(join(raiz, 'casa', '.claude'))
+    const f = falso([{ status: 200, corpo: COM_FABLE }, { status: 200, corpo: COM_FABLE }])
+    const tempo = { v: Date.parse('2026-11-24T15:00:00.000Z') }
+    let passadas = 0
+    const s = criarServicoDeUso({
+      arquivo: join(raiz, 'dados', 'uso.json'),
+      projetos: () => [],
+      catalogo: () => {
+        passadas += 1
+        return []
+      },
+      ler: async () => [],
+      casa: join(raiz, 'casa'),
+      casaDoCodex: join(raiz, 'casa', '.codex'),
+      agora: () => tempo.v,
+      lerRegistro: () => ({ projetoId: 'p1', caminho: 'C:\\proj', tasks: [], conversas: [] }) as never,
+      fable: { buscar: f.buscar, pasta: join(raiz, 'casa', '.claude') }
+    })
+    tempo.v += FABLE_PRIMEIRA_MS
+    s.passo(true)
+    await s.esperar()
+    expect(passadas).toBe(1)
+    expect(f.chamadas).toHaveLength(1)
+    tempo.v += 1_000
+    s.passo(true)
+    await s.esperar()
+    expect(passadas).toBe(1)
+    expect(await s.recarregar()).toEqual({ fable: 'consultado' })
+    expect(f.chamadas).toHaveLength(2)
+    s.passo(true)
+    await s.esperar()
+    expect(passadas).toBe(2)
+    expect(f.chamadas).toHaveLength(2)
   })
 
   it('uso.json gravado antes do Fable continua valendo (sem o campo: nenhuma leitura ainda)', async () => {
