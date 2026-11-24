@@ -1,6 +1,6 @@
 // Lista de todas as sessões (M1): primeiro o que espera o Marcus; depois cada projeto, com os orquestradores
 // e os workers recuados embaixo, e as sessões abertas direto. O filtro do topo esconde as inativas.
-import { BellRing, CheckCheck, Moon, Search } from 'lucide-react'
+import { BellRing, CheckCheck, Folders, Moon, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FiltroDaLista, Sessao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
@@ -73,7 +73,7 @@ function LinhaDaSessao({
 }
 
 export function ListaDeSessoes() {
-  const { estado, nav, irPara, filtroDaLista, escolherFiltroDaLista } = useOrq()
+  const { estado, nav, irPara, filtroDaLista, escolherFiltroDaLista, abrirProjetos } = useOrq()
   const agora = useAgora()
   const [busca, setBusca] = useState('')
   const todas = useMemo(() => estado?.sessoes ?? [], [estado?.sessoes])
@@ -107,13 +107,17 @@ export function ListaDeSessoes() {
           <option value="ativas">Só ativas</option>
           <option value="todas">Todas</option>
         </select>
+        <button type="button" className="botao pequeno" onClick={() => abrirProjetos(true)} title="Projetos do app: adicionar pasta, renomear, remover">
+          <Folders size={13} aria-hidden />
+          Projetos
+        </button>
       </div>
       <div className="rolagem">
         {!estado && <div className="vazio">Carregando…</div>}
         {estado && !estado.sessoes.length && (
           <div className="vazio">
             <h2>Nenhuma sessão aberta</h2>
-            <p>{estado.orca.aberto ? 'Abra uma conversa nova ou inicie uma sessão no Orca.' : 'O Orca não está aberto.'}</p>
+            <p>{estado.projetos.length ? 'Abra uma conversa nova num dos projetos.' : 'Adicione a pasta de um projeto em Projetos e abra uma conversa nova.'}</p>
           </div>
         )}
         {precisam.length > 0 && (

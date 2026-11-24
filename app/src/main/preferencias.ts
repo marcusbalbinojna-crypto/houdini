@@ -1,14 +1,29 @@
-// Preferências do app (C1) e a última lista de projetos, na pasta de dados do próprio app.
+// Preferências do app (C1), a lista de projetos do app (Decisão 23) e as sessões trazidas do Orca (Decisão 28), na
+// pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AparenciaDoTerminal, Preferencias, Projeto, Tela } from '@shared/protocolo'
+import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
 
 /** Terminais do app: aparência (S3), argumentos extras do agente (vazio: vale a configuração do Claude Code) e teto de workers. */
 export type DoTerminal = { aparencia: AparenciaDoTerminal; argumentosDoAgente: string[]; limiteDeWorkers: number }
 
-export type Guardado = { v: 1; janela: Janela; preferencias: Preferencias; projetos: Projeto[]; terminal: DoTerminal }
+/** Sessão do Orca que veio para um terminal do app: some da lista do Orca enquanto não tiver terminal vivo lá. */
+export type Trazida = { orcaSessionId: string; claudeSessionId: string; terminalApp: string; em: string }
+
+export const LIMITE_DE_TRAZIDAS = 200
+
+export type Guardado = {
+  v: 1
+  janela: Janela
+  preferencias: Preferencias
+  projetos: ProjetoGuardado[]
+  projetosRemovidos: Removido[]
+  trazidasDoOrca: Trazida[]
+  terminal: DoTerminal
+}
 
 export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8 }
 
@@ -28,6 +43,8 @@ const PADRAO: Guardado = {
   janela: { width: 1440, height: 900, maximizada: false },
   preferencias: { tela: 'conversas', sessao: null, task: null, filtroDaLista: 'ativas' },
   projetos: [],
+  projetosRemovidos: [],
+  trazidasDoOrca: [],
   terminal: TERMINAL_PADRAO
 }
 
@@ -52,6 +69,15 @@ export function validarPreferencias(valor: unknown): Preferencias {
   }
 }
 
+export function validarTrazidas(valor: unknown): Trazida[] {
+  if (!Array.isArray(valor)) return []
+  const texto = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
+  return valor
+    .filter((t): t is Trazida => Boolean(t) && texto(t.orcaSessionId) && texto(t.claudeSessionId) && texto(t.terminalApp))
+    .map((t) => ({ orcaSessionId: t.orcaSessionId, claudeSessionId: t.claudeSessionId, terminalApp: t.terminalApp, em: typeof t.em === 'string' ? t.em : '' }))
+    .slice(-LIMITE_DE_TRAZIDAS)
+}
+
 export function criarGuarda(pasta: string) {
   const arquivo = join(pasta, 'orquestrador.json')
   let atual: Guardado = PADRAO
@@ -62,28 +88,40 @@ export function criarGuarda(pasta: string) {
         v: 1,
         janela: { ...PADRAO.janela, ...(lido.janela ?? {}) },
         preferencias: validarPreferencias(lido.preferencias),
-        projetos: Array.isArray(lido.projetos) ? lido.projetos.filter((p) => p && typeof p.id === 'string' && typeof p.caminho === 'string') : [],
+        projetos: Array.isArray(lido.projetos) ? migrarProjetosAntigos(lido.projetos as Projeto[]) : [],
+        projetosRemovidos: validarRemovidos(lido.projetosRemovidos),
+        trazidasDoOrca: validarTrazidas(lido.trazidasDoOrca),
         terminal: validarTerminal(lido.terminal)
       }
     }
   } catch {
     atual = PADRAO
   }
-  const salvar = (mudanca: Partial<Guardado>) => {
+  /** Falso quando não gravou: o app segue com o que tem na memória, e quem chamou pode avisar o Marcus. */
+  const salvar = (mudanca: Partial<Guardado>): boolean => {
     atual = { ...atual, ...mudanca }
     try {
       gravarJson(arquivo, atual)
+      return true
     } catch {
-      // sem gravar, o app segue com o que tem na memória
+      return false
     }
   }
   return {
     janela: (): Janela => atual.janela,
-    salvarJanela: (janela: Janela) => salvar({ janela }),
+    salvarJanela: (janela: Janela) => {
+      salvar({ janela })
+    },
     preferencias: (): Preferencias => atual.preferencias,
-    salvarPreferencias: (preferencias: unknown) => salvar({ preferencias: validarPreferencias(preferencias) }),
-    projetos: (): Projeto[] => atual.projetos,
-    salvarProjetos: (projetos: Projeto[]) => salvar({ projetos }),
+    salvarPreferencias: (preferencias: unknown) => {
+      salvar({ preferencias: validarPreferencias(preferencias) })
+    },
+    projetos: (): ProjetoGuardado[] => atual.projetos,
+    salvarProjetos: (projetos: Projeto[]) => salvar({ projetos: migrarProjetosAntigos(projetos) }),
+    removidos: (): Removido[] => atual.projetosRemovidos,
+    salvarRemovidos: (removidos: Removido[]) => salvar({ projetosRemovidos: removidos }),
+    trazidas: (): Trazida[] => atual.trazidasDoOrca,
+    salvarTrazidas: (trazidas: Trazida[]) => salvar({ trazidasDoOrca: trazidas.slice(-LIMITE_DE_TRAZIDAS) }),
     terminal: (): DoTerminal => atual.terminal
   }
 }

@@ -9,6 +9,8 @@ export class RecusaDeWorktree extends Error {}
 
 const NOME = /^[a-z0-9][a-z0-9-]{0,39}$/
 
+export const PASTA_SEM_GIT = 'a pasta do projeto não é repositório git; workers com worktree não abrem nela'
+
 function git(pasta: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 60_000 }, (erro, stdout, stderr) => {
@@ -51,7 +53,10 @@ export function raizDasLeituras(l: LeiturasDaRaiz): string {
  */
 export async function criarWorktree(pastaDoOrquestrador: string, task: string, nome: string): Promise<WorktreeDoWorker> {
   validarNome(nome)
-  const listaPorcelain = await git(pastaDoOrquestrador, ['worktree', 'list', '--porcelain'])
+  // Pasta adicionada no app pode não ser repositório git (S3): conversa abre nela, worker com worktree não.
+  const listaPorcelain = await git(pastaDoOrquestrador, ['worktree', 'list', '--porcelain']).catch((erro: Error) => {
+    throw /not a git repository|não é um repositório git/i.test(erro.message) ? new RecusaDeWorktree(PASTA_SEM_GIT) : erro
+  })
   const diretorioComum = (await git(pastaDoOrquestrador, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
   // Sem `core.worktree` (o caso comum) o git sai com erro: vale nulo.
   const core = (await git(pastaDoOrquestrador, [`--git-dir=${diretorioComum}`, 'config', '--get', 'core.worktree']).catch(() => '')).trim() || null

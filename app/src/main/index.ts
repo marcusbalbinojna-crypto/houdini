@@ -1,7 +1,7 @@
 // Janela, ciclo de vida e ligação entre motor, ponte e notificações.
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { BrowserWindow, Notification, app, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { Navegacao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
@@ -129,6 +129,13 @@ function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number, m
   }, esperaMs)
 }
 
+/** "Adicionar pasta" (Decisão 24): o seletor nativo do Windows, preso à janela. Nulo quando cancelado. */
+async function escolherPasta(): Promise<string | null> {
+  const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Orquestrador', properties: ['openDirectory'] }
+  const { canceled, filePaths } = janela && !janela.isDestroyed() ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes)
+  return canceled ? null : (filePaths[0] ?? null)
+}
+
 /** Terminais do app: canal, ganchos, catálogo. Sem node para rodar o gancho, o estado vem da tela. */
 async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor) {
   const dados = app.getPath('userData')
@@ -175,6 +182,9 @@ app.whenReady().then(async () => {
     notificar,
     completarConversa: criarCompletador(),
     projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },
+    removidosGuardados: { ler: guarda.removidos, gravar: guarda.salvarRemovidos },
+    trazidasGuardadas: { ler: guarda.trazidas, gravar: guarda.salvarTrazidas },
+    escolherPasta,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
   motorCriado = motor

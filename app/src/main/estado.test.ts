@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -9,6 +9,7 @@ import { criarMotor, semRepetidos } from './estado'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import { ErroDoOrca } from './orca/cli'
 import type { AgenteDoCli, TerminalDoCli } from './orca/sessoes'
+import { pastaDasTranscricoes } from './orca/transcricao'
 
 const raizDoRepo = resolve(__dirname, '..', '..', '..')
 const pastas: string[] = []
@@ -103,7 +104,7 @@ describe('motor', () => {
     await c.ciclo()
     const e = c.motor.estado()
     expect(e.orca).toMatchObject({ aberto: true, versao: '1.4.271' })
-    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto' }])
+    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto', caminho: c.projeto.caminho, origem: 'orca', pastaExiste: true, git: false }])
     expect(e.sessoes.map((s) => [s.id, s.terminal, s.marca])).toEqual([
       ['s2', 'term_2', 'pedido'],
       ['s1', 'term_1', null]
@@ -280,5 +281,463 @@ describe('motor', () => {
     c.orca.agentes = [c.agente('s1', 'working', 't1:l1')]
     await c.ciclo()
     expect(c.emitidos.length).toBe(depoisDoPrimeiro + 1)
+  })
+})
+
+// ---- sair do Orca: lista de projetos do app e "Trazer para o app" ----
+
+const CLAUDE = 'c415ec89-a637-4c9d-9da9-aead5530c835'
+
+/**
+ * Orca falso que fecha terminais de verdade (o handle some do `terminal list` e o `agent show` fica sem lugar),
+ * terminais do app falsos que registram o que abriram, e transcrições do Claude Code numa casa temporária.
+ */
+function cenarioSairDoOrca(opcoes: { projetos?: Projeto[]; repos?: () => { id: string; path: string; displayName?: string }[] } = {}) {
+  const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sair-'))
+  const casa = mkdtempSync(join(tmpdir(), 'orq-app-casa-'))
+  pastas.push(caminho, casa)
+  const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
+  const orca = {
+    aberto: true,
+    agentes: [] as AgenteDoCli[],
+    terminais: [] as TerminalDoCli[],
+    telas: new Map<string, string[]>(),
+    leituras: new Map<string, { kind: string; role: string; text: string }[]>(),
+    fecharFalha: false,
+    chamadas: [] as string[][]
+  }
+  const agente = (id: string, state: string, painel: string, mudanca: Partial<AgenteDoCli> = {}): AgenteDoCli => ({
+    orcaSessionId: id,
+    kind: 'terminal',
+    agent: 'claude',
+    state,
+    worktreeId: `r1::${caminho}`,
+    workspace: 'main',
+    repo: 'projeto',
+    hostId: 'local',
+    paneKey: painel,
+    title: `sessão ${id}`,
+    updatedAt: 1,
+    ...mudanca
+  })
+  const terminal = (handle: string, painel: string): TerminalDoCli => {
+    const [tabId, leafId] = painel.split(':')
+    return { handle, tabId, leafId, writable: true, connected: true }
+  }
+  /** Sessão do Orca com conversa: o `agent read` devolve o pedido e a resposta, e a transcrição existe. */
+  const comConversa = (id: string, claudeSessionId: string, pedido: string, resposta: string) => {
+    orca.leituras.set(id, [
+      { kind: 'message', role: 'user', text: pedido },
+      { kind: 'message', role: 'assistant', text: resposta }
+    ])
+    const pasta = pastaDasTranscricoes(caminho, casa)
+    mkdirSync(pasta, { recursive: true })
+    const linhas = [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: pedido } }),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: resposta }] } })
+    ]
+    writeFileSync(join(pasta, `${claudeSessionId}.jsonl`), `${linhas.join('\n')}\n`)
+  }
+
+  // Terminais do app falsos: o que o motor abriu e o que digitou.
+  const doApp: Sessao[] = []
+  const abertos: { claudeSessionId: string; papel: string; conversa: string | null; pasta: string; projeto: string }[] = []
+  const digitados: [string, string][] = []
+  let n = 0
+  const app = {
+    sessoes: () => doApp,
+    atualizarAproximados: async () => false,
+    entregarAvisosPendentes: async () => undefined,
+    trabalhando: () => 0,
+    vivoComSessao: (id: string) => doApp.some((s) => s.claudeSessionId === id && !s.encerrada),
+    claudeDisponivel: () => true,
+    trazerDoOrca(t: { projeto: Projeto; pasta: string; claudeSessionId: string; titulo: string; papel: 'conversa' | 'orquestrador'; conversa: string | null }) {
+      const id = `T-0000000${(n += 1)}`
+      abertos.push({ claudeSessionId: t.claudeSessionId, papel: t.papel, conversa: t.conversa, pasta: t.pasta, projeto: t.projeto.id })
+      doApp.push({ ...sessaoDoApp(id, t.projeto.id, caminho), papelNoApp: t.papel, claudeSessionId: t.claudeSessionId, titulo: t.titulo, conversa: t.conversa })
+      return id
+    },
+    digitarAviso: async (id: string, texto: string) => {
+      digitados.push([id, texto])
+    }
+  }
+
+  let tempo = 1_000_000
+  let guardados: Projeto[] = opcoes.projetos ?? []
+  let removidos: { orcaId: string | null; caminho: string }[] = []
+  let trazidas: { orcaSessionId: string; claudeSessionId: string; terminalApp: string; em: string }[] = []
+  let escolhida: string | null = null
+  let pastasQueExistem: ((c: string) => boolean) | null = null
+  const montarMotor = () =>
+    criarMotor({
+      orca: async <T,>(args: string[]): Promise<T> => {
+        orca.chamadas.push(args)
+        if (!orca.aberto) throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+        const [a, b] = args
+        const r = (valor: unknown) => valor as T
+        const idDe = (arg: string) => arg.replace(/^orca_session_id:/, '')
+        if (a === 'repo' && b === 'list') return r({ repos: opcoes.repos ? opcoes.repos() : [{ id: 'r1', path: caminho, displayName: 'projeto' }] })
+        if (a === 'agent' && b === 'list') return r({ agents: orca.agentes })
+        if (a === 'terminal' && b === 'list') return r({ terminals: orca.terminais })
+        if (a === 'status') return r({ runtime: { appVersion: '1.4.271' } })
+        if (a === 'agent' && b === 'read') {
+          const entradas = orca.leituras.get(idDe(args[2]))
+          if (!entradas) throw new ErroDoOrca('agent_no_transcript', 'no transcript')
+          return r({ state: 'done', entries: entradas })
+        }
+        if (a === 'agent' && b === 'show') {
+          const ag = orca.agentes.find((x) => x.orcaSessionId === idDe(args[2]))
+          const vivo = ag && orca.terminais.some((t) => `${t.tabId}:${t.leafId}` === ag.paneKey)
+          return r({ places: vivo ? [ag] : [] })
+        }
+        if (a === 'terminal' && b === 'read') return r({ terminal: { tail: orca.telas.get(args[3]) ?? ['❯ '] } })
+        if (a === 'terminal' && b === 'close') {
+          if (orca.fecharFalha) throw new ErroDoOrca('erro', 'o Orca recusou')
+          orca.terminais = orca.terminais.filter((t) => t.handle !== args[3])
+          return r({ ptyKilled: false })
+        }
+        if (a === 'terminal' && b === 'send') return r({ send: { accepted: true, prompt: { stages: ['input_accepted', 'turn_started'] } } })
+        if (a === 'orchestration') return r({ terminal: null })
+        throw new Error(`chamada inesperada: ${args.join(' ')}`)
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => true,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
+      removidosGuardados: { ler: () => removidos, gravar: (r) => (removidos = r) },
+      trazidasGuardadas: { ler: () => trazidas, gravar: (t) => (trazidas = t) },
+      escolherPasta: async () => escolhida,
+      sistema: {
+        ehPasta: (c) => (pastasQueExistem ? pastasQueExistem(c) : existsSync(c)),
+        temGit: (c) => existsSync(join(c, '.git')),
+        novoId: () => 'P-0000000a'
+      },
+      casaDoClaude: casa,
+      relogioDoFechamento: { agora: () => tempo, esperar: async (ms) => void (tempo += ms) },
+      agora: () => tempo
+    })
+  let motor = montarMotor()
+  return {
+    projeto,
+    caminho,
+    orca,
+    agente,
+    terminal,
+    comConversa,
+    doApp,
+    abertos,
+    digitados,
+    motor: () => motor,
+    reabrir: () => (motor = montarMotor()),
+    ciclo: async (ms = 2_100) => {
+      tempo += ms
+      await motor.ciclo()
+    },
+    escolher: (c: string | null) => (escolhida = c),
+    pastas: (f: (c: string) => boolean) => (pastasQueExistem = f),
+    guardados: () => guardados,
+    trazidas: () => trazidas,
+    fechou: () => orca.chamadas.filter((a) => a[0] === 'terminal' && a[1] === 'close')
+  }
+}
+
+function sessaoDoApp(id: string, projetoId: string, pasta: string): Sessao {
+  return { id, origem: 'app', papelNoApp: 'conversa', encerrada: false, claudeSessionId: null, estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId, projeto: 'projeto', workspace: 'p', worktreeId: `${projetoId}::${pasta}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }
+}
+
+describe('lista de projetos do app (Decisões 23 a 25)', () => {
+  it('adicionar pasta com o Orca fechado: aparece na hora, com id do app; a mesma pasta de novo é recusada (AT-S01, AT-S03)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.aberto = false
+    await c.ciclo()
+    const outra = mkdtempSync(join(tmpdir(), 'teste-orq-'))
+    pastas.push(outra)
+    c.escolher(outra)
+    const r = await c.motor().adicionarProjeto()
+    expect(r).toMatchObject({ ok: true, projeto: { id: 'P-0000000a', caminho: outra, origem: 'app', pastaExiste: true, git: false } })
+    expect(r.aviso).toContain('não é um repositório git')
+    expect(c.motor().estado().projetos.map((p) => p.id)).toContain('P-0000000a')
+    c.escolher(`${outra.toUpperCase()}\\`)
+    expect(await c.motor().adicionarProjeto()).toEqual({ ok: false, motivo: 'esta pasta já está na lista' })
+    c.escolher(null)
+    expect(await c.motor().adicionarProjeto()).toEqual({ ok: false, motivo: null })
+  })
+
+  it('projeto adicionado continua depois de reabrir o app com o Orca fechado (AT-S02)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.aberto = false
+    const outra = mkdtempSync(join(tmpdir(), 'teste-orq-'))
+    pastas.push(outra)
+    c.escolher(outra)
+    await c.motor().adicionarProjeto()
+    c.reabrir()
+    await c.ciclo()
+    expect(c.motor().estado().projetos.map((p) => p.caminho)).toEqual([outra])
+  })
+
+  it('projeto do Orca removido não volta nas leituras seguintes nem depois de reabrir; nada é apagado (AT-S06)', async () => {
+    const c = cenarioSairDoOrca()
+    await c.ciclo()
+    expect(c.motor().estado().projetos.map((p) => p.id)).toEqual(['r1'])
+    expect(c.motor().removerProjeto('r1', false)).toMatchObject({ ok: true })
+    await c.ciclo(61_000)
+    await c.ciclo(61_000)
+    expect(c.orca.chamadas.filter((a) => a[0] === 'repo').length).toBeGreaterThanOrEqual(3)
+    expect(c.motor().estado().projetos).toEqual([])
+    c.reabrir()
+    await c.ciclo()
+    expect(c.motor().estado().projetos).toEqual([])
+    expect(existsSync(c.caminho)).toBe(true)
+  })
+
+  it('projeto que some do Orca continua com as tasks (AT-S05)', async () => {
+    let repos = [{ id: 'r1', path: '' }]
+    const c = cenarioSairDoOrca({ repos: () => repos })
+    repos = [{ id: 'r1', path: c.caminho }]
+    proporTask(c.caminho, { titulo: 'Importar', pedido: 'x' })
+    await c.ciclo()
+    repos = []
+    await c.ciclo(61_000)
+    expect(c.motor().estado().projetos.map((p) => p.id)).toEqual(['r1'])
+    expect(c.motor().estado().tasks.map((t) => t.titulo)).toEqual(['Importar'])
+  })
+
+  it('remover com terminal do app vivo no projeto é recusado (AT-S09)', async () => {
+    const c = cenarioSairDoOrca()
+    await c.ciclo()
+    c.doApp.push(sessaoDoApp('T-0000000f', 'r1', c.caminho))
+    expect(c.motor().removerProjeto('r1', true)).toEqual({ ok: false, motivo: 'feche os terminais deste projeto antes de removê-lo' })
+    expect(c.motor().estado().projetos.map((p) => p.id)).toEqual(['r1'])
+    c.doApp[0].encerrada = true
+    expect(c.motor().removerProjeto('r1', true).ok).toBe(true)
+  })
+
+  it('remover com duas tasks abertas pede confirmação; cancelado nada muda; confirmado some do Quadro e os arquivos ficam (AT-S25)', async () => {
+    const c = cenarioSairDoOrca()
+    proporTask(c.caminho, { titulo: 'Uma', pedido: 'x' })
+    proporTask(c.caminho, { titulo: 'Outra', pedido: 'y' })
+    await c.ciclo()
+    expect(c.motor().estado().tasks).toHaveLength(2)
+    expect(c.motor().removerProjeto('r1', false)).toEqual({ ok: false, motivo: null, confirmar: { tasks: 2 } })
+    expect(c.motor().estado().projetos.map((p) => p.id)).toEqual(['r1'])
+    expect(c.motor().estado().tasks).toHaveLength(2)
+    expect(c.motor().removerProjeto('r1', true)).toMatchObject({ ok: true })
+    expect(c.motor().estado().projetos).toEqual([])
+    expect(c.motor().estado().tasks).toEqual([])
+    expect(existsSync(join(c.caminho, '.claude', 'orq', 'tasks'))).toBe(true)
+  })
+
+  it('pasta que sumiu: marcada, Nova conversa recusa com o motivo, tasks já lidas continuam (AT-S07)', async () => {
+    const c = cenarioSairDoOrca()
+    proporTask(c.caminho, { titulo: 'Importar', pedido: 'x' })
+    await c.ciclo()
+    c.pastas((p) => p !== c.caminho)
+    await c.ciclo(61_000)
+    expect(c.motor().estado().projetos[0]).toMatchObject({ id: 'r1', pastaExiste: false })
+    expect(c.motor().estado().tasks.map((t) => t.titulo)).toEqual(['Importar'])
+    await expect(c.motor().novaConversa('r1', 'x')).rejects.toThrow('a pasta deste projeto não foi encontrada')
+  })
+
+  it('renomear: o Orca não troca o nome depois (C1)', async () => {
+    const c = cenarioSairDoOrca()
+    await c.ciclo()
+    expect(c.motor().renomearProjeto('r1', 'Meu projeto')).toMatchObject({ ok: true, projeto: { nome: 'Meu projeto' } })
+    await c.ciclo(61_000)
+    expect(c.motor().estado().projetos[0].nome).toBe('Meu projeto')
+    expect(c.motor().renomearProjeto('r1', '')).toMatchObject({ ok: false })
+  })
+})
+
+describe('trazer para o app (Decisões 26 a 30)', () => {
+  it('fecha no Orca, confirma, abre no app com a mesma sessão; a trazida aparece uma vez e as outras não mudam (AT-S10, AT-S24)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1'), c.agente('o2', 'done', 't2:l2'), c.agente('o3', 'waiting', 't3:l3')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1'), c.terminal('term_2', 't2:l2'), c.terminal('term_3', 't3:l3')]
+    c.comConversa('o1', CLAUDE, 'Teste descartável. Responda apenas: PASSO0', 'PASSO0')
+    await c.ciclo()
+    const antes = c.motor().estado().sessoes.filter((s) => s.id !== 'o1')
+    expect(c.motor().sessao('o1')?.trazer).toEqual({ visivel: true, pode: true, motivo: null, avisos: [] })
+
+    const preparo = await c.motor().prepararTrazer('o1')
+    expect(preparo.candidatas.map((x) => x.claudeSessionId)).toEqual([CLAUDE])
+    expect(c.fechou()).toEqual([])
+
+    const { sessao } = await c.motor().trazer('o1', CLAUDE)
+    expect(c.fechou()).toEqual([['terminal', 'close', '--terminal', 'term_1']])
+    expect(c.abertos).toEqual([{ claudeSessionId: CLAUDE, papel: 'conversa', conversa: null, pasta: c.caminho, projeto: 'r1' }])
+    expect(c.trazidas().map((t) => [t.orcaSessionId, t.claudeSessionId, t.terminalApp])).toEqual([['o1', CLAUDE, sessao]])
+    // A lista do Orca ainda lista a sessão por um instante, sem terminal: ela não aparece, nem como fechada.
+    await c.ciclo()
+    await c.ciclo()
+    const depois = c.motor().estado().sessoes
+    expect(depois.filter((s) => s.id === 'o1')).toEqual([])
+    expect(depois.filter((s) => s.claudeSessionId === CLAUDE).map((s) => s.id)).toEqual([sessao])
+    expect(depois.filter((s) => s.fechada)).toEqual([])
+    for (const s of antes) expect(depois.find((x) => x.id === s.id)).toMatchObject({ terminal: s.terminal, estado: s.estado, aceitaEscrita: true })
+    // Depois de reabrir o app, a trazida continua fora da lista do Orca.
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1'), c.agente('o2', 'done', 't2:l2')]
+    c.reabrir()
+    await c.ciclo()
+    expect(c.motor().estado().sessoes.map((s) => s.id)).not.toContain('o1')
+  })
+
+  it('a lista do Orca diz parada, mas a tela mostra trabalho ou pedido: recusa e nada fecha (AT-S14)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1')]
+    c.comConversa('o1', CLAUDE, 'pedido', 'resposta')
+    await c.ciclo()
+    c.orca.telas.set('term_1', ['✻ Pensando… (3s · esc to interrupt)', ''])
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('está trabalhando; traga quando ela parar')
+    c.orca.telas.set('term_1', [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel'])
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('responda o pedido primeiro')
+    expect(c.fechou()).toEqual([])
+    expect(c.abertos).toEqual([])
+  })
+
+  it('trabalhando ou com pedido na lista do Orca: recusa já no preparo (AT-S12, AT-S13)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'working', 't1:l1'), c.agente('o2', 'blocked', 't2:l2')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1'), c.terminal('term_2', 't2:l2')]
+    await c.ciclo()
+    await expect(c.motor().prepararTrazer('o1')).rejects.toThrow('está trabalhando; traga quando ela parar')
+    await expect(c.motor().prepararTrazer('o2')).rejects.toThrow('responda o pedido primeiro')
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('está trabalhando')
+    expect(c.fechou()).toEqual([])
+  })
+
+  it('sem transcrição ou sem conversa: recusa antes de fechar (AT-S15)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1'), c.agente('o2', 'done', 't2:l2')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1'), c.terminal('term_2', 't2:l2')]
+    c.orca.leituras.set('o1', [
+      { kind: 'message', role: 'user', text: 'pedido sem arquivo' },
+      { kind: 'message', role: 'assistant', text: 'resposta' }
+    ])
+    await c.ciclo()
+    await expect(c.motor().prepararTrazer('o1')).rejects.toThrow('não achei a transcrição desta sessão')
+    await expect(c.motor().prepararTrazer('o2')).rejects.toThrow('esta sessão ainda não tem conversa')
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('não achei a transcrição')
+    expect(c.fechou()).toEqual([])
+    expect(c.motor().estado().sessoes.map((s) => s.id).sort()).toEqual(['o1', 'o2'])
+  })
+
+  it('o Orca não fecha: nenhum terminal do app abre e a sessão continua na lista (AT-S16)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1')]
+    c.comConversa('o1', CLAUDE, 'pedido', 'resposta')
+    c.orca.fecharFalha = true
+    await c.ciclo()
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('a sessão continua no Orca')
+    expect(c.abertos).toEqual([])
+    expect(c.trazidas()).toEqual([])
+    expect(c.motor().estado().sessoes.map((s) => s.id)).toEqual(['o1'])
+  })
+
+  it('a mesma conversa já aberta no app é recusada antes de fechar', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1')]
+    c.comConversa('o1', CLAUDE, 'pedido', 'resposta')
+    c.doApp.push({ ...sessaoDoApp('T-0000000f', 'r1', c.caminho), claudeSessionId: CLAUDE })
+    await c.ciclo()
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow('esta conversa já está aberta no app')
+    await expect(c.motor().trazer('o1', '62504849-0000-4000-8000-000000000001')).rejects.toThrow('não é mais a desta sessão')
+    expect(c.fechou()).toEqual([])
+  })
+
+  it('Orca fechado: o botão fica desativado com o motivo e nada é chamado (AT-S17)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1')]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1')]
+    await c.ciclo()
+    c.orca.agentes = []
+    c.orca.terminais = []
+    await c.ciclo(7_000)
+    expect(c.motor().sessao('o1')).toMatchObject({ fechada: true, trazer: { visivel: true, pode: false, motivo: 'o Orca precisa estar aberto para fechar a sessão lá' } })
+    c.orca.aberto = false
+    await c.ciclo()
+    await expect(c.motor().trazer('o1', CLAUDE)).rejects.toThrow()
+    expect(c.fechou()).toEqual([])
+  })
+
+  it('adormecida: não há o que fechar; vem com o aviso de P5 e some da lista mesmo com o Orca ainda listando (AT-S22)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('o1', 'done', 't1:l1')]
+    c.comConversa('o1', CLAUDE, 'pedido', 'resposta')
+    await c.ciclo()
+    expect(c.motor().sessao('o1')).toMatchObject({ adormecida: true, trazer: { pode: true, avisos: [expect.stringContaining('adormecida')] } })
+    expect((await c.motor().prepararTrazer('o1')).avisos).toEqual([expect.stringContaining('acordar o workspace')])
+    await c.motor().trazer('o1', CLAUDE)
+    expect(c.fechou()).toEqual([])
+    expect(c.orca.chamadas.some((a) => a[1] === 'read' && a[0] === 'terminal')).toBe(false)
+    await c.ciclo()
+    expect(c.motor().estado().sessoes.map((s) => s.origem)).toEqual(['app'])
+    // Acordada no Orca com terminal: volta à lista como está.
+    c.orca.terminais = [c.terminal('term_9', 't1:l1')]
+    await c.ciclo(7_000)
+    expect(c.motor().estado().sessoes.map((s) => s.id)).toContain('o1')
+  })
+
+  it('orquestrador trazido: a conversa aponta para o terminal do app e o aviso de decisão é digitado nele, não pelo Orca (AT-S18)', async () => {
+    const c = cenarioSairDoOrca()
+    registrarConversa(c.caminho, 'C-abc123', { orcaSessionId: 'orq', sessionId: CLAUDE })
+    const { task } = proporTask(c.caminho, { titulo: 'Importar', pedido: 'notas', conversa: 'C-abc123' })
+    c.orca.agentes = [c.agente('orq', 'done', 't9:l9', { title: 'Conversa C-abc123' })]
+    c.orca.terminais = [c.terminal('term_orq', 't9:l9')]
+    c.comConversa('orq', CLAUDE, 'Use a skill orq. Conversa C-abc123.', 'Entendi o pedido.')
+    await c.ciclo()
+    expect(c.motor().estado().tasks[0].orquestrador).toBe('orq')
+    const { sessao } = await c.motor().trazer('orq', CLAUDE)
+    expect(c.abertos[0]).toMatchObject({ papel: 'orquestrador', conversa: 'C-abc123' })
+    const gravada = JSON.parse(readFileSync(join(c.caminho, '.claude', 'orq', 'conversas', 'C-abc123.json'), 'utf8'))
+    expect(gravada).toMatchObject({ claudeSessionId: CLAUDE, terminalApp: sessao, orcaSessionId: 'orq', sessionId: CLAUDE })
+    await c.ciclo(10_100)
+    expect(c.motor().estado().tasks[0].orquestrador).toBe(sessao)
+
+    criarDecisao(c.caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir canceladas?', opcoes: ['Sim', 'Não'] })
+    await c.ciclo(10_100)
+    const entrega = await c.motor().responderDecisao({ projetoId: 'r1', task: task.id, id: 'D-001' }, 'Sim')
+    expect(entrega).toMatchObject({ gravada: true, aviso: 'entregue' })
+    expect(c.digitados).toEqual([[sessao, expect.stringContaining('Decisão D-001')]])
+    expect(c.orca.chamadas.some((a) => a[0] === 'terminal' && a[1] === 'send')).toBe(false)
+  })
+
+  it('orquestrador com dois workers no Orca: a confirmação avisa; os workers ficam no Orca (AT-S19)', async () => {
+    const c = cenarioSairDoOrca()
+    registrarConversa(c.caminho, 'C-abc123', { orcaSessionId: 'orq' })
+    const { task } = proporTask(c.caminho, { titulo: 'Importar', pedido: 'notas', conversa: 'C-abc123' })
+    c.orca.agentes = [
+      c.agente('orq', 'done', 't9:l9', { title: 'Conversa C-abc123' }),
+      c.agente('w1', 'working', 't1:l1', { title: `[orq:${task.id}] Eco` }),
+      c.agente('w2', 'done', 't2:l2', { title: `[orq:${task.id}] Revisor` })
+    ]
+    c.orca.terminais = [c.terminal('term_orq', 't9:l9'), c.terminal('term_1', 't1:l1'), c.terminal('term_2', 't2:l2')]
+    c.comConversa('orq', CLAUDE, 'Use a skill orq. Conversa C-abc123.', 'Workers abertos.')
+    await c.ciclo()
+    const aviso = '2 workers continuam no Orca; o app não avisa o orquestrador quando eles param.'
+    expect(c.motor().sessao('orq')?.trazer?.avisos).toEqual([aviso])
+    // Worker do Orca não ganha o botão (AT-S23).
+    expect(c.motor().sessao('w2')?.trazer).toMatchObject({ visivel: false, motivo: 'workers terminam onde começaram' })
+    expect((await c.motor().prepararTrazer('orq')).avisos).toEqual([aviso])
+    await c.motor().trazer('orq', CLAUDE)
+    await c.ciclo(10_100)
+    const e = c.motor().estado()
+    expect(e.sessoes.filter((s) => s.origem === 'orca').map((s) => s.id).sort()).toEqual(['w1', 'w2'])
+    expect(e.tasks[0].workers.map((w) => w.sessao).sort()).toEqual(['w1', 'w2'])
+  })
+
+  it('Codex no Orca não ganha o botão (AT-S20)', async () => {
+    const c = cenarioSairDoOrca()
+    c.orca.agentes = [c.agente('cx', 'done', 't1:l1', { agent: 'codex' })]
+    c.orca.terminais = [c.terminal('term_1', 't1:l1')]
+    await c.ciclo()
+    expect(c.motor().sessao('cx')?.trazer).toEqual({ visivel: false, pode: false, motivo: 'sessões do Codex continuam no Orca nesta etapa', avisos: [] })
+    await expect(c.motor().prepararTrazer('cx')).rejects.toThrow('sessões do Codex continuam no Orca')
   })
 })

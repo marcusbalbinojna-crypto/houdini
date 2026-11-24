@@ -112,7 +112,11 @@ export function paraEvento(e: Bruto): EventoTask {
   return { em: String(e.em ?? ''), tipo: String(e.tipo ?? ''), ator: String(e.ator ?? ''), texto: resumo.slice(0, 200), dados }
 }
 
-/** Uma sessão do Claude Code aparece no Orca como `claude_<uuid com _>`; o plugin gravou o uuid. */
+/**
+ * Pista antiga: supunha que o id do Orca `claude_<uuid com _>` era o id da sessão do Claude Code. O passo 0 do
+ * DESIGN_ORQUESTRADOR_SAIR_DO_ORCA mostrou que não é (`claude_da36f0cd…` é a sessão `7ad952b4…`): a ligação só
+ * existe dentro do Orca. A pista não liga nada errado, só raramente ajuda; o id certo vem de `orca/identificar.ts`.
+ */
 const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(/_/g, '-')
 
 /**

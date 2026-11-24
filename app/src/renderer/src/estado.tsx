@@ -17,6 +17,8 @@ type Contexto = {
   /** Lista lateral: só ativas ou todas. Guardado nas preferências. */
   filtroDaLista: FiltroDaLista
   escolherFiltroDaLista(filtro: FiltroDaLista): void
+  projetosAbertos: boolean
+  abrirProjetos(abertos: boolean): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -31,6 +33,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [novaConversaAberta, abrirNovaConversa] = useState(false)
   const [filtroDaLista, escolherFiltroDaLista] = useState<FiltroDaLista>('ativas')
+  const [projetosAbertos, abrirProjetos] = useState(false)
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -102,8 +105,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   }, [nav, filtroDaLista])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, filtroDaLista, escolherFiltroDaLista }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, filtroDaLista]
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, filtroDaLista, escolherFiltroDaLista, projetosAbertos, abrirProjetos }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, filtroDaLista, projetosAbertos]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }
