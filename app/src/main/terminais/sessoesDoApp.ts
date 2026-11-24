@@ -2,16 +2,15 @@
 // calcula o estado, transmite a tela à janela, atende os comandos de worker e entrega os avisos fixos.
 // O motor junta estas sessões às do Orca e cuida do retrato.
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
-import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { basename } from 'node:path'
+import { registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EventoDeGancho, efeitoDoGancho } from '@shared/estadoPorGancho'
 import { menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
-import { pedidoDeAbertura } from '../orca/envio'
+import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
@@ -554,15 +553,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     digitarAviso,
 
     /** Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq. */
-    novaConversa(projeto: Projeto, pedido: string): { conversa: string; sessao: string } {
-      const texto = String(pedido ?? '').trim()
-      if (!texto) throw new RecusaDoApp('escreva o pedido antes de iniciar a conversa')
+    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = []): { conversa: string; sessao: string } {
+      // Pedido e anexos conferidos antes de tudo: com qualquer recusa, nada é gravado.
+      const validado = validarPedido(pedido, anexos)
+      const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
       const conversa = `C-${randomBytes(3).toString('hex')}`
-      const pasta = join(pastaOrq(projeto.caminho), 'conversas')
-      mkdirSync(pasta, { recursive: true })
-      writeFileSync(join(pasta, `${conversa}.md`), `# Pedido do Marcus\n\n${texto}\n`, 'utf8')
+      gravarPedido(projeto.caminho, conversa, validado)
       const id = novoId()
       const claudeSessionId = randomUUID()
       const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)

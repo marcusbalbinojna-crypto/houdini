@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { criarSessoesDoApp } from './sessoesDoApp'
-import { type ExecutarProcesso, ambienteDoTitulo, avaliarTitulo, semRotulo, argumentosDoTitulo, criarTitulos, limparTitulo, precisaDeTitulo, tituloProvisorio } from './titulos'
+import { type ExecutarProcesso, ambienteDoTitulo, avaliarTitulo, semRotulo, argumentosDoTitulo, criarTitulos, limparTitulo, pedidoDaConversa, precisaDeTitulo, tituloProvisorio } from './titulos'
 
 const pastas: string[] = []
 const pastaTemporaria = () => {
@@ -229,6 +229,19 @@ describe('processo do título', () => {
     expect(args).toEqual(expect.arrayContaining(['-p', '--no-session-persistence', '--strict-mcp-config', '--setting-sources']))
     expect(args[args.indexOf('--settings') + 1]).toBe(join('C:/neutra', 'settings.json'))
     expect(args[args.indexOf('--tools') + 1]).toBe('')
+  })
+})
+
+describe('pedidoDaConversa', () => {
+  it('lê o pedido sem o cabeçalho e ignora a seção Anexos', () => {
+    const projeto = pastaTemporaria()
+    const pasta = join(projeto, '.claude', 'orq', 'conversas')
+    mkdirSync(pasta, { recursive: true })
+    writeFileSync(join(pasta, 'C-abc123.md'), '# Pedido do Marcus\n\nCorrigir o menu\nque some\n\n## Anexos\n\n- C:/p/.claude/orq/conversas/C-abc123/anexos/1-print.png\n', 'utf8')
+    expect(pedidoDaConversa(projeto, 'C-abc123')).toBe('Corrigir o menu\nque some')
+    writeFileSync(join(pasta, 'C-abc124.md'), '# Pedido do Marcus\r\n\r\nSó texto\r\n', 'utf8')
+    expect(pedidoDaConversa(projeto, 'C-abc124')).toBe('Só texto')
+    expect(pedidoDaConversa(projeto, 'C-ffffff')).toBeNull()
   })
 })
 

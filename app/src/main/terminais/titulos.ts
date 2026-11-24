@@ -163,12 +163,15 @@ export function precisaDeTitulo(r: RegistroDeSessao): boolean {
   return r.titulo === `Conversa ${r.conversa}` || r.titulo.startsWith(`Conversa ${r.conversa} · `)
 }
 
-/** O pedido gravado em `.claude/orq/conversas/<C-xxxxxx>.md`, sem o cabeçalho. Nulo quando não há. */
+/** O pedido gravado em `.claude/orq/conversas/<C-xxxxxx>.md`, sem o cabeçalho nem a seção de anexos. Nulo quando não há. */
 export function pedidoDaConversa(pastaDoProjeto: string, conversa: string): string | null {
   if (!/^C-[0-9a-f]{6}$/.test(conversa)) return null
   try {
     const texto = readFileSync(join(pastaOrq(pastaDoProjeto), 'conversas', `${conversa}.md`), 'utf8')
-    const pedido = texto.replace(/^\s*#\s*Pedido do Marcus\s*/i, '').trim()
+    const pedido = texto
+      .replace(/^\s*#\s*Pedido do Marcus\s*/i, '')
+      .replace(/^##\s*Anexos\s*$[\s\S]*/m, '')
+      .trim()
     return pedido || null
   } catch {
     return null

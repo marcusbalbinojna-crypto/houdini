@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto } from '@shared/protocolo'
 import type { VinculoDoOrquestrador } from '../canal/workers'
@@ -117,6 +117,27 @@ describe('sessões do app', () => {
     expect(args[args.length - 1]).not.toContain('Importar as notas')
     expect(m.processos[0].env).toMatchObject({ ORQ_APP_TERMINAL: sessao })
     expect(m.app.sessoes()[0]).toMatchObject({ id: sessao, origem: 'app', encerrada: false, estado: 'working', claudeSessionId: gravada.claudeSessionId })
+  })
+
+  it('nova conversa com anexo: copia para a pasta da conversa e lista o caminho da cópia na seção Anexos', async () => {
+    const m = await montar()
+    const imagem = join(m.projeto.caminho, 'print.png')
+    writeFileSync(imagem, Buffer.from([1, 2, 3]))
+    const { conversa } = m.app.novaConversa(m.projeto, 'Corrigir o menu', [imagem])
+    const pasta = join(m.projeto.caminho, '.claude', 'orq', 'conversas')
+    const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
+    expect(readFileSync(copia)).toEqual(Buffer.from([1, 2, 3]))
+    expect(readFileSync(join(pasta, `${conversa}.md`), 'utf8')).toBe(`# Pedido do Marcus\n\nCorrigir o menu\n\n## Anexos\n\n- ${copia.replace(/\\/g, '/')}\n`)
+    expect(m.app.sessoes()[0].titulo).toBe(`Conversa ${conversa} · Corrigir o menu`)
+  })
+
+  it('nova conversa com anexo relativo ou inexistente: recusa e não grava conversa nem sessão', async () => {
+    const m = await montar()
+    expect(() => m.app.novaConversa(m.projeto, 'x', ['relativo.png'])).toThrow('caminho de anexo inválido')
+    expect(() => m.app.novaConversa(m.projeto, 'x', [join(m.projeto.caminho, 'nao-existe.png')])).toThrow('anexo não encontrado')
+    expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
+    expect(m.app.sessoes()).toHaveLength(0)
+    expect(m.processos).toHaveLength(0)
   })
 
   it('ganchos mudam o estado; Stop guarda a última mensagem; /clear troca a sessão e guarda a anterior', async () => {

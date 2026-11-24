@@ -100,9 +100,10 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
 
   ipcMain.handle(
     'conversa.nova',
-    tratar((dados: { projetoId?: unknown; pedido?: unknown }) => {
+    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
-      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido))
+      exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
+      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[])
     })
   )
 
