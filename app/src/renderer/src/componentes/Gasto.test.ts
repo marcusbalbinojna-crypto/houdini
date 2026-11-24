@@ -9,8 +9,8 @@ describe('textoDaTroca', () => {
   })
 
   it('orquestrador fechado: diz uma vez só que o aviso sai quando ele for retomado e parar', () => {
-    const texto = textoDaTroca('all-in', { gravada: true, aviso: 'pendente', motivo: MOTIVO_SEM_ORQUESTRADOR })
-    expect(texto).toBe('Modo de gasto trocado para All In; o orquestrador não está aberto no app; o aviso sai quando ele for retomado e parar.')
+    const texto = textoDaTroca('maximo', { gravada: true, aviso: 'pendente', motivo: MOTIVO_SEM_ORQUESTRADOR })
+    expect(texto).toBe('Modo de gasto trocado para Máximo; o orquestrador não está aberto no app; o aviso sai quando ele for retomado e parar.')
     expect(texto.match(/o aviso sai/g)).toHaveLength(1)
   })
 

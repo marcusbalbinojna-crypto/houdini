@@ -1,7 +1,9 @@
 // Aceite do ORQUESTRADOR_TERMINAL contra o Claude Code real, num projeto de rascunho registrado no Orca
 // (padrão "orq-probe"). Abre um orquestrador e dois workers em terminais do app e encerra tudo ao final.
 // Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota. O orquestrador abre em
-// modo Econômico (Opus 5.5 low, o mais barato), que também prova o modo de gasto (AT-G03, AT-G04, AT-G09).
+// modo Econômico (Opus 5.5 low, o effort mais baixo dos cinco modos), que também prova o modo de gasto (AT-G03,
+// AT-G04, AT-G09). O orquestrador fora do Opus (Ultra Econômico, Sonnet 5.5 medium) é provado sem cota, em
+// sessoesDoApp.test.ts.
 // Rodar: npm run aceite:terminal
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'

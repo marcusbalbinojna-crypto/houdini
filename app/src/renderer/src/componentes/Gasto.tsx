@@ -17,7 +17,7 @@ export function EtiquetaDoGasto({ gasto }: { gasto: Gasto | null | undefined }) 
   )
 }
 
-/** Grupo de rádios Econômico / Padrão / All In (M1). */
+/** Grupo de rádios Ultra Econômico / Econômico / Padrão / Máximo / All In, do mais barato ao mais caro (M1). */
 export function SeletorDeGasto({ valor, mudar, desativado }: { valor: Gasto; mudar: (g: Gasto) => void; desativado?: boolean }) {
   return (
     <div className="seletor-gasto" role="radiogroup" aria-labelledby="rotulo-gasto">

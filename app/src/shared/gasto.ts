@@ -1,15 +1,23 @@
-// Modos de gasto da conversa (D-002 a D-009, Decisões 73 a 85). O nome do campo é `gasto`, nunca `modo` (reservado
-// pela fila de tasks, frente 5). O app aplica só a linha do orquestrador; as linhas dos workers são o contrato que a
-// skill `orq` segue (U3) e o resumo que a janela Nova conversa mostra.
+// Modos de gasto da conversa (D-002 a D-009, Decisões 73 a 85; os cinco modos vêm da task dois-modos-de-gasto-extremos,
+// D-002 a D-004). O nome do campo é `gasto`, nunca `modo` (reservado pela fila de tasks, frente 5). O app aplica só a
+// linha do orquestrador; as linhas dos workers são o contrato que a skill `orq` segue (U3) e o resumo que a janela Nova
+// conversa mostra.
 import { MODELOS_DO_CLAUDE, type ModeloDoClaude, type NivelDeEffort } from './modelos'
 
-export const GASTOS = ['economico', 'padrao', 'all-in'] as const
+/** Do mais barato ao mais caro; é a ordem do seletor, das colunas das tabelas e da mensagem de recusa. */
+export const GASTOS = ['ultra-economico', 'economico', 'padrao', 'maximo', 'all-in'] as const
 export type Gasto = (typeof GASTOS)[number]
 
 /** A janela Nova conversa abre sempre aqui (D-008): nada de lembrar o último modo. */
 export const GASTO_INICIAL: Gasto = 'padrao'
 
-export const ROTULO_DO_GASTO: Record<Gasto, string> = { economico: 'Econômico', padrao: 'Padrão', 'all-in': 'All In' }
+export const ROTULO_DO_GASTO: Record<Gasto, string> = {
+  'ultra-economico': 'Ultra Econômico',
+  economico: 'Econômico',
+  padrao: 'Padrão',
+  maximo: 'Máximo',
+  'all-in': 'All In'
+}
 
 export const ehGasto = (valor: unknown): valor is Gasto => typeof valor === 'string' && (GASTOS as readonly string[]).includes(valor)
 
@@ -29,7 +37,7 @@ export type DestinoDoTrabalho = ({ agente: 'claude' } & Escolha & { alternativa?
 export type RegraDoFable = 'nunca' | 'excecao' | 'liberado'
 
 export type PerfilDeGasto = {
-  /** Sempre Claude: é o processo que o app abre. */
+  /** Sempre Claude (é o processo que o app abre), mas não sempre o Opus: o Ultra Econômico abre no Sonnet 5.5. */
   orquestrador: Escolha
   workers: Record<TrabalhoDoWorker, DestinoDoTrabalho>
   fable: RegraDoFable
@@ -48,8 +56,18 @@ const sonnet: ModeloDoClaude = 'claude-sonnet-5-5'
 const haiku: ModeloDoClaude = 'claude-haiku-5-5'
 const fable: ModeloDoClaude = 'claude-fable-5-2'
 
-/** A tabela "Perfis" do DEFINE. O build fica no Opus 5.5 nos três modos (regra do Marcus). */
+/** A tabela "Perfis" do DEFINE. O build fica no Opus 5.5 em todos os modos (regra do Marcus). */
 export const PERFIS: Record<Gasto, PerfilDeGasto> = {
+  'ultra-economico': {
+    orquestrador: { modelo: sonnet, effort: 'medium' },
+    workers: {
+      build: claude(opus, 'low'),
+      julgamento: claude(sonnet, 'medium'),
+      fatos: claude(haiku, 'low'),
+      mecanico: CODEX
+    },
+    fable: 'nunca'
+  },
   economico: {
     orquestrador: { modelo: opus, effort: 'low' },
     workers: {
@@ -70,12 +88,23 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
     },
     fable: 'excecao'
   },
-  'all-in': {
+  // O antigo All In, só renomeado (D-002 da task dois-modos-de-gasto-extremos).
+  maximo: {
     orquestrador: { modelo: opus, effort: 'high' },
     workers: {
       build: claude(opus, 'xhigh'),
       julgamento: claude(fable, 'high'),
       fatos: claude(sonnet, 'high'),
+      mecanico: claude(sonnet, 'high') // Codex opcional, a critério do orquestrador (U3)
+    },
+    fable: 'liberado'
+  },
+  'all-in': {
+    orquestrador: { modelo: opus, effort: 'xhigh' },
+    workers: {
+      build: claude(opus, 'max'),
+      julgamento: claude(fable, 'xhigh'),
+      fatos: claude(opus, 'high'),
       mecanico: claude(sonnet, 'high') // Codex opcional, a critério do orquestrador (U3)
     },
     fable: 'liberado'

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Gasto } from './gasto'
 import { SESSOES_COM_SUBAGENTES, TERMINADOS_VISIVEIS, TRABALHANDO_VISIVEIS, duracao, montarFluxo, posicionar, tamanhoDoNode } from './fluxo'
 import type { TaskCartao, WorkerDaTask } from './protocolo'
 import type { SubagenteDaSessao } from './subagentes'
@@ -348,7 +349,7 @@ describe('consumo na dica do worker (tracker de uso, Q2 a)', () => {
 })
 
 describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
-  const comAbertura = (abertura: { gasto: 'economico' | 'padrao' | 'all-in' | null; modelo: string | null; effort: string | null } | null) => [
+  const comAbertura = (abertura: { gasto: Gasto | null; modelo: string | null; effort: string | null } | null) => [
     { id: 'sessao-orq', estado: 'done' as const, abertura },
     { id: 'sessao-a', estado: 'working' as const },
     { id: 'sessao-b', estado: 'done' as const }
@@ -359,6 +360,17 @@ describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
     expect(nodes[0].titulo).toBe('Econômico · Opus 5.5 · low')
     expect(nodes[0].texto).toBe('Planejar grande, executar pequeno')
     expect(nodes[0].dica).toBe('modo Econômico · claude-opus-5-5 · effort low\nPlanejar grande, executar pequeno')
+  })
+
+  it('Ultra Econômico: o título mostra o modelo do processo, que não é o Opus (AT-G12)', () => {
+    const { nodes } = montarFluxo(task({ gasto: 'ultra-economico' }), comAbertura({ gasto: 'ultra-economico', modelo: 'claude-sonnet-5-5', effort: 'medium' }))
+    expect(nodes[0].titulo).toBe('Ultra Econômico · Sonnet 5.5 · medium')
+    expect(nodes[0].dica).toBe('modo Ultra Econômico · claude-sonnet-5-5 · effort medium\nPlanejar grande, executar pequeno')
+  })
+
+  it('All In: Opus 5.5 xhigh no título (AT-G12)', () => {
+    const { nodes } = montarFluxo(task({ gasto: 'all-in' }), comAbertura({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'xhigh' }))
+    expect(nodes[0].titulo).toBe('All In · Opus 5.5 · xhigh')
   })
 
   it('conversa sem modo: "Orquestrador" e a dica é o texto, mesmo com abertura gravada (AT-G14)', () => {
@@ -376,17 +388,17 @@ describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
   })
 
   it('conversa antiga que ganhou modo e ainda não foi retomada: só o rótulo no título', () => {
-    const { nodes } = montarFluxo(task({ gasto: 'all-in' }), comAbertura({ gasto: null, modelo: null, effort: null }))
-    expect(nodes[0].titulo).toBe('All In')
-    expect(nodes[0].dica).toBe('modo All In · modelo padrão · effort padrão\nPlanejar grande, executar pequeno')
+    const { nodes } = montarFluxo(task({ gasto: 'maximo' }), comAbertura({ gasto: null, modelo: null, effort: null }))
+    expect(nodes[0].titulo).toBe('Máximo')
+    expect(nodes[0].dica).toBe('modo Máximo · modelo padrão · effort padrão\nPlanejar grande, executar pequeno')
   })
 
   it('terminal encerrado: a abertura vem do último terminal do app da conversa', () => {
     const sessoesEncerradas = [
       { id: 'T-00000001', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 1, abertura: { gasto: 'padrao' as const, modelo: 'claude-opus-5-5', effort: 'medium' } },
-      { id: 'T-00000002', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 2, abertura: { gasto: 'all-in' as const, modelo: 'claude-opus-5-5', effort: 'high' } }
+      { id: 'T-00000002', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 2, abertura: { gasto: 'maximo' as const, modelo: 'claude-opus-5-5', effort: 'high' } }
     ]
-    const { nodes } = montarFluxo(task({ gasto: 'all-in', orquestrador: null, workers: [] }), sessoesEncerradas)
-    expect(nodes[0].titulo).toBe('All In · Opus 5.5 · high')
+    const { nodes } = montarFluxo(task({ gasto: 'maximo', orquestrador: null, workers: [] }), sessoesEncerradas)
+    expect(nodes[0].titulo).toBe('Máximo · Opus 5.5 · high')
   })
 })

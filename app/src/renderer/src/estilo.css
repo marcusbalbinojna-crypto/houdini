@@ -567,7 +567,8 @@ button:disabled {
 }
 
 /* Modo de gasto da conversa (MODOS_DE_GASTO): uma cor por modo, a mesma no Quadro, na lista e no cabeçalho (S2).
-   Sempre com o nome escrito: a cor nunca é o único sinal. */
+   Sempre com o nome escrito: a cor nunca é o único sinal. Do mais barato ao mais caro, as cores vão do frio (verde,
+   azul-esverdeado) ao neutro do Padrão e ao quente (rosa, magenta). */
 .etiqueta-gasto {
   --cor-gasto: var(--texto-2);
   display: inline-flex;
@@ -582,14 +583,20 @@ button:disabled {
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+[data-gasto='ultra-economico'] {
+  --cor-gasto: #b4d98a;
+}
 [data-gasto='economico'] {
   --cor-gasto: #6fd3c7;
 }
 [data-gasto='padrao'] {
   --cor-gasto: var(--texto-2);
 }
-[data-gasto='all-in'] {
+[data-gasto='maximo'] {
   --cor-gasto: #f29bc0;
+}
+[data-gasto='all-in'] {
+  --cor-gasto: #e27ef0;
 }
 
 /* Troca do modo no cabeçalho da conversa (U4): seletor compacto na linha .sub, na cor do modo escolhido. */
@@ -632,6 +639,8 @@ button:disabled {
 }
 .seletor-gasto {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 2px;
   gap: 2px;
   border: 1px solid var(--linha-forte);

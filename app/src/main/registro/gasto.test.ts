@@ -76,7 +76,7 @@ describe('avisoDeGasto', () => {
     expect(avisoDeGasto('C-a1b2c3', 'economico')).toBe(
       'O Marcus trocou o modo de gasto da conversa C-a1b2c3 para Econômico (gasto=economico). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.'
     )
-    expect(avisoDeGasto('C-a1b2c3', 'all-in')).toContain('para All In (gasto=all-in).')
+    expect(avisoDeGasto('C-a1b2c3', 'maximo')).toContain('para Máximo (gasto=maximo).')
     expect(avisoDeGasto('C-a1b2c3', 'padrao')).not.toMatch(/(^|\s)\/(model|effort)/)
   })
 })
@@ -100,12 +100,12 @@ describe('criarAvisosDeGasto', () => {
 
   it('orquestrador trabalhando: grava na hora, o aviso fica na fila e sai uma vez quando ele para, depois de 15 s (AT-G18)', async () => {
     const m = montar('padrao', 'working')
-    const entrega = await m.gasto.trocar('r1', CONVERSA, 'all-in')
+    const entrega = await m.gasto.trocar('r1', CONVERSA, 'maximo')
     expect(entrega.gravada).toBe(true)
     expect(entrega.aviso).toBe('pendente')
     expect(entrega.motivo).toContain('o aviso sai quando ele parar')
     expect(m.avisos).toEqual([])
-    expect(m.json()).toMatchObject({ gasto: 'all-in', gastoAvisado: 'padrao' })
+    expect(m.json()).toMatchObject({ gasto: 'maximo', gastoAvisado: 'padrao' })
     // O vínculo do orquestrador mostra "aviso na fila" (M20).
     const sessao = {
       id: 'T-0000000a',
@@ -116,7 +116,7 @@ describe('criarAvisosDeGasto', () => {
       claudeSessionId: '11111111-2222-4333-8444-555555555555',
       projetoId: 'r1'
     } as Sessao
-    expect(montarTasks([lerProjeto(m.projeto)], [sessao], () => null).vinculos.get('T-0000000a')).toMatchObject({ gasto: 'all-in', avisoDeGastoPendente: true })
+    expect(montarTasks([lerProjeto(m.projeto)], [sessao], () => null).vinculos.get('T-0000000a')).toMatchObject({ gasto: 'maximo', avisoDeGastoPendente: true })
 
     // Trabalhando: o ciclo não digita nada.
     m.avancar(5_000)
@@ -127,8 +127,8 @@ describe('criarAvisosDeGasto', () => {
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(0)
     m.avancar(INTERVALO_DE_REAVISO_MS - 5_000)
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(1)
-    expect(m.avisos).toEqual([avisoDeGasto(CONVERSA, 'all-in')])
-    expect(m.json().gastoAvisado).toBe('all-in')
+    expect(m.avisos).toEqual([avisoDeGasto(CONVERSA, 'maximo')])
+    expect(m.json().gastoAvisado).toBe('maximo')
     expect(montarTasks([lerProjeto(m.projeto)], [sessao], () => null).vinculos.get('T-0000000a')).toMatchObject({ avisoDeGastoPendente: false })
     m.avancar(INTERVALO_DE_REAVISO_MS)
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(0)
@@ -138,11 +138,11 @@ describe('criarAvisosDeGasto', () => {
   it('o aviso diz o modo de agora, não o da troca: duas trocas com ele trabalhando dão um aviso só', async () => {
     const m = montar('padrao', 'working')
     await m.gasto.trocar('r1', CONVERSA, 'economico')
-    await m.gasto.trocar('r1', CONVERSA, 'all-in')
+    await m.gasto.trocar('r1', CONVERSA, 'maximo')
     m.abrir('done')
     m.avancar(INTERVALO_DE_REAVISO_MS)
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(1)
-    expect(m.avisos).toEqual([avisoDeGasto(CONVERSA, 'all-in')])
+    expect(m.avisos).toEqual([avisoDeGasto(CONVERSA, 'maximo')])
   })
 
   it('voltar ao modo anterior antes da entrega cancela o aviso (AT-G19)', async () => {
@@ -190,7 +190,7 @@ describe('criarAvisosDeGasto', () => {
     const m = montar('economico', 'done')
     const antes = m.bruto()
     await expect(m.gasto.trocar('r1', CONVERSA, 'economico')).rejects.toThrow('a conversa já está neste modo')
-    await expect(m.gasto.trocar('r1', CONVERSA, 'turbo')).rejects.toThrow('o modo de gasto aceita economico, padrao, all-in')
+    await expect(m.gasto.trocar('r1', CONVERSA, 'turbo')).rejects.toThrow('o modo de gasto aceita ultra-economico, economico, padrao, maximo, all-in')
     await expect(m.gasto.trocar('r1', CONVERSA, undefined)).rejects.toThrow('o modo de gasto aceita')
     expect(m.bruto()).toBe(antes)
 
