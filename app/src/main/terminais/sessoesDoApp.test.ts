@@ -26,7 +26,7 @@ async function montar(
   vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
   agora?: () => number,
   orquestradorDaTask: (p: string, k: string) => string | null = () => null,
-  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp> } = {}
+  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp>; falharAbertura?: () => boolean } = {}
 ) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
   pastas.push(caminho)
@@ -36,10 +36,11 @@ async function montar(
   }
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
   const processos: Falso[] = []
-  const spawn: Spawn = (_arquivo, args, opcoes) => {
+  const spawn: Spawn = (_arquivo, args, opcoesDoSpawn) => {
+    if (opcoes.falharAbertura?.()) throw new Error('o processo não abriu')
     let aoDado: (d: string) => void = () => undefined
     let aoSair: (s: { exitCode: number }) => void = () => undefined
-    const f: Falso = { args, env: opcoes.env, escritas: [], produzir: (d) => aoDado(d), sair: (c) => aoSair({ exitCode: c }) }
+    const f: Falso = { args, env: opcoesDoSpawn.env, escritas: [], produzir: (d) => aoDado(d), sair: (c) => aoSair({ exitCode: c }) }
     processos.push(f)
     const p: ProcessoDeTerminal = { onData: (o) => (aoDado = o), onExit: (o) => (aoSair = o), write: (d) => f.escritas.push(d), resize: () => undefined, kill: () => f.sair(1) }
     return p
@@ -1012,6 +1013,26 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     expect(ultimaLinha(m)).not.toContain('--model')
     expect(ultimaLinha(m)).not.toContain('--effort')
     expect(m.app.sessoes()[0].abertura).toEqual({ gasto: null, modelo: null, effort: null })
+  })
+
+  it('a retomada que não abre o processo deixa no catálogo o perfil com que ele abriu da última vez (M7)', async () => {
+    let falhar = false
+    const m = await montar(undefined, undefined, undefined, { falharAbertura: () => falhar })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const claude = m.app.sessoes()[0].claudeSessionId as string
+    m.app.encerrarTodos()
+    registrarConversa(m.projeto.caminho, conversa, { gasto: 'all-in', gastoAvisado: 'economico' })
+    falhar = true
+    const antes = { gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' }
+    expect(() => m.app.retomar(sessao)).toThrow('o processo não abriu')
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject(antes)
+    expect(m.app.sessoes()[0].abertura).toEqual(antes)
+    expect(() => m.app.retomarConversa(m.projeto, conversa, claude)).toThrow('o processo não abriu')
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject(antes)
+    // Abrindo de novo, o catálogo passa ao modo do arquivo.
+    falhar = false
+    m.app.retomar(sessao)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
   })
 
   it('Retomar o orquestrador da task, pelo terminal antigo e por um novo: modo All In do arquivo (AT-G10)', async () => {

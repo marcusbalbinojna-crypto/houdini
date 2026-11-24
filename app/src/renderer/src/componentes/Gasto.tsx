@@ -41,9 +41,11 @@ export function ResumoDoPerfil({ gasto }: { gasto: Gasto }) {
 }
 
 /** O que o Marcus lê depois de trocar (M20): avisado agora ou na fila, com o motivo quando não é o de sempre. */
-function textoDaTroca(gasto: Gasto, entrega: Entrega): string {
+export function textoDaTroca(gasto: Gasto, entrega: Entrega): string {
   const trocado = `Modo de gasto trocado para ${ROTULO_DO_GASTO[gasto]}`
   if (entrega.aviso === 'entregue') return `${trocado}; o orquestrador foi avisado.`
+  // Motivo que já diz quando o aviso sai (orquestrador fechado): ele sozinho, sem repetir (M20).
+  if (entrega.motivo?.includes('o aviso sai quando') && !entrega.motivo.endsWith('o aviso sai quando ele parar')) return `${trocado}; ${entrega.motivo}.`
   const motivo = entrega.motivo && !entrega.motivo.endsWith('o aviso sai quando ele parar') ? ` (${entrega.motivo})` : ''
   return `${trocado}; o aviso sai quando ele parar${motivo}.`
 }

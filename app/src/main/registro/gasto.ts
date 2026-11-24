@@ -14,6 +14,8 @@ export const avisoDeGasto = (conversa: string, g: Gasto): string =>
   'Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.'
 
 export const MOTIVO_AVISO_NA_FILA = 'o aviso sai quando ele parar'
+/** Orquestrador sem terminal vivo no app: o motivo já diz quando o aviso sai (M20). */
+export const MOTIVO_SEM_ORQUESTRADOR = 'o orquestrador não está aberto no app; o aviso sai quando ele for retomado e parar'
 
 export type DepsDosAvisosDeGasto = {
   projeto(projetoId: string): Projeto | undefined
@@ -79,7 +81,7 @@ export function criarAvisosDeGasto(deps: DepsDosAvisosDeGasto) {
       return { gravada: true, aviso: 'entregue', motivo: null, mudou: true }
     }
     const sessao = deps.orquestradorDaConversa(projetoId, conversa)
-    if (!sessao) return { gravada: true, aviso: 'pendente', motivo: 'o orquestrador não está aberto no app; o aviso sai quando ele for retomado e parar', mudou: false }
+    if (!sessao) return { gravada: true, aviso: 'pendente', motivo: MOTIVO_SEM_ORQUESTRADOR, mudou: false }
     if (sessao.estado !== 'done') return { gravada: true, aviso: 'pendente', motivo: `o orquestrador está trabalhando; ${MOTIVO_AVISO_NA_FILA}`, mudou: false }
     ultimaTentativa.set(chave, agora())
     try {

@@ -762,8 +762,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       // Orquestrador: o modo atual da conversa (M8). Worker e conversa: o modelo e o effort gravados (Decisões 36 e 40).
       if (r.papel === 'orquestrador' && r.conversa) {
         const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
-        catalogo.mudar(id, comoAbriu(escolha), true)
+        // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
         iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, escolha), false)
+        catalogo.mudar(id, comoAbriu(escolha), true)
         return
       }
       iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false)
@@ -777,8 +778,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const dono = catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
       const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
       if (dono && !gerente.vivo(dono.id)) {
-        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log), ...comoAbriu(escolha) }, true)
+        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
         iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, escolha), false)
+        // Só depois que o processo abriu (M7), como em `retomar`.
+        catalogo.mudar(dono.id, comoAbriu(escolha), true)
         return dono.id
       }
       const id = novoId()

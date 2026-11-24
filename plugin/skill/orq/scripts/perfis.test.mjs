@@ -18,12 +18,26 @@ const SKILL = join(aqui, '..', 'SKILL.md')
 
 const semApp = !existsSync(ARQUIVO_DO_GASTO) && 'sem o app ao lado (cópia instalada da skill)'
 
-/** O app importa './modelos' sem extensão; o Node só acha o .ts com a extensão. */
+/**
+ * Do aviso de troca (app/src/main/registro/gasto.ts), só a função que monta o texto interessa. Os dois módulos de
+ * infraestrutura que ele importa puxam o resto do app (que o Node não carrega só tirando os tipos): ficam no lugar
+ * deles o mínimo que `gasto.ts` usa na carga.
+ */
+const SUBSTITUTOS_DO_AVISO = {
+  '../orca/envio': 'export class Recusa extends Error {}',
+  './decisoes': 'export const INTERVALO_DE_REAVISO_MS = 15000'
+}
+
+/** O app importa './modelos' sem extensão e '@shared/...'; o Node só acha o .ts com a extensão e o caminho. */
 let ganchoRegistrado = false
-async function carregarGasto() {
+function registrarGancho() {
   if (!ganchoRegistrado) {
     registerHooks({
       resolve(especificador, contexto, proximo) {
+        if (contexto.parentURL === pathToFileURL(ARQUIVO_DO_AVISO).href && especificador in SUBSTITUTOS_DO_AVISO) {
+          return { url: `data:text/javascript,${encodeURIComponent(SUBSTITUTOS_DO_AVISO[especificador])}`, shortCircuit: true }
+        }
+        if (especificador.startsWith('@shared/')) return proximo(pathToFileURL(join(raiz, 'app', 'src', 'shared', `${especificador.slice(8)}.ts`)).href, contexto)
         try {
           return proximo(especificador, contexto)
         } catch (erro) {
@@ -34,7 +48,16 @@ async function carregarGasto() {
     })
     ganchoRegistrado = true
   }
+}
+
+async function carregarGasto() {
+  registrarGancho()
   return import(pathToFileURL(ARQUIVO_DO_GASTO).href)
+}
+
+async function carregarAviso() {
+  registrarGancho()
+  return import(pathToFileURL(ARQUIVO_DO_AVISO).href)
 }
 
 /** As linhas da tabela logo abaixo de "### Perfis", como listas de células sem as bordas. */
@@ -105,10 +128,11 @@ test('a frase de abertura citada pela skill é a que o app escreve', { skip: sem
   for (const g of GASTOS) assert.equal(fraseDoGasto(g), modelo.replace('<Rótulo>', ROTULO_DO_GASTO[g]).replace('<valor>', g))
 })
 
-test('o aviso de troca citado pela skill é o que o app digita', { skip: !existsSync(ARQUIVO_DO_AVISO) && 'o aviso de troca (U4) ainda não está nesta branch' }, () => {
-  const fixo = 'Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.'
-  assert.ok(readFileSync(CONTRATO, 'utf8').includes(`O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). ${fixo}`))
-  const fonte = readFileSync(ARQUIVO_DO_AVISO, 'utf8')
-  assert.ok(fonte.includes('O Marcus trocou o modo de gasto da conversa '), 'o app não digita mais "O Marcus trocou o modo de gasto da conversa"')
-  assert.ok(fonte.includes(fixo), `o app não digita mais "${fixo}"`)
+test('o aviso de troca citado pela skill é o que o app digita', { skip: semApp || (!existsSync(ARQUIVO_DO_AVISO) && 'o aviso de troca (U4) ainda não está nesta branch') }, async () => {
+  const modelo = 'O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.'
+  assert.ok(readFileSync(CONTRATO, 'utf8').includes(modelo), `contrato-worker.md não cita "${modelo}"`)
+  const { GASTOS, ROTULO_DO_GASTO } = await carregarGasto()
+  const { avisoDeGasto } = await carregarAviso()
+  // O texto inteiro de cada modo, como o app digita.
+  for (const g of GASTOS) assert.equal(avisoDeGasto('C-xxxxxx', g), modelo.replace('<Rótulo>', ROTULO_DO_GASTO[g]).replace('<valor>', g), `aviso no ${ROTULO_DO_GASTO[g]}`)
 })
