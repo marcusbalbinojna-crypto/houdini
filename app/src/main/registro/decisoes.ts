@@ -42,6 +42,11 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
     return proxima
   }
   const ultimaTentativa = new Map<string, number>()
+  /**
+   * Avisos já digitados cuja marca `avisadaEm` não foi gravada (o arquivo estava preso, por exemplo). O texto não
+   * sai de novo: as próximas tentativas só regravam a marca.
+   */
+  const semMarca = new Set<string>()
 
   function projetoDe(projetoId: string): Projeto {
     const projeto = deps.projeto(projetoId)
@@ -52,21 +57,37 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
   const jaAvisada = (projeto: Projeto, task: string, id: string): boolean =>
     Boolean((listarDecisoes(pastaTask(projeto.caminho, task)) as { id: string; avisadaEm?: string }[]).find((d) => d.id === id)?.avisadaEm)
 
+  /** Grava `avisadaEm`. Uma falha aqui não desfaz o aviso já digitado: fica anotada e a marca é tentada de novo. */
+  function marcar(projeto: Projeto, alvo: AlvoDeDecisao, chave: string): void {
+    try {
+      marcarAviso(projeto.caminho, alvo.task, alvo.id)
+      semMarca.delete(chave)
+    } catch {
+      semMarca.add(chave)
+    }
+  }
+
   /** Avisa e só então marca a decisão como avisada. `repetir` reenvia mesmo um aviso já entregue. */
   function avisar(alvo: AlvoDeDecisao, repetir = false): Promise<Entrega> {
     return emFila(async (): Promise<Entrega> => {
       const projeto = projetoDe(alvo.projetoId)
-      ultimaTentativa.set(`${alvo.projetoId}/${alvo.task}/${alvo.id}`, agora())
+      const chave = `${alvo.projetoId}/${alvo.task}/${alvo.id}`
+      ultimaTentativa.set(chave, agora())
+      if (!repetir && semMarca.has(chave)) {
+        marcar(projeto, alvo, chave)
+        return { gravada: true, aviso: 'entregue', motivo: null }
+      }
       if (!repetir && jaAvisada(projeto, alvo.task, alvo.id)) return { gravada: true, aviso: 'entregue', motivo: null }
       const sessao = await deps.orquestrador(alvo.projetoId, alvo.task)
       if (!sessao) return { gravada: true, aviso: 'pendente', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
       try {
         await deps.avisar(sessao, avisoDeDecisao(alvo.task, alvo.id))
-        marcarAviso(projeto.caminho, alvo.task, alvo.id)
-        return { gravada: true, aviso: 'entregue', motivo: null }
       } catch (erro) {
         return { gravada: true, aviso: 'pendente', motivo: motivoDe(erro) }
       }
+      // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
+      marcar(projeto, alvo, chave)
+      return { gravada: true, aviso: 'entregue', motivo: null }
     })
   }
 

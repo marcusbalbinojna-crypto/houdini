@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { confirmarTask, criarDecisao, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { andamentoDe } from '@shared/andamento'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { avisoDeDecisao, criarDecisoes } from './decisoes'
+import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
 
 const pastas: string[] = []
@@ -96,6 +97,69 @@ describe('criarDecisoes', () => {
     await m.decisoes.responder({ projetoId: 'r1', task: m.task, id: 'D-002' }, 'Sim')
     await m.decisoes.reavisar({ projetoId: 'r1', task: m.task, id: 'D-002' })
     expect(m.avisos).toHaveLength(2)
+  })
+
+  it('aviso digitado com a marca falhando: entregue, não reenvia e grava a marca depois', async () => {
+    const m = montar('done')
+    responderDecisao(m.projeto.caminho, m.task, 'D-002', 'Sim')
+    // O temporário do gravarJson ocupado por uma pasta: a gravação de avisadaEm falha depois do texto digitado,
+    // como um arquivo preso no Windows.
+    const decisao = join(m.projeto.caminho, '.claude', 'orq', 'tasks', m.task, 'decisoes', 'D-002.json')
+    const temporario = `${decisao}.${process.pid}.tmp`
+    mkdirSync(temporario)
+    expect(await m.decisoes.entregarPendentes(m.tasks())).toBe(1)
+    expect(m.avisos).toEqual([avisoDeDecisao(m.task, 'D-002')])
+    expect(m.arquivo('D-002').avisadaEm).toBeUndefined()
+    // Passado o intervalo, com a marca ainda falhando: o texto não sai de novo.
+    m.avancar(INTERVALO_DE_REAVISO_MS)
+    await m.decisoes.entregarPendentes(m.tasks())
+    expect(m.avisos).toHaveLength(1)
+    // O arquivo voltou a aceitar gravação: só a marca é gravada.
+    rmSync(temporario, { recursive: true })
+    m.avancar(INTERVALO_DE_REAVISO_MS)
+    await m.decisoes.entregarPendentes(m.tasks())
+    expect(m.avisos).toHaveLength(1)
+    expect(m.arquivo('D-002').avisadaEm).toBeTruthy()
+    expect(andamentoDe(m.tasks()[0])).toBe('parada')
+  })
+
+  it('orquestrador com o terminal fechado: a task fica esperando e o aviso sai, uma vez, quando ele reabre', async () => {
+    // O caso da conversa C-b09190: a sessão do orquestrador seguiu fora do app e o terminal dele não está vivo.
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-decisoes-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    const { task } = proporTask(caminho, { titulo: 'Aviso', pedido: 'corrigir' })
+    responderDecisao(caminho, task.id, 'D-001', 'Confirmar')
+    confirmarTask(caminho, task.id)
+    const sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done', encerrada: true } as Sessao
+    const avisos: string[] = []
+    let tempo = 1_000_000
+    const decisoes = criarDecisoes({
+      projeto: () => projeto,
+      orquestrador: async () => sessao,
+      avisar: async (s, texto) => {
+        if (s.encerrada) throw new Error('o terminal do orquestrador não está aberto no app')
+        avisos.push(texto)
+      },
+      agora: () => tempo
+    })
+    const tasks = (): TaskCartao[] =>
+      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
+    const avisada = () => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', 'D-001.json'), 'utf8')).avisadaEm
+
+    expect(await decisoes.entregarPendentes(tasks())).toBe(0)
+    expect(avisada()).toBeUndefined()
+    expect(andamentoDe(tasks()[0])).toBe('esperando')
+
+    sessao.encerrada = false
+    tempo += INTERVALO_DE_REAVISO_MS
+    expect(await decisoes.entregarPendentes(tasks())).toBe(1)
+    expect(avisos).toEqual([avisoDeDecisao(task.id, 'D-001')])
+    expect(avisada()).toBeTruthy()
+    expect(andamentoDe(tasks()[0])).toBe('parada')
+    tempo += INTERVALO_DE_REAVISO_MS
+    expect(await decisoes.entregarPendentes(tasks())).toBe(0)
+    expect(avisos).toHaveLength(1)
   })
 
   it('trocar estratégia grava e avisa o orquestrador', async () => {
