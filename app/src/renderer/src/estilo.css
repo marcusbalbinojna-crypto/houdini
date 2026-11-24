@@ -1629,6 +1629,48 @@ button:disabled {
   font-size: 12.5px;
   color: var(--texto-3);
 }
+/* Sessão que foi para o segundo plano do Claude Code ou não voltou numa retomada (D-002, D-003). */
+.situacao-retomada {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha);
+  border-left: 2px solid var(--esperando);
+  background: var(--esperando-fundo);
+  color: #ffe3b8;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.situacao-retomada.falha {
+  border-left-color: var(--erro);
+  background: var(--erro-fundo);
+  color: #ffd4cf;
+}
+.situacao-retomada .saida {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 400 11.5px/1.45 var(--f-mono);
+  color: var(--texto-2);
+}
+.faixa-retomada {
+  padding: 8px var(--s-4);
+  border-bottom: 1px solid var(--linha);
+}
+/* Avisos ao orquestrador guardados na pasta da task, esperando ele estar aberto e parado (D-005). */
+.avisos-guardados ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  color: var(--texto-2);
+}
+.avisos-guardados li + li {
+  margin-top: 3px;
+}
 .trocar {
   display: flex;
   gap: 6px;

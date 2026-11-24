@@ -14,6 +14,7 @@ import {
   acrescentarEvento,
   ajustarTask,
   confirmarTask,
+  criarAviso,
   criarDecisao,
   criarTask,
   deduzirFase,
@@ -21,11 +22,14 @@ import {
   definirEstrategia,
   definirFase,
   garantirQuadro,
+  lerAviso,
   lerConversa,
   lerEventos,
   lerTask,
+  listarAvisos,
   listarDecisoes,
   listarTasks,
+  marcarAvisoEntregue,
   pastaTask,
   proporTask,
   registrarConversa,
@@ -403,4 +407,37 @@ test('worker-movido: o app grava pelo registro, mas o script não aceita como ev
   const pelaLinha = spawnSync(process.execPath, [ORQ, 'evento', '--task', task.id, '--tipo', 'worker-movido', '--workerApp', 'T-1b50ef1f', '--projeto', projeto], { encoding: 'utf8' })
   assert.equal(pelaLinha.status, 1)
   assert.match(pelaLinha.stderr, /não pode ser gravado pelo script/)
+})
+
+test('avisos ao orquestrador: um por assunto até a entrega, numerados, e a troca de estratégia repetida vale a última', () => {
+  const { task } = novaTask()
+  const pasta = pastaTask(projeto, task.id)
+  const parou = criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000a', texto: 'Worker T-0000000a da task x parou.' })
+  assert.equal(parou.id, 'A-001')
+  assert.equal(parou.avisadoEm, null)
+  // O mesmo worker parado de novo antes da entrega: o mesmo aviso.
+  assert.equal(criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000a', texto: 'Worker T-0000000a da task x parou.' }).id, 'A-001')
+  const estrategia = criarAviso(projeto, task.id, { tipo: 'estrategia', chave: 'estrategia', texto: 'trocou para direto' })
+  const outra = criarAviso(projeto, task.id, { tipo: 'estrategia', chave: 'estrategia', texto: 'trocou para conselheiro' })
+  assert.equal(outra.id, estrategia.id)
+  assert.equal(lerAviso(projeto, task.id, estrategia.id).texto, 'trocou para conselheiro')
+  assert.deepEqual(listarAvisos(pasta).map((a) => [a.id, a.tipo]), [['A-001', 'worker-parou'], ['A-002', 'estrategia']])
+  // Entregue, o próximo do mesmo assunto ganha arquivo novo; marcar de novo não troca a hora.
+  const marcado = marcarAvisoEntregue(projeto, task.id, 'A-001')
+  assert.ok(marcado.avisadoEm)
+  assert.equal(marcarAvisoEntregue(projeto, task.id, 'A-001').avisadoEm, marcado.avisadoEm)
+  assert.equal(criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000a', texto: 'Worker T-0000000a da task x parou.' }).id, 'A-003')
+})
+
+test('aviso: recusa tipo desconhecido, texto de várias linhas ou que vira comando, e task inexistente', () => {
+  const { task } = novaTask()
+  assert.throws(() => criarAviso(projeto, task.id, { tipo: 'inventado', chave: 'c', texto: 'x' }), ErroRegistro)
+  assert.throws(() => criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: 'c', texto: 'linha 1\nlinha 2' }), /uma linha só/)
+  assert.throws(() => criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: 'c', texto: '/clear' }), /uma linha só/)
+  assert.throws(() => criarAviso(projeto, task.id, { tipo: 'worker-parou', chave: ' ', texto: 'x' }), /chave/)
+  assert.throws(() => criarAviso(projeto, 'nao-existe', { tipo: 'worker-parou', chave: 'c', texto: 'x' }), /task não encontrada/)
+  assert.throws(() => lerAviso(projeto, task.id, '../x'), /id de aviso inválido/)
+  mkdirSync(join(pastaTask(projeto, task.id), 'avisos'), { recursive: true })
+  writeFileSync(join(pastaTask(projeto, task.id), 'avisos', 'A-001.json'), '[1]')
+  assert.deepEqual(listarAvisos(pastaTask(projeto, task.id)), [{ id: 'A-001', erro: 'arquivo de aviso inválido' }])
 })

@@ -3,13 +3,15 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { proporTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Projeto, Sessao } from '@shared/protocolo'
+import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
-import type { VinculoDoOrquestrador } from '../canal/workers'
-import { avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
+import { type VinculoDoOrquestrador, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado } from '../canal/workers'
+import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
+import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
+import { type AgenteDoDaemon, type Daemon, type JobDoDaemon, type SaidaDoComando, idCurto } from './segundoPlano'
 import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
@@ -21,14 +23,18 @@ afterEach(() => {
 
 type Falso = { args: string[]; env: Record<string, string>; escritas: string[]; produzir(d: string): void; sair(c: number): void }
 
+/**
+ * `orquestradorDaTask`: quem o motor diria que é o orquestrador da task na hora da entrega dos avisos (`entregar`).
+ * `caminho`: reabre o app na mesma pasta (mesmo catálogo e mesmo projeto), como depois de reiniciar.
+ */
 async function montar(
   vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
   agora?: () => number,
   orquestradorDaTask: (p: string, k: string) => string | null = () => null,
-  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp> } = {}
+  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp>; caminho?: string } = {}
 ) {
-  const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
-  pastas.push(caminho)
+  const caminho = opcoes.caminho ?? mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
+  if (!opcoes.caminho) pastas.push(caminho)
   if (opcoes.sessoesGravadas) {
     mkdirSync(join(caminho, 'dados'), { recursive: true })
     writeFileSync(join(caminho, 'dados', 'sessoes.json'), JSON.stringify({ sessoes: opcoes.sessoesGravadas(caminho) }))
@@ -56,15 +62,39 @@ async function montar(
     },
     projeto: (id) => (id === 'r1' ? projeto : undefined),
     vinculoDoTerminal: vinculo,
-    orquestradorDaTask,
     registrarEvento: (_, task, e) => eventos.push([task, e]),
     argumentosExtras: () => opcoes.extras ?? [],
     limiteDeWorkers: () => 8,
     agora,
+    pausa: async () => undefined,
     ...opcoes.deps
   })
   abertos.push(app)
-  return { app, projeto, processos, eventos, emitidos, mudancas: () => mudancas }
+  const entregar = criarEntregador(app, projeto, () => orquestradorDaTask('r1', 'importar'))
+  return { app, projeto, processos, eventos, emitidos, mudancas: () => mudancas, entregar }
+}
+
+/** Os avisos guardados na pasta da task, como a tela os lê (só os ainda não entregues). */
+const guardados = (projeto: Projeto, task = 'importar') => avisosPendentes(listarAvisos(pastaTask(projeto.caminho, task)) as Record<string, unknown>[])
+
+/**
+ * Entrega os avisos guardados da task como o motor faz a cada ciclo (`decisoes.entregarPendentes`): ao orquestrador
+ * da task naquela hora, só com ele vivo e parado. Cada chamada conta como um ciclo depois do intervalo de reaviso.
+ */
+function criarEntregador(app: SessoesDoApp, projeto: Projeto, orquestrador: () => string | null, task = 'importar') {
+  let tempo = 1_000_000
+  const sessao = () => app.sessoes().find((s) => s.id === orquestrador() && !s.encerrada) ?? null
+  const decisoes = criarDecisoes({
+    projeto: (id) => (id === 'r1' ? projeto : undefined),
+    orquestrador: async () => sessao(),
+    avisar: (s, texto) => app.digitarAviso(s.id, texto),
+    agora: () => tempo
+  })
+  return async (): Promise<number> => {
+    tempo += INTERVALO_DE_REAVISO_MS
+    const cartao = { projetoId: 'r1', id: task, orquestradorEstado: sessao()?.estado ?? null, decisoes: [], avisosPendentes: guardados(projeto, task) } as unknown as TaskCartao
+    return decisoes.entregarPendentes([cartao])
+  }
 }
 
 function enviar(caminho: string, mensagem: unknown): Promise<{ ok: boolean; resultado?: unknown; motivo?: string }> {
@@ -87,12 +117,13 @@ const gancho = (app: SessoesDoApp, id: string, evento: Record<string, unknown>) 
  * Orquestrador da task "importar" parado com o campo vazio na tela, e um worker aberto por ele já trabalhando.
  * `comando` manda um comando de worker pelo canal como o orq.mjs de dentro do terminal do orquestrador.
  */
-async function comWorker(agora?: () => number) {
+async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoApp>) {
   let orq = ''
   let vinculo: VinculoDoOrquestrador | null = null
-  const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), agora, () => orq)
+  const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), agora, () => orq, { deps })
   orq = m.app.novaConversa(m.projeto, 'x').sessao
   vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+  proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
   mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
   writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
   const envOrq = m.app.ambienteDoTerminal(orq)!
@@ -379,6 +410,7 @@ describe('sessões do app', () => {
     orq = m.app.novaConversa(m.projeto, 'x').sessao
     const outro = m.app.novaConversa(m.projeto, 'y').sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+    proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
     writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
     const env = m.app.ambienteDoTerminal(orq)!
@@ -389,22 +421,23 @@ describe('sessões do app', () => {
     m.processos[1].produzir('❯ ')
     await gancho(m.app, w, { hook_event_name: 'Stop' })
     // Depois de um /clear no orquestrador, a task fica sem orquestrador: o aviso não vai a ninguém.
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas).toEqual([])
     expect(m.processos[1].escritas).toEqual([])
     // A conversa foi retomada em outro terminal: ele recebe.
     atual = outro
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas).toEqual([])
     expect(m.processos[1].escritas[0]).toContain(`Worker ${w} da task importar parou.`)
   })
 
-  it('worker parado sem o orquestrador esperar: grava worker-terminou e enfileira o aviso; sai só com o orquestrador parado', async () => {
+  it('worker parado sem o orquestrador esperar: grava worker-terminou e guarda o aviso no disco; sai só com o orquestrador parado', async () => {
     let orq = ''
     let vinculo: VinculoDoOrquestrador | null = null
     const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq)
     orq = m.app.novaConversa(m.projeto, 'x').sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+    proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
     writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
     const envOrq = m.app.ambienteDoTerminal(orq)!
@@ -419,15 +452,18 @@ describe('sessões do app', () => {
     expect(m.app.sessoes().find((s) => s.id === w)?.estado).toBe('working')
     await gancho(m.app, w, { hook_event_name: 'Stop', last_assistant_message: 'feito' })
     expect(m.eventos.some(([, e]) => e.tipo === 'worker-terminou' && e.workerApp === w)).toBe(true)
+    // Guardado na pasta da task (D-005): sobrevive a reiniciar o app.
+    expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-parou', texto: `Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.` })])
 
-    // Orquestrador trabalhando: o aviso fica na fila. Parado e sem pedido na tela: sai.
-    await m.app.entregarAvisosPendentes()
+    // Orquestrador trabalhando: o aviso fica guardado. Parado e sem pedido na tela: sai, e é marcado como entregue.
+    await m.entregar()
     expect(m.processos[0].escritas).toEqual([])
     await gancho(m.app, orq, { hook_event_name: 'Stop' })
     m.processos[0].produzir('❯ ')
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas[0]).toBe(`Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`)
-    await m.app.entregarAvisosPendentes()
+    expect(guardados(m.projeto)).toEqual([])
+    await m.entregar()
     expect(m.processos[0].escritas).toHaveLength(2)
   })
 
@@ -446,7 +482,7 @@ describe('sessões do app', () => {
     await m.app.atualizarAproximados()
     expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('done')
     expect(m.terminou()).toBe(1)
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas[0]).toBe(m.aviso)
   })
 
@@ -455,7 +491,7 @@ describe('sessões do app', () => {
     m.processos[1].sair(1)
     expect(m.app.sessoes().find((s) => s.id === m.w)?.encerrada).toBe(true)
     expect(m.terminou()).toBe(1)
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas[0]).toBe(m.aviso)
   })
 
@@ -464,7 +500,7 @@ describe('sessões do app', () => {
     await gancho(m.app, m.w, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
     await m.app.encerrar(m.w)
     expect(m.terminou()).toBe(1)
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas[0]).toBe(m.aviso)
   })
 
@@ -474,11 +510,11 @@ describe('sessões do app', () => {
     expect(r.ok, r.motivo).toBe(true)
     expect(m.app.sessoes().find((s) => s.id === m.w)?.encerrada).toBe(true)
     expect(m.terminou()).toBe(0)
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas).toEqual([])
   })
 
-  it('o app saindo (encerrarTodos): o worker que sai não gera worker-terminou nem aviso', async () => {
+  it('o app saindo (encerrarTodos): o worker que sai não gera worker-terminou nem aviso na hora (D-004 avisa na volta)', async () => {
     const m = await comWorker()
     m.app.encerrarTodos()
     expect(m.terminou()).toBe(0)
@@ -486,7 +522,7 @@ describe('sessões do app', () => {
     m.app.retomar(m.orq)
     await gancho(m.app, m.orq, { hook_event_name: 'Stop' })
     m.processos[2].produzir('❯ ')
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[2].escritas).toEqual([])
   })
 
@@ -499,7 +535,7 @@ describe('sessões do app', () => {
     expect(r.ok, r.motivo).toBe(true)
     expect(r.resultado).toMatchObject({ estado: 'encerrado', esgotou: false })
     expect(m.terminou()).toBe(0)
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas).toEqual([])
   })
 
@@ -508,18 +544,18 @@ describe('sessões do app', () => {
     await gancho(naFila.app, naFila.w, { hook_event_name: 'Stop' })
     naFila.processos[1].sair(0)
     expect(naFila.terminou()).toBe(1)
-    await naFila.app.entregarAvisosPendentes()
+    await naFila.entregar()
     await gancho(naFila.app, naFila.orq, { hook_event_name: 'Stop' })
-    await naFila.app.entregarAvisosPendentes()
+    await naFila.entregar()
     expect(naFila.processos[0].escritas).toEqual([naFila.aviso, '\r'])
 
     const entregue = await comWorker()
     await gancho(entregue.app, entregue.w, { hook_event_name: 'Stop' })
-    await entregue.app.entregarAvisosPendentes()
+    await entregue.entregar()
     expect(entregue.processos[0].escritas).toEqual([entregue.aviso, '\r'])
     await gancho(entregue.app, entregue.orq, { hook_event_name: 'Stop' })
     entregue.processos[1].sair(0)
-    await entregue.app.entregarAvisosPendentes()
+    await entregue.entregar()
     expect(entregue.terminou()).toBe(1)
     expect(entregue.processos[0].escritas).toHaveLength(2)
   })
@@ -795,7 +831,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
     await gancho(m.app, m.orq, { hook_event_name: 'PostToolUseFailure', tool_name: 'Read', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })
     expect(m.app.sessoes().find((s) => s.id === m.orq)?.estado).toBe('done')
     expect(subs(m, m.orq)[0]).toMatchObject({ estado: 'trabalhando' })
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas[0]).toBe(m.aviso)
   })
 
@@ -819,7 +855,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
     await gancho(m.app, m.w, { hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a1', agent_type: 'general-purpose' })
     expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('done')
     expect(subs(m, m.w)[0]).toMatchObject({ estado: 'trabalhando' })
-    await m.app.entregarAvisosPendentes()
+    await m.entregar()
     expect(m.processos[0].escritas.filter((x) => x === m.aviso)).toHaveLength(1)
   })
 
@@ -912,5 +948,391 @@ describe('subagentes das sessões do app (frente 4)', () => {
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'interno', agent_type: '' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'fantasma', agent_type: 'Explore' })
     expect(subs(m, sessao)).toEqual([])
+  })
+})
+
+describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D-005)', () => {
+  const NOVO = 'cf6b36db-57de-4754-9d05-ab2fceec88d9'
+  const SPARE = 'ea9f9745-0000-4000-8000-000000000000'
+  const esperar = async (condicao: () => boolean, ms = 3000) => {
+    const ate = Date.now() + ms
+    while (!condicao() && Date.now() < ate) await new Promise((r) => setTimeout(r, 10))
+    return condicao()
+  }
+
+  /** Daemon falso: jobs, a lista do `claude agents` e o `claude stop` em memória. Nenhum teste chama o claude real. */
+  function daemonFalso() {
+    const jobs = new Map<string, JobDoDaemon>()
+    let agentes: AgenteDoDaemon[] | null = []
+    const paradas: string[] = []
+    let falhaDoStop: SaidaDoComando | null = null
+    const daemon: Daemon = {
+      lerJob: (id) => jobs.get(id) ?? null,
+      agentes: async () => (agentes ? [...agentes] : null),
+      parar: async (id) => {
+        paradas.push(id)
+        if (falhaDoStop) return falhaDoStop
+        agentes = (agentes ?? []).filter((a) => a.id !== id)
+        return { codigo: 0, saida: `stopped ${id}` }
+      }
+    }
+    return {
+      daemon,
+      jobs,
+      paradas,
+      /** A sessão passa a rodar em segundo plano, como o `claude agents` a listaria. */
+      emSegundoPlano: (sessionId: string, cwd: string) => (agentes = [...(agentes ?? []), { id: idCurto(sessionId), sessionId, kind: 'background', state: 'blocked', cwd }]),
+      /** O job que o daemon grava no /bg: template bg, o id novo, a pasta do terminal, nascido de sessão interativa. */
+      bg: (sessionId: string, cwd: string) => jobs.set(sessionId, { template: 'bg', sessionId, resumeSessionId: sessionId, cwd, interactiveLineage: true }),
+      falharStop: (saida: SaidaDoComando | null) => (falhaDoStop = saida),
+      semLista: () => (agentes = null),
+      comLista: () => (agentes = agentes ?? [])
+    }
+  }
+
+  /** Transcrição de mentira; `continuouEm` grava a marca do handoff para o segundo plano, como o Claude Code. */
+  function transcricao(pasta: string, sid: string, continuouEm?: string): string {
+    mkdirSync(pasta, { recursive: true })
+    const linhas: unknown[] = [{ type: 'user', message: { role: 'user', content: 'oi' } }]
+    if (continuouEm) linhas.push({ type: 'continued-in', timestamp: '2026-11-24T14:54:56.820Z', sessionId: sid, continuedInSessionId: continuouEm })
+    linhas.push({ type: 'last-prompt', lastPrompt: 'respondi' })
+    const arquivo = join(pasta, `${sid}.jsonl`)
+    writeFileSync(arquivo, `${linhas.map((l) => JSON.stringify(l)).join('\n')}\n`)
+    return arquivo
+  }
+
+  const conversaGravada = (m: { projeto: Projeto }, conversa: string) => lerConversa(m.projeto.caminho, conversa) as { claudeSessionId?: string }
+
+  /** Orquestrador do app com o daemon falso, parado, com a transcrição ligada pelo SessionStart. */
+  async function orquestradorComDaemon() {
+    const d = daemonFalso()
+    const notificacoes: { titulo: string; corpo: string; sessao: string }[] = []
+    const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon, notificar: (a) => notificacoes.push(a) } })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x')
+    const antigo = m.app.sessoes()[0].claudeSessionId as string
+    const pastaDasTranscricoes = join(m.projeto.caminho, 'transcricoes')
+    await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: antigo, transcript_path: transcricao(pastaDasTranscricoes, antigo) })
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    /** O /bg como o Claude Code faz: a marca na transcrição antiga, o job no daemon e o SessionStart da sessão nova. */
+    const irParaSegundoPlano = async (source = 'startup') => {
+      transcricao(pastaDasTranscricoes, antigo, NOVO)
+      d.bg(NOVO, m.projeto.caminho)
+      d.emSegundoPlano(NOVO, m.projeto.caminho)
+      await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source, session_id: NOVO, transcript_path: join(pastaDasTranscricoes, `${NOVO}.jsonl`) })
+    }
+    return { ...m, d, notificacoes, conversa, sessao, antigo, pastaDasTranscricoes, irParaSegundoPlano }
+  }
+
+  it('/bg do orquestrador: id novo no catálogo e no arquivo da conversa, aviso ao Marcus, claude stop e --resume no mesmo terminal', async () => {
+    const m = await orquestradorComDaemon()
+    expect(conversaGravada(m, m.conversa).claudeSessionId).toBe(m.antigo)
+    await m.irParaSegundoPlano()
+    // O vínculo segue o terminal: a task continua ligada a ele pelo id novo.
+    expect(m.app.sessoes()[0].claudeSessionId).toBe(NOVO)
+    expect(conversaGravada(m, m.conversa).claudeSessionId).toBe(NOVO)
+    expect(m.notificacoes).toEqual([{ titulo: 'O orquestrador foi para o segundo plano · projeto', corpo: expect.stringContaining('trazendo de volta'), sessao: m.sessao }])
+    expect(await esperar(() => m.processos.length === 2)).toBe(true)
+    // O processo antigo (cliente do daemon) foi fechado, a cópia de segundo plano parada pelo id curto, e a conversa
+    // voltou ao mesmo terminal com as flags de sempre.
+    expect(m.d.paradas).toEqual(['cf6b36db'])
+    expect(m.processos[1].args.slice(0, 4)).toEqual(['--resume', NOVO, '--settings', join(m.projeto.caminho, 'dados', 'ganchos.json')])
+    expect(m.processos[1].env).toMatchObject({ ORQ_APP_TERMINAL: m.sessao })
+    expect(m.app.sessoes()[0]).toMatchObject({ id: m.sessao, encerrada: false, claudeSessionId: NOVO, retomada: null })
+    // O SessionStart da conversa retomada (mesmo id) não dispara nada de novo.
+    await gancho(m.app, m.sessao, { hook_event_name: 'SessionStart', source: 'resume', session_id: NOVO })
+    expect(m.d.paradas).toHaveLength(1)
+    expect(m.processos).toHaveLength(2)
+  })
+
+  it('/bg com o claude stop falhando: não tenta em laço; o painel mostra o motivo e a saída, e o Retomar resolve depois', async () => {
+    const m = await orquestradorComDaemon()
+    m.d.falharStop({ codigo: 1, saida: 'Error: session cf6b36db is busy' })
+    await m.irParaSegundoPlano('resume')
+    expect(await esperar(() => m.app.sessoes()[0].retomada?.tipo === 'falhou')).toBe(true)
+    const retomada = m.app.sessoes()[0].retomada
+    expect(retomada?.texto).toContain('Não consegui trazer de volta do segundo plano: o "claude stop cf6b36db" falhou (saída 1)')
+    expect(retomada?.saida).toBe('Error: session cf6b36db is busy')
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true, claudeSessionId: NOVO })
+    expect(m.processos).toHaveLength(1)
+    expect(m.d.paradas).toEqual(['cf6b36db'])
+    // Nenhum aviso é digitado no terminal fechado; o Retomar (um clique, uma tentativa) para a cópia e retoma.
+    m.d.falharStop(null)
+    await m.app.retomarConferindo(m.sessao)
+    expect(m.d.paradas).toEqual(['cf6b36db', 'cf6b36db'])
+    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(m.app.sessoes()[0].retomada).toBeNull()
+  })
+
+  it('/clear e sessão "spare" do daemon não são /bg: o /clear desfaz o vínculo como antes; a spare e o bg de outra pasta são ignorados', async () => {
+    const m = await orquestradorComDaemon()
+    // Spare: o daemon pré-aquece uma sessão que herda o terminal e manda SessionStart; não tem job.
+    await gancho(m.app, m.sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: SPARE })
+    expect(m.app.sessoes()[0].claudeSessionId).toBe(m.antigo)
+    // Job bg de outra pasta (segundo plano de outro projeto) também não é deste terminal.
+    const outro = '11111111-2222-4333-8444-555555555555'
+    m.d.bg(outro, 'C:\\outro-projeto')
+    await gancho(m.app, m.sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: outro })
+    expect(m.app.sessoes()[0].claudeSessionId).toBe(m.antigo)
+    // /clear: troca na hora e o arquivo da conversa continua com o id antigo (AT-T14: a task deixa de seguir o terminal).
+    const limpo = '22222222-2222-4333-8444-555555555555'
+    await gancho(m.app, m.sessao, { hook_event_name: 'SessionStart', source: 'clear', session_id: limpo })
+    expect(m.app.sessoes()[0]).toMatchObject({ claudeSessionId: limpo, encerrada: false })
+    expect(conversaGravada(m, m.conversa).claudeSessionId).toBe(m.antigo)
+    expect(m.d.paradas).toEqual([])
+    expect(m.processos).toHaveLength(1)
+    expect(m.notificacoes).toEqual([])
+  })
+
+  it('worker que vai para o segundo plano e o processo sai: detectado pela marca da transcrição, trazido de volta com modelo e effort, sem "worker parou"', async () => {
+    const d = daemonFalso()
+    const m = await comWorker(undefined, { daemon: d.daemon })
+    const pasta = join(m.projeto.caminho, 'transcricoes-worker')
+    const sid = m.app.sessoes().find((s) => s.id === m.w)?.claudeSessionId as string
+    await gancho(m.app, m.w, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao(pasta, sid) })
+    transcricao(pasta, sid, NOVO)
+    d.bg(NOVO, m.projeto.caminho)
+    d.emSegundoPlano(NOVO, m.projeto.caminho)
+    // Sem SessionStart da sessão nova: o processo do terminal sai depois do /bg.
+    m.processos[1].sair(0)
+    expect(await esperar(() => m.processos.length === 3)).toBe(true)
+    expect(d.paradas).toEqual(['cf6b36db'])
+    expect(m.processos[2].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(m.app.sessoes().find((s) => s.id === m.w)).toMatchObject({ claudeSessionId: NOVO, encerrada: false })
+    expect(m.terminou()).toBe(0)
+    expect(guardados(m.projeto)).toEqual([])
+  })
+
+  it('Retomar com a conversa em segundo plano: claude stop antes do --resume; sem a lista do daemon, abre direto', async () => {
+    const d = daemonFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    m.processos[0].sair(0)
+    d.emSegundoPlano(sid, m.projeto.caminho)
+    await m.app.retomarConferindo(sessao)
+    expect(d.paradas).toEqual([idCurto(sid)])
+    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', sid])
+    await expect(m.app.retomarConferindo(sessao)).rejects.toThrow(/já está aberta/)
+    m.processos[1].sair(0)
+    d.semLista()
+    await m.app.retomarConferindo(sessao)
+    expect(d.paradas).toHaveLength(1)
+    expect(m.processos).toHaveLength(3)
+  })
+
+  it('retomado que sai logo com status 1: o painel diz que a conversa roda em segundo plano, com a tela, em vez de terminal mudo', async () => {
+    const d = daemonFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    m.processos[0].sair(0)
+    // A lista não veio na hora de retomar (comando falhou): o --resume abre e o Claude Code recusa.
+    d.semLista()
+    m.app.retomar(sessao)
+    d.comLista()
+    d.emSegundoPlano(sid, m.projeto.caminho)
+    m.processos[1].produzir('This session is running in the background. Run claude attach cf6b36db\r\n')
+    m.processos[1].sair(1)
+    expect(await esperar(() => Boolean(m.app.sessoes()[0].retomada))).toBe(true)
+    expect(m.app.sessoes()[0].retomada).toMatchObject({ tipo: 'em-segundo-plano', texto: expect.stringContaining('roda em segundo plano'), saida: expect.stringContaining('running in the background') })
+    // Retomar agora para a cópia e traz de volta.
+    await m.app.retomarConferindo(sessao)
+    expect(d.paradas).toEqual([idCurto(sid)])
+    expect(m.app.sessoes()[0].retomada).toBeNull()
+    // Saída com erro sem segundo plano: diz só que saiu.
+    m.processos[2].sair(1)
+    expect(await esperar(() => m.app.sessoes()[0].retomada?.tipo === 'falhou')).toBe(true)
+    expect(m.app.sessoes()[0].retomada?.texto).toBe('O Claude Code saiu com status 1 logo ao retomar.')
+  })
+
+  it('"Retomar o orquestrador" segue o /bg que o arquivo da conversa não registrou (caso C-b09190) e corrige o arquivo', async () => {
+    const ANTIGO = '5697a8a8-c6b8-4821-b5d9-ff76f83e1051'
+    const d = daemonFalso()
+    const orquestrador = (caminho: string) => ({
+      id: 'T-eacb614a',
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: NOVO,
+      sessoesAnteriores: [ANTIGO, SPARE],
+      transcricao: transcricao(join(caminho, 'transcricoes'), NOVO),
+      titulo: 'Conversa C-b09190',
+      task: null,
+      conversa: 'C-b09190',
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: '',
+      criadaEm: '2026-11-24T13:00:00.000Z',
+      atualizadaEm: '2026-11-24T14:54:57.804Z',
+      encerradaEm: null,
+      codigoSaida: null
+    })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (caminho) => [orquestrador(caminho)], deps: { daemon: d.daemon } })
+    transcricao(join(m.projeto.caminho, 'transcricoes'), ANTIGO, NOVO)
+    registrarConversa(m.projeto.caminho, 'C-b09190', { claudeSessionId: ANTIGO, terminalApp: 'T-eacb614a' })
+    d.emSegundoPlano(NOVO, m.projeto.caminho)
+    const id = await m.app.retomarConversaConferindo(m.projeto, 'C-b09190', ANTIGO)
+    expect(id).toBe('T-eacb614a')
+    expect(d.paradas).toEqual(['cf6b36db'])
+    expect(m.processos[0].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(m.app.sessoes()[0]).toMatchObject({ id: 'T-eacb614a', claudeSessionId: NOVO, encerrada: false })
+    expect(conversaGravada(m, 'C-b09190').claudeSessionId).toBe(NOVO)
+  })
+
+  it('ao sair, marca quem estava vivo; ao abrir, retoma orquestrador antes do worker e o worker interrompido gera aviso guardado (D-003, D-004)', async () => {
+    const m = await comWorker()
+    const orqSid = m.app.sessoes().find((s) => s.id === m.orq)?.claudeSessionId
+    const wSid = m.app.sessoes().find((s) => s.id === m.w)?.claudeSessionId
+    // O worker trabalha quando o app sai: o `saindo` não gera "worker parou".
+    m.app.encerrarTodos()
+    expect(m.terminou()).toBe(0)
+    expect(guardados(m.projeto)).toEqual([])
+    const gravadas = JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as { id: string }[]
+    expect(gravadas.find((s) => s.id === m.orq)).toMatchObject({ viviaAoSair: true, estadoAoSair: 'done' })
+    expect(gravadas.find((s) => s.id === m.w)).toMatchObject({ viviaAoSair: true, estadoAoSair: 'working' })
+
+    // O app reabre na mesma pasta: tudo começa encerrado e volta sozinho, um por vez.
+    let orqDaTask = ''
+    const reaberto = await montar(undefined, undefined, () => orqDaTask, { caminho: m.projeto.caminho })
+    expect(reaberto.app.sessoes().every((s) => s.encerrada)).toBe(true)
+    const resumo = await reaberto.app.retomarOQueEstavaAberto()
+    expect(resumo).toEqual({ retomadas: [m.orq, m.w], naoRetomadas: [] })
+    expect(reaberto.processos.map((p) => [p.env.ORQ_APP_TERMINAL, p.args.slice(0, 2)])).toEqual([
+      [m.orq, ['--resume', orqSid]],
+      [m.w, ['--resume', wSid]]
+    ])
+    expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-interrompido', texto: avisoDeWorkerInterrompido(m.w, 'importar') })])
+    expect(avisoDeWorkerInterrompido(m.w, 'importar')).toBe(
+      `Worker ${m.w} da task importar foi interrompido pelo reinício do app e retomado parado. Leia com "orq.mjs worker ler --id ${m.w}" e decida: continuar (worker enviar), trocar ou encerrar.`
+    )
+    // O app não digita "continue" no worker; o aviso vai ao orquestrador quando ele estiver pronto e parado.
+    expect(reaberto.processos[1].escritas).toEqual([])
+    orqDaTask = m.orq
+    await gancho(reaberto.app, m.orq, { hook_event_name: 'SessionStart', source: 'resume', session_id: orqSid })
+    reaberto.processos[0].produzir('❯ ')
+    expect(await reaberto.entregar()).toBe(1)
+    expect(reaberto.processos[0].escritas).toEqual([avisoDeWorkerInterrompido(m.w, 'importar'), '\r'])
+    expect(guardados(m.projeto)).toEqual([])
+    // As marcas saíram: outra abertura não retoma de novo.
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
+  })
+
+  it('retomada ao abrir: Codex, pasta removida, mesma conversa em dois terminais, limite de workers e segundo plano conferido antes de cada uma', async () => {
+    const d = daemonFalso()
+    const base = (caminho: string, id: string, mudanca: Record<string, unknown>) => ({
+      id,
+      agente: 'claude',
+      papel: 'worker',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: `${id.slice(2)}-0000-4000-8000-000000000000`,
+      sessoesAnteriores: [],
+      transcricao: null,
+      titulo: id,
+      task: 'importar',
+      conversa: null,
+      orquestrador: 'T-0000000f',
+      worktree: null,
+      estado: 'working',
+      ultimaMensagem: '',
+      criadaEm: '2026-11-24T10:00:00.000Z',
+      atualizadaEm: '2026-11-24T10:00:00.000Z',
+      encerradaEm: null,
+      codigoSaida: null,
+      viviaAoSair: true,
+      estadoAoSair: 'working',
+      ...mudanca
+    })
+    const gravadas = (caminho: string) => [
+      // Worker criado antes do orquestrador: mesmo assim abre depois dele.
+      base(caminho, 'T-0000000a', { criadaEm: '2026-11-24T09:00:00.000Z' }),
+      base(caminho, 'T-0000000b', { agente: 'codex', claudeSessionId: null }),
+      base(caminho, 'T-0000000c', { pasta: join(caminho, 'worktree-removida') }),
+      base(caminho, 'T-0000000d', { estadoAoSair: 'done' }),
+      base(caminho, 'T-0000000f', { papel: 'orquestrador', task: null, orquestrador: null, conversa: 'C-abc123', estadoAoSair: 'done', criadaEm: '2026-11-24T09:30:00.000Z' }),
+      base(caminho, 'T-00000010', { papel: 'orquestrador', task: null, orquestrador: null, conversa: 'C-abc123', claudeSessionId: '0000000f-0000-4000-8000-000000000000', estadoAoSair: 'done' }),
+      // Encerrada antes de o app sair: não volta.
+      base(caminho, 'T-00000011', { viviaAoSair: undefined, estadoAoSair: undefined, encerradaEm: '2026-11-24T09:59:00.000Z' })
+    ]
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: gravadas, deps: { daemon: d.daemon, limiteDeWorkers: () => 1 } })
+    proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
+    d.emSegundoPlano('0000000f-0000-4000-8000-000000000000', m.projeto.caminho)
+    const resumo = await m.app.retomarOQueEstavaAberto()
+    expect(resumo.retomadas).toEqual(['T-0000000f', 'T-0000000a'])
+    expect(Object.fromEntries(resumo.naoRetomadas.map((n) => [n.id, n.motivo]))).toEqual({
+      'T-00000010': 'a mesma conversa já está aberta em outro terminal do app',
+      'T-0000000b': 'o app não retoma sessões do Codex',
+      'T-0000000c': `a pasta ${join(m.projeto.caminho, 'worktree-removida')} não existe mais`,
+      'T-0000000d': 'a task importar já tem 1 workers abertos; o limite é 1'
+    })
+    // O orquestrador rodava em segundo plano: parado antes de abrir.
+    expect(d.paradas).toEqual(['0000000f'])
+    expect(m.processos.map((p) => p.env.ORQ_APP_TERMINAL)).toEqual(['T-0000000f', 'T-0000000a'])
+    expect(m.app.sessoes().find((s) => s.id === 'T-0000000b')?.retomada).toMatchObject({ tipo: 'nao-retomada', texto: 'Estava aberta quando o app saiu e não foi retomada ao abrir: o app não retoma sessões do Codex.' })
+    // Avisos ao orquestrador: o interrompido retomado e os que não voltaram (inclusive o que estava parado).
+    expect(guardados(m.projeto).map((a) => a.texto)).toEqual([
+      avisoDeWorkerInterrompido('T-0000000a', 'importar'),
+      avisoDeWorkerNaoRetomado('T-0000000b', 'importar', 'o app não retoma sessões do Codex'),
+      avisoDeWorkerNaoRetomado('T-0000000c', 'importar', `a pasta ${join(m.projeto.caminho, 'worktree-removida')} não existe mais`),
+      avisoDeWorkerNaoRetomado('T-0000000d', 'importar', 'a task importar já tem 1 workers abertos; o limite é 1')
+    ])
+    expect(m.app.sessoes().find((s) => s.id === 'T-00000011')?.encerrada).toBe(true)
+  })
+
+  it('/bg que chega como /resume com o job atrasado e o processo saindo durante a conferência: ainda é trazido de volta', async () => {
+    const m = await orquestradorComDaemon()
+    transcricao(m.pastaDasTranscricoes, m.antigo, NOVO)
+    await gancho(m.app, m.sessao, { hook_event_name: 'SessionStart', source: 'resume', session_id: NOVO })
+    // Aceito como /resume (como antes), ainda sem o job: nada parado, nada reaberto.
+    expect(m.app.sessoes()[0].claudeSessionId).toBe(NOVO)
+    expect(m.processos).toHaveLength(1)
+    m.d.bg(NOVO, m.projeto.caminho)
+    m.d.emSegundoPlano(NOVO, m.projeto.caminho)
+    m.processos[0].sair(0)
+    expect(await esperar(() => m.processos.length === 2)).toBe(true)
+    expect(m.d.paradas).toEqual(['cf6b36db'])
+    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(conversaGravada(m, m.conversa).claudeSessionId).toBe(NOVO)
+  })
+
+  it('retomada ao abrir segue o /bg que aconteceu com o app fechado: retoma o id novo, para a cópia de lá e corrige a conversa', async () => {
+    const ANTIGO = '5697a8a8-c6b8-4821-b5d9-ff76f83e1051'
+    const d = daemonFalso()
+    const orquestrador = (caminho: string) => ({
+      id: 'T-eacb614a',
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: ANTIGO,
+      sessoesAnteriores: [],
+      transcricao: transcricao(join(caminho, 'transcricoes'), ANTIGO, NOVO),
+      titulo: 'Conversa C-b09190',
+      task: null,
+      conversa: 'C-b09190',
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: '',
+      criadaEm: '2026-11-24T13:00:00.000Z',
+      atualizadaEm: '2026-11-24T14:54:57.804Z',
+      encerradaEm: '2026-11-24T16:00:00.000Z',
+      codigoSaida: null,
+      viviaAoSair: true,
+      estadoAoSair: 'done'
+    })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (caminho) => [orquestrador(caminho)], deps: { daemon: d.daemon } })
+    registrarConversa(m.projeto.caminho, 'C-b09190', { claudeSessionId: ANTIGO, terminalApp: 'T-eacb614a' })
+    d.emSegundoPlano(NOVO, m.projeto.caminho)
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-eacb614a'])
+    expect(d.paradas).toEqual(['cf6b36db'])
+    expect(m.processos[0].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(m.app.sessoes()[0]).toMatchObject({ claudeSessionId: NOVO, encerrada: false })
+    expect(conversaGravada(m, 'C-b09190').claudeSessionId).toBe(NOVO)
   })
 })
