@@ -9,7 +9,8 @@ import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import { gravarSettings, localizarNode } from './terminais/ganchos'
-import type { Spawn } from './terminais/gerente'
+import { type Spawn, localizarAgente } from './terminais/gerente'
+import { criarDaemon } from './terminais/segundoPlano'
 import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { executarProcesso } from './terminais/titulos'
 import { registrarPonte } from './ipc'
@@ -158,8 +159,13 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     aoMudar: () => motor().marcarApp(),
     projeto: (id) => motor().projetos().find((p) => p.id === id),
     vinculoDoTerminal: (terminal, task) => motor().vinculoDoTerminal(terminal, task),
-    orquestradorDaTask: (projetoId, task) => motor().orquestradorDaTask(projetoId, task),
     registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
+    guardarAviso: (caminho, task, aviso) => motor().guardarAviso(caminho, task, aviso),
+    aoGravarRegistro: () => motor().marcarRegistro(),
+    // Segundo plano do Claude Code (D-002): o job em ~/.claude/jobs, o `claude agents --json` e o `claude stop`.
+    daemon: criarDaemon({ claude: () => localizarAgente('claude') }),
+    // O /bg avisa na hora, com a janela em foco ou não (D-005): o painel da task também mostra.
+    notificar: ({ titulo, corpo, sessao }) => notificar({ chave: `segundo-plano/${sessao}/${Date.now()}`, tipo: 'segundo-plano', titulo, corpo, sessao, task: null }),
     argumentosExtras: () => guarda.terminal().argumentosDoAgente,
     limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,
     executarTitulo: executarProcesso,
@@ -229,7 +235,13 @@ app.whenReady().then(async () => {
   })
   // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" (ou o fim do processo) encerra.
   janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
+  // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura, como o "Sair" (D-003).
+  janela.on('session-end', () => terminais?.encerrarTodos())
   motor.iniciar()
+  // D-003: o que estava aberto quando o app saiu volta sozinho, um por vez, orquestradores primeiro.
+  if (terminais && !process.env.ORQ_CAPTURA) {
+    void terminais.retomarOQueEstavaAberto().catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
+  }
   if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
   app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))

@@ -265,7 +265,6 @@ describe('título na conversa nova do app', () => {
       aoMudar: () => undefined,
       projeto: () => projeto,
       vinculoDoTerminal: () => null,
-      orquestradorDaTask: () => null,
       registrarEvento: () => undefined,
       argumentosExtras: () => [],
       limiteDeWorkers: () => 8,
