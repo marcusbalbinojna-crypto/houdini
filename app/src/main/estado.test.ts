@@ -6,6 +6,8 @@ import { criarDecisao, proporTask, registrarConversa } from '../../../plugin/ski
 import type { Estado, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
+import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
+import { avisoDeGasto } from './registro/gasto'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { ServicoDeUso } from './uso/servico'
 import type { UsoNoRetrato } from '@shared/uso'
@@ -857,5 +859,113 @@ describe('modo de gasto na nova conversa (U1 de MODOS_DE_GASTO)', () => {
     const gravada = JSON.parse(readFileSync(join(c.projeto.caminho, '.claude', 'orq', 'conversas', `${conversa}.json`), 'utf8'))
     expect(gravada).not.toHaveProperty('gasto')
     expect(gravada).not.toHaveProperty('gastoAvisado')
+  })
+})
+
+describe('troca do modo de gasto no meio da conversa (U4 de MODOS_DE_GASTO)', () => {
+  const CONVERSA = 'C-a1a1a1'
+  const SID = '11111111-2222-4333-8444-555555555555'
+
+  /** Conversa Padrão aberta no app, com o orquestrador vivo num terminal do app no estado pedido. */
+  function motorDaTroca(estado: Sessao['estado']) {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-troca-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
+    registrarConversa(caminho, CONVERSA, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId: SID, terminalApp: 'T-0000000a', gasto: 'padrao', gastoAvisado: 'padrao' })
+    const orquestrador: Sessao = { ...sessaoDoApp('T-0000000a', 'r1', caminho), papelNoApp: 'orquestrador', claudeSessionId: SID, estado }
+    const digitados: [string, string][] = []
+    const app = {
+      sessoes: () => [{ ...orquestrador }],
+      atualizarAproximados: async () => false,
+      atualizarSubagentes: () => false,
+      entregarAvisosPendentes: async () => undefined,
+      trabalhando: () => 0,
+      digitarAviso: async (id: string, texto: string) => {
+        if (orquestrador.estado !== 'done') throw new Error('o orquestrador não está parado; o aviso sai quando ele parar')
+        digitados.push([id, texto])
+      }
+    }
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async <T,>(args: string[]): Promise<T> => {
+        const r = (valor: unknown) => valor as T
+        const [a, b] = args
+        if (a === 'repo' && b === 'list') return r({ repos: [{ id: 'r1', path: caminho, displayName: 'projeto' }] })
+        if (a === 'agent' && b === 'list') return r({ agents: [] })
+        if (a === 'terminal' && b === 'list') return r({ terminals: [] })
+        if (a === 'status') return r({ runtime: { appVersion: '1.4.271' } })
+        if (a === 'orchestration') return r({ terminal: null })
+        throw new Error(`chamada inesperada: ${args.join(' ')}`)
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [projeto], gravar: () => undefined },
+      agora: () => tempo
+    })
+    const json = () => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'conversas', `${CONVERSA}.json`), 'utf8'))
+    const vinculo = () => motor.estado().sessoes.find((s) => s.id === 'T-0000000a')?.vinculo
+    return { motor, orquestrador, digitados, json, vinculo, avancar: (ms: number) => (tempo += ms) }
+  }
+
+  it('orquestrador parado: grava, avisa uma vez e a tela já mostra o modo novo sem aviso na fila (AT-G17)', async () => {
+    const c = motorDaTroca('done')
+    await c.motor.ciclo()
+    expect(c.vinculo()).toMatchObject({ papel: 'orquestrador', conversa: CONVERSA, gasto: 'padrao', avisoDeGastoPendente: false })
+    const entrega = await c.motor.trocarGasto('r1', CONVERSA, 'economico')
+    expect(entrega).toEqual({ gravada: true, aviso: 'entregue', motivo: null })
+    expect(c.digitados).toEqual([['T-0000000a', avisoDeGasto(CONVERSA, 'economico')]])
+    expect(c.json()).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico' })
+    expect(c.vinculo()).toMatchObject({ gasto: 'economico', avisoDeGastoPendente: false })
+    expect(c.motor.estado().tasks).toEqual([])
+    expect(c.motor.estado().conversas.find((x) => x.id === CONVERSA)?.gasto).toBe('economico')
+  })
+
+  it('orquestrador trabalhando: "aviso na fila" até ele parar; o ciclo entrega uma vez, depois de 15 s (AT-G18, M20)', async () => {
+    const c = motorDaTroca('working')
+    await c.motor.ciclo()
+    const entrega = await c.motor.trocarGasto('r1', CONVERSA, 'all-in')
+    expect(entrega.aviso).toBe('pendente')
+    expect(c.digitados).toEqual([])
+    expect(c.vinculo()).toMatchObject({ gasto: 'all-in', avisoDeGastoPendente: true })
+    c.orquestrador.estado = 'done'
+    c.avancar(5_000)
+    await c.motor.ciclo()
+    expect(c.digitados).toEqual([])
+    c.avancar(INTERVALO_DE_REAVISO_MS)
+    await c.motor.ciclo()
+    expect(c.digitados).toEqual([['T-0000000a', avisoDeGasto(CONVERSA, 'all-in')]])
+    expect(c.vinculo()).toMatchObject({ gasto: 'all-in', avisoDeGastoPendente: false })
+    c.avancar(INTERVALO_DE_REAVISO_MS)
+    await c.motor.ciclo()
+    expect(c.digitados).toHaveLength(1)
+  })
+
+  it('voltar ao Padrão antes de ele parar: nenhum aviso (AT-G19)', async () => {
+    const c = motorDaTroca('working')
+    await c.motor.ciclo()
+    await c.motor.trocarGasto('r1', CONVERSA, 'economico')
+    await c.motor.trocarGasto('r1', CONVERSA, 'padrao')
+    expect(c.vinculo()).toMatchObject({ gasto: 'padrao', avisoDeGastoPendente: false })
+    c.orquestrador.estado = 'done'
+    c.avancar(INTERVALO_DE_REAVISO_MS)
+    await c.motor.ciclo()
+    expect(c.digitados).toEqual([])
+    expect(c.json().gastoAvisado).toBe('padrao')
+  })
+
+  it('recusas chegam à tela com a mensagem e nada é gravado (AT-G21)', async () => {
+    const c = motorDaTroca('done')
+    await c.motor.ciclo()
+    const antes = JSON.stringify(c.json())
+    await expect(c.motor.trocarGasto('r1', CONVERSA, 'padrao')).rejects.toThrow('a conversa já está neste modo')
+    await expect(c.motor.trocarGasto('r1', CONVERSA, 'turbo')).rejects.toThrow('o modo de gasto aceita economico, padrao, all-in')
+    await expect(c.motor.trocarGasto('outro', CONVERSA, 'economico')).rejects.toThrow('Este projeto não está na lista do app')
+    expect(JSON.stringify(c.json())).toBe(antes)
+    expect(c.digitados).toEqual([])
   })
 })

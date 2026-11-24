@@ -24,6 +24,7 @@ const ponte: PonteOrq = {
   reavisarDecisao: (alvo) => ipcRenderer.invoke('decisao.reavisar', alvo),
   trocarEstrategia: (projetoId, task, nome) => ipcRenderer.invoke('estrategia.trocar', { projetoId, task, nome }),
   novaConversa: (projetoId, pedido, anexos, gasto) => ipcRenderer.invoke('conversa.nova', { projetoId, pedido, anexos, gasto }),
+  trocarGasto: (projetoId, conversa, gasto) => ipcRenderer.invoke('conversa.gasto', { projetoId, conversa, gasto }),
   anexarImagem: (nome, tipo, bytes) => ipcRenderer.invoke('anexo.imagem', { nome, tipo, bytes }),
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
   abrirNoOrca: (sessao) => ipcRenderer.invoke('orca.abrir', sessao),

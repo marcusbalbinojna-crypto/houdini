@@ -8,6 +8,7 @@ import type { Projeto, Sessao } from '@shared/protocolo'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import type { VinculoDoOrquestrador } from '../canal/workers'
 import { avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
+import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
@@ -1088,5 +1089,51 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     const m = await montar()
     m.app.novaConversa(m.projeto, 'x', [], 'economico')
     expect(Object.keys(m.processos[0].env).filter((k) => k.startsWith('CLAUDE_CODE_'))).toEqual([])
+  })
+})
+
+describe('troca do modo de gasto com o orquestrador vivo (U4 de MODOS_DE_GASTO)', () => {
+  const pastaDasConversas = (caminho: string) => join(caminho, '.claude', 'orq', 'conversas')
+  const doCatalogo = (caminho: string, id: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === id)
+
+  /** A troca pelo mesmo `digitarAviso` que o motor usa, com o orquestrador desta conversa ligado pelo id. */
+  function avisosPara(m: Awaited<ReturnType<typeof montar>>, sessao: string) {
+    return criarAvisosDeGasto({
+      projeto: (id) => (id === 'r1' ? m.projeto : undefined),
+      orquestradorDaConversa: () => m.app.sessoes().find((s) => s.id === sessao && !s.encerrada) ?? null,
+      avisar: (s, texto) => m.app.digitarAviso(s.id, texto)
+    })
+  }
+
+  it('o único texto digitado é a linha fixa; nenhum processo reabre e o orquestrador segue em medium (AT-G22, M19)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    const entrega = await avisosPara(m, sessao).trocar('r1', conversa, 'economico')
+    expect(entrega.aviso).toBe('entregue')
+    expect(m.processos[0].escritas).toEqual([avisoDeGasto(conversa, 'economico'), '\r'])
+    expect(m.processos[0].escritas.some((t) => t.startsWith('/'))).toBe(false)
+    expect(m.processos).toHaveLength(1)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' })
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' })
+  })
+
+  it('conversa sem modo ganha Padrão pelo seletor: avisa e a retomada seguinte sai com --effort medium (AT-G23)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    // Conversa de antes da feature: o JSON não tem modo.
+    const arquivo = join(pastaDasConversas(m.projeto.caminho), `${conversa}.json`)
+    const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
+    delete gravado.gasto
+    delete gravado.gastoAvisado
+    writeFileSync(arquivo, JSON.stringify(gravado))
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    expect((await avisosPara(m, sessao).trocar('r1', conversa, 'padrao')).aviso).toBe('entregue')
+    expect(m.processos[0].escritas[0]).toBe(avisoDeGasto(conversa, 'padrao'))
+    m.app.encerrarTodos()
+    m.app.retomar(sessao)
+    expect(m.processos[m.processos.length - 1].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
   })
 })
