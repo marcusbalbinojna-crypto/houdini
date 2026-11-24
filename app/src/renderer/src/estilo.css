@@ -488,8 +488,25 @@ button:disabled {
   min-height: 52px;
 }
 
+/* Cabeçalho da lista de sessões: a busca ocupa a primeira linha inteira e o
+   filtro e o botão Projetos vão para a segunda. Numa linha só, a busca ficaria
+   com uns 60px na largura da coluna (250 a 330px). */
+.cabeca-lista {
+  flex-wrap: wrap;
+}
+.cabeca-lista .busca {
+  flex: 1 1 100%;
+}
+.cabeca-lista .filtro-da-lista {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .busca {
   flex: 1;
+  /* Sem isto o mínimo da busca é a largura intrínseca do input (~150px) e o
+     cabeçalho estoura a coluna. */
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -716,13 +733,32 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Mesma regra da .sessao-meta: uma linha que encolhe com reticências. O caminho
+   do workspace é uma palavra só; sem isto ele vaza da coluna até passar da borda
+   da janela, e qualquer foco lá (o textarea do xterm, por exemplo) rola a página
+   inteira para o lado, com o body em overflow hidden e sem barra para voltar. */
 .cabeca-conversa .sub {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   margin-top: 3px;
   font: 400 11.5px/1 var(--f-mono);
   color: var(--texto-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+/* Só o caminho do workspace encolhe; o resto fica inteiro. Nas duas cabeças
+   (AreaDaConversa e ConversaNoTerminal) a linha termina em
+   caminho · estado, então o caminho é o 3º a partir do fim. */
+.cabeca-conversa .sub > * {
+  flex: none;
+}
+.cabeca-conversa .sub > :nth-last-child(3) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mensagens {

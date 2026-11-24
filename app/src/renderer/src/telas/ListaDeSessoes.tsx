@@ -88,7 +88,7 @@ export function ListaDeSessoes() {
 
   return (
     <aside className="coluna lateral" aria-label="Sessões">
-      <div className="cabeca-coluna">
+      <div className="cabeca-coluna cabeca-lista">
         <label className="busca">
           <Search size={14} aria-hidden />
           <span className="sr">Buscar sessão</span>
