@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias } from './preferencias'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -17,11 +17,12 @@ const pasta = () => {
 
 describe('lista lateral nas preferências', () => {
   it('começa com as inativas recolhidas e nenhum projeto recolhido; recusa valor estranho', () => {
-    const recolhida = { inativasAbertas: false, projetosRecolhidos: [] }
+    const recolhida = { inativasAbertas: false, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] }
     expect(validarPreferencias(undefined).lista).toEqual(recolhida)
     expect(validarPreferencias({ tela: 'quadro' }).lista).toEqual(recolhida)
     expect(validarPreferencias({ lista: { inativasAbertas: 'sim', projetosRecolhidos: 'orquestrador' } }).lista).toEqual(recolhida)
     expect(validarPreferencias({ lista: { inativasAbertas: true, projetosRecolhidos: ['a', 7, '', 'a', 'x'.repeat(201), 'b'] } }).lista).toEqual({
+      ...recolhida,
       inativasAbertas: true,
       projetosRecolhidos: ['a', 'b']
     })
@@ -36,6 +37,21 @@ describe('lista lateral nas preferências', () => {
     expect(validarPreferencias({ filtroDaLista: 'todas' })).not.toHaveProperty('filtroDaLista')
   })
 
+  it('guarda os orquestradores recolhidos e as fixadas, sem repetir nem aceitar lixo', () => {
+    const lista = validarPreferencias({ lista: { orquestradoresRecolhidos: ['T-1', 'T-1', 3, '', 'T-2'], fixadas: ['T-9', null, 'T-3', 'T-9'] } }).lista
+    expect(lista.orquestradoresRecolhidos).toEqual(['T-1', 'T-2'])
+    // A ordem é a de quando foram fixadas: o grupo "Fixadas" não pula de lugar.
+    expect(lista.fixadas).toEqual(['T-9', 'T-3'])
+    expect(validarPreferencias({ lista: { fixadas: 'T-1', orquestradoresRecolhidos: {} } }).lista).toMatchObject({ fixadas: [], orquestradoresRecolhidos: [] })
+  })
+
+  it('limita as fixadas: saem as fixadas há mais tempo', () => {
+    const muitas = Array.from({ length: LIMITE_DE_FIXADAS + 5 }, (_, i) => `T-${i}`)
+    const lista = validarPreferencias({ lista: { fixadas: muitas } }).lista
+    expect(lista.fixadas).toHaveLength(LIMITE_DE_FIXADAS)
+    expect(lista.fixadas[0]).toBe('T-5')
+  })
+
   it('limita a lista de projetos recolhidos', () => {
     const muitos = Array.from({ length: LIMITE_DE_RECOLHIDOS + 20 }, (_, i) => `p${i}`)
     const lista = validarPreferencias({ lista: { inativasAbertas: false, projetosRecolhidos: muitos } }).lista
@@ -45,14 +61,14 @@ describe('lista lateral nas preferências', () => {
 
   it('a escolha sobrevive a reabrir o app', () => {
     const dados = pasta()
-    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: ['orquestrador'] } })
-    expect(criarGuarda(dados).preferencias().lista).toEqual({ inativasAbertas: true, projetosRecolhidos: ['orquestrador'] })
+    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: ['orquestrador'], orquestradoresRecolhidos: ['T-1'], fixadas: ['T-2'] } })
+    expect(criarGuarda(dados).preferencias().lista).toEqual({ inativasAbertas: true, projetosRecolhidos: ['orquestrador'], orquestradoresRecolhidos: ['T-1'], fixadas: ['T-2'] })
   })
 
   it('arquivo gravado pela versão anterior (só com filtroDaLista) abre com a seção das inativas no estado de antes', () => {
     const dados = pasta()
     writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, preferencias: { tela: 'quadro', sessao: null, task: null, filtroDaLista: 'todas' } }))
-    expect(criarGuarda(dados).preferencias()).toEqual({ tela: 'quadro', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: [] } })
+    expect(criarGuarda(dados).preferencias()).toEqual({ tela: 'quadro', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] } })
   })
 })
 

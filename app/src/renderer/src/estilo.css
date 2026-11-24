@@ -758,10 +758,71 @@ button:disabled {
 .ramo:last-child::before {
   display: none;
 }
-.no:hover > .sessao[data-com-workers]::after,
+.no:hover > .linha > .sessao[data-com-workers]::after,
 .no:hover .ramo::before,
-.no:hover .ramo::after {
+.no:hover .ramo::after,
+.no:hover .alternar-workers::before {
   border-color: var(--orq-trilho-forte);
+}
+
+/* Linha fina entre o orquestrador e os workers: recolhe todos numa linha só. O trilho passa por ela quando
+   aberta e termina nela numa curva quando recolhida, como no último worker. */
+.alternar-workers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px var(--s-4) 3px calc(var(--s-4) + 18px);
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  font: 400 11px/1.4 var(--f-mono);
+  text-align: left;
+  transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
+}
+.alternar-workers:hover {
+  background: var(--elevado);
+  color: var(--texto-2);
+}
+.alternar-workers:focus-visible {
+  outline-offset: -2px;
+}
+.alternar-workers[aria-expanded='true'] .grupo-seta {
+  transform: rotate(90deg);
+}
+.alternar-workers:hover .grupo-seta {
+  color: var(--texto-2);
+}
+.alternar-workers[aria-expanded='false'] {
+  color: var(--texto-2);
+}
+.alternar-workers .lampada {
+  width: 7px;
+  height: 7px;
+}
+.alternar-workers-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alternar-workers::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--s-4) + 4px);
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--orq-trilho);
+  pointer-events: none;
+}
+.alternar-workers[aria-expanded='false']::before {
+  bottom: auto;
+  width: 10px;
+  height: 50%;
+  border-bottom: 1px solid var(--orq-trilho);
+  border-bottom-left-radius: 6px;
 }
 
 .sessao-titulo {
@@ -807,9 +868,97 @@ button:disabled {
   color: var(--esperando);
 }
 .sessao-tempo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: 400 11px/1.6 var(--f-mono);
   color: var(--texto-3);
   white-space: nowrap;
+}
+
+/* Trabalhando sem sinal novo há 30 min ou mais: o tempo fica âmbar com uma ampulheta e a lâmpada para de
+   pulsar. Destaque discreto, sem som nem fundo: pode ser só um passo longo. */
+.sessao[data-travada] .sessao-tempo {
+  color: var(--esperando);
+}
+.sessao[data-travada] .lampada::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* Fixar no topo: aparece no hover, no lugar do tempo. Pelo teclado, a tecla F na linha. */
+.linha {
+  position: relative;
+}
+.fixar {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--sobre-2);
+  color: var(--texto-3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--rapido) var(--curva), color var(--rapido) var(--curva), background var(--rapido) var(--curva);
+}
+.linha:hover .fixar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.linha:hover .sessao-tempo {
+  visibility: hidden;
+}
+.fixar:hover {
+  background: var(--linha-forte);
+  color: var(--texto);
+}
+.fixar[aria-pressed='true'] {
+  color: var(--texto-2);
+}
+
+.grupo[data-tom='fixadas'] .rotulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--texto-2);
+}
+
+/* Progresso da task na linha do orquestrador: workers entregues de quantos. */
+.progresso-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--texto-2);
+}
+.progresso-task progress {
+  appearance: none;
+  width: 32px;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--sobre-2);
+  overflow: hidden;
+}
+.progresso-task progress::-webkit-progress-bar {
+  background: var(--sobre-2);
+  border-radius: 2px;
+}
+.progresso-task progress::-webkit-progress-value {
+  background: var(--orq);
+  border-radius: 2px;
+  transition: width var(--medio) var(--curva);
+}
+.progresso-task[data-completo] {
+  color: var(--feito);
+}
+.progresso-task[data-completo] progress::-webkit-progress-value {
+  background: var(--feito);
 }
 
 /* Papel da sessão: orquestrador com fundo azul (o pai), worker só com contorno,
@@ -1610,10 +1759,14 @@ button:disabled {
   color: var(--texto-3);
 }
 
+/* Abas das tasks da sessão: aparecem também com uma task só (a marcada diz qual o painel mostra). */
 .abas-task {
   display: flex;
+  justify-content: flex-end;
   gap: 4px;
   flex-wrap: wrap;
+  min-width: 0;
+  margin-left: auto;
 }
 
 /* ---------- Quadro ---------- */

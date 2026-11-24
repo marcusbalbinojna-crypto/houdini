@@ -275,10 +275,18 @@ export type Navegacao = { tela: Tela; sessao: string | null; task: string | null
 export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
 /**
- * Lista lateral: a seção das inativas (encerradas, fechadas e adormecidas) aberta ou recolhida, e os projetos
- * recolhidos (pelo nome do grupo). Substitui o antigo `filtroDaLista` ('ativas' | 'todas'), que ainda é lido.
+ * Lista lateral: a seção das inativas (encerradas, fechadas e adormecidas) aberta ou recolhida, os projetos
+ * recolhidos (pelo nome do grupo), os orquestradores com os workers recolhidos e as sessões fixadas no topo (pelo
+ * id da sessão, na ordem em que foram fixadas). Substitui o antigo `filtroDaLista` ('ativas' | 'todas'), que ainda é lido.
  */
-export type PreferenciasDaLista = { inativasAbertas: boolean; projetosRecolhidos: string[] }
+export type PreferenciasDaLista = {
+  inativasAbertas: boolean
+  projetosRecolhidos: string[]
+  orquestradoresRecolhidos: string[]
+  fixadas: string[]
+}
+
+export const LISTA_PADRAO: PreferenciasDaLista = { inativasAbertas: false, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] }
 
 export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; lista: PreferenciasDaLista }
 

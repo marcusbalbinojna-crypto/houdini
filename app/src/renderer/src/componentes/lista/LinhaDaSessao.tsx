@@ -1,6 +1,8 @@
 // Uma linha da lista lateral: lâmpada, título, tempo e, embaixo, o papel (orquestrador, worker ou conversa),
-// o aviso para o Marcus e o estado. Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
-import { BellRing, Bot, CheckCheck, MessageSquare, Moon, Network } from 'lucide-react'
+// o progresso da task (orquestrador), o aviso para o Marcus e o estado com o tempo nele. Ao lado, o botão de
+// fixar no topo, que aparece no hover (pelo teclado, a tecla F na linha). Memoizada: só refaz quando a sessão, o
+// tempo ou a seleção mudam.
+import { BellRing, Bot, CheckCheck, Hourglass, MessageSquare, Moon, Network, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
@@ -37,61 +39,114 @@ function AvisoDaMarca({ marca }: { marca: MarcaDaSessao }) {
   )
 }
 
+function ProgressoDaTask({ entregues, total }: { entregues: number; total: number }) {
+  const texto = `${entregues} de ${total} ${total === 1 ? 'worker entregou' : 'workers entregaram'}`
+  return (
+    <span className="progresso-task" title={texto} data-completo={entregues === total || undefined}>
+      {/* Dentro do botão da linha, o nome acessível vem do texto: a barra e o "2/3" são só visuais. */}
+      <progress value={entregues} max={total} aria-hidden />
+      <span aria-hidden>
+        {entregues}/{total}
+      </span>
+      <span className="sr">{texto}</span>
+    </span>
+  )
+}
+
 type Props = {
   sessao: Sessao
   exibicao: Exibicao
+  /** O rótulo do estado como a linha mostra, com o tempo nele ("trabalhando há 12 min"). */
+  rotulo: string
   /** 0: raiz do grupo; 1: worker embaixo do orquestrador. */
   nivel: 0 | 1
   /** O orquestrador tem workers aninhados: a linha desenha o começo do trilho até eles. */
   comWorkers: boolean
   atual: boolean
   tempo: string
+  /** Trabalhando sem sinal novo há muito tempo (LIMITE_DE_TRAVADA_MS): destaque discreto no tempo. */
+  travada: boolean
+  /** Orquestrador: workers da task em curso que já entregaram, de quantos. Zero no total, sem barra. */
+  entregues: number
+  totalDeWorkers: number
+  fixada: boolean
   aoEscolher(id: string): void
+  aoFixar(id: string): void
 }
 
-export const LinhaDaSessao = memo(function LinhaDaSessao({ sessao, exibicao, nivel, comWorkers, atual, tempo, aoEscolher }: Props) {
+export const LinhaDaSessao = memo(function LinhaDaSessao({
+  sessao,
+  exibicao,
+  rotulo,
+  nivel,
+  comWorkers,
+  atual,
+  tempo,
+  travada,
+  entregues,
+  totalDeWorkers,
+  fixada,
+  aoEscolher,
+  aoFixar
+}: Props) {
   const papel = papelDaSessao(sessao)
   const tasks = sessao.vinculo?.tasks ?? []
   const titulo = sessao.titulo || `${sessao.agente} sem título`
   // Embaixo do orquestrador, o worker repete a task dele: só o orquestrador e as linhas soltas mostram.
   const mostrarTasks = nivel === 0 && tasks.length > 0
+  const fixar = fixada ? 'Desafixar do topo' : 'Fixar no topo'
   return (
-    <button
-      type="button"
-      className="sessao"
-      data-papel={papel}
-      data-nivel={nivel}
-      data-com-workers={comWorkers || undefined}
-      data-adormecida={(sessao.adormecida && !exibicao.viaWorkers) || undefined}
-      data-marca={sessao.marca ?? undefined}
-      aria-current={atual ? 'true' : undefined}
-      onClick={() => aoEscolher(sessao.id)}
-      title={sessao.conversa ? `${titulo} · ${sessao.conversa}` : titulo}
-    >
-      <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
-      <span className="sessao-titulo">{titulo}</span>
-      <span className="sessao-tempo">{tempo}</span>
-      <span className="sessao-meta">
-        {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
-        <EtiquetaDoPapel papel={papel} />
-        {papel === 'orquestrador' && !tasks.length && <span className="sem-task">sem task</span>}
-        {sessao.conversa && <span className="codigo-conversa">{sessao.conversa}</span>}
-        {sessao.origem === 'orca' && (
-          <span className="origem-orca" title="Sessão aberta no Orca">
-            Orca
-          </span>
-        )}
-        <span>{sessao.agente}</span>
-        <span aria-hidden>·</span>
-        <span className={exibicao.viaWorkers ? 'via-workers' : undefined}>{exibicao.rotulo}</span>
-        {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
-        {mostrarTasks && (
-          <>
-            <span aria-hidden>·</span>
-            <span className="sessao-tasks">{tasks.map((t) => t.titulo).join(', ')}</span>
-          </>
-        )}
-      </span>
-    </button>
+    <div className="linha" data-fixada={fixada || undefined}>
+      <button
+        type="button"
+        className="sessao"
+        data-nav=""
+        data-sessao={sessao.id}
+        data-papel={papel}
+        data-nivel={nivel}
+        data-com-workers={comWorkers || undefined}
+        data-adormecida={(sessao.adormecida && !exibicao.viaWorkers) || undefined}
+        data-travada={travada || undefined}
+        data-marca={sessao.marca ?? undefined}
+        aria-current={atual ? 'true' : undefined}
+        aria-keyshortcuts="F"
+        onClick={() => aoEscolher(sessao.id)}
+        title={sessao.conversa ? `${titulo} · ${sessao.conversa}` : titulo}
+      >
+        <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
+        <span className="sessao-titulo">{titulo}</span>
+        <span className="sessao-tempo" title={travada ? `Trabalhando sem sinal novo ${tempo}: pode estar travada` : undefined}>
+          {travada && <Hourglass size={11} aria-hidden />}
+          {tempo}
+          {travada && <span className="sr">, sem sinal novo, pode estar travada</span>}
+        </span>
+        <span className="sessao-meta">
+          {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
+          <EtiquetaDoPapel papel={papel} />
+          {totalDeWorkers > 0 && <ProgressoDaTask entregues={entregues} total={totalDeWorkers} />}
+          {papel === 'orquestrador' && !tasks.length && <span className="sem-task">sem task</span>}
+          {sessao.conversa && <span className="codigo-conversa">{sessao.conversa}</span>}
+          {sessao.origem === 'orca' && (
+            <span className="origem-orca" title="Sessão aberta no Orca">
+              Orca
+            </span>
+          )}
+          <span>{sessao.agente}</span>
+          <span aria-hidden>·</span>
+          <span className={exibicao.viaWorkers ? 'via-workers' : undefined}>{rotulo}</span>
+          {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
+          {mostrarTasks && (
+            <>
+              <span aria-hidden>·</span>
+              <span className="sessao-tasks">{tasks.map((t) => t.titulo).join(', ')}</span>
+            </>
+          )}
+        </span>
+      </button>
+      {/* Fora do tab: a lista inteira é uma parada só no Tab. Pelo teclado, F na linha faz o mesmo. */}
+      <button type="button" className="fixar" tabIndex={-1} aria-pressed={fixada} aria-label={`${fixar}: ${titulo}`} title={`${fixar} (tecla F)`} onClick={() => aoFixar(sessao.id)}>
+        {fixada ? <PinOff size={13} aria-hidden /> : <Pin size={13} aria-hidden />}
+      </button>
+    </div>
   )
 })
