@@ -46,6 +46,10 @@ export type DepsDasSessoesDoApp = {
   /** Processo do título curto pelo Haiku. Ausente: as conversas ficam com o nome provisório. */
   executarTitulo?: ExecutarProcesso
   canal?: string
+  /** Statusline de uma sessão do app, com a sessão do Claude Code do terminal (tracker de uso, Decisão 55). */
+  aoStatusline?(terminal: string, claudeSessionId: string | null, conta: string, dados: Record<string, unknown>): void
+  /** Stop ou SubagentStop de uma sessão do app: o consumo dela é relido em até 1 s (S3). */
+  aoParar?(claudeSessionId: string | null): void
   agora?: () => number
   log?: (mensagem: string) => void
 }
@@ -169,6 +173,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     {
       aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
       aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
+      aoStatusline: (terminal, conta, dados) => {
+        const registro = catalogo.obter(terminal)
+        if (registro && vivos.has(terminal)) deps.aoStatusline?.(terminal, registro.claudeSessionId, conta, dados)
+      },
       log
     },
     deps.canal
@@ -268,6 +276,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (efeito.estado) mudarEstado(id, efeito.estado)
     else if (espera.estado) mudarEstado(id, espera.estado, true)
     aplicarAosSubagentesDe(id, evento, catalogo.obter(id) ?? registro)
+    if (evento.hook_event_name === 'Stop' || evento.hook_event_name === 'SubagentStop') deps.aoParar?.((catalogo.obter(id) ?? registro).claudeSessionId)
     // Gancho novo da própria sessão confirma o estado: a contagem da reserva pela tela recomeça. Gancho de dentro de
     // um subagente não diz nada do estado da sessão (Decisão 44).
     if (!doSubagente(evento) && evento.hook_event_name !== 'SubagentStart' && evento.hook_event_name !== 'SubagentStop') {

@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { ESTRATEGIAS, acrescentarEvento, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
+import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
 import { menuAberto } from '@shared/menu'
 import type {
@@ -110,6 +111,8 @@ export type DepsDoMotor = {
   relogioDoFechamento?: RelogioDoFechamento
   /** Sessões que o app roda nos próprios terminais. Sem elas, o motor só mostra o Orca (testes da etapa anterior). */
   app?: () => SessoesDoApp | null
+  /** Tracker de uso (frente 6). Sem ele, o retrato não leva `uso` (testes da etapa anterior). */
+  uso?: ServicoDeUso | null
   agora?: () => number
   log?: (mensagem: string) => void
 }
@@ -423,7 +426,8 @@ export function criarMotor(deps: DepsDoMotor) {
       sessoes,
       tasks,
       conversas,
-      estrategias: estadoAtual.estrategias
+      estrategias: estadoAtual.estrategias,
+      ...(deps.uso ? { uso: deps.uso.retrato() } : {})
     }
     const { agora: _agora, ...semRelogio } = estadoAtual
     const texto = JSON.stringify(semRelogio)
@@ -593,6 +597,9 @@ export function criarMotor(deps: DepsDoMotor) {
         registroSujo = true
         proximos.varredura = tempo + ritmo('varredura')
       }
+      // Tracker de uso (Decisão 59): o serviço só trabalha no ritmo dele, e a leitura vai à thread.
+      deps.uso?.passo(deps.janelaVisivel())
+      if (deps.uso?.mudou()) appSujo = true
       const app = deps.app?.() ?? null
       if (app && (await app.atualizarAproximados())) appSujo = true
       // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
@@ -938,6 +945,7 @@ export function criarMotor(deps: DepsDoMotor) {
     /** Algo mudou num terminal do app (gancho, saída do processo): o próximo ciclo refaz o retrato. */
     marcarApp(): void {
       appSujo = true
+      deps.uso?.catalogoMudou()
     },
 
     /** O terminal é o orquestrador desta task? É o que autoriza os comandos de worker (Decisão 16). */

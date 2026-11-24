@@ -4,6 +4,7 @@
 import dagre from '@dagrejs/dagre'
 import { rotuloDoEffort, rotuloDoModelo } from './modelos'
 import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
+import { type ConsumoDaTask, consumoDoWorker, textoDoWorker } from './uso'
 import type { SubagenteDaSessao } from './subagentes'
 
 export type EstadoDoNode = 'trabalhando' | 'esperando' | 'parado' | 'feito' | 'fechado' | 'pendente'
@@ -78,11 +79,14 @@ function tituloDoWorker(worker: WorkerDaTask): string {
 }
 
 /** "claude-haiku-5-5 · effort low: motivo" na primeira linha, o texto do node na segunda. */
-function dicaDoWorker(worker: WorkerDaTask, texto: string): string {
-  if (!worker.modelo) return texto
+function dicaDoWorker(worker: WorkerDaTask, texto: string, consumo?: ConsumoDaTask): string {
+  // Tracker de uso (Q2): a linha de consumo do worker vai na dica; o node não muda de tamanho.
+  const doWorker = consumoDoWorker(consumo, worker)
+  const comConsumo = doWorker ? `${texto}\n${textoDoWorker(doWorker)}` : texto
+  if (!worker.modelo) return comConsumo
   const { id, effort, motivo } = worker.modelo
   const escolha = `${id ?? 'modelo padrão'} · ${rotuloDoEffort(effort)}`
-  return `${motivo ? `${escolha}: ${motivo}` : escolha}\n${texto}`
+  return `${motivo ? `${escolha}: ${motivo}` : escolha}\n${comConsumo}`
 }
 
 // ---- subagentes ----
@@ -221,7 +225,8 @@ function sessaoDoOrquestrador(task: TaskCartao, sessoes: SessaoDoFluxo[]): strin
   return daConversa.sort((a, b) => (b.atualizadaEm ?? 0) - (a.atualizadaEm ?? 0))[0]?.id ?? null
 }
 
-export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: number = Date.now()): Fluxo {
+/** `consumo`: o do tracker de uso para esta task (a dica de cada worker ganha a linha de consumo). */
+export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: number = Date.now(), consumo?: ConsumoDaTask): Fluxo {
   const nodes: NodeDoFluxo[] = []
   const setas: SetaDoFluxo[] = []
   const ligar = (de: string, para: string) => setas.push({ id: `${de}->${para}`, de, para })
@@ -256,7 +261,7 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
       tipo: 'worker',
       titulo: tituloDoWorker(worker),
       texto,
-      dica: dicaDoWorker(worker, texto),
+      dica: dicaDoWorker(worker, texto, consumo),
       estado,
       alvo: aberto ? { tipo: 'sessao', sessao: worker.sessao as string } : null
     })

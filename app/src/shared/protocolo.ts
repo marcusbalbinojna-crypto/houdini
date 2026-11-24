@@ -1,5 +1,6 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
 import type { SubagenteDaSessao } from './subagentes'
+import type { UsoNoRetrato } from './uso'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
@@ -225,6 +226,11 @@ export type Estado = {
   tasks: TaskCartao[]
   conversas: ConversaSemTask[]
   estrategias: { nome: string; rotulo: string }[]
+  /**
+   * Tracker de uso (frente 6): cota por conta e consumo por task. Opcional: retrato de formato antigo, ou motor sem o
+   * serviço de uso (testes), não tem o campo e a tela não mostra nada de uso.
+   */
+  uso?: UsoNoRetrato | null
 }
 
 export type EntradaDaConversa = {

@@ -7,7 +7,7 @@ import type { Navegacao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
-import { criarCatalogo } from './terminais/catalogo'
+import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import { gravarSettings, localizarNode } from './terminais/ganchos'
 import type { Spawn } from './terminais/gerente'
 import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
@@ -16,6 +16,8 @@ import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
 import { criarGuarda } from './preferencias'
+import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
+import { criarThreadDeLeitura } from './uso/thread'
 
 const raizDoRepo = process.env.ORQ_REPO || resolve(app.getAppPath(), '..')
 
@@ -136,17 +138,22 @@ async function escolherPasta(): Promise<string | null> {
   return canceled ? null : (filePaths[0] ?? null)
 }
 
-/** Terminais do app: canal, ganchos, catálogo. Sem node para rodar o gancho, o estado vem da tela. */
-async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor) {
+/**
+ * Terminais do app: canal, ganchos, statusline, catálogo. Sem node para rodar o gancho, o estado vem da tela e as
+ * sessões ficam sem statusline (a cota do Claude diz "o app não achou o node").
+ */
+async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso) {
   const dados = app.getPath('userData')
-  const node = localizarNode()
   const gancho = join(app.getAppPath(), 'scripts', 'gancho.cjs')
-  const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho) : null
+  const statusline = join(app.getAppPath(), 'scripts', 'statusline.cjs')
+  const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho, statusline) : null
   if (!node) console.log('[orquestrador] node não encontrado no PATH: o estado das sessões do app virá da tela')
   return criarSessoesDoApp({
     spawn: pty.spawn as unknown as Spawn,
-    catalogo: criarCatalogo(join(dados, 'sessoes.json')),
+    catalogo,
     settings,
+    aoStatusline: (terminal, _claudeSessionId, conta, dadosDaStatusline) => uso.lerStatusline(conta, dadosDaStatusline, terminal),
+    aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
     aoMudar: () => motor().marcarApp(),
     projeto: (id) => motor().projetos().find((p) => p.id === id),
@@ -165,8 +172,22 @@ app.whenReady().then(async () => {
   const guarda = criarGuarda(app.getPath('userData'))
   let terminais: SessoesDoApp | null = null
   let motorCriado: Motor | null = null
+  const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
+  const node = localizarNode()
+  const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
+  // Tracker de uso (frente 6): lê transcrições e arquivos de sessão do Codex numa thread; nada de rede (M14).
+  const thread = criarThreadDeLeitura(log)
+  const uso = criarServicoDeUso({
+    arquivo: join(app.getPath('userData'), 'uso.json'),
+    projetos: () => motorCriado?.projetos() ?? [],
+    catalogo: () => catalogo.lista(),
+    ler: (pedidos) => thread.ler(pedidos),
+    semNode: !node,
+    log
+  })
   const motor = criarMotor({
     app: () => terminais,
+    uso,
     orca: criarCli(),
     raizDoRepo,
     janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
@@ -189,7 +210,7 @@ app.whenReady().then(async () => {
   })
   motorCriado = motor
   try {
-    terminais = await criarTerminais(guarda, () => motorCriado as Motor)
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso)
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
@@ -215,6 +236,8 @@ app.whenReady().then(async () => {
     motor.parar()
     terminais?.encerrarTodos()
     terminais?.fechar()
+    uso.fechar()
+    thread.fechar()
   })
 })
 

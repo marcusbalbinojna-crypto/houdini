@@ -1,0 +1,414 @@
+// Tracker de uso (frente 6): tipos e regras puras. Consumo das transcrições do Claude Code e dos arquivos de sessão
+// do Codex (Decisões 50, 53, 54 e 56); cota pela statusline e pelo `rate_limits` do Codex (Decisões 55 a 58).
+// Os dois lados (processo de fundo e telas) leem este arquivo.
+import { chaveDePreco, custoDe, modeloBase } from './precos'
+
+/**
+ * Tokens somados. Um tipo só para Claude e Codex (as somas de uma task juntam os dois):
+ * - Claude: `entrada` = input_tokens, `cacheLido` = cache_read, `cacheGravado5m`/`cacheGravado1h` = cache_creation;
+ * - Codex: `entrada` = input − cached_input (no Codex o cache está dentro da entrada), `cacheLido` = cached_input,
+ *   `saida` = output_tokens; `raciocinio` = reasoning_output_tokens, que já está dentro da saída (só informativo).
+ */
+export type Tokens = { entrada: number; saida: number; cacheLido: number; cacheGravado5m: number; cacheGravado1h: number; raciocinio: number }
+
+export const CAMPOS_DE_TOKENS = ['entrada', 'saida', 'cacheLido', 'cacheGravado5m', 'cacheGravado1h', 'raciocinio'] as const
+
+export const zero = (): Tokens => ({ entrada: 0, saida: 0, cacheLido: 0, cacheGravado5m: 0, cacheGravado1h: 0, raciocinio: 0 })
+
+export function somar(a: Tokens, b: Tokens): Tokens {
+  const r = zero()
+  for (const c of CAMPOS_DE_TOKENS) r[c] = a[c] + b[c]
+  return r
+}
+
+/** Campo a campo, o quanto `novo` passa do já contado (nunca negativo). */
+export function diferencaPositiva(novo: Tokens, contado: Tokens): Tokens {
+  const r = zero()
+  for (const c of CAMPOS_DE_TOKENS) r[c] = Math.max(0, novo[c] - contado[c])
+  return r
+}
+
+export function maior(a: Tokens, b: Tokens): Tokens {
+  const r = zero()
+  for (const c of CAMPOS_DE_TOKENS) r[c] = Math.max(a[c], b[c])
+  return r
+}
+
+export const ehZero = (t: Tokens): boolean => CAMPOS_DE_TOKENS.every((c) => t[c] === 0)
+
+/** Total de tokens processados (o raciocínio já está na saída). */
+export const totalDeTokens = (t: Tokens): number => t.entrada + t.saida + t.cacheLido + t.cacheGravado5m + t.cacheGravado1h
+
+/** Entrada total de uma resposta (decide a faixa de contexto longo do preço). */
+export const entradaTotal = (t: Tokens): number => t.entrada + t.cacheLido + t.cacheGravado5m + t.cacheGravado1h
+
+export type PorModelo = Record<string, Tokens>
+
+export function somarNoModelo(porModelo: PorModelo, modelo: string, t: Tokens): void {
+  porModelo[modelo] = somar(porModelo[modelo] ?? zero(), t)
+}
+
+export function juntarModelos(a: PorModelo, b: PorModelo): PorModelo {
+  const r: PorModelo = { ...a }
+  for (const [m, t] of Object.entries(b)) somarNoModelo(r, m, t)
+  return r
+}
+
+export const totalDosModelos = (p: PorModelo): Tokens => Object.values(p).reduce(somar, zero())
+
+// ---- respostas do Claude (M1, M3, M6) ----
+
+/** Resposta compacta: `modelo` já é a chave de preço (com "|longo" na faixa longa). `hash` identifica a resposta. */
+export type RespostaLida = { hash: string; ts: number; modelo: string; tokens: Tokens }
+
+const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0)
+
+/** FNV-1a de 64 bits, 16 hex: guarda a chave da resposta sem guardar o texto dela (Decisão 53). */
+export function hashCurto(texto: string): string {
+  let h = 0xcbf29ce484222325n
+  for (let i = 0; i < texto.length; i += 1) {
+    h ^= BigInt(texto.charCodeAt(i))
+    h = (h * 0x100000001b3n) & 0xffffffffffffffffn
+  }
+  return h.toString(16).padStart(16, '0')
+}
+
+/** `message.id` + `requestId`; sem `requestId`, `message.id`; sem os dois, `uuid` (M3). */
+export function chaveDaResposta(l: { message?: { id?: unknown }; requestId?: unknown; uuid?: unknown }): string | null {
+  const id = typeof l?.message?.id === 'string' && l.message.id ? l.message.id : null
+  if (id) return typeof l.requestId === 'string' && l.requestId ? `msg:${id}:${l.requestId}` : `msg:${id}`
+  return typeof l?.uuid === 'string' && l.uuid ? `uuid:${l.uuid}` : null
+}
+
+/** Linha da transcrição → resposta, ou nulo (não é resposta do assistente, é `<synthetic>`, ou não tem chave). */
+export function respostaDoClaude(linha: unknown): RespostaLida | null {
+  const l = linha as { type?: unknown; timestamp?: unknown; message?: { model?: unknown; usage?: Record<string, unknown> } } | null
+  if (!l || typeof l !== 'object' || l.type !== 'assistant') return null
+  const modelo = typeof l.message?.model === 'string' ? l.message.model : ''
+  if (!modelo || modelo === '<synthetic>') return null
+  const chave = chaveDaResposta(l as never)
+  if (!chave) return null
+  const u = l.message?.usage ?? {}
+  const gravado = n(u.cache_creation_input_tokens)
+  const umaHora = Math.min(n((u.cache_creation as Record<string, unknown> | undefined)?.ephemeral_1h_input_tokens), gravado)
+  const tokens: Tokens = { entrada: n(u.input_tokens), saida: n(u.output_tokens), cacheLido: n(u.cache_read_input_tokens), cacheGravado5m: gravado - umaHora, cacheGravado1h: umaHora, raciocinio: 0 }
+  return { hash: hashCurto(chave), ts: Date.parse(String(l.timestamp)) || 0, modelo: chaveDePreco(modelo, entradaTotal(tokens)), tokens }
+}
+
+// ---- Codex (M9, Decisão 56) ----
+
+/** Totais acumulados do `total_token_usage` do Codex, crus. */
+export type TotaisDoCodex = { entrada: number; emCache: number; saida: number; raciocinio: number }
+
+export function totaisDoCodex(u: unknown): TotaisDoCodex | null {
+  if (!u || typeof u !== 'object') return null
+  const o = u as Record<string, unknown>
+  return { entrada: n(o.input_tokens), emCache: n(o.cached_input_tokens), saida: n(o.output_tokens), raciocinio: n(o.reasoning_output_tokens) }
+}
+
+/**
+ * Diferença entre o total atual e o anterior. Compactação (F16): o acumulado cai; nada conta e o atual vira a base.
+ * O mesmo total repetido (evento reenviado) dá zero.
+ */
+export function deltaDoCodex(anterior: TotaisDoCodex | null, atual: TotaisDoCodex): { soma: Tokens; base: TotaisDoCodex } {
+  const a = anterior ?? { entrada: 0, emCache: 0, saida: 0, raciocinio: 0 }
+  const d = { entrada: atual.entrada - a.entrada, emCache: atual.emCache - a.emCache, saida: atual.saida - a.saida, raciocinio: atual.raciocinio - a.raciocinio }
+  if (Object.values(d).some((v) => v < 0)) return { soma: zero(), base: atual }
+  return { soma: { ...zero(), entrada: Math.max(0, d.entrada - d.emCache), cacheLido: d.emCache, saida: d.saida, raciocinio: d.raciocinio }, base: atual }
+}
+
+// ---- cota (M8 a M11, Decisões 55 a 58) ----
+
+export type Provedor = 'claude' | 'codex'
+
+/** Leitura crua de uma janela: o número, ou "a fonte respondeu sem esta janela". */
+export type LeituraDeJanela = { tipo: 'valor'; usadoPct: number; zeraEm: number; lidaEm: number } | { tipo: 'naoInformada'; lidaEm: number }
+
+/** Última leitura de cota de uma conta. É o que fica gravado em `uso.json` e vai no retrato (contrato da frente 7). */
+export type LeituraDeCota = {
+  provedor: Provedor
+  /** `claude:<pasta de configuração>` ou `codex:<CODEX_HOME>` (Decisão 58). */
+  conta: string
+  plano: string | null
+  lidaEm: number
+  fonte: 'statusline' | 'codex'
+  /** Terminal da statusline ou arquivo do Codex que deu a leitura. */
+  origem: string | null
+  cincoHoras: LeituraDeJanela
+  semana: LeituraDeJanela
+}
+
+export type MotivoSemDado = 'sem-leitura' | 'nao-informou' | 'zerou' | 'sem-node'
+
+/** O que a tela mostra de uma janela (Decisão 57). "Sem dado" é um estado, nunca 0%. */
+export type JanelaDeCota = { tipo: 'valor'; usadoPct: number; zeraEm: number; lidaEm: number } | { tipo: 'semDado'; motivo: MotivoSemDado; zerouEm?: number }
+
+export function janelaNaTela(l: LeituraDeJanela | null | undefined, agora: number): JanelaDeCota {
+  if (!l) return { tipo: 'semDado', motivo: 'sem-leitura' }
+  if (l.tipo === 'naoInformada') return { tipo: 'semDado', motivo: 'nao-informou' }
+  if (l.zeraEm <= agora) return { tipo: 'semDado', motivo: 'zerou', zerouEm: l.zeraEm }
+  return { tipo: 'valor', usadoPct: l.usadoPct, zeraEm: l.zeraEm, lidaEm: l.lidaEm }
+}
+
+export type CotaDaConta = { provedor: Provedor; conta: string | null; plano: string | null; lidaEm: number | null; cincoHoras: JanelaDeCota; semana: JanelaDeCota }
+
+/** A cota de um provedor na tela: a conta com a leitura mais recente; sem nenhuma, "sem dado". */
+export function cotaNaTela(leituras: LeituraDeCota[], provedor: Provedor, agora: number, semNode = false): CotaDaConta {
+  const l = leituras.filter((x) => x.provedor === provedor).sort((a, b) => b.lidaEm - a.lidaEm)[0]
+  if (!l) {
+    const motivo: MotivoSemDado = provedor === 'claude' && semNode ? 'sem-node' : 'sem-leitura'
+    return { provedor, conta: null, plano: null, lidaEm: null, cincoHoras: { tipo: 'semDado', motivo }, semana: { tipo: 'semDado', motivo } }
+  }
+  return { provedor, conta: l.conta, plano: l.plano, lidaEm: l.lidaEm, cincoHoras: janelaNaTela(l.cincoHoras, agora), semana: janelaNaTela(l.semana, agora) }
+}
+
+const normalizarPasta = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/** Conta do Claude pela pasta de configuração da sessão; a padrão (`~/.claude`) com o mesmo nome em qualquer forma. */
+export function contaDoClaude(configDir: string | null | undefined, casa: string): string {
+  const pasta = configDir ? normalizarPasta(configDir) : ''
+  return !pasta || pasta === normalizarPasta(`${casa}/.claude`) ? 'claude:~/.claude' : `claude:${pasta}`
+}
+
+export function contaDoCodex(codexHome: string | null | undefined, casa: string): string {
+  const pasta = codexHome ? normalizarPasta(codexHome) : ''
+  return !pasta || pasta === normalizarPasta(`${casa}/.codex`) ? 'codex:~/.codex' : `codex:${pasta}`
+}
+
+const pct = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : null)
+const epoch = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? (v < 1e12 ? v * 1000 : v) : null)
+
+function janelaDaStatusline(j: unknown, agora: number): LeituraDeJanela {
+  const o = j && typeof j === 'object' ? (j as Record<string, unknown>) : null
+  const usado = pct(o?.used_percentage)
+  const zera = epoch(o?.resets_at)
+  return usado !== null && zera !== null ? { tipo: 'valor', usadoPct: usado, zeraEm: zera, lidaEm: agora } : { tipo: 'naoInformada', lidaEm: agora }
+}
+
+/**
+ * Statusline recebida (Decisão 55). Sem o objeto `rate_limits` (início de sessão, conta de API): nada muda. Com
+ * ele, cada janela presente vira leitura; ausente vira "a sessão não informou".
+ */
+export function lerStatusline(anterior: LeituraDeCota | null, conta: string, rateLimits: unknown, agora: number, terminal: string | null): LeituraDeCota | null {
+  if (!rateLimits || typeof rateLimits !== 'object' || Array.isArray(rateLimits)) return anterior
+  const r = rateLimits as Record<string, unknown>
+  return {
+    provedor: 'claude',
+    conta,
+    plano: anterior?.plano ?? null,
+    lidaEm: agora,
+    fonte: 'statusline',
+    origem: terminal,
+    cincoHoras: janelaDaStatusline(r.five_hour, agora),
+    semana: janelaDaStatusline(r.seven_day, agora)
+  }
+}
+
+/** Cota de um `token_count` do Codex; a janela vem por `window_minutes` (300 = 5 h, 10080 = semana), não pela posição. */
+export function cotaDoCodex(rateLimits: unknown, ts: number, conta: string, origem: string): LeituraDeCota | null {
+  if (!rateLimits || typeof rateLimits !== 'object') return null
+  const r = rateLimits as Record<string, unknown>
+  if (typeof r.limit_id === 'string' && r.limit_id && r.limit_id !== 'codex') return null
+  const janelas: Record<'cincoHoras' | 'semana', LeituraDeJanela> = { cincoHoras: { tipo: 'naoInformada', lidaEm: ts }, semana: { tipo: 'naoInformada', lidaEm: ts } }
+  let alguma = false
+  for (const chave of ['primary', 'secondary']) {
+    const j = r[chave]
+    if (!j || typeof j !== 'object') continue
+    const o = j as Record<string, unknown>
+    const minutos = typeof o.window_minutes === 'number' ? o.window_minutes : typeof o.window_duration_mins === 'number' ? o.window_duration_mins : null
+    const usado = pct(o.used_percent)
+    const zera = epoch(o.resets_at) ?? (typeof o.resets_in_seconds === 'number' ? ts + o.resets_in_seconds * 1000 : null)
+    if (usado === null || zera === null || minutos === null) continue
+    const alvo = minutos === 300 ? 'cincoHoras' : minutos === 10080 ? 'semana' : null
+    if (!alvo) continue
+    janelas[alvo] = { tipo: 'valor', usadoPct: usado, zeraEm: zera, lidaEm: ts }
+    alguma = true
+  }
+  if (!alguma) return null
+  return { provedor: 'codex', conta, plano: typeof r.plan_type === 'string' ? r.plan_type : null, lidaEm: ts, fonte: 'codex', origem, ...janelas }
+}
+
+// ---- texto da cota ----
+
+const doisDigitos = (v: number) => String(v).padStart(2, '0')
+const hora = (ms: number): string => {
+  const d = new Date(ms)
+  return `${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`
+}
+const DIAS = ['dom.', 'seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.']
+
+/** "às 14:00" no mesmo dia; "qua. 02:59" em outro. */
+export function quandoZera(zeraEm: number, agora: number): string {
+  const a = new Date(agora)
+  const z = new Date(zeraEm)
+  const mesmoDia = a.getFullYear() === z.getFullYear() && a.getMonth() === z.getMonth() && a.getDate() === z.getDate()
+  return mesmoDia ? `às ${hora(zeraEm)}` : `${DIAS[z.getDay()]} ${hora(zeraEm)}`
+}
+
+/** "agora", "há 3 min", "há 2 h", "há 3 d". */
+export function idade(desde: number, agora: number): string {
+  const s = Math.max(0, Math.round((agora - desde) / 1000))
+  if (s < 60) return 'agora'
+  const m = Math.floor(s / 60)
+  if (m < 60) return `há ${m} min`
+  const h = Math.floor(m / 60)
+  if (h < 48) return `há ${h} h`
+  return `há ${Math.floor(h / 24)} d`
+}
+
+const MOTIVOS: Record<MotivoSemDado, string> = {
+  'sem-leitura': 'sem dado',
+  'nao-informou': 'sem dado (a sessão não informou)',
+  zerou: 'zerou',
+  'sem-node': 'sem dado (o app não achou o node)'
+}
+
+/** Texto completo de uma janela (Decisão 57). */
+export function textoDaJanela(j: JanelaDeCota, agora: number, provedor: Provedor): string {
+  if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}% · zera ${quandoZera(j.zeraEm, agora)} · lida ${idade(j.lidaEm, agora)}`
+  if (j.motivo === 'zerou') return `zerou às ${hora(j.zerouEm ?? agora)}, sem leitura nova`
+  if (j.motivo === 'sem-leitura') return provedor === 'claude' ? 'sem dado (nenhuma sessão do app respondeu ainda)' : 'sem dado (nenhum arquivo de sessão do Codex)'
+  return MOTIVOS[j.motivo]
+}
+
+/** Texto curto do chip: "12%", "sem dado", "zerou". */
+export const curtoDaJanela = (j: JanelaDeCota): string => (j.tipo === 'valor' ? `${Math.round(j.usadoPct)}%` : j.motivo === 'zerou' ? 'zerou' : 'sem dado')
+
+export const ALERTA_DE_COTA = 80
+
+// ---- task em foco (M5, Decisão 54) ----
+
+export type Foco = { em: number; task: string }
+
+/** A task do último evento do orquestrador gravado até `ts`; nenhum antes: nula ("conversa, sem task"). */
+export function taskEmFoco(focos: Foco[], ts: number): string | null {
+  let lo = 0
+  let hi = focos.length - 1
+  let achado: string | null = null
+  while (lo <= hi) {
+    const meio = (lo + hi) >> 1
+    if (focos[meio].em <= ts) {
+      achado = focos[meio].task
+      lo = meio + 1
+    } else hi = meio - 1
+  }
+  return achado
+}
+
+// ---- consumo na tela ----
+
+export type ModeloNaTela = { modelo: string; tokens: Tokens; custo: number | null }
+
+export type ConsumoNaTela = {
+  tokens: Tokens
+  porModelo: ModeloNaTela[]
+  /** Soma dos modelos com preço; nulo quando nenhum tem. */
+  custo: number | null
+  /** Algum modelo sem preço: o custo é parcial. */
+  semPreco: boolean
+  /** Alguma parte sem transcrição achada. */
+  parcial: boolean
+}
+
+/** Junta as faixas de preço de cada modelo e calcula o custo na hora (Decisão 60). */
+export function paraTela(porModelo: PorModelo, parcial = false): ConsumoNaTela {
+  const modelos = new Map<string, ModeloNaTela>()
+  let custo: number | null = null
+  let semPreco = false
+  for (const [chave, t] of Object.entries(porModelo)) {
+    if (ehZero(t)) continue
+    const c = custoDe(chave, t)
+    if (c === null) semPreco = true
+    else custo = (custo ?? 0) + c
+    const base = modeloBase(chave)
+    const atual = modelos.get(base) ?? { modelo: base, tokens: zero(), custo: null }
+    atual.tokens = somar(atual.tokens, t)
+    if (c !== null) atual.custo = (atual.custo ?? 0) + c
+    modelos.set(base, atual)
+  }
+  const lista = [...modelos.values()].sort((a, b) => totalDeTokens(b.tokens) - totalDeTokens(a.tokens))
+  return { tokens: totalDosModelos(porModelo), porModelo: lista, custo, semPreco, parcial }
+}
+
+export type ConsumoDoWorker = ConsumoNaTela & {
+  /** Parte dos subagentes dentro de `tokens`. */
+  subagentes: Tokens
+  origem: 'app' | 'orca'
+  agente: 'claude' | 'codex'
+  /** Nenhuma transcrição achada para este worker. */
+  semTranscricao: boolean
+  rotulo: string
+}
+
+export type ConsumoDaTask = {
+  /** Orquestrador + workers + subagentes. "Conversa, sem task" fica fora. */
+  total: ConsumoNaTela
+  /** Só as transcrições principais do orquestrador (a parte desta task). Nulo: orquestrador sem transcrição ligada. */
+  orquestrador: ConsumoNaTela | null
+  orquestradorOrigem: 'app' | 'orca' | null
+  /** Transcrições principais dos workers. */
+  workers: Tokens
+  /** Subagentes do orquestrador e dos workers. */
+  subagentes: Tokens
+  /** Respostas do orquestrador desta conversa antes de qualquer evento de task (não somam no total). */
+  semTask: ConsumoNaTela | null
+  /** Por worker: `workerApp` (T-…) no app, `orca:<sessão>` no Orca. */
+  porWorker: Record<string, ConsumoDoWorker>
+  /** Primeira leitura ainda não terminou. */
+  lendo: boolean
+}
+
+export type UsoNoRetrato = {
+  cotas: LeituraDeCota[]
+  /** Sem node no PATH: as sessões do app não têm statusline. */
+  semNode: boolean
+  /** Por `TaskCartao.chave` (`projetoId/id`). */
+  tasks: Record<string, ConsumoDaTask>
+  /** A thread de leitura caiu três vezes seguidas. */
+  parado: boolean
+}
+
+// ---- números ----
+
+/** "412", "12,3 mil", "4,1 mi". */
+export function formatarTokens(v: number): string {
+  if (v < 1000) return String(v)
+  if (v < 1_000_000) return `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: v < 10_000 ? 1 : 0 })} mil`
+  return `${(v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
+}
+
+/** "US$ 4,20"; abaixo de um centavo, "US$ 0,004". */
+export function formatarCusto(v: number): string {
+  const casas = v > 0 && v < 0.01 ? 3 : 2
+  return `US$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}`
+}
+
+/** "≈ US$ 4,20 (preço de API)"; com modelo sem preço, "≈ US$ 4,20+ (parcial: modelo sem preço)"; sem nenhum, "sem preço". */
+export function textoDoCusto(c: ConsumoNaTela): string {
+  if (c.custo === null) return c.semPreco ? 'sem preço' : '≈ US$ 0,00 (preço de API)'
+  return c.semPreco ? `≈ ${formatarCusto(c.custo)} (preço de API, parcial: há modelo sem preço)` : `≈ ${formatarCusto(c.custo)} (preço de API)`
+}
+
+/** "12,3 mil saída · 215 mil entrada · 4,1 mi cache". */
+export function textoDosTokens(t: Tokens): string {
+  const cache = t.cacheLido + t.cacheGravado5m + t.cacheGravado1h
+  return [`${formatarTokens(t.saida)} saída`, `${formatarTokens(t.entrada)} entrada`, ...(cache ? [`${formatarTokens(cache)} cache`] : [])].join(' · ')
+}
+
+/** Linha de consumo do painel e da dica do Fluxo: tokens, custo e "parcial" quando falta transcrição. */
+export function linhaDeConsumo(c: ConsumoNaTela): string {
+  return [textoDosTokens(c.tokens), textoDoCusto(c), ...(c.parcial ? ['parcial (há parte sem transcrição)'] : [])].join(' · ')
+}
+
+/** Consumo de um worker da task: o do app pelo terminal (`dispatch` = `workerApp`); o do Orca não tem chave no evento. */
+export function consumoDoWorker(c: ConsumoDaTask | undefined, worker: { dispatch: string | null }): ConsumoDoWorker | null {
+  if (!c || !worker.dispatch) return null
+  return c.porWorker[worker.dispatch] ?? null
+}
+
+/** "consumo: …" de um worker; "sem transcrição" quando nenhuma foi achada (M10). */
+export function textoDoWorker(w: ConsumoDoWorker): string {
+  if (w.semTranscricao) return 'consumo: sem transcrição'
+  const subagentes = totalDeTokens(w.subagentes) ? ` (subagentes: ${formatarTokens(totalDeTokens(w.subagentes))} tokens)` : ''
+  return `consumo: ${linhaDeConsumo(w)}${subagentes}`
+}

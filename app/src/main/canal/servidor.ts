@@ -1,5 +1,6 @@
 // Canal local (Decisão 16): pipe nomeado, uma mensagem JSON por conexão, ficha por terminal. A ficha identifica o
-// terminal; o papel dele é do app. Eventos de gancho voltam sem resposta; comandos de worker esperam a resposta.
+// terminal; o papel dele é do app. Eventos de gancho e de statusline voltam sem resposta; comandos de worker esperam
+// a resposta.
 import { randomBytes } from 'node:crypto'
 import { type Server, type Socket, createServer } from 'node:net'
 
@@ -15,6 +16,11 @@ export type DepsDoCanal = {
    * `sinal` aborta quando quem pediu fechou a conexão (o Bash do agente estourou o tempo, por exemplo).
    */
   aoComando(terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown>
+  /**
+   * Statusline de uma sessão do app (tracker de uso, Decisão 55), já com a ficha conferida. `conta`: o
+   * CLAUDE_CONFIG_DIR da sessão ('' = o padrão). Sem resposta além do "ok".
+   */
+  aoStatusline?(terminal: string, conta: string, dados: Record<string, unknown>): void
   log?: (mensagem: string) => void
 }
 
@@ -45,6 +51,16 @@ export function criarCanal(deps: DepsDoCanal, caminho = nomeDoCanal()) {
         deps.aoGancho(terminal, evento)
       } catch (erro) {
         deps.log?.(`gancho de ${terminal}: ${(erro as Error).message}`)
+      }
+      return responder(socket, { ok: true })
+    }
+    if (mensagem.tipo === 'statusline' && deps.aoStatusline) {
+      const dados = mensagem.dados && typeof mensagem.dados === 'object' && !Array.isArray(mensagem.dados) ? (mensagem.dados as Record<string, unknown>) : null
+      if (!dados) return responder(socket, { ok: false, motivo: 'statusline sem dados' })
+      try {
+        deps.aoStatusline(terminal, typeof mensagem.conta === 'string' ? mensagem.conta : '', dados)
+      } catch (erro) {
+        deps.log?.(`statusline de ${terminal}: ${(erro as Error).message}`)
       }
       return responder(socket, { ok: true })
     }

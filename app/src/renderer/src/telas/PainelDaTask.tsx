@@ -2,7 +2,18 @@
 import { GitBranch, Play, Repeat, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
-import type { Sessao, TaskCartao } from '@shared/protocolo'
+import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
+import {
+  type ConsumoDaTask,
+  type ConsumoNaTela,
+  type Tokens,
+  consumoDoWorker,
+  formatarCusto,
+  formatarTokens,
+  linhaDeConsumo,
+  textoDoWorker,
+  totalDeTokens
+} from '@shared/uso'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
@@ -120,6 +131,119 @@ function RetomarOrquestrador({ task }: { task: TaskCartao }) {
   )
 }
 
+// ---- consumo (tracker de uso, Q2 a) ----
+
+const tokensCurtos = (t: Tokens): string => `${formatarTokens(totalDeTokens(t))} tokens`
+
+function LinhaDoPapel({ nome, tokens, consumo, nota }: { nome: string; tokens: Tokens; consumo?: ConsumoNaTela | null; nota?: string }) {
+  return (
+    <li className="consumo-linha">
+      <span className="consumo-nome">{nome}</span>
+      <span className="consumo-valor">
+        {tokensCurtos(tokens)}
+        {consumo && consumo.custo !== null && <span className="consumo-custo"> · ≈ {formatarCusto(consumo.custo)}</span>}
+        {nota && <span className="consumo-nota"> · {nota}</span>}
+      </span>
+    </li>
+  )
+}
+
+/**
+ * Bloco "Consumo" do painel (M5, M6, S1): total com custo a preço de API, por papel (orquestrador, workers,
+ * subagentes; "conversa, sem task" à parte), por modelo, e os workers do Orca. "lendo…" na primeira leitura;
+ * "parcial" quando falta transcrição ou preço (Decisão 57).
+ */
+function BlocoDeConsumo({ task, consumo, parado }: { task: TaskCartao; consumo: ConsumoDaTask | undefined; parado: boolean }) {
+  if (!consumo) {
+    return (
+      <div className="secao consumo">
+        <span className="rotulo">Consumo</span>
+        <p className="dica">{parado ? 'Leitura de uso parada: a thread de leitura caiu três vezes.' : 'Nenhuma transcrição ligada a esta task.'}</p>
+      </div>
+    )
+  }
+  const { total } = consumo
+  const doOrca = Object.entries(consumo.porWorker).filter(([, w]) => w.origem === 'orca')
+  const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
+  return (
+    <div className="secao consumo" data-task={task.chave}>
+      <span className="rotulo">
+        Consumo
+        <span className="consumo-etiquetas">
+          {consumo.lendo && <span className="etiqueta">lendo…</span>}
+          {total.parcial && (
+            <span className="etiqueta atencao" title="Há parte sem transcrição achada (worker fora do catálogo, transcrição apagada ou worker do Orca sem a pasta da task no pedido).">
+              parcial
+            </span>
+          )}
+          {parado && <span className="etiqueta erro">leitura de uso parada</span>}
+        </span>
+      </span>
+      <p className="consumo-total" title={`Soma das partes: ${somaDasPartes} tokens`}>
+        <b>{linhaDeConsumo({ ...total, parcial: false })}</b>
+      </p>
+      <ul className="consumo-lista" aria-label="Consumo por papel">
+        {consumo.orquestrador ? (
+          <LinhaDoPapel nome={`orquestrador${consumo.orquestradorOrigem === 'orca' ? ' (Orca)' : ''}`} tokens={consumo.orquestrador.tokens} consumo={consumo.orquestrador} />
+        ) : (
+          <li className="consumo-linha">
+            <span className="consumo-nome">orquestrador</span>
+            <span className="consumo-valor consumo-nota">sem transcrição</span>
+          </li>
+        )}
+        <LinhaDoPapel nome="workers" tokens={consumo.workers} />
+        <LinhaDoPapel nome="subagentes" tokens={consumo.subagentes} />
+        {consumo.semTask && <LinhaDoPapel nome="conversa, sem task" tokens={consumo.semTask.tokens} consumo={consumo.semTask} nota="fora do total" />}
+      </ul>
+      {total.porModelo.length > 0 && (
+        <ul className="consumo-lista" aria-label="Consumo por modelo">
+          {total.porModelo.map((m) => (
+            <li key={m.modelo} className="consumo-linha">
+              <span className="consumo-nome" title={m.modelo}>
+                {rotuloDoModelo(m.modelo)}
+              </span>
+              <span className="consumo-valor">
+                {tokensCurtos(m.tokens)} · {m.custo === null ? <span className="consumo-nota">sem preço</span> : `≈ ${formatarCusto(m.custo)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {doOrca.length > 0 && (
+        <ul className="consumo-lista" aria-label="Workers do Orca">
+          {doOrca.map(([chave, w]) => (
+            <li key={chave} className="consumo-linha">
+              <span className="consumo-nome">{w.rotulo}</span>
+              <span className="consumo-valor">{w.semTranscricao ? 'sem transcrição' : `${tokensCurtos(w.tokens)}${w.custo !== null ? ` · ≈ ${formatarCusto(w.custo)}` : ''}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Linha de consumo de um worker do app, com os modelos usados e a marca quando diferem do pedido (S2). */
+function ConsumoDoWorkerNaLista({ worker, consumo }: { worker: WorkerDaTask; consumo: ConsumoDaTask | undefined }) {
+  const c = consumoDoWorker(consumo, worker)
+  if (!c) return null
+  const usados = c.porModelo.map((m) => m.modelo)
+  const pedido = worker.modelo?.id ?? null
+  const outros = pedido ? usados.filter((m) => m !== pedido) : []
+  return (
+    <span className="worker-consumo">
+      {textoDoWorker(c)}
+      {usados.length > 0 && (
+        <span className={`worker-usados${outros.length ? ' difere' : ''}`} title={outros.length ? `Pedido: ${pedido}. Também usou: ${outros.join(', ')} (subagente com modelo fixo, por exemplo).` : undefined}>
+          {' '}
+          · usou {usados.map(rotuloDoModelo).join(', ')}
+          {outros.length > 0 && ' (difere do pedido)'}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCartao; mostrarCartoes?: boolean }) {
   const { estado, irPara } = useOrq()
   const agora = useAgora()
@@ -128,6 +252,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
   const comAvisoPendente = respondidas.filter((d) => !d.avisadaEm)
   const recentes = [...comAvisoPendente, ...respondidas.filter((d) => d.avisadaEm).slice(-3).reverse()]
   const vivas = new Set((estado?.sessoes ?? []).map((s) => s.id))
+  const consumo = estado?.uso?.tasks[task.chave]
 
   if (task.erro) {
     return (
@@ -198,6 +323,8 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         )}
       </div>
 
+      {estado?.uso && <BlocoDeConsumo task={task} consumo={consumo} parado={estado.uso.parado} />}
+
       <div className="secao">
         <span className="rotulo">
           Workers <span className="contador">{task.workers.length}</span>
@@ -224,6 +351,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
                 <span className="dica">{w.entrega ? w.entrega.status : rotuloDoWorker(w.estado)}</span>
                 <span className="worker-resumo">{w.entrega?.resumo || w.resumo}</span>
                 {w.modelo?.motivo && <span className="worker-motivo">{w.modelo.motivo}</span>}
+                <ConsumoDoWorkerNaLista worker={w} consumo={consumo} />
               </button>
             )
           })}

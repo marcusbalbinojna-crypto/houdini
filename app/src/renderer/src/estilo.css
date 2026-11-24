@@ -269,6 +269,29 @@ button:disabled {
   color: var(--esperando);
 }
 
+/* Chips de cota (tracker de uso, Q2 a): "sem dado" por extenso, nunca 0%. */
+.chip-cota {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--linha-forte);
+  border-radius: 999px;
+  color: var(--texto-2);
+  background: var(--elevado);
+  cursor: default;
+}
+.faixa-status .chip-cota span {
+  gap: 4px;
+  color: var(--texto-3);
+}
+.faixa-status .chip-cota b.sem-dado {
+  color: var(--texto-3);
+  font-style: italic;
+}
+.chip-cota.alerta {
+  border-color: var(--esperando-borda);
+  background: var(--esperando-fundo);
+}
+
 /* ---------- botões ---------- */
 
 .botao {
@@ -1459,6 +1482,62 @@ button:disabled {
   font-style: italic;
   color: var(--texto-3);
 }
+.worker-consumo {
+  grid-column: 2 / 4;
+  font: 400 11.5px/1.45 var(--f-mono);
+  color: var(--texto-2);
+}
+.worker-usados {
+  color: var(--texto-3);
+}
+.worker-usados.difere {
+  color: var(--esperando);
+}
+
+/* Bloco "Consumo" do painel da task (tracker de uso, Q2 a). */
+.consumo-etiquetas {
+  display: inline-flex;
+  gap: 6px;
+}
+.consumo-total {
+  margin: 0;
+  font: 400 12.5px/1.5 var(--f-mono);
+  color: var(--texto-2);
+}
+.consumo-total b {
+  font-weight: 500;
+  color: var(--texto);
+}
+.consumo-lista {
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  background: var(--elevado);
+}
+.consumo-linha {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  font: 400 12px/1.4 var(--f-mono);
+}
+.consumo-linha + .consumo-linha {
+  border-top: 1px solid var(--linha);
+}
+.consumo-nome {
+  color: var(--texto-2);
+}
+.consumo-valor {
+  color: var(--texto);
+  text-align: right;
+}
+.consumo-custo,
+.consumo-nota {
+  color: var(--texto-3);
+}
+
 .worker-resumo {
   grid-column: 2 / 4;
   font-size: 12.5px;

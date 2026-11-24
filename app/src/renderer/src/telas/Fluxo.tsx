@@ -71,6 +71,7 @@ export function Fluxo() {
   )
   const task = tasks.find((t) => t.chave === nav.task) ?? null
   const sessoes = estado?.sessoes ?? []
+  const consumo = task ? estado?.uso?.tasks[task.chave] : undefined
   const pendentes = task ? task.decisoes.filter((d) => !d.resposta && !d.erro) : []
 
   // A gaveta guarda só o id da decisão: ao trocar de task, fecha, para não mostrar a D-001 da outra.
@@ -78,7 +79,7 @@ export function Fluxo() {
 
   const { nodes, edges } = useMemo(() => {
     if (!task) return { nodes: [] as NoDoMapa[], edges: [] as Edge[] }
-    const fluxo = posicionar(montarFluxo(task, sessoes))
+    const fluxo = posicionar(montarFluxo(task, sessoes, Date.now(), consumo))
     return {
       nodes: fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false })),
       edges: fluxo.setas.map(
@@ -91,7 +92,7 @@ export function Fluxo() {
         })
       )
     }
-  }, [task, sessoes])
+  }, [task, sessoes, consumo])
 
   const decisao = decisaoAberta && task ? task.decisoes.find((d) => d.id === decisaoAberta.id) : undefined
 
