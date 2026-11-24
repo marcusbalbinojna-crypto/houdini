@@ -182,8 +182,8 @@ export function resumoDosWorkers(workers: Sessao[], exibicao: (s: Sessao) => Exi
   return { texto: partes.join(', '), estado: estadoMaisUrgente(estados) }
 }
 
-/** Mostrar o botão de recolher os workers só a partir deste número: com um worker, recolher não poupa linha. */
-export const MINIMO_PARA_RECOLHER_WORKERS = 2
+/** Mostrar o botão de recolher os workers a partir deste número: já com um worker, para esconder a linha dele. */
+export const MINIMO_PARA_RECOLHER_WORKERS = 1
 
 /**
  * Andamento das tasks do orquestrador: quantos workers já entregaram, de quantos. Vale a task em curso (as não

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
 import {
   LIMITE_DE_TRAVADA_MS,
+  MINIMO_PARA_RECOLHER_WORKERS,
   agruparPorProjeto,
   alternarRecolhido,
   duracao,
@@ -255,6 +256,10 @@ describe('ideia 2: recolher os workers do orquestrador', () => {
     const workers = [worker('a', { estado: 'working' }), worker('b', { estado: 'working' }), worker('c', { estado: 'waiting' }), worker('d'), worker('e', { encerrada: true })]
     expect(resumoDosWorkers(workers, exibicao)).toEqual({ texto: '5 workers, 2 trabalhando, 1 esperando você', estado: 'waiting' })
     expect(resumoDosWorkers([worker('a')], exibicao)).toEqual({ texto: '1 worker', estado: 'done' })
+  })
+
+  it('o botão de recolher aparece já com um worker', () => {
+    expect(MINIMO_PARA_RECOLHER_WORKERS).toBe(1)
   })
 
   it('o estado mais urgente põe esperando antes de trabalhando', () => {
