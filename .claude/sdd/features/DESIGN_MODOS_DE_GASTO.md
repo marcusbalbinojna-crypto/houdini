@@ -8,8 +8,9 @@
 |---|---|
 | **Feature** | MODOS_DE_GASTO |
 | **Data** | 24/11/2026 |
+| **Versão** | 2.0: cinco modos (origem: task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026), na Decisão 86 |
 | **Autor** | Claude (worker da task `modo-de-esforco-e-gasto-na-nova-conversa`) |
-| **DEFINE** | [DEFINE_MODOS_DE_GASTO.md](./DEFINE_MODOS_DE_GASTO.md) (v1.1, respostas de D-002 a D-009) |
+| **DEFINE** | [DEFINE_MODOS_DE_GASTO.md](./DEFINE_MODOS_DE_GASTO.md) (v2.0: respostas de D-002 a D-009 e, nos cinco modos, D-002 a D-004 da task dois-modos-de-gasto-extremos) |
 | **Etapa anterior** | [DESIGN_FILA_DE_TASKS.md](./DESIGN_FILA_DE_TASKS.md) termina na Decisão 72; as deste documento começam na 73. As Decisões 32 a 41 ([MODELO_POR_WORKER](./DESIGN_MODELO_POR_WORKER.md)) continuam valendo e são reusadas aqui |
 | **Repositório / Camada** | `orquestrador` / só `app/` (shared, main, preload, renderer, aceite). `plugin/skill/orq/` **não muda** (U3) |
 | **Status** | Pronto para o build |
@@ -23,7 +24,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 ```text
  Janela Nova conversa (NovaConversa.tsx)
-   │ seletor Econômico/Padrão/All In (sempre Padrão) + resumo do perfil + ChipDeCota do Claude e do Codex
+   │ seletor Ultra Econômico/Econômico/Padrão/Máximo/All In (sempre Padrão) + resumo do perfil + ChipDeCota do Claude e do Codex
    │ window.orq.novaConversa(projetoId, pedido, anexos, gasto)
    ▼
  preload ── IPC 'conversa.nova' { ..., gasto } ── ipc.ts valida com ehGasto (ausente = 'padrao')
@@ -35,8 +36,8 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
    ├─ valida pedido, anexos e gasto (nada gravado se falhar)
    ├─ gravarPedido → C-x.md
    ├─ registrarConversa → C-x.json { ..., gasto, gastoAvisado: gasto }
-   ├─ catálogo.criar({ papel: 'orquestrador', gasto, modelo: claude-opus-5-5, effort })
-   └─ claude --session-id … --settings … <extras> --model claude-opus-5-5 --effort <perfil> "<linha com 'Modo de gasto: …'>"
+   ├─ catálogo.criar({ papel: 'orquestrador', gasto, modelo, effort })   (modelo do perfil: Sonnet 5.5 no Ultra Econômico, Opus 5.5 nos outros)
+   └─ claude --session-id … --settings … <extras> --model <perfil> --effort <perfil> "<linha com 'Modo de gasto: …'>"
 
  Retomadas (retomar, retomarConversa x2, trazerDoOrca)
    └─ escolhaDoOrquestrador(projeto, conversa, r) ── lerConversa(C-x.json).gasto → PERFIS[gasto].orquestrador
@@ -62,7 +63,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 | Componente | Função | Onde |
 |---|---|---|
-| Perfis | Os três valores, rótulos, a tabela de perfis (orquestrador e workers, com o Codex como destino possível de um tipo de trabalho), `ehGasto`, o resumo de uma linha e a frase de abertura | `app/src/shared/gasto.ts` (novo) |
+| Perfis | Os cinco valores (eram três até a v1.1), rótulos, a tabela de perfis (orquestrador e workers, com o Codex como destino possível de um tipo de trabalho), `ehGasto`, o resumo de uma linha e a frase de abertura | `app/src/shared/gasto.ts` (novo) |
 | Linha de abertura | Frase do modo antes de "Leia o pedido" | `app/src/main/orca/envio.ts` (`pedidoDeAbertura`) |
 | Sessões do app | Valida e grava o `gasto`, abre e retoma o orquestrador no perfil, guarda no catálogo, expõe `abertura` na sessão | `app/src/main/terminais/sessoesDoApp.ts`, `catalogo.ts` |
 | Registro | Lê `gasto`/`gastoAvisado` das conversas e põe nos cartões e vínculos | `app/src/main/registro/projetos.ts`, tipos em `app/src/shared/protocolo.ts` |
@@ -118,7 +119,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 **Contexto:** o app aplica só a linha do orquestrador (D-004 tirou a validação dos workers do app), mas a janela mostra o que o modo faz e a U3 precisa de uma tabela de onde copiar.
 
-**Escolha:** `app/src/shared/gasto.ts` guarda os três valores, os rótulos e `PERFIS` com o orquestrador e os quatro tipos de trabalho do worker (build, julgamento, fatos, mecânico), cada um com um destino (Claude com modelo e effort, ou Codex: Decisão 85), mais a regra do Fable (`nunca`, `excecao`, `liberado`). O processo de fundo usa `PERFIS[g].orquestrador`; a janela usa `resumoDoPerfil(g)`; a U3 escreve a mesma tabela em `plugin/skill/orq/references/contrato-worker.md`.
+**Escolha:** `app/src/shared/gasto.ts` guarda os valores (cinco desde a Decisão 86), os rótulos e `PERFIS` com o orquestrador e os quatro tipos de trabalho do worker (build, julgamento, fatos, mecânico), cada um com um destino (Claude com modelo e effort, ou Codex: Decisão 85), mais a regra do Fable (`nunca`, `excecao`, `liberado`). O processo de fundo usa `PERFIS[g].orquestrador`; a janela usa `resumoDoPerfil(g)`; a U3 escreve a mesma tabela em `plugin/skill/orq/references/contrato-worker.md`.
 
 **Motivo:** uma fonte para validar, abrir e mostrar; os modelos e níveis vêm de `@shared/modelos` (Decisões 32 e 39), então um perfil com valor fora da lista não compila.
 
@@ -270,7 +271,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 **Contexto:** D-005 diz "seletor no painel da conversa". O app tem o cabeçalho da conversa (`ConversaNoTerminal.tsx:55-90`, com projeto, código da conversa e estado) e o painel lateral da task (`PainelDaTask.tsx`, com o seletor de estratégia).
 
-**Escolha:** `TrocarGasto` no `.sub` do cabeçalho da conversa do orquestrador, ao lado do código da conversa: um `<select>` com os três modos (e "sem modo", desabilitado, quando a conversa não tem) e o botão "Trocar", no padrão do `TrocarEstrategia` (`PainelDaTask.tsx:63-100`). Aparece com a sessão viva ou encerrada.
+**Escolha:** `TrocarGasto` no `.sub` do cabeçalho da conversa do orquestrador, ao lado do código da conversa: um `<select>` com os modos (cinco desde a Decisão 86; e "sem modo", desabilitado, quando a conversa não tem) e o botão "Trocar", no padrão do `TrocarEstrategia` (`PainelDaTask.tsx:63-100`). Aparece com a sessão viva ou encerrada.
 
 **Motivo:** o modo é da conversa, não da task: o painel lateral mostra uma task por vez e some na conversa ainda sem task; o cabeçalho existe em toda conversa do orquestrador e fica ao lado do código dela.
 
@@ -331,7 +332,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 **Contexto:** D-008 diz que conversas antigas aparecem sem etiqueta e seguem como hoje. Não diz se o Marcus pode escolher um modo para elas.
 
-**Escolha:** o seletor do cabeçalho mostra "sem modo" (opção desabilitada) e permite escolher qualquer um dos três; a partir daí a conversa se comporta como uma aberta naquele modo (etiqueta, aviso, retomada no perfil). Sem escolha, nada muda.
+**Escolha:** o seletor do cabeçalho mostra "sem modo" (opção desabilitada) e permite escolher qualquer um dos modos; a partir daí a conversa se comporta como uma aberta naquele modo (etiqueta, aviso, retomada no perfil). Sem escolha, nada muda.
 
 **Motivo:** nada acontece sem ação do Marcus, então D-008 continua valendo; e esconder o seletor obrigaria abrir conversa nova só para mudar o gasto de uma conversa longa.
 
@@ -366,7 +367,7 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 
 **Contexto:** no Econômico, o trabalho mecânico vai para o Codex (`worker abrir --agente codex`). O app recusa `--modelo`, `--effort` e `--motivo-modelo` no Codex (`RECUSA_DO_CODEX_COM_MODELO`, `app/src/main/canal/workers.ts:107-108`, `:119`) até a frente 7. Um perfil só com `{ modelo, effort }` não tem como dizer "Codex".
 
-**Escolha:** em `gasto.ts`, o destino de cada tipo de trabalho do worker é uma união discriminada por `agente`: `{ agente: 'claude'; modelo; effort; alternativa? }` ou `{ agente: 'codex' }`, sem modelo nem effort. O orquestrador continua `Escolha` (sempre Claude). `PERFIS.economico.workers.mecanico = { agente: 'codex' }`; Padrão e All In continuam com Sonnet 5.5 (`medium`, `high`), e o Codex segue opcional neles a critério do orquestrador (regra da U3, não da tabela). O build é `{ agente: 'claude', modelo: 'claude-opus-5-5' }` nos três. `resumoDoPerfil` escreve "mecânico Codex".
+**Escolha:** em `gasto.ts`, o destino de cada tipo de trabalho do worker é uma união discriminada por `agente`: `{ agente: 'claude'; modelo; effort; alternativa? }` ou `{ agente: 'codex' }`, sem modelo nem effort. O orquestrador continua `Escolha` (sempre Claude, não sempre o Opus: Decisão 86). `PERFIS.economico.workers.mecanico = { agente: 'codex' }`, e o mesmo no Ultra Econômico (Decisão 86); Padrão, Máximo e All In continuam com Sonnet 5.5 (`medium`, `high`, `high`), e o Codex segue opcional neles a critério do orquestrador (regra da U3, não da tabela). O build é `{ agente: 'claude', modelo: 'claude-opus-5-5' }` em todos. `resumoDoPerfil` escreve "mecânico Codex".
 
 **Motivo:** o tipo impede escrever um modelo ou effort para o Codex que o app recusaria, e deixa a U3 copiar a tabela sem traduzir. O app continua sem validar o perfil dos workers (D-004): a regra de abrir o Codex é da skill (U3-R5 do DEFINE).
 
@@ -376,6 +377,27 @@ Nenhum marcador de esclarecimento veio do DEFINE nem foi criado aqui. As escolha
 3. O app abrir o mecânico no Codex sozinho: o app não sabe o tipo de trabalho do worker (`--papel` é texto livre) e D-004 deixou a escolha com o orquestrador.
 
 **Consequências:** quem lê `workers.<tipo>` precisa olhar `agente` antes de `modelo`. Se o `codex` não abrir na máquina (o app recusa com "não achei o codex"), a decisão de para onde cair é da U3, com o Marcus (DEFINE, "Requisitos da U3").
+
+---
+
+### Decisão 86: Cinco modos, e o orquestrador deixa de ser sempre o Opus
+
+| Atributo | Valor |
+|---|---|
+| **Status** | Aceita |
+| **Data** | 24/11/2026 (task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026) |
+
+**Contexto:** o Marcus pediu dois modos extremos. D-002 da task fixou nomes e ordem, do mais barato ao mais caro: Ultra Econômico (`ultra-economico`), Econômico, Padrão, Máximo (`maximo`) e All In (`all-in`). O Máximo é o perfil que se chamava All In; o valor `all-in` passa a ser o novo extremo. D-003 deu o perfil do Ultra Econômico, com o orquestrador no `claude-sonnet-5-5` `medium`; D-004, o do All In novo, com o orquestrador no `claude-opus-5-5` `xhigh` e o build em `max`.
+
+**Escolha:** `GASTOS` passa a ter os cinco valores nessa ordem, que é a do seletor da janela, do `<select>` do cabeçalho, das colunas da tabela da skill e da mensagem de recusa. `PERFIS.maximo` é o antigo `PERFIS['all-in']` sem mudança; `PERFIS['ultra-economico']` e o novo `PERFIS['all-in']` seguem D-003 e D-004. Nada no app supunha o orquestrador no Opus fora dos testes e dos textos: `escolhaDoGasto` já devolvia o modelo do perfil, `tituloDoOrquestrador` já usa `rotuloDoModelo` ("Ultra Econômico · Sonnet 5.5 · medium") e a retomada já repassa `--model`. As etiquetas ganham duas cores: as dos modos baratos são frias (verde claro no Ultra Econômico, o verde-água do Econômico), o Padrão fica neutro, e as dos caros são quentes (o rosa do antigo All In vai com o perfil para o Máximo; o All In novo fica magenta).
+
+**Motivo:** a ordem do mais barato ao mais caro deixa o Padrão no meio, marcado ao abrir, e o rótulo sempre escrito faz da cor um reforço, não o sinal. Manter o perfil com o nome novo (Máximo) e dar o valor `all-in` ao extremo segue D-002 ao pé da letra; sem conversa gravada com `gasto`, não há migração.
+
+**Alternativas descartadas:**
+1. Guardar `all-in` para o perfil antigo e criar um valor novo para o extremo (ex.: `all-in-max`): contraria D-002, que deu `maximo` ao antigo.
+2. Mapear os valores antigos na leitura do JSON: não há o que mapear (conferido: nenhuma conversa tinha `gasto`).
+
+**Consequências:** a premissa "orquestrador sempre `claude-opus-5-5`" sai de SC1, M6, AT-G05 e da integração com o Claude Code. Os níveis `xhigh` e `max` valem para Opus 5.5, Sonnet 5.5, Haiku 5.5 e Fable 5.2 (documentação do Claude Code, "Adjust effort level", conferida em 24/11/2026); se um dia o Claude Code recusar uma combinação, vale o tratamento de "`claude` recusa a combinação modelo/effort". O seletor da janela ganha `flex-wrap` para não estourar a largura com cinco rótulos.
 
 ---
 
@@ -425,12 +447,14 @@ Ordem de construção. Sem banco, sem dependência nova. Onda 1 é a U1; onda 2 
 ```typescript
 import { type ModeloDoClaude, type NivelDeEffort, MODELOS_DO_CLAUDE } from './modelos'
 
-// Modos de gasto da conversa (D-002 a D-008). Nome `gasto`, nunca `modo` (reservado pela fila, frente 5).
-export const GASTOS = ['economico', 'padrao', 'all-in'] as const
+// Modos de gasto da conversa (D-002 a D-008; cinco pela Decisão 86). Nome `gasto`, nunca `modo` (reservado pela fila, frente 5).
+export const GASTOS = ['ultra-economico', 'economico', 'padrao', 'maximo', 'all-in'] as const // do mais barato ao mais caro
 export type Gasto = (typeof GASTOS)[number]
 export const GASTO_INICIAL: Gasto = 'padrao' // a janela abre sempre aqui (D-008)
 
-export const ROTULO_DO_GASTO: Record<Gasto, string> = { economico: 'Econômico', padrao: 'Padrão', 'all-in': 'All In' }
+export const ROTULO_DO_GASTO: Record<Gasto, string> = {
+  'ultra-economico': 'Ultra Econômico', economico: 'Econômico', padrao: 'Padrão', maximo: 'Máximo', 'all-in': 'All In'
+}
 export const ehGasto = (valor: unknown): valor is Gasto => typeof valor === 'string' && (GASTOS as readonly string[]).includes(valor)
 export const MENSAGEM_DO_GASTO = `o modo de gasto aceita ${GASTOS.join(', ')}`
 
@@ -444,7 +468,7 @@ export type DestinoDoTrabalho =
   | ({ agente: 'claude' } & Escolha & { alternativa?: Escolha & { quando: string } })
   | { agente: 'codex' }
 export type PerfilDeGasto = {
-  orquestrador: Escolha // sempre Claude
+  orquestrador: Escolha // sempre Claude; Sonnet 5.5 no Ultra Econômico, Opus 5.5 nos outros
   workers: Record<TrabalhoDoWorker, DestinoDoTrabalho>
   fable: 'nunca' | 'excecao' | 'liberado'
 }
@@ -455,6 +479,11 @@ const CODEX: DestinoDoTrabalho = { agente: 'codex' }
 const opus = 'claude-opus-5-5', sonnet = 'claude-sonnet-5-5', haiku = 'claude-haiku-5-5', fable = 'claude-fable-5-2'
 
 export const PERFIS: Record<Gasto, PerfilDeGasto> = {
+  'ultra-economico': {
+    orquestrador: { modelo: sonnet, effort: 'medium' }, // o único fora do Opus (Decisão 86)
+    workers: { build: claude(opus, 'low'), julgamento: claude(sonnet, 'medium'), fatos: claude(haiku, 'low'), mecanico: CODEX },
+    fable: 'nunca'
+  },
   economico: {
     orquestrador: { modelo: opus, effort: 'low' },
     workers: {
@@ -475,7 +504,7 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
     },
     fable: 'excecao'
   },
-  'all-in': {
+  maximo: { // o All In até a v1.1, só renomeado
     orquestrador: { modelo: opus, effort: 'high' },
     workers: {
       build: claude(opus, 'xhigh'),
@@ -483,6 +512,11 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
       fatos: claude(sonnet, 'high'),
       mecanico: claude(sonnet, 'high') // Codex opcional, a critério do orquestrador (U3)
     },
+    fable: 'liberado'
+  },
+  'all-in': {
+    orquestrador: { modelo: opus, effort: 'xhigh' },
+    workers: { build: claude(opus, 'max'), julgamento: claude(fable, 'xhigh'), fatos: claude(opus, 'high'), mecanico: claude(sonnet, 'high') },
     fable: 'liberado'
   }
 }
@@ -608,7 +642,7 @@ Abrir (U1)
 1. Janela: gasto = 'padrao' ao montar; o Marcus escolhe; "Abrir conversa"
 2. window.orq.novaConversa(p, pedido, anexos, gasto) → IPC confere ehGasto
 3. motor.novaConversa → app.novaConversa: valida pedido, anexos e gasto → C-x.md → worktree → C-x.json {gasto, gastoAvisado}
-   → catálogo {gasto, modelo, effort} → claude ... --model claude-opus-5-5 --effort <perfil> "Use a skill orq. ... Modo de gasto: X (gasto=x). Leia o pedido ..."
+   → catálogo {gasto, modelo, effort} → claude ... --model <perfil> --effort <perfil> "Use a skill orq. ... Modo de gasto: X (gasto=x). Leia o pedido ..."
 4. Retrato: ConversaLida.gasto → cartão, vínculo, node; Sessao.abertura → node
 
 Retomar (U1)
@@ -633,18 +667,18 @@ Trocar (U4)
 
 | AT | Verificação |
 |---|---|
-| AT-G01 | Manual no app (o diálogo monta a cada abertura; o estado inicial é `GASTO_INICIAL`): abrir com Ctrl+N, trocar para All In, Esc, abrir de novo. Unitário: `gasto.test` com `GASTO_INICIAL === 'padrao'` e `resumoDoPerfil` dos três modos |
+| AT-G01 | Manual no app (o diálogo monta a cada abertura; o estado inicial é `GASTO_INICIAL`): abrir com Ctrl+N, trocar para All In, Esc, abrir de novo. Unitário: `gasto.test` com `GASTO_INICIAL === 'padrao'` e `resumoDoPerfil` dos cinco modos |
 | AT-G02 | Manual no app: comparar os chips do Claude e do Codex da janela com os da faixa; desligar a leitura (sem `uso.json`) e ver "sem dado". `ChipDeCota` é o mesmo componente nos dois lugares |
 | AT-G03 | Unitário `sessoesDoApp.test`: `novaConversa(projeto, 'x', [], 'economico')` → JSON com `gasto`/`gastoAvisado`, argumentos do `spawn` com `--model claude-opus-5-5 --effort low` depois dos extras e antes do pedido, pedido com a frase, catálogo com os três campos. `envio.test`: `pedidoDeAbertura` com e sem branch, com a frase antes de "Leia o pedido". Aceite real (`terminal.test.ts`, AT-T01 alterado): o motor abre a conversa com `'economico'` e confere o JSON |
 | AT-G04 | Aceite real (`terminal.test.ts`, AT-T02, depois da proposta da task): ler `~/.claude/projects/*/<claudeSessionId>.jsonl` do orquestrador; toda linha `"type":"assistant"` com `message.model !== '<synthetic>'` tem `message.model === 'claude-opus-5-5'` e `effort === 'low'` |
-| AT-G05 | Unitário `sessoesDoApp.test` com `padrao` e `all-in` (linha e frase); `gasto.test` com `PERFIS[g].orquestrador` dos três |
+| AT-G05 | Unitário `sessoesDoApp.test` com `padrao`, `maximo` e `all-in` (linha, frase e catálogo) e um teste do `ultra-economico` (`--model claude-sonnet-5-5 --effort medium` na abertura e na retomada); `gasto.test` com `PERFIS[g].orquestrador` dos cinco e os perfis inteiros de Máximo, Ultra Econômico e All In |
 | AT-G06 | Unitário `sessoesDoApp.test`: os cinco valores lançam `RecusaDoApp` com `MENSAGEM_DO_GASTO`; a pasta `.claude/orq/conversas` continua vazia, o catálogo sem registro novo, `spawn` nunca chamado, `criarConversaNaBranch` não criou branch. O IPC confere com `ehGasto`, a mesma função de `gasto.test`; não há teste próprio de IPC no app (nenhum handler tem) |
 | AT-G07 | Unitário `sessoesDoApp.test` e `estado.test`: chamada sem `gasto` grava `padrao` e passa `--effort medium` |
 | AT-G08 | Unitário `sessoesDoApp.test` com `argumentosExtras: () => ['--effort', 'max']`: o índice de `--effort low` é maior que o do extra |
 | AT-G09 | Unitário `sessoesDoApp.test`: orquestrador encerrado, JSON com `economico`, `retomar(id)` → `--resume`, `--model claude-opus-5-5`, `--effort low`; catálogo atualizado. Aceite real (`terminal.test.ts`, AT-T07 alterado): na retomada, a linha tem `--effort low` e a última linha `assistant` da transcrição tem `effort === 'low'`. No app: Sair pelo ícone, abrir, Retomar |
-| AT-G10 | Unitário `sessoesDoApp.test`: `retomarConversa` com dono livre e sem dono, JSON `all-in` → `--effort high`, catálogo `gasto: 'all-in'` |
+| AT-G10 | Unitário `sessoesDoApp.test`: `retomarConversa` com dono livre e sem dono, JSON `all-in` → `--effort xhigh`, catálogo `gasto: 'all-in'`. A retomada do AT-G09 passa o JSON a `ultra-economico` e prova a troca de modelo (`--model claude-sonnet-5-5`) |
 | AT-G11 | Unitário `sessoesDoApp.test`: `trazerDoOrca` com `conversa` cujo JSON tem `padrao` → `--effort medium`; com JSON sem `gasto` → linha sem `--model`/`--effort` |
-| AT-G12 | Unitário `fluxo.test`: task com `gasto: 'economico'` e sessão do orquestrador com `abertura` `{ economico, claude-opus-5-5, low }` → título "Econômico · Opus 5.5 · low", dica com "modo Econômico", o id e "effort low", texto = estratégia. No app: Fluxo da task |
+| AT-G12 | Unitário `fluxo.test`: task com `gasto: 'economico'` e sessão do orquestrador com `abertura` `{ economico, claude-opus-5-5, low }` → título "Econômico · Opus 5.5 · low", dica com "modo Econômico", o id e "effort low", texto = estratégia; Ultra Econômico → "Ultra Econômico · Sonnet 5.5 · medium"; All In → "All In · Opus 5.5 · xhigh". No app: Fluxo da task |
 | AT-G13 | Unitário `projetos.test`: `montarTasks` com conversa `gasto: 'economico'` → `TaskCartao.gasto`, `ConversaSemTask.gasto` e o `Vinculo` do orquestrador com `gasto`. No app: Quadro e lista |
 | AT-G14 | Unitário `projetos.test` (conversa sem `gasto` → `null` nos três lugares; `gasto: 'turbo'` à mão → `null`), `fluxo.test` (título "Orquestrador", dica = texto), `sessoesDoApp.test` (registro sem `gasto` e JSON sem `gasto` → retomada sem `--model`/`--effort`). No app: abrir com o `sessoes.json` real e as conversas reais |
 | AT-G15 | Unitário `estado.test`: sem app, `novaConversa(…, 'economico')` chama `envio.novaConversa` e o JSON gravado não tem `gasto`. No app: abrir sem os terminais do app e ver a dica no lugar do seletor |
@@ -656,7 +690,7 @@ Trocar (U4)
 | AT-G21 | Unitário `registro/gasto.test`: mesmo modo, `'turbo'` e conversa sem `claudeSessionId` lançam a recusa; `registrarConversa` não grava (JSON byte a byte igual); `avisar` não chamado |
 | AT-G22 | Unitário `registro/gasto.test` + `sessoesDoApp.test`: depois de `trocar`, o único texto digitado é o de `avisoDeGasto` (nada que comece com `/`); `spawn` não é chamado de novo; o catálogo do orquestrador mantém `effort: 'medium'`. No app: conferir na transcrição a resposta seguinte com `effort = medium` |
 | AT-G23 | Unitário `registro/gasto.test`: conversa com `claudeSessionId` e sem `gasto` → `trocar('padrao')` grava e avisa. `sessoesDoApp.test`: a retomada seguinte sai com `--effort medium` |
-| AT-G24 | Unitário `gasto.test`: `PERFIS.economico.workers.mecanico` é `{ agente: 'codex' }` (sem `modelo` nem `effort`); `PERFIS.padrao.workers.mecanico` e `PERFIS['all-in'].workers.mecanico` são `agente: 'claude'`, `claude-sonnet-5-5`, `medium`/`high`; `workers.build` é `agente: 'claude'`, `claude-opus-5-5` nos três; `resumoDoPerfil('economico')` contém "mecânico Codex" e não contém "mecânico Sonnet". O tipo `DestinoDoTrabalho` não aceita `modelo` com `agente: 'codex'` (conferido no typecheck com um `// @ts-expect-error`). No app: marcar Econômico na janela e ler o resumo |
+| AT-G24 | Unitário `gasto.test`: `PERFIS.economico.workers.mecanico` é `{ agente: 'codex' }` (sem `modelo` nem `effort`); o mesmo no `ultra-economico`; `PERFIS.padrao`, `PERFIS.maximo` e `PERFIS['all-in']` têm o mecânico `agente: 'claude'`, `claude-sonnet-5-5`, `medium`/`high`/`high`; `workers.build` é `agente: 'claude'`, `claude-opus-5-5` nos cinco; nenhum perfil com Fable `nunca` tem `claude-fable-5-2` como ponto de partida; `resumoDoPerfil('economico')` contém "mecânico Codex" e não contém "mecânico Sonnet". O tipo `DestinoDoTrabalho` não aceita `modelo` com `agente: 'codex'` (conferido no typecheck com um `// @ts-expect-error`). No app: marcar Econômico na janela e ler o resumo |
 | SC7 | `npm run check` em `app/`, `node --test plugin/skill/orq/scripts` (não muda, mas roda) e `npm run aceite:terminal` |
 
 ---
@@ -665,7 +699,7 @@ Trocar (U4)
 
 | Sistema | Tipo | Autenticação |
 |---|---|---|
-| Claude Code | Processo `claude.exe` do orquestrador com `--model claude-opus-5-5 --effort <nível>` na abertura e nas retomadas; leitura de `~/.claude/projects/**/*.jsonl` só no aceite | Login do Marcus |
+| Claude Code | Processo `claude.exe` do orquestrador com `--model <modelo do perfil> --effort <nível>` (Sonnet 5.5 no Ultra Econômico, Opus 5.5 nos outros) na abertura e nas retomadas; leitura de `~/.claude/projects/**/*.jsonl` só no aceite | Login do Marcus |
 | Registro do projeto | `C-xxxxxx.json` com três campos novos, pelo `registrarConversa`/`lerConversa` do `registro.mjs` (sem mudar o script) | Arquivo local |
 
 O app continua sem usar rede.
@@ -689,7 +723,7 @@ Nenhum banco.
 |---|---|---|---|
 | Tipos | App inteiro | - | `npm run typecheck` em `app/` |
 | Unitário | Perfis e textos; frase de abertura; abrir, validar e retomar o orquestrador pelos cinco caminhos; leitura das conversas e cartões/vínculos; node do orquestrador; troca, recusas, aviso pendente, volta antes da entrega; ambiente limpo | `gasto.test.ts` (shared), `envio.test.ts`, `sessoesDoApp.test.ts`, `projetos.test.ts`, `fluxo.test.ts`, `registro/gasto.test.ts`, `estado.test.ts`, `gerente.test.ts` | `vitest` (`npm run test`) |
-| Aceite | AT-G03, AT-G04 e AT-G09 com o Claude Code real | `app/test/aceite/terminal.test.ts` | `npm run aceite:terminal`. Sem conversa a mais: o AT-T01 passa a abrir em Econômico (Opus `low`, o mais barato) e o AT-T07 já retoma a mesma conversa. Padrão e All In ficam no unitário e no passo a passo |
+| Aceite | AT-G03, AT-G04 e AT-G09 com o Claude Code real | `app/test/aceite/terminal.test.ts` | `npm run aceite:terminal`. Sem conversa a mais: o AT-T01 passa a abrir em Econômico (Opus `low`, o mais barato) e o AT-T07 já retoma a mesma conversa. Os outros quatro modos ficam no unitário e no passo a passo; o Ultra Econômico, o único com o orquestrador fora do Opus, tem teste próprio em `sessoesDoApp.test` |
 | Visual | Janela com seletor, resumo e cota; etiquetas; node; cabeçalho com seletor e "aviso na fila" | - | Captura da janela (`ORQ_CAPTURA`) |
 
 ---
@@ -704,7 +738,7 @@ Nenhum banco.
 | Troca recusada (mesmo modo, valor inválido, conversa do Orca) | `Recusa` com o texto; nada gravado; aviso de erro na tela | Manual |
 | Aviso não entregue (orquestrador trabalhando, fechado, com pedido aberto ou rascunho) | Fica pendente; "aviso na fila" no cabeçalho; o ciclo tenta a cada ≥ 15 s | Automático |
 | Aviso digitado mas `gastoAvisado` não gravado (arquivo preso) | Próxima tentativa achará pendente e digitará de novo: risco de aviso duplicado. Mitigação: como em `decisoes.ts` (`semMarca`), guardar em memória que o texto já saiu e só regravar a marca | Automático (só a marca) |
-| `claude` recusa a combinação modelo/effort | Como nos workers: erro no terminal, orquestrador encerrado (Decisão 39). `medium` e `high` no Opus 5.5 já aparecem em transcrições reais; `low` é provado pelo aceite AT-G04 | Manual |
+| `claude` recusa a combinação modelo/effort | Como nos workers: erro no terminal, orquestrador encerrado (Decisão 39). `medium` e `high` no Opus 5.5 já aparecem em transcrições reais; `low` é provado pelo aceite AT-G04; `xhigh`/`max` e o Sonnet 5.5 `medium` estão na tabela de níveis por modelo da documentação (Decisão 86) | Manual |
 | O Marcus digita `/effort` ou `/model` no terminal do orquestrador | Vence o modo até a próxima retomada (premissa 2) e grava o padrão dele (premissa 4). O node mostra o que o app abriu | - |
 
 Uma falha nunca aparece como sucesso: a etiqueta mostra o que está gravado, o node mostra o que o processo abriu, e o aviso pendente aparece como pendente.
@@ -740,6 +774,7 @@ Uma falha nunca aparece como sucesso: a etiqueta mostra o que está gravado, o n
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial de U1 e U4: Decisões 73 a 84, manifesto em duas ondas, verificação de AT-G01 a AT-G23 |
 | 1.1 | 24/11/2026 | Claude (worker) | D-009: Decisão 85 (Codex como destino, `DestinoDoTrabalho`), perfil Econômico com mecânico no Codex, Decisão 84 revista (chip do Codex na janela), verificação de AT-G24, riscos do Codex |
+| 2.0 | 24/11/2026 | Claude (worker da task dois-modos-de-gasto-extremos) | Cinco modos (task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026): Decisão 86 (ordem, Máximo = antigo All In, Ultra Econômico com o orquestrador no Sonnet 5.5, All In novo, cores), Padrão 1, visão geral, Decisões 73, 80, 83 e 85, verificação de AT-G01, AT-G05, AT-G10, AT-G12 e AT-G24, integrações, estratégia de testes e erros |
 
 ---
 

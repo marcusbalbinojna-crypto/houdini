@@ -1,6 +1,6 @@
 # DEFINE: Modos de gasto na nova conversa (U1 e U4)
 
-> Ao abrir uma conversa no app, o Marcus escolhe **Econômico**, **Padrão** ou **All In**. O modo fica gravado na conversa, abre (e reabre) o orquestrador no modelo e effort do perfil, aparece no Fluxo, no Quadro e na lista, e pode ser trocado no meio da conversa com aviso ao orquestrador. Unidades U1 e U4 do [BRAINSTORM_MODOS_DE_GASTO](./BRAINSTORM_MODOS_DE_GASTO.md); a U3 (a skill `orq` seguir o perfil nos workers) vem depois, por `/slice`.
+> Ao abrir uma conversa no app, o Marcus escolhe **Ultra Econômico**, **Econômico**, **Padrão**, **Máximo** ou **All In** (do mais barato ao mais caro; eram três até a versão 1.1). O modo fica gravado na conversa, abre (e reabre) o orquestrador no modelo e effort do perfil, aparece no Fluxo, no Quadro e na lista, e pode ser trocado no meio da conversa com aviso ao orquestrador. Unidades U1 e U4 do [BRAINSTORM_MODOS_DE_GASTO](./BRAINSTORM_MODOS_DE_GASTO.md); a U3 (a skill `orq` seguir o perfil nos workers) vem depois, por `/slice`.
 
 ## Metadados
 
@@ -8,6 +8,7 @@
 |---|---|
 | **Feature** | MODOS_DE_GASTO |
 | **Data** | 24/11/2026 |
+| **Versão** | 2.0: cinco modos (origem: task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026). O All In de antes passa a se chamar Máximo, com o mesmo perfil; Ultra Econômico e o All In novo entram nas pontas |
 | **Autor** | Claude (worker da task `modo-de-esforco-e-gasto-na-nova-conversa`) |
 | **Origem** | [BRAINSTORM_MODOS_DE_GASTO](./BRAINSTORM_MODOS_DE_GASTO.md), unidades U1 e U4, com as respostas do Marcus em D-002 a D-008 e a D-009 (Codex no mecânico do Econômico), todas de 24/11/2026, e as premissas conferidas em `.claude/orq/tasks/modo-de-esforco-e-gasto-na-nova-conversa/premissas.md` |
 | **Vem de** | [MODELO_POR_WORKER](./DEFINE_MODELO_POR_WORKER.md) (`--model`/`--effort` na linha do `claude`, `@shared/modelos`) e [TRACKER_DE_USO](./DEFINE_TRACKER_DE_USO.md) (cota de 5 horas e semanal) |
@@ -34,22 +35,26 @@ O gasto pesa nos workers: eles são 62% a 78% do custo em cinco tasks recentes (
 
 ---
 
-## Perfis (D-003, com a D-009)
+## Perfis (D-003, com a D-009; cinco modos na versão 2.0)
 
 Fonte única no app: `app/src/shared/gasto.ts` (DESIGN, Decisão 73). Nesta entrega o app **aplica** só a linha do orquestrador; as linhas dos workers são o contrato que a U3 escreve na skill e que a janela mostra como resumo.
 
-| Item | Econômico | Padrão (= hoje) | All In |
-|---|---|---|---|
-| Orquestrador | Opus 5.5 `low` | Opus 5.5 `medium` | Opus 5.5 `high` |
-| Build de código | Opus 5.5 `medium` | Opus 5.5 `high` (`xhigh` em risco) | Opus 5.5 `xhigh` |
-| Julgamento (SDD, revisor, avaliador, leitor de premissa) | Sonnet 5.5 `high` | Opus 5.5 `high` | Fable 5.2 `high` |
-| Levantar fatos | Haiku 5.5 `low` | Sonnet 5.5 `medium` (Haiku 5.5 `low` em volume) | Sonnet 5.5 `high` |
-| Mecânico com checagem | **Codex** (`--agente codex`, sem modelo nem effort; D-009) | Sonnet 5.5 `medium` (Codex opcional) | Sonnet 5.5 `high` (Codex opcional) |
-| Fable 5.2 | Nunca | Só após duas devoluções ou revisão final de risco | Liberado para julgamento e revisão final |
+Versão 2.0 (task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026): ordem e nomes são a D-002 da task; o Ultra Econômico é a D-003 dela e o All In novo, a D-004. O **Máximo** é o perfil que até a 1.1 se chamava All In, sem mudança; o valor `all-in` passa a ser o novo extremo (nenhuma conversa gravada tinha `gasto` ainda, então não há migração).
 
-Sair do perfil (D-004): um degrau acima (um effort a mais, ou Sonnet→Opus), com motivo; Fable nunca no Econômico. É regra da skill; o app não recusa.
+| Item | Ultra Econômico | Econômico | Padrão (= hoje) | Máximo | All In |
+|---|---|---|---|---|---|
+| Orquestrador | **Sonnet 5.5** `medium` | Opus 5.5 `low` | Opus 5.5 `medium` | Opus 5.5 `high` | Opus 5.5 `xhigh` |
+| Build de código | Opus 5.5 `low` | Opus 5.5 `medium` | Opus 5.5 `high` (`xhigh` em risco) | Opus 5.5 `xhigh` | Opus 5.5 `max` |
+| Julgamento (SDD, revisor, avaliador, leitor de premissa) | Sonnet 5.5 `medium` | Sonnet 5.5 `high` | Opus 5.5 `high` | Fable 5.2 `high` | Fable 5.2 `xhigh` |
+| Levantar fatos | Haiku 5.5 `low` | Haiku 5.5 `low` | Sonnet 5.5 `medium` (Haiku 5.5 `low` em volume) | Sonnet 5.5 `high` | Opus 5.5 `high` |
+| Mecânico com checagem | **Codex** (sem modelo nem effort) | **Codex** (`--agente codex`, sem modelo nem effort; D-009) | Sonnet 5.5 `medium` (Codex opcional) | Sonnet 5.5 `high` (Codex opcional) | Sonnet 5.5 `high` (Codex opcional) |
+| Fable 5.2 | Nunca | Nunca | Só após duas devoluções ou revisão final de risco | Liberado para julgamento e revisão final | Liberado para julgamento e revisão final |
 
-O build continua no Opus 5.5 em todos os modos (regra do Marcus); o Codex entra só no mecânico do Econômico (D-009) e abre no modelo e effort padrão dele, porque o app recusa modelo/effort no Codex até a frente 7 (`RECUSA_DO_CODEX_COM_MODELO`, `app/src/main/canal/workers.ts:107-108`).
+O Ultra Econômico é o único modo com o orquestrador fora do Opus. Os níveis `xhigh` e `max` valem para Opus 5.5, Sonnet 5.5, Haiku 5.5 e Fable 5.2 (documentação do Claude Code, "Adjust effort level", conferida em 24/11/2026).
+
+Sair do perfil (D-004): um degrau acima (um effort a mais, ou Sonnet→Opus), com motivo; Fable nunca no Ultra Econômico nem no Econômico. É regra da skill; o app não recusa.
+
+O build continua no Opus 5.5 em todos os modos (regra do Marcus); o Codex entra só no mecânico do Ultra Econômico e do Econômico (D-009) e abre no modelo e effort padrão dele, porque o app recusa modelo/effort no Codex até a frente 7 (`RECUSA_DO_CODEX_COM_MODELO`, `app/src/main/canal/workers.ts:107-108`).
 
 ---
 
@@ -61,12 +66,12 @@ U1 — escolher, gravar, aplicar ao orquestrador e mostrar:
 
 | ID | Objetivo |
 |---|---|
-| M1 | **Seletor na janela.** A janela Nova conversa tem a escolha Econômico / Padrão / All In, com **Padrão marcado toda vez que a janela abre** (D-008), e mostra abaixo um resumo do perfil escolhido (orquestrador e workers, tirado da tabela de `gasto.ts`); no Econômico o resumo diz "mecânico Codex" (D-009) |
+| M1 | **Seletor na janela.** A janela Nova conversa tem a escolha Ultra Econômico / Econômico / Padrão / Máximo / All In (nessa ordem), com **Padrão marcado toda vez que a janela abre** (D-008), e mostra abaixo um resumo do perfil escolhido (orquestrador e workers, tirado da tabela de `gasto.ts`); no Ultra Econômico e no Econômico o resumo diz "mecânico Codex" (D-009) |
 | M2 | **Cota ao lado do seletor** (D-006). A janela mostra a cota de 5 horas e semanal do Claude e do Codex (o Econômico usa o Codex, D-009) com o mesmo dado e o mesmo texto dos chips da faixa de baixo (`ChipDeCota`, `app/src/renderer/src/App.tsx:16`), inclusive "sem dado" quando não há leitura. Nenhuma sugestão de modo |
-| M3 | **Gravado na conversa.** Ao abrir pelo app, o `C-xxxxxx.json` da conversa ganha `gasto` (`economico`, `padrao` ou `all-in`) e `gastoAvisado` com o mesmo valor, gravados antes de o processo do orquestrador abrir. O nome do campo é `gasto`, nunca `modo` (reservado pela fila, frente 5) |
-| M4 | **Valor fora da lista é recusado** antes de gravar qualquer coisa (pedido, anexos, conversa, catálogo, worktree, processo), com mensagem que lista os três valores. Sem `gasto` no pedido do IPC, vale `padrao` |
+| M3 | **Gravado na conversa.** Ao abrir pelo app, o `C-xxxxxx.json` da conversa ganha `gasto` (`ultra-economico`, `economico`, `padrao`, `maximo` ou `all-in`) e `gastoAvisado` com o mesmo valor, gravados antes de o processo do orquestrador abrir. O nome do campo é `gasto`, nunca `modo` (reservado pela fila, frente 5) |
+| M4 | **Valor fora da lista é recusado** antes de gravar qualquer coisa (pedido, anexos, conversa, catálogo, worktree, processo), com mensagem que lista os cinco valores. Sem `gasto` no pedido do IPC, vale `padrao` |
 | M5 | **Frase na linha de abertura.** A linha que abre o orquestrador ganha, logo antes de "Leia o pedido", a frase `Modo de gasto: <Rótulo> (gasto=<valor>).` (ex.: `Modo de gasto: Econômico (gasto=economico).`). É o que a skill lê na U3 |
-| M6 | **Orquestrador aberto no perfil.** O `claude` do orquestrador abre com `--model claude-opus-5-5` e `--effort` do perfil (`low`, `medium`, `high`), depois dos argumentos extras da preferência `argumentosDoAgente` (vale o último, como nos workers). No Padrão o app passa os dois explicitamente (Decisão 74) |
+| M6 | **Orquestrador aberto no perfil.** O `claude` do orquestrador abre com `--model` e `--effort` do perfil (`claude-sonnet-5-5` `medium` no Ultra Econômico; `claude-opus-5-5` com `low`, `medium`, `high` e `xhigh` nos outros), depois dos argumentos extras da preferência `argumentosDoAgente` (vale o último, como nos workers). No Padrão o app passa os dois explicitamente (Decisão 74) |
 | M7 | **Catálogo guarda o que abriu.** A sessão do orquestrador no catálogo (`sessoes.json`) guarda `gasto`, `modelo` e `effort` com que o processo atual abriu |
 | M8 | **Retomar abre no modo atual da conversa.** "Retomar" no cabeçalho, "Retomar o orquestrador" no painel da task e "Trazer para o app" de uma sessão do Orca ligada a uma conversa leem o `gasto` atual do `C-xxxxxx.json` e abrem com `--model`/`--effort` do perfil dele; o catálogo passa a guardar esse gasto, modelo e effort. Conversa sem `gasto` retoma como hoje, sem `--model` nem `--effort` |
 | M9 | **Node do orquestrador no Fluxo** (D-007). O título passa a ser `<Rótulo do modo> · <modelo> · <effort>` do processo do orquestrador (ex.: "Econômico · Opus 5.5 · low"); a dica diz o modo, o id do modelo e o effort. Se o modo da conversa foi trocado e o processo ainda roda no anterior, a dica diz "abriu em <modo antigo>; passa a <modo novo> quando for retomado". Conversa sem modo: título "Orquestrador", como hoje |
@@ -106,8 +111,8 @@ U4 — trocar no meio:
 
 | ID | Critério | Meta |
 |---|---|---|
-| SC1 | Orquestrador aberto em cada modo | 100% das linhas `"type":"assistant"` da transcrição principal do orquestrador (fora `<synthetic>`) com `message.model = claude-opus-5-5` e `effort` igual ao do perfil |
-| SC2 | Orquestrador retomado depois de sair do app | A primeira resposta depois da retomada com o `effort` do modo atual da conversa (o novo, se foi trocado) |
+| SC1 | Orquestrador aberto em cada modo | 100% das linhas `"type":"assistant"` da transcrição principal do orquestrador (fora `<synthetic>`) com `message.model` e `effort` iguais aos do perfil (`claude-sonnet-5-5` no Ultra Econômico, `claude-opus-5-5` nos outros) |
+| SC2 | Orquestrador retomado depois de sair do app | A primeira resposta depois da retomada com o modelo e o `effort` do modo atual da conversa (o novo, se foi trocado) |
 | SC3 | Etiqueta e node depois de abrir ou trocar | Até 2 s no Fluxo, no Quadro, na lista e no cabeçalho |
 | SC4 | Valor de `gasto` inválido (abrir ou trocar) | 0 arquivos gravados, 0 terminais abertos |
 | SC5 | Dados antigos | Todas as conversas e sessões já gravadas do Marcus aparecem como antes, sem etiqueta, e retomam sem `--model`/`--effort`; 0 erros |
@@ -126,12 +131,12 @@ Todos falham hoje: a janela não tem seletor, o IPC não leva `gasto`, o orquest
 | AT-G02 | Tracker de uso com leitura da cota do Claude e do Codex | Abrir a janela Nova conversa | Ao lado do seletor aparecem "Claude 5h <x>% sem. <y>%" e o chip do Codex, com os mesmos valores dos chips da faixa de baixo; sem leitura, o mesmo "sem dado" da faixa; nenhuma sugestão de modo (M2) |
 | AT-G03 | Janela aberta | Escolher Econômico, escrever um pedido e "Abrir conversa" | O `C-xxxxxx.json` novo tem `gasto: "economico"` e `gastoAvisado: "economico"`; a linha do `claude` do orquestrador tem `--model claude-opus-5-5 --effort low` depois dos argumentos extras e antes do pedido; o pedido contém `Modo de gasto: Econômico (gasto=economico).` antes de "Leia o pedido"; a sessão do catálogo tem `gasto: economico`, `modelo: claude-opus-5-5`, `effort: low` (M3, M5, M6, M7) |
 | AT-G04 | A conversa de AT-G03, orquestrador já respondeu | Ler a transcrição principal do orquestrador em `~/.claude/projects` | Toda linha `"type":"assistant"` (fora `<synthetic>`) tem `message.model = claude-opus-5-5` e `effort = low` (SC1) |
-| AT-G05 | Janela aberta | Abrir uma conversa em Padrão e outra em All In | Padrão: `--model claude-opus-5-5 --effort medium`, frase `Modo de gasto: Padrão (gasto=padrao).`; All In: `--effort high`, frase `Modo de gasto: All In (gasto=all-in).` (M5, M6) |
-| AT-G06 | Motor do app | `novaConversa` com `gasto` `"economico "`, `"ECONOMICO"`, `"modo"`, `""` e `42`, pelo IPC e direto no motor | Recusado com a mensagem que lista `economico, padrao, all-in`; nenhum `.md`, `.json`, anexo, worktree, registro de catálogo ou processo novo (M4, SC4) |
+| AT-G05 | Janela aberta | Abrir uma conversa em cada um dos outros modos | Ultra Econômico: `--model claude-sonnet-5-5 --effort medium`, frase `Modo de gasto: Ultra Econômico (gasto=ultra-economico).`, e a retomada repete os dois; Padrão: `--model claude-opus-5-5 --effort medium`, frase `Modo de gasto: Padrão (gasto=padrao).`; Máximo: `--effort high`, frase `Modo de gasto: Máximo (gasto=maximo).`; All In: `--effort xhigh`, frase `Modo de gasto: All In (gasto=all-in).` (M5, M6) |
+| AT-G06 | Motor do app | `novaConversa` com `gasto` `"economico "`, `"ECONOMICO"`, `"modo"`, `""` e `42`, pelo IPC e direto no motor | Recusado com a mensagem que lista `ultra-economico, economico, padrao, maximo, all-in`; nenhum `.md`, `.json`, anexo, worktree, registro de catálogo ou processo novo (M4, SC4) |
 | AT-G07 | Motor do app | `novaConversa` sem `gasto` (chamada antiga, como o aceite AT-T01) | Abre em Padrão: `gasto: "padrao"` no JSON e `--effort medium` na linha (M4) |
 | AT-G08 | Preferência `argumentosDoAgente` = `["--effort", "max"]` | Abrir uma conversa em Econômico | O `--effort low` vem depois do `--effort max` da preferência (M6) |
 | AT-G09 | Conversa Econômica (AT-G03), orquestrador parado | Sair do app pelo ícone, abrir de novo, "Retomar" no cabeçalho e mandar uma mensagem curta | A linha tem `--resume <id> … --model claude-opus-5-5 --effort low`; a resposta nova na mesma transcrição tem `effort = low`; o node continua "Econômico · Opus 5.5 · low" (M8, SC2) |
-| AT-G10 | Task cuja conversa (com `gasto: all-in`) não está em terminal vivo | "Retomar o orquestrador" no painel da task, pelo terminal antigo e, apagando o registro do catálogo, por um terminal novo | Nos dois caminhos de `retomarConversa` a linha tem `--model claude-opus-5-5 --effort high` e o catálogo guarda `gasto: all-in` (M8) |
+| AT-G10 | Task cuja conversa (com `gasto: all-in`) não está em terminal vivo | "Retomar o orquestrador" no painel da task, pelo terminal antigo e, apagando o registro do catálogo, por um terminal novo | Nos dois caminhos de `retomarConversa` a linha tem `--model claude-opus-5-5 --effort xhigh` e o catálogo guarda `gasto: all-in` (M8) |
 | AT-G11 | Sessão do Orca de uma conversa `orq` com `gasto: padrao` no JSON, e outra sem `gasto` | "Trazer para o app" | A primeira retoma com `--model claude-opus-5-5 --effort medium`; a segunda sem `--model` nem `--effort`, como hoje (M8, M12) |
 | AT-G12 | Conversa Econômica com task confirmada | Abrir o Fluxo da task e passar o mouse no node do orquestrador | Título "Econômico · Opus 5.5 · low"; a dica tem "modo Econômico", `claude-opus-5-5` e "effort low"; o texto continua sendo a estratégia (M9) |
 | AT-G13 | A mesma conversa, com task e uma segunda conversa ainda sem task | Abrir o Quadro e a lista de conversas | O cartão da task e o cartão "ainda sem task" mostram a etiqueta "Econômico" (ou a do modo da outra conversa); a linha do orquestrador na lista mostra a mesma etiqueta (M10, M11) |
@@ -139,13 +144,13 @@ Todos falham hoje: a janela não tem seletor, o IPC não leva `gasto`, o orquest
 | AT-G15 | App sem os terminais do app (Orca aberto) | Abrir a janela Nova conversa e abrir uma conversa | A janela não mostra o seletor e diz que pelo Orca a conversa abre sem modo; o `C-xxxxxx.json` não tem `gasto` (M13) |
 | AT-G16 | Conversa aberta pelo app | Ler o ambiente que o gerente passa ao processo do orquestrador | Nenhuma variável `CLAUDE_CODE_SUBAGENT_MODEL*`, mesmo com ela definida no ambiente do app (M14) |
 | AT-G17 | Conversa Padrão com task confirmada, orquestrador parado | No cabeçalho da conversa, trocar para Econômico | O JSON passa a ter `gasto: "economico"` e `gastoTrocadoEm`; o terminal do orquestrador recebe a linha fixa de M17 uma vez; `gastoAvisado` vira `economico`; o aviso na tela diz que o orquestrador foi avisado; Quadro, lista e cabeçalho mostram "Econômico"; o título do node junta o modo **da conversa** e o modelo/effort **do processo**, "Econômico · Opus 5.5 · medium", e a dica diz "abriu em Padrão; passa a Econômico quando for retomado" (M15, M16, M17, M9) |
-| AT-G18 | Conversa Padrão, orquestrador trabalhando | Trocar para All In | Gravado na hora; nenhum texto digitado enquanto ele trabalha; o cabeçalho mostra "aviso na fila"; quando ele para, a linha fixa sai uma vez em até 15 s e "aviso na fila" some (M18, M20, SC6) |
+| AT-G18 | Conversa Padrão, orquestrador trabalhando | Trocar para Máximo | Gravado na hora; nenhum texto digitado enquanto ele trabalha; o cabeçalho mostra "aviso na fila"; quando ele para, a linha fixa sai uma vez em até 15 s e "aviso na fila" some (M18, M20, SC6) |
 | AT-G19 | Conversa Padrão, orquestrador trabalhando | Trocar para Econômico e, antes de ele parar, de volta para Padrão | Nenhum aviso é digitado; `gastoAvisado` continua `padrao` (M18) |
 | AT-G20 | Conversa trocada para Econômico com o orquestrador fechado (app saiu) | Abrir o app e "Retomar" o orquestrador | Ele abre com `--effort low`; quando para pela primeira vez, recebe o aviso de troca (M8, M18) |
 | AT-G21 | Conversa Econômica | Trocar para Econômico (o mesmo); chamar o IPC com `gasto: "turbo"`; chamar com uma conversa aberta pelo Orca (sem `claudeSessionId`) | As três recusadas com a mensagem; o JSON não muda; nada é digitado (M16) |
 | AT-G22 | Conversa Padrão com um worker aberto em Opus 5.5 `high`, orquestrador parado | Trocar para Econômico | O terminal do orquestrador não recebe `/model` nem `/effort`; a linha do processo do orquestrador e a do worker não mudam (nenhum processo reaberto); a transcrição do orquestrador continua com `effort = medium` na próxima resposta (M19) |
 | AT-G23 | Conversa antiga, sem `gasto`, aberta no app | No cabeçalho, escolher Padrão em "sem modo" | Grava `gasto: padrao`, avisa o orquestrador e a etiqueta "Padrão" aparece; na próxima retomada ele abre com `--effort medium` (M15, M8) |
-| AT-G24 | Tabela `PERFIS` de `gasto.ts` e a janela Nova conversa | Ler o mecânico dos três perfis; na janela, marcar Econômico | Econômico: destino `{ agente: 'codex' }`, sem modelo nem effort; Padrão e All In: `{ agente: 'claude', modelo: 'claude-sonnet-5-5' }` com `medium` e `high`; o build dos três continua `claude-opus-5-5`; o resumo do Econômico na janela diz "mecânico Codex" e não cita Sonnet no mecânico (M1, D-009) |
+| AT-G24 | Tabela `PERFIS` de `gasto.ts` e a janela Nova conversa | Ler o mecânico dos cinco perfis; na janela, marcar Ultra Econômico e Econômico | Ultra Econômico e Econômico: destino `{ agente: 'codex' }`, sem modelo nem effort; Padrão, Máximo e All In: `{ agente: 'claude', modelo: 'claude-sonnet-5-5' }` com `medium`, `high` e `high`; o build dos cinco continua `claude-opus-5-5`; o resumo dos dois econômicos na janela diz "mecânico Codex" e não cita Sonnet no mecânico (M1, D-009) |
 
 ---
 
@@ -158,10 +163,10 @@ A U3 é só texto da skill `orq` (`SKILL.md` e `references/contrato-worker.md`) 
 | U3-R1 | O orquestrador sabe o modo pela frase da linha de abertura, pelo aviso de troca e, na dúvida (retomada sem aviso), pelo `gasto` do `C-xxxxxx.json` | D-005, D-008 |
 | U3-R2 | Cada worker do Claude abre no ponto de partida do modo para o tipo de trabalho (tabela "Perfis"), e o motivo do worker cita o modo | D-003 |
 | U3-R3 | Sair do perfil só um degrau acima (um effort a mais, ou Sonnet→Opus), com o motivo dizendo por quê | D-004 |
-| U3-R4 | Fable 5.2 nunca no Econômico, nem subindo degrau | D-004 |
-| U3-R5 | **Em conversa Econômica, trabalho mecânico com padrão dado e checagem que pega erro abre com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo`** (o app recusa os três no Codex). No Padrão e no All In o Codex continua opcional, a critério do orquestrador | D-009 |
+| U3-R4 | Fable 5.2 nunca no Ultra Econômico nem no Econômico, nem subindo degrau | D-004; D-003 da task dois-modos-de-gasto-extremos |
+| U3-R5 | **Em conversa Ultra Econômica ou Econômica, trabalho mecânico com padrão dado e checagem que pega erro abre com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo`** (o app recusa os três no Codex). No Padrão, no Máximo e no All In o Codex continua opcional, a critério do orquestrador | D-009 |
 | U3-R6 | Build de código continua no `claude-opus-5-5` em todos os modos; o Codex não recebe build | Regra do Marcus, D-003 |
-| U3-R7 | A tabela que a skill escreve é a mesma de `PERFIS` (`app/src/shared/gasto.ts`), com o destino Codex no mecânico do Econômico | Decisões 73 e 85 do DESIGN |
+| U3-R7 | A tabela que a skill escreve é a mesma de `PERFIS` (`app/src/shared/gasto.ts`), com o destino Codex no mecânico do Ultra Econômico e do Econômico | Decisões 73 e 85 do DESIGN |
 
 Ponto que a U3 precisa fechar com o Marcus antes de escrever: o que o orquestrador faz se o `codex` não abrir (o app recusa com "não achei o codex"; hoje ele está instalado nesta máquina): cair para Sonnet 5.5 `low` com nota, ou subir uma decisão.
 
@@ -221,10 +226,10 @@ Ponto que a U3 precisa fechar com o Marcus antes de escrever: o que o orquestrad
 
 | Campo | Onde | Tipo | Valores |
 |---|---|---|---|
-| `gasto` | `C-xxxxxx.json` | texto, opcional | `economico`, `padrao`, `all-in`; ausente = conversa sem modo (antiga, do Orca ou trazida). **Fonte da verdade do modo atual** |
+| `gasto` | `C-xxxxxx.json` | texto, opcional | `ultra-economico`, `economico`, `padrao`, `maximo`, `all-in`; ausente = conversa sem modo (antiga, do Orca ou trazida). **Fonte da verdade do modo atual** |
 | `gastoAvisado` | `C-xxxxxx.json` | texto, opcional | O último modo que o orquestrador ficou sabendo (pela linha de abertura ou pelo aviso). Diferente de `gasto` = aviso pendente |
 | `gastoTrocadoEm` | `C-xxxxxx.json` | texto ISO, opcional | Quando o Marcus trocou pela última vez; ausente se nunca trocou |
-| Frase de abertura | linha do `claude` do orquestrador | texto | `Modo de gasto: <Econômico\|Padrão\|All In> (gasto=<valor>).`, logo antes de "Leia o pedido" |
+| Frase de abertura | linha do `claude` do orquestrador | texto | `Modo de gasto: <Ultra Econômico\|Econômico\|Padrão\|Máximo\|All In> (gasto=<valor>).`, logo antes de "Leia o pedido" |
 | Aviso de troca | digitado no orquestrador parado | texto | `O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.` |
 | `gasto`, `modelo`, `effort` | sessão do orquestrador no catálogo | texto ou nulo, opcional | O modo, o id do modelo e o nível com que o processo atual abriu; ausente = padrão do Claude Code |
 | Perfis | `app/src/shared/gasto.ts` | constante | A tabela "Perfis" acima; cada tipo de trabalho tem um destino: Claude com modelo e effort, ou Codex sem os dois (D-009). A U3 escreve a mesma tabela em `contrato-worker.md` |
@@ -239,7 +244,7 @@ O `gasto` muda só por duas ações do Marcus: abrir a conversa e trocar no cabe
 
 | ID | Premissa | Se for falsa | Situação |
 |---|---|---|---|
-| A-G1 | `--effort` na linha vence `modelSettings` e `effortLevel` | O Padrão/Econômico/All In rodaria no effort do `settings.json` | [x] Documentação (premissa 2); prova prática em AT-G04 |
+| A-G1 | `--effort` na linha vence `modelSettings` e `effortLevel` | O modo rodaria no effort do `settings.json` | [x] Documentação (premissa 2); prova prática em AT-G04 |
 | A-G2 | `--effort` não persiste no `--resume`; `--model` persiste com exceções | Retomada perde o effort | [x] Documentação (A-M9 do `DEFINE_MODELO_POR_WORKER`); o desenho repassa os dois sempre (M8), AT-G09 prova |
 | A-G3 | `CLAUDE_CODE_EFFORT_LEVEL` e `CLAUDE_CODE_SUBAGENT_MODEL*` não chegam ao processo | O modo perderia para a variável; subagentes seriam forçados | [x] `gerente.ts:42` tira `CLAUDE_CODE_.*` do ambiente; AT-G16 prova |
 | A-G4 | `/effort` digitado grava no `settings.json` do Marcus | Trocar por digitação seria inofensivo | [x] Documentação (premissa 4); por isso M19 |
@@ -275,6 +280,7 @@ Nenhuma para esta entrega. A U3 tem um ponto a fechar com o Marcus (o que fazer 
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial de U1 e U4, a partir do brainstorm com D-002 a D-008 e das premissas conferidas |
 | 1.1 | 24/11/2026 | Claude (worker) | D-009: mecânico do Econômico vai para o Codex (perfis, M1, M2 com a cota do Codex, contrato, A-G8, AT-G24); seção "Requisitos da U3" com U3-R1 a U3-R7 |
+| 2.0 | 24/11/2026 | Claude (worker da task dois-modos-de-gasto-extremos) | Cinco modos (task dois-modos-de-gasto-extremos, D-002 a D-004, de 24/11/2026): Ultra Econômico (orquestrador no Sonnet 5.5 `medium`, o primeiro fora do Opus) e All In novo (Opus 5.5 `xhigh`, build `max`, julgamento Fable 5.2 `xhigh`) nas pontas; o All In de antes vira Máximo. Perfis, M1, M3, M4, M6, SC1, SC2, AT-G05, AT-G06, AT-G10, AT-G18, AT-G24, U3-R4, U3-R5, U3-R7 e contrato |
 
 ## Próximo passo
 
