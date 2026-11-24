@@ -339,6 +339,8 @@ export type PonteOrq = {
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
   /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
   novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto): Promise<{ conversa: string; sessao?: string }>
+  /** Troca o modo de gasto da conversa (U4): grava e avisa o orquestrador, agora ou quando ele parar. */
+  trocarGasto(projetoId: string, conversa: string, gasto: Gasto): Promise<Entrega>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
   anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
   /** Caminho no disco de um arquivo arrastado ou escolhido. */
