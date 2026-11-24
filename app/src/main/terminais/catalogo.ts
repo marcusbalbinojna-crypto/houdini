@@ -26,6 +26,11 @@ export type RegistroDeSessao = {
   /** Worker: o terminal do orquestrador que o abriu. */
   orquestrador: string | null
   worktree: WorktreeDoWorker | null
+  /**
+   * Worker: o modelo pedido na abertura (um id de `@shared/modelos`), repassado como `--model` ao retomar. Ausente ou
+   * nulo: o padrão do Claude Code (sessões gravadas antes desta frente não têm o campo).
+   */
+  modelo?: string | null
   estado: EstadoSessao
   ultimaMensagem: string
   criadaEm: string

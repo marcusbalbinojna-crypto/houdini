@@ -2,6 +2,7 @@
 // não do que o agente declara: só o orquestrador de uma task confirmada abre e controla os workers dela.
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
+import { LIMITE_DO_MOTIVO, MODELOS_DO_CLAUDE, type ModeloDoClaude, ehModeloDoClaude } from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { MensagemDoCanal } from './servidor'
@@ -31,6 +32,8 @@ export type WorkerDoApp = {
   pasta: string
   agente: string
   worktree: WorktreeDoWorker | null
+  /** Modelo pedido na abertura; nulo: o padrão do Claude Code (ou um worker do Codex). */
+  modelo: string | null
 }
 
 export type PedidoDeWorker = {
@@ -42,6 +45,8 @@ export type PedidoDeWorker = {
   titulo: string
   pedidoInicial: string
   worktree: WorktreeDoWorker | null
+  /** Um dos ids de `@shared/modelos`, já validado; nulo abre no padrão. O motivo não vem aqui: só vai ao evento. */
+  modelo: ModeloDoClaude | null
 }
 
 export type DepsDosWorkers = {
@@ -91,6 +96,28 @@ export function textoParaWorker(valor: unknown): string {
  */
 const SEGURO_NA_LINHA_DE_COMANDO = /^[^"%^&|<>!\x00-\x1f]*$/
 
+export const RECUSA_DO_CODEX_COM_MODELO = 'o Codex fica no modelo padrão nesta etapa; escolher o modelo do Codex entra com as contas de provedor'
+
+/**
+ * Modelo e motivo pedidos para o worker (Decisão 38), conferidos antes de qualquer efeito (worktree, terminal,
+ * evento). Comparação com `!== undefined`: `--modelo ""` é recusado, não vira o padrão.
+ */
+export function modeloDoPedido(m: MensagemDoCanal, agente: 'claude' | 'codex'): { modelo: ModeloDoClaude | null; motivo: string | null } {
+  if (agente === 'codex' && (m.modelo !== undefined || m.motivoModelo !== undefined)) throw new RecusaDeWorker(RECUSA_DO_CODEX_COM_MODELO)
+  if (m.modelo === undefined) {
+    if (m.motivoModelo !== undefined) throw new RecusaDeWorker('--motivo-modelo vai junto de --modelo')
+    return { modelo: null, motivo: null }
+  }
+  if (!ehModeloDoClaude(m.modelo)) throw new RecusaDeWorker(`--modelo aceita ${Object.keys(MODELOS_DO_CLAUDE).join(', ')}`)
+  if (m.motivoModelo === undefined) return { modelo: m.modelo, motivo: null }
+  const motivo = typeof m.motivoModelo === 'string' ? m.motivoModelo.trim() : ''
+  // eslint-disable-next-line no-control-regex
+  if (!motivo || motivo.length > LIMITE_DO_MOTIVO || /[\x00-\x1f\x7f-\x9f]/.test(motivo)) {
+    throw new RecusaDeWorker(`o motivo do modelo vai numa linha só, com até ${LIMITE_DO_MOTIVO} caracteres`)
+  }
+  return { modelo: m.modelo, motivo }
+}
+
 const dentro = (pasta: string, raiz: string): boolean => {
   const r = relative(resolve(raiz), resolve(pasta))
   return r === '' || (!r.startsWith('..') && !isAbsolute(r))
@@ -132,6 +159,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
     titulo: w.titulo,
     pasta: w.pasta,
     agente: w.agente,
+    modelo: w.modelo,
     worktree: w.worktree ? { caminho: w.worktree.caminho, branch: w.worktree.branch } : null
   })
 
@@ -142,6 +170,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
     if (!SEGURO_NA_LINHA_DE_COMANDO.test(papel)) throw new RecusaDeWorker('o papel não pode ter aspas, %, ^, &, |, <, >, ! nem quebras de linha')
     const agente = m.agente === undefined ? 'claude' : m.agente
     if (agente !== 'claude' && agente !== 'codex') throw new RecusaDeWorker('agente aceita claude ou codex')
+    const { modelo, motivo } = modeloDoPedido(m, agente)
     if (m.worktree !== undefined && m.pasta !== undefined) throw new RecusaDeWorker('use --worktree ou --pasta, não os dois')
 
     const brief = resolve(vinculo.pasta, texto(m.brief, 'brief', 1_000))
@@ -168,7 +197,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
       const pedidoInicial = `Você é um worker da task ${task} (${papel}). Leia o brief em ${brief.replace(/\\/g, '/')} e execute.`
       let id: string
       try {
-        id = await deps.abrirTerminal({ agente, pasta, projetoId: vinculo.projetoId, task, orquestrador: terminal, titulo: papel, pedidoInicial, worktree })
+        id = await deps.abrirTerminal({ agente, pasta, projetoId: vinculo.projetoId, task, orquestrador: terminal, titulo: papel, pedidoInicial, worktree, modelo })
       } catch (erro) {
         if (worktree) await deps.removerWorktree(worktree).catch(() => undefined)
         throw erro
@@ -180,6 +209,8 @@ export function criarWorkers(deps: DepsDosWorkers) {
           agente,
           resumo: papel,
           workerApp: id,
+          ...(modelo ? { modelo } : {}),
+          ...(motivo ? { motivoModelo: motivo } : {}),
           ...(worktree ? { worktree: worktree.caminho, branch: worktree.branch } : {})
         })
       } catch (erro) {
