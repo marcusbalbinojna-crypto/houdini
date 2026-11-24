@@ -276,6 +276,18 @@ describe('novaConversa', () => {
     expect(readFileSync(join(pasta, `${conversa}.md`), 'utf8')).toBe(`# Pedido do Marcus\n\nCorrigir o menu\n\n## Anexos\n\n- ${copia.replace(/\\/g, '/')}\n`)
   })
 
+  it('só com o print, sem texto: aceita e o pedido fica só com a seção Anexos', async () => {
+    const caminho = pastaTemporaria()
+    const imagem = gravarImagem('print.png', 'image/png', new Uint8Array([9]), pastaTemporaria())
+    const { cli, chamadas } = falso(() => ({ outcome: { kind: 'terminal', handle: 'term_novo', paneKey: 'tab:leaf' } }))
+    const { conversa } = await novaConversa(cli, { id: 'r1', nome: 'p', caminho }, '', [imagem])
+    const pasta = join(caminho, '.claude', 'orq', 'conversas')
+    const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
+    expect(readFileSync(copia)).toEqual(Buffer.from([9]))
+    expect(readFileSync(join(pasta, `${conversa}.md`), 'utf8')).toBe(`# Pedido do Marcus\n\n## Anexos\n\n- ${copia.replace(/\\/g, '/')}\n`)
+    expect(chamadas).toHaveLength(1)
+  })
+
   it('anexo relativo ou inexistente é recusado e nada é gravado nem aberto', async () => {
     const caminho = pastaTemporaria()
     const { cli, chamadas } = falso(() => ({}))

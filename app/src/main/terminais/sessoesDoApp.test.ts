@@ -153,6 +153,26 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0].titulo).toBe(`Conversa ${conversa} · Corrigir o menu`)
   })
 
+  it('nova conversa só com o print, sem texto: aceita, o pedido fica só com a seção Anexos e o título é o provisório', async () => {
+    const m = await montar()
+    const imagem = join(m.projeto.caminho, 'print.png')
+    writeFileSync(imagem, Buffer.from([4, 5]))
+    const { conversa } = m.app.novaConversa(m.projeto, '  ', [imagem])
+    const pasta = join(m.projeto.caminho, '.claude', 'orq', 'conversas')
+    const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
+    expect(readFileSync(copia)).toEqual(Buffer.from([4, 5]))
+    expect(readFileSync(join(pasta, `${conversa}.md`), 'utf8')).toBe(`# Pedido do Marcus\n\n## Anexos\n\n- ${copia.replace(/\\/g, '/')}\n`)
+    expect(m.app.sessoes()[0].titulo).toBe(`Conversa ${conversa}`)
+    expect(m.processos).toHaveLength(1)
+  })
+
+  it('nova conversa sem texto e sem anexo: recusa e não grava nada', async () => {
+    const m = await montar()
+    expect(() => m.app.novaConversa(m.projeto, '   ', [])).toThrow('escreva o pedido')
+    expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
+    expect(m.app.sessoes()).toHaveLength(0)
+  })
+
   it('nova conversa com anexo relativo ou inexistente: recusa e não grava conversa nem sessão', async () => {
     const m = await montar()
     expect(() => m.app.novaConversa(m.projeto, 'x', ['relativo.png'])).toThrow('caminho de anexo inválido')

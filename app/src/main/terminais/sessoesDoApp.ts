@@ -705,7 +705,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         projeto: projeto.nome,
         pasta: naBranch?.worktree ?? projeto.caminho,
         claudeSessionId,
-        titulo: tituloProvisorio(conversa, texto),
+        titulo: texto ? tituloProvisorio(conversa, texto) : `Conversa ${conversa}`,
         task: null,
         conversa,
         orquestrador: null,
@@ -713,7 +713,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       })
       iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch)), PADRAO), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
-      void titulos?.gerar(id, texto)
+      // Pedido só com anexo: não há texto para o título; fica o nome provisório.
+      if (texto) void titulos?.gerar(id, texto)
       return { conversa, sessao: id }
     },
 
