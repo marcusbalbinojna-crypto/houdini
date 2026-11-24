@@ -8,7 +8,7 @@ export type Retrato = { sessoes: Sessao[]; tasks: TaskCartao[] }
 
 export type Aviso = {
   chave: string
-  tipo: 'decisao' | 'proposta' | 'pedido' | 'concluida'
+  tipo: 'decisao' | 'proposta' | 'pedido' | 'concluida' | 'segundo-plano'
   titulo: string
   corpo: string
   /** Conversa que a notificação abre. */

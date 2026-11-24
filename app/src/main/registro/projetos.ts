@@ -6,6 +6,7 @@ import {
   deduzirFase,
   filaDe,
   lerEventos,
+  listarAvisos,
   listarConversas,
   listarDecisoes,
   listarTasks,
@@ -15,6 +16,7 @@ import {
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import type {
+  AvisoGuardado,
   ConversaSemTask,
   DecisaoCartao,
   EstadoDoWorker,
@@ -33,7 +35,7 @@ const LIMITE_DE_EVENTOS = 200
 
 type Bruto = Record<string, unknown>
 
-export type TaskLida = { task: Bruto; decisoes: Bruto[]; eventos: Bruto[]; fase: string | null } | { id: string; erro: string }
+export type TaskLida = { task: Bruto; decisoes: Bruto[]; avisos?: Bruto[]; eventos: Bruto[]; fase: string | null } | { id: string; erro: string }
 
 export type ConversaLida = {
   id: string
@@ -95,6 +97,7 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
       return {
         task,
         decisoes: listarDecisoes(pasta) as Bruto[],
+        avisos: listarAvisos(pasta) as Bruto[],
         eventos: lerEventos(pasta, LIMITE_DE_EVENTOS) as Bruto[],
         fase: deduzirFase(projeto.caminho, task) as string | null
       }
@@ -131,6 +134,13 @@ function paraDecisao(d: Bruto): DecisaoCartao {
     avisadaEm: texto(d.avisadaEm),
     erro: texto(d.erro)
   }
+}
+
+/** Avisos guardados que ainda esperam o orquestrador, na ordem em que foram criados. Arquivo ilegível fica de fora. */
+export function avisosPendentes(avisos: Bruto[] | undefined): AvisoGuardado[] {
+  return (avisos ?? [])
+    .filter((a) => !a.erro && !a.avisadoEm && typeof a.texto === 'string')
+    .map((a) => ({ id: String(a.id), tipo: String(a.tipo ?? ''), texto: String(a.texto).slice(0, 600), criadoEm: String(a.criadoEm ?? '') }))
 }
 
 export function paraEvento(e: Bruto): EventoTask {
@@ -368,12 +378,14 @@ export function montarTasks(
       const eventos = lida.eventos.map(paraEvento)
       const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch)
       const decisoes = lida.decisoes.map(paraDecisao)
+      const pendentes = avisosPendentes(lida.avisos)
       const estrategia = t.estrategia as { nome?: string; motivo?: string } | null
       const { situacao, fila } = filaDoCartao(t)
       const base = {
         estado: (['proposta', 'confirmada', 'concluida', 'cancelada'].includes(String(t.estado)) ? t.estado : 'proposta') as TaskCartao['estado'],
         situacao,
         decisoes,
+        avisosPendentes: pendentes,
         orquestradorEstado: orquestrador?.estado ?? null,
         workers
       }
@@ -400,6 +412,7 @@ export function montarTasks(
         resumoDoAgora: resumoDoAgora(t.agora),
         workers,
         decisoes,
+        avisosPendentes: pendentes,
         eventos,
         criadaEm: String(t.criadaEm ?? ''),
         erro: null

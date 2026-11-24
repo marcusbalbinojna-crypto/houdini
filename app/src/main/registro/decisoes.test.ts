@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { confirmarTask, criarDecisao, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { confirmarTask, criarAviso, criarDecisao, lerAviso, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeFila, criarDecisoes } from './decisoes'
+import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
 
 const pastas: string[] = []
@@ -185,5 +185,72 @@ describe('criarDecisoes', () => {
     const fechado = montar(null)
     expect((await fechado.decisoes.seguirFila('r1', 'C-abc123', fechado.task)).motivo).toContain('não está aberta')
     await expect(m.decisoes.seguirFila('r9', 'C-abc123', m.task)).rejects.toThrow(/projeto desconhecido/)
+  })
+
+  it('trocar estratégia sem o orquestrador parado: o aviso fica guardado; a troca repetida vale a última e sai uma vez', async () => {
+    const m = montar('working')
+    expect(await m.decisoes.trocarEstrategia('r1', m.task, 'direto')).toMatchObject({ gravada: true, aviso: 'pendente' })
+    expect(await m.decisoes.trocarEstrategia('r1', m.task, 'conselheiro')).toMatchObject({ gravada: true, aviso: 'pendente' })
+    expect(m.tasks()[0].avisosPendentes).toEqual([expect.objectContaining({ tipo: 'estrategia', texto: avisoDeEstrategia(m.task, 'conselheiro') })])
+    expect(andamentoDe(m.tasks()[0])).toBe('esperando')
+    ;(m.sessao as Sessao).estado = 'done'
+    m.avancar(INTERVALO_DE_REAVISO_MS)
+    expect(await m.decisoes.entregarPendentes(m.tasks())).toBe(1)
+    expect(m.avisos).toEqual([avisoDeEstrategia(m.task, 'conselheiro')])
+    m.avancar(INTERVALO_DE_REAVISO_MS)
+    expect(await m.decisoes.entregarPendentes(m.tasks())).toBe(0)
+    expect(m.tasks()[0].avisosPendentes).toEqual([])
+  })
+
+  it('avisos guardados (worker parou, interrompido): com o orquestrador fora ficam no disco; ao voltar saem na ordem, uma vez, mesmo depois de reiniciar o app', async () => {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-decisoes-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    const { task } = proporTask(caminho, { titulo: 'Importar', pedido: 'notas' })
+    responderDecisao(caminho, task.id, 'D-001', 'Confirmar')
+    marcarAviso(caminho, task.id, 'D-001')
+    confirmarTask(caminho, task.id)
+    criarAviso(caminho, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000a', texto: 'Worker T-0000000a da task importar parou.' })
+    criarAviso(caminho, task.id, { tipo: 'worker-interrompido', chave: 'worker-interrompido:T-0000000b', texto: 'Worker T-0000000b da task importar foi interrompido.' })
+    let sessao: Sessao | null = null
+    const avisos: string[] = []
+    let tempo = 1_000_000
+    // Cada criarDecisoes é um app aberto: nada do anterior fica em memória.
+    const abrirApp = () =>
+      criarDecisoes({
+        projeto: () => projeto,
+        orquestrador: async () => sessao,
+        avisar: async (s, texto) => {
+          if (s.estado !== 'done') throw new Error('o orquestrador não está parado')
+          avisos.push(texto)
+          s.estado = 'working'
+        },
+        agora: () => tempo
+      })
+    const tasks = (): TaskCartao[] =>
+      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
+
+    // Orquestrador ausente (em segundo plano, encerrado): fora do laço, mas nada se perde e a task espera.
+    expect(await abrirApp().entregarPendentes(tasks())).toBe(0)
+    expect(tasks()[0].avisosPendentes?.map((a) => a.id)).toEqual(['A-001', 'A-002'])
+    expect(andamentoDe(tasks()[0])).toBe('esperando')
+
+    // O app reinicia e o orquestrador volta parado: o primeiro sai; o segundo espera ele parar de novo.
+    const decisoes = abrirApp()
+    sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done' } as Sessao
+    tempo += INTERVALO_DE_REAVISO_MS
+    expect(await decisoes.entregarPendentes(tasks())).toBe(1)
+    expect(avisos).toEqual(['Worker T-0000000a da task importar parou.'])
+    expect(lerAviso(caminho, task.id, 'A-001').avisadoEm).toBeTruthy()
+    sessao.estado = 'done'
+    tempo += INTERVALO_DE_REAVISO_MS
+    expect(await decisoes.entregarPendentes(tasks())).toBe(1)
+    expect(avisos).toEqual(['Worker T-0000000a da task importar parou.', 'Worker T-0000000b da task importar foi interrompido.'])
+    sessao.estado = 'done'
+    tempo += INTERVALO_DE_REAVISO_MS
+    expect(await decisoes.entregarPendentes(tasks())).toBe(0)
+    expect(await abrirApp().entregarPendentes(tasks())).toBe(0)
+    expect(avisos).toHaveLength(2)
+    expect(andamentoDe(tasks()[0])).toBe('parada')
   })
 })

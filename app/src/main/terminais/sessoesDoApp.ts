@@ -1,24 +1,38 @@
 // Sessões que o app roda nos próprios terminais (Decisões 13 a 22): abre o agente, recebe os ganchos pelo canal,
-// calcula o estado, transmite a tela à janela, atende os comandos de worker e entrega os avisos fixos.
-// O motor junta estas sessões às do Orca e cuida do retrato.
+// calcula o estado, transmite a tela à janela, atende os comandos de worker e guarda os avisos fixos de worker na
+// pasta da task (o motor os entrega). Traz de volta a sessão que foi para o segundo plano do Claude Code (D-002) e,
+// ao abrir o app, retoma o que estava aberto quando ele saiu (D-003). O motor junta estas sessões às do Orca.
 import { randomBytes, randomUUID } from 'node:crypto'
-import { basename } from 'node:path'
-import { lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { existsSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { REGUA, menuAberto } from '@shared/menu'
-import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
+import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { criarCanal } from '../canal/servidor'
-import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from '../canal/workers'
+import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
+import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
-import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa } from './conversaNaBranch'
+import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
+import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
 import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
 
 export class RecusaDoApp extends Error {}
+
+/** Recusa com a saída do comando que falhou (o `claude stop`), para o painel mostrar. */
+export class FalhaComSaida extends RecusaDoApp {
+  constructor(
+    mensagem: string,
+    readonly saida: string
+  ) {
+    super(mensagem)
+  }
+}
 
 /** Sem gancho nenhum até aqui depois de abrir, o estado passa a ser lido da tela. */
 const ESPERA_DO_PRIMEIRO_GANCHO_MS = 20_000
@@ -38,9 +52,20 @@ export type DepsDasSessoesDoApp = {
   projeto(id: string): Projeto | undefined
   /** Vínculo do terminal como orquestrador da task, pelo retrato atual do motor. */
   vinculoDoTerminal(terminal: string, task: string): VinculoDoOrquestrador | null
-  /** Terminal do app que é o orquestrador da task agora (pela sessão do Claude Code da conversa), ou nulo. */
-  orquestradorDaTask(projetoId: string, task: string): string | null
   registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void
+  /**
+   * Guarda um aviso ao orquestrador na pasta da task (worker parou, worker interrompido); o motor entrega quando ele
+   * estiver vivo e parado. Ausente: grava direto pelo registro.
+   */
+  guardarAviso?(projetoCaminho: string, task: string, aviso: AvisoNovo): void
+  /** O app gravou no registro do projeto (o arquivo da conversa passou ao id novo): o motor relê. */
+  aoGravarRegistro?(): void
+  /** Daemon do Claude Code (segundo plano). Ausente: o app não percebe o /bg nem confere o segundo plano ao retomar. */
+  daemon?: Daemon
+  /** Notificação do Windows para o Marcus: uma sessão foi para o segundo plano (D-005). */
+  notificar?(aviso: { titulo: string; corpo: string; sessao: string }): void
+  /** Espera entre conferências (fechar o terminal, depois do claude stop, entre retomadas). Trocável nos testes. */
+  pausa?: (ms: number) => Promise<void>
   argumentosExtras(): string[]
   limiteDeWorkers(): number
   /** Processo do título curto pelo Haiku. Ausente: as conversas ficam com o nome provisório. */
@@ -81,6 +106,20 @@ const INTERVALO_DO_META_MS = 300
 /** Reserva do fim (M11): subagente trabalhando há mais que isto tem o .meta.json conferido, no máximo a cada 5 s. */
 const RESERVA_DO_FIM_APOS_MS = 10_000
 const RESERVA_DO_FIM_CADA_MS = 5_000
+
+/**
+ * SessionStart com id novo que não é /clear: o job do daemon pode demorar um instante a aparecer. Confere de novo
+ * algumas vezes antes de concluir que não é o /bg deste terminal (3 s).
+ */
+const TENTATIVAS_DA_TROCA = 6
+const INTERVALO_DA_TROCA_MS = 500
+/** Depois do `claude stop`, até 5 s esperando o `claude agents` deixar de listar a sessão. */
+const ESPERAS_DO_STOP = 10
+const INTERVALO_DO_STOP_MS = 500
+/** Processo retomado que sai com erro antes disto: o painel explica (em segundo plano, ou a tela do que saiu). */
+const SAIDA_LOGO_AO_RETOMAR_MS = 20_000
+/** Retomada automática: espera o primeiro gancho do terminal recém-aberto, até isto, antes de abrir o próximo. */
+const ESPERA_DA_ABERTURA_MS = 5_000
 
 /** O rodapé do Claude Code mostra "esc to interrupt" enquanto o agente trabalha. */
 const TRABALHANDO_NA_TELA = /esc to interrupt/i
@@ -129,11 +168,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const log = deps.log ?? (() => undefined)
   const catalogo = deps.catalogo
   const vivos = new Map<string, Vivo>()
-  /**
-   * Avisos de "worker parou", pela task e não pelo terminal: na entrega, vai para quem for o orquestrador da task
-   * naquele momento. Depois de um /clear ninguém recebe; depois de retomar, o terminal retomado recebe (C1).
-   */
-  const filaDeAvisos: { projetoId: string; task: string; texto: string }[] = []
+  const pausa = deps.pausa ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const guardarAviso = deps.guardarAviso ?? ((caminho: string, task: string, aviso: AvisoNovo) => void criarAviso(caminho, task, aviso))
   const fichas = new Map<string, string>()
   let anexado: string | null = null
   /** Bytes do terminal anexado ainda não mandados à janela; `inicioDoBuffer` é a posição do primeiro na saída dele. */
@@ -144,8 +180,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   let retratando: string | null = null
   /** Terminais em que um aviso está sendo digitado agora: um segundo aviso espera. */
   const digitando = new Set<string>()
-  /** Workers que o orquestrador mandou encerrar: a saída do processo não gera aviso, foi ele mesmo quem pediu. */
-  const encerradosPeloOrquestrador = new Set<string>()
+  /**
+   * Saídas que não geram aviso nem explicação: o orquestrador mandou encerrar o worker (foi ele mesmo quem pediu), ou o
+   * app fechou o terminal para trazer a sessão de volta do segundo plano.
+   */
+  const saidasSemAviso = new Set<string>()
   /** O app está saindo e leva todos os terminais junto: nenhuma saída gera aviso. */
   let saindo = false
   /** Subagentes de cada terminal, em memória (Decisão 45): nada é gravado. */
@@ -157,6 +196,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   /** Pedido aberto por um subagente, por terminal: a próxima ferramenta dele encerra a espera (Decisão 44). */
   const esperasDeSubagente = new Map<string, EsperaDeSubagente>()
   const esperasDoMeta = new Set<ReturnType<typeof setTimeout>>()
+  /** Situação de retomada de cada terminal, para a tela (trazendo de volta, falhou, não retomada). Só em memória. */
+  const situacoes = new Map<string, SituacaoDeRetomada>()
+  /**
+   * Terminais (ou conversas, `conversa:<projeto>/<C>`) sendo retomados agora, com espera no meio (claude stop): um
+   * segundo Retomar não abre outro processo, e nenhum aviso é digitado neles.
+   */
+  const emRetomada = new Set<string>()
+  /** Terminal → id novo de um SessionStart sendo conferido no daemon (o /bg dele, ou uma sessão "spare" a ignorar). */
+  const classificando = new Map<string, string>()
+  /** Terminais abertos com --resume, e quando: o processo que sai logo, com erro, ganha explicação no painel. */
+  const retomadas = new Map<string, number>()
+  const esperasDaTroca = new Set<ReturnType<typeof setTimeout>>()
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -198,7 +249,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     },
     aoEncerrar(id, codigo) {
       const antes = vivos.get(id)?.estado
-      const pedidoPeloOrquestrador = encerradosPeloOrquestrador.delete(id)
+      const semAviso = saidasSemAviso.delete(id)
+      const retomadaEm = retomadas.get(id)
+      retomadas.delete(id)
       vivos.delete(id)
       // O que ainda trabalhava morreu com o processo (Decisão 46).
       const sub = subagentes.get(id)
@@ -210,9 +263,16 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
       const encerrado = catalogo.obter(id)
       if (encerrado?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(encerrado.worktree, deps.projeto(encerrado.projetoId)?.caminho, log)
+      // Saiu depois de um /bg (a conversa segue no daemon com outro id): é trazida de volta, não é uma parada.
+      const foiParaSegundoPlano = !saindo && !semAviso && encerrado !== null && segundoPlanoAoSair(encerrado)
       // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
-      // parado, o aviso daquela parada já saiu ou está na fila; o orquestrador encerrando, ou o app saindo, não avisa.
-      if (antes && antes !== 'done' && !pedidoPeloOrquestrador && !saindo && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
+      // parado, o aviso daquela parada já saiu ou está guardado; o orquestrador encerrando, ou o app saindo (D-004 avisa
+      // na volta), não avisa.
+      if (!foiParaSegundoPlano && antes && antes !== 'done' && !semAviso && !saindo && encerrado?.papel === 'worker') aoWorkerParar(id)
+      // Retomado e saiu logo com erro (o caso típico: a conversa roda em segundo plano e o --resume recusa): explica.
+      if (!foiParaSegundoPlano && !semAviso && !saindo && codigo !== 0 && retomadaEm !== undefined && agora() - retomadaEm < SAIDA_LOGO_AO_RETOMAR_MS) {
+        void explicarSaida(id, codigo)
+      }
       deps.aoMudar()
     }
   })
@@ -262,7 +322,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     vivo.ganchos = true
     const efeito = efeitoDoGancho(evento, vivo.estado)
     const mudanca: Partial<RegistroDeSessao> = {}
-    const idNovo = idAceito(registro, evento, efeito.claudeSessionId)
+    let idNovo = idAceito(registro, evento, efeito.claudeSessionId)
+    // Só o /clear e o /resume trocam a sessão na hora. Outro SessionStart com id novo é o /bg deste terminal (a
+    // conversa foi para o segundo plano) ou uma sessão "spare" do daemon que herdou o terminal: quem diz é o daemon.
+    // O /resume também passa pela conferência: o /bg pode chegar com esse source.
+    if (idNovo && evento.source !== 'clear') {
+      // Confirmado na hora como /bg, o terminal já passou ao id novo e está sendo trazido de volta: nada a trocar aqui.
+      const foiParaSegundoPlano = classificarTroca(id, registro.claudeSessionId, idNovo, efeito.transcricao, 0)
+      if (foiParaSegundoPlano || evento.source !== 'resume') idNovo = null
+    }
     if (idNovo) mudanca.claudeSessionId = idNovo
     if (efeito.transcricao && efeito.transcricao !== registro.transcricao && (idNovo || efeito.claudeSessionId === registro.claudeSessionId)) {
       mudanca.transcricao = efeito.transcricao
@@ -362,6 +430,22 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return lidos
   }
 
+  /** Guarda um aviso ao orquestrador na pasta da task do worker. Falha de disco vai para o log. */
+  function guardar(r: RegistroDeSessao, aviso: AvisoNovo): void {
+    const projeto = deps.projeto(r.projetoId)
+    if (!projeto || !r.task) return
+    try {
+      guardarAviso(projeto.caminho, r.task, aviso)
+    } catch (erro) {
+      log(`aviso ${aviso.tipo} de ${r.id}: ${(erro as Error).message}`)
+    }
+  }
+
+  /**
+   * O worker parou sem o orquestrador esperar por ele: evento na task e aviso guardado na pasta dela (D-005), que sai
+   * quando o orquestrador da task, quem quer que seja na hora, estiver vivo e parado. O mesmo worker parado duas
+   * vezes antes da entrega gera um aviso só (mesma chave).
+   */
   function aoWorkerParar(id: string): void {
     const r = catalogo.obter(id)
     if (!r?.task || !r.orquestrador || workers.esperado(id)) return
@@ -373,9 +457,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         log(`worker-terminou de ${id}: ${(erro as Error).message}`)
       }
     }
-    const texto = workers.avisoDeWorkerParado(id, r.task)
-    // O mesmo worker parado duas vezes antes da entrega gera um aviso só.
-    if (!filaDeAvisos.some((a) => a.texto === texto)) filaDeAvisos.push({ projetoId: r.projetoId, task: r.task, texto })
+    guardar(r, { tipo: 'worker-parou', chave: `worker-parou:${id}`, texto: workers.avisoDeWorkerParado(id, r.task) })
   }
 
   /**
@@ -442,12 +524,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return args
   }
 
-  /** comPedido: o agente abre já com um pedido (trabalhando); sem ele, numa retomada, abre parado esperando o Marcus. */
-  function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean): void {
+  /**
+   * comPedido: o agente abre já com um pedido (trabalhando); sem ele, numa retomada, abre parado esperando o Marcus.
+   * retomada: abre com --resume (a saída logo depois, com erro, ganha explicação).
+   */
+  function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean, retomada = false): void {
     const comando = localizarAgente(registro.agente)
     if (!comando) throw new RecusaDoApp(`não achei o ${registro.agente} (procurei em ~/.local/bin e no PATH)`)
     // Um pedido de encerrar de antes (processo que não saiu) não cala as paradas do processo novo.
-    encerradosPeloOrquestrador.delete(registro.id)
+    saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
     fichas.set(registro.id, ficha)
     try {
@@ -468,7 +553,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
     vivos.set(registro.id, { estado, desde: tempo, ganchos: false, abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
-    catalogo.mudar(registro.id, { encerradaEm: null, codigoSaida: null, estado }, true)
+    if (retomada) retomadas.set(registro.id, tempo)
+    else retomadas.delete(registro.id)
+    situacoes.delete(registro.id)
+    // Aberta de novo: a marca de "viva quando o app saiu" já cumpriu o papel (D-003).
+    catalogo.mudar(registro.id, { encerradaEm: null, codigoSaida: null, estado, viviaAoSair: false, estadoAoSair: null }, true)
     deps.aoMudar()
   }
 
@@ -556,7 +645,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(linhas, vivo.ganchos) !== null
     },
     async encerrar(id) {
-      if (gerente.vivo(id)) encerradosPeloOrquestrador.add(id)
+      if (gerente.vivo(id)) saidasSemAviso.add(id)
       gerente.encerrar(id)
       for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await new Promise((r) => setTimeout(r, 100))
     },
@@ -606,6 +695,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   async function digitarAviso(id: string, texto: string): Promise<void> {
     const vivo = vivos.get(id)
     if (!vivo) throw new RecusaDoApp('o terminal do orquestrador não está aberto no app')
+    // Depois de um /bg o terminal mostra a visão de agentes do Claude Code: nada é digitado até a conversa voltar.
+    if (classificando.has(id) || emRetomada.has(id)) throw new RecusaDoApp('a sessão deste terminal está mudando (segundo plano); o aviso sai quando ela voltar')
     if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
     if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
     const linhas = (await gerente.espelho(id)?.linhas()) ?? []
@@ -616,20 +707,283 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     await digitar(id, texto)
   }
 
-  /** Entrega os avisos de "worker parou" ao orquestrador atual de cada task. Um por vez; o resto espera. */
-  async function entregarAvisosPendentes(): Promise<void> {
-    for (const aviso of [...filaDeAvisos]) {
-      const orquestrador = deps.orquestradorDaTask(aviso.projetoId, aviso.task)
-      if (!orquestrador) continue
-      try {
-        await digitarAviso(orquestrador, aviso.texto)
-        // Tira este aviso pela identidade: outro pode ter entrado na fila durante a digitação (I5).
-        const i = filaDeAvisos.indexOf(aviso)
-        if (i >= 0) filaDeAvisos.splice(i, 1)
-      } catch {
-        // continua na fila até o orquestrador parar
-      }
+  // ---- segundo plano do Claude Code (D-002) e retomada ----
+
+  const quem = (r: RegistroDeSessao): string => (r.papel === 'orquestrador' ? 'O orquestrador' : r.papel === 'worker' ? 'O worker' : 'A conversa')
+
+  function situar(id: string, tipo: SituacaoDeRetomada['tipo'], texto: string, saida: string | null = null): void {
+    situacoes.set(id, { tipo, texto, saida: saida ? saida.slice(-1_500) : null, desde: agora() })
+    deps.aoMudar()
+  }
+
+  /** Motivo de erro numa frase do painel: sem ponto final (a frase põe o dela). */
+  const semPonto = (texto: string): string => texto.trim().replace(/[.\s]+$/, '')
+
+  /**
+   * O arquivo da conversa passa ao id novo, só se ainda apontava para o anterior (o terminal continuava dono dela).
+   * Devolve se gravou.
+   */
+  function ligarConversa(projetoId: string, conversa: string, anterior: string, novo: string): boolean {
+    const projeto = deps.projeto(projetoId)
+    if (!projeto) return false
+    try {
+      const gravada = lerConversa(projeto.caminho, conversa) as { claudeSessionId?: unknown } | null
+      if (gravada?.claudeSessionId !== anterior) return false
+      registrarConversa(projeto.caminho, conversa, { claudeSessionId: novo })
+      deps.aoGravarRegistro?.()
+      return true
+    } catch (erro) {
+      log(`conversa ${conversa}: não gravei o id novo ${novo} (${(erro as Error).message})`)
+      return false
     }
+  }
+
+  /**
+   * Um SessionStart trouxe um id novo que não é /clear. É o /bg deste terminal quando o daemon tem o job "bg" desse id,
+   * na pasta do terminal, ligado à sessão anterior (`ehSegundoPlanoDoTerminal`). O job pode demorar um instante: tenta
+   * algumas vezes. Não sendo, um /resume já foi aceito como sempre; o resto (sessão "spare" do daemon) é ignorado.
+   * Devolve se a primeira conferência, síncrona, já confirmou o /bg.
+   */
+  function classificarTroca(id: string, anterior: string | null, novo: string, transcricaoNova: string | null, tentativa: number): boolean {
+    const daemon = deps.daemon
+    if (!daemon) return false
+    if (tentativa === 0) classificando.set(id, novo)
+    const r = catalogo.obter(id)
+    if (!r || classificando.get(id) !== novo || !vivos.has(id)) {
+      if (classificando.get(id) === novo) classificando.delete(id)
+      return false
+    }
+    const continuou = anterior && r.transcricao ? continuacaoDe(dirname(r.transcricao), anterior) : null
+    if (ehSegundoPlanoDoTerminal(daemon.lerJob(novo), novo, r.pasta, continuou)) {
+      classificando.delete(id)
+      aoSegundoPlano(id, anterior, novo, transcricaoNova)
+      return true
+    }
+    if (tentativa + 1 < TENTATIVAS_DA_TROCA) {
+      const espera = setTimeout(() => {
+        esperasDaTroca.delete(espera)
+        classificarTroca(id, anterior, novo, transcricaoNova, tentativa + 1)
+      }, INTERVALO_DA_TROCA_MS)
+      espera.unref?.()
+      esperasDaTroca.add(espera)
+      return false
+    }
+    classificando.delete(id)
+    if (catalogo.obter(id)?.claudeSessionId !== novo) log(`terminal ${id}: SessionStart da sessão ${novo} ignorado (não é /clear, /resume nem o segundo plano deste terminal; provavelmente uma sessão "spare" do daemon)`)
+    return false
+  }
+
+  /**
+   * O processo do terminal saiu: se a conversa dele continuou em segundo plano (marca continued-in e job bg), traz de
+   * volta. Também o /bg que chegou como /resume (o id já trocou) e ainda estava em conferência quando o processo saiu.
+   */
+  function segundoPlanoAoSair(r: RegistroDeSessao): boolean {
+    const daemon = deps.daemon
+    if (!daemon || r.agente !== 'claude' || !r.claudeSessionId || !r.transcricao) return false
+    const pasta = dirname(r.transcricao)
+    let de = r.claudeSessionId
+    let novo = continuacaoDe(pasta, r.claudeSessionId)
+    const anterior = r.sessoesAnteriores.at(-1)
+    if (!novo && classificando.get(r.id) === r.claudeSessionId && anterior && continuacaoDe(pasta, anterior) === r.claudeSessionId) {
+      de = anterior
+      novo = r.claudeSessionId
+    }
+    if (!novo || !ehSegundoPlanoDoTerminal(daemon.lerJob(novo), novo, r.pasta, novo)) return false
+    classificando.delete(r.id)
+    aoSegundoPlano(r.id, de, novo, null)
+    return true
+  }
+
+  /**
+   * Antes de retomar: a conversa do terminal continuou em outro id (/bg que o app não viu, por exemplo com ele
+   * fechado)? Então o terminal passa a esse id, e o arquivo da conversa do orquestrador também; retomar o id velho
+   * perderia o que foi feito em segundo plano. Devolve o id a retomar.
+   */
+  function seguirContinuacao(r: RegistroDeSessao): string | null {
+    if (!r.claudeSessionId || !r.transcricao) return r.claudeSessionId
+    const pasta = dirname(r.transcricao)
+    const atual = idAtualPelasTranscricoes(pasta, r.claudeSessionId)
+    if (atual === r.claudeSessionId) return atual
+    catalogo.mudar(r.id, { claudeSessionId: atual, transcricao: join(pasta, `${atual}.jsonl`) }, true)
+    if (r.papel === 'orquestrador' && r.conversa) ligarConversa(r.projetoId, r.conversa, r.claudeSessionId, atual)
+    log(`terminal ${r.id}: a sessão ${r.claudeSessionId} continuou em ${atual} (segundo plano); retoma esta`)
+    return atual
+  }
+
+  /**
+   * D-002 e D-005: a conversa do terminal foi para o segundo plano. O terminal segue dono dela com o id novo (catálogo
+   * e, no orquestrador, o arquivo da conversa, que liga a task), o Marcus é avisado e o app traz de volta sozinho.
+   */
+  function aoSegundoPlano(id: string, anterior: string | null, novo: string, transcricaoNova: string | null): void {
+    const r = catalogo.obter(id)
+    if (!r) return
+    if (r.claudeSessionId !== novo) {
+      const transcricao = transcricaoNova ?? (r.transcricao ? join(dirname(r.transcricao), `${novo}.jsonl`) : null)
+      catalogo.mudar(id, { claudeSessionId: novo, transcricao }, true)
+    }
+    if (r.papel === 'orquestrador' && r.conversa && anterior) ligarConversa(r.projetoId, r.conversa, anterior, novo)
+    log(`terminal ${id}: a sessão ${anterior ?? '?'} foi para o segundo plano do Claude Code como ${novo}; trazendo de volta`)
+    deps.notificar?.({ titulo: `${quem(r)} foi para o segundo plano · ${r.projeto}`, corpo: `${r.titulo}: trazendo de volta para o terminal do app.`, sessao: id })
+    void trazerDeVolta(id)
+  }
+
+  /**
+   * Antes de retomar: a conversa roda em segundo plano no Claude Code? Então `claude stop` e espera o daemon soltá-la;
+   * o --resume com as flags do app seria recusado (status 1). Sem o `claude agents` (falhou), segue: se ela ainda
+   * estiver lá, o processo sai logo e o painel explica.
+   */
+  async function pararSegundoPlano(claudeSessionId: string): Promise<void> {
+    const daemon = deps.daemon
+    if (!daemon) return
+    const agentes = await daemon.agentes()
+    const bg = agentes ? emSegundoPlano(agentes, claudeSessionId) : null
+    if (!bg) return
+    const curto = bg.id ?? idCurto(claudeSessionId)
+    log(`a sessão ${claudeSessionId} roda em segundo plano no Claude Code (${curto}): claude stop antes de retomar`)
+    const parou = await daemon.parar(curto)
+    if (parou.codigo !== 0) throw new FalhaComSaida(`o "claude stop ${curto}" falhou (saída ${parou.codigo ?? 'sem código'})`, parou.saida)
+    for (let i = 0; i < ESPERAS_DO_STOP; i += 1) {
+      const depois = await daemon.agentes()
+      if (!depois || !emSegundoPlano(depois, claudeSessionId)) return
+      await pausa(INTERVALO_DO_STOP_MS)
+    }
+    throw new FalhaComSaida(`a sessão continua em segundo plano depois do "claude stop ${curto}"`, parou.saida)
+  }
+
+  /** Retomar com a conferência do segundo plano: segue o /bg e para a cópia de lá. Quem chama marca `emRetomada`. */
+  async function abrirRetomando(id: string): Promise<void> {
+    const r = exigirRegistro(id)
+    if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
+    if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
+    await pararSegundoPlano(seguirContinuacao(r) ?? r.claudeSessionId)
+    retomarDireto(id)
+  }
+
+  /**
+   * Traz de volta, no mesmo terminal, a sessão que foi para o segundo plano: fecha o processo do terminal (depois do
+   * /bg ele fica como cliente do daemon), `claude stop` e `--resume` com as flags de sempre. Falhou: não tenta de novo
+   * sozinho; o painel mostra o motivo e a saída, e o botão Retomar fica.
+   */
+  async function trazerDeVolta(id: string): Promise<void> {
+    const r = catalogo.obter(id)
+    if (!r || emRetomada.has(id)) return
+    emRetomada.add(id)
+    situar(id, 'trazendo', `${quem(r)} foi para o segundo plano do Claude Code; trazendo de volta para este terminal.`)
+    try {
+      if (gerente.vivo(id)) {
+        saidasSemAviso.add(id)
+        gerente.encerrar(id)
+        for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await pausa(100)
+        if (gerente.vivo(id)) throw new RecusaDoApp('o processo do terminal não fechou')
+      }
+      await abrirRetomando(id)
+      log(`terminal ${id}: trazido de volta do segundo plano`)
+    } catch (erro) {
+      const motivo = semPonto((erro as Error).message)
+      log(`terminal ${id}: não consegui trazer de volta do segundo plano: ${motivo}`)
+      situar(id, 'falhou', `Não consegui trazer de volta do segundo plano: ${motivo}. "Retomar" tenta de novo.`, erro instanceof FalhaComSaida ? erro.saida : null)
+    } finally {
+      emRetomada.delete(id)
+      deps.aoMudar()
+    }
+  }
+
+  /** Retomado e saiu logo com erro: diz por quê, com as últimas linhas da tela. Não tenta de novo. */
+  async function explicarSaida(id: string, codigo: number): Promise<void> {
+    const r = catalogo.obter(id)
+    if (!r?.claudeSessionId) return
+    const tela =
+      ((await gerente.espelho(id)?.linhas()) ?? [])
+        .filter((l) => l.trim())
+        .slice(-8)
+        .join('\n') || null
+    const agentes = deps.daemon ? await deps.daemon.agentes() : null
+    if (gerente.vivo(id) || emRetomada.has(id)) return
+    if (agentes && emSegundoPlano(agentes, r.claudeSessionId)) {
+      situar(
+        id,
+        'em-segundo-plano',
+        `O Claude Code saiu com status ${codigo} ao retomar: esta conversa roda em segundo plano (aparece no "claude agents"). "Retomar" para a cópia de segundo plano e traz de volta para este terminal.`,
+        tela
+      )
+    } else {
+      situar(id, 'falhou', `O Claude Code saiu com status ${codigo} logo ao retomar.`, tela)
+    }
+  }
+
+  /** Por que a retomada automática não abre esta sessão; nulo: pode. */
+  function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
+    if (r.agente !== 'claude' || !r.claudeSessionId) return 'o app não retoma sessões do Codex'
+    if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+    if (!existsSync(r.pasta)) return `a pasta ${r.pasta} não existe mais`
+    if (worktreeDaConversaSumiu(r, deps.projeto(r.projetoId)?.caminho)) return 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch'
+    if (r.papel === 'worker' && r.task) {
+      const limite = deps.limiteDeWorkers()
+      const abertos = catalogo.lista().filter((x) => x.papel === 'worker' && x.projetoId === r.projetoId && x.task === r.task && gerente.vivo(x.id)).length
+      if (abertos >= limite) return `a task ${r.task} já tem ${abertos} workers abertos; o limite é ${limite}`
+    }
+    return null
+  }
+
+  /** Espera o terminal recém-aberto dar o primeiro gancho (ou o tempo de abertura), para abrir o próximo. */
+  async function esperarAbertura(id: string): Promise<void> {
+    for (let i = 0; i < ESPERA_DA_ABERTURA_MS / 200 && gerente.vivo(id) && !vivos.get(id)?.ganchos; i += 1) await pausa(200)
+  }
+
+  /** O id em que a conversa está agora: o gravado, ou para onde ele foi com /bg (marcas continued-in das transcrições). */
+  function idAtualDaConversa(projeto: Projeto, conversa: string, claudeSessionId: string): string {
+    const dono = donoDaConversa(projeto, conversa, claudeSessionId)
+    return dono?.transcricao ? idAtualPelasTranscricoes(dirname(dono.transcricao), claudeSessionId) : claudeSessionId
+  }
+
+  const donoDaConversa = (projeto: Projeto, conversa: string, claudeSessionId: string): RegistroDeSessao | undefined =>
+    catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
+
+  /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). */
+  function retomarDireto(id: string): void {
+    const r = exigirRegistro(id)
+    if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
+    if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
+    const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
+    if (volta) catalogo.mudar(id, volta, true)
+    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
+  }
+
+  /**
+   * A conversa de uma task não está em terminal vivo (o app saiu, ou um /clear trocou a sessão): retoma a sessão do
+   * Claude Code dela, seguindo o /bg se houve (o arquivo da conversa passa ao id atual). Usa o terminal que a tinha, se
+   * estiver livre; senão, um terminal novo.
+   */
+  function retomarConversaDireto(projeto: Projeto, conversa: string, gravado: string): string {
+    const claudeSessionId = idAtualDaConversa(projeto, conversa, gravado)
+    if (claudeSessionId !== gravado && ligarConversa(projeto.id, conversa, gravado, claudeSessionId)) {
+      log(`conversa ${conversa}: a sessão ${gravado} continuou em ${claudeSessionId} (segundo plano); o arquivo da conversa foi corrigido`)
+    }
+    const dono = donoDaConversa(projeto, conversa, claudeSessionId)
+    if (dono && !gerente.vivo(dono.id)) {
+      catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
+      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false, true)
+      return dono.id
+    }
+    const id = novoId()
+    const destino = pastaDaConversa(projeto.caminho, conversa, dono?.worktree ?? null, log)
+    const registro = catalogo.criar({
+      id,
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId: projeto.id,
+      projeto: projeto.nome,
+      pasta: destino.pasta,
+      claudeSessionId,
+      titulo: dono?.titulo ?? `Conversa ${conversa}`,
+      task: null,
+      conversa,
+      orquestrador: null,
+      worktree: destino.worktree
+    })
+    iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false, true)
+    void titulos?.daConversa(id)
+    return id
   }
 
   // ---- sessões para o retrato ----
@@ -664,7 +1018,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       vinculo: null,
       marca: null,
       pedido: null,
-      subagentes: subagentesDe(r, Boolean(vivo))
+      subagentes: subagentesDe(r, Boolean(vivo)),
+      retomada: situacoes.get(r.id) ?? null
     }
   }
 
@@ -681,7 +1036,6 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
     atualizarAproximados,
     atualizarSubagentes,
-    entregarAvisosPendentes,
     digitarAviso,
 
     /** Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq. */
@@ -718,46 +1072,98 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return { conversa, sessao: id }
     },
 
-    /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). */
+    /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). Sem conferir o daemon. */
     retomar(id: string): void {
-      const r = exigirRegistro(id)
-      if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
-      if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
-      const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
-      if (volta) catalogo.mudar(id, volta, true)
-      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false)
+      if (emRetomada.has(id)) throw new RecusaDoApp('esta sessão já está sendo retomada')
+      retomarDireto(id)
     },
 
     /**
-     * A conversa de uma task não está em terminal vivo (o app saiu, ou um /clear trocou a sessão): retoma a sessão
-     * do Claude Code dela. Usa o terminal que a tinha, se estiver livre; senão, um terminal novo.
+     * O Retomar do Marcus: antes, se a conversa roda em segundo plano no Claude Code, `claude stop` (D-002). Um clique,
+     * uma tentativa.
      */
-    retomarConversa(projeto: Projeto, conversa: string, claudeSessionId: string): string {
-      const dono = catalogo.lista().find((r) => r.conversa === conversa && r.projetoId === projeto.id && (r.claudeSessionId === claudeSessionId || r.sessoesAnteriores.includes(claudeSessionId)))
-      if (dono && !gerente.vivo(dono.id)) {
-        catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-        iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false)
-        return dono.id
+    async retomarConferindo(id: string): Promise<void> {
+      if (emRetomada.has(id)) throw new RecusaDoApp('esta sessão já está sendo retomada')
+      emRetomada.add(id)
+      try {
+        await abrirRetomando(id)
+      } finally {
+        emRetomada.delete(id)
+        deps.aoMudar()
       }
-      const id = novoId()
-      const destino = pastaDaConversa(projeto.caminho, conversa, dono?.worktree ?? null, log)
-      const registro = catalogo.criar({
-        id,
-        agente: 'claude',
-        papel: 'orquestrador',
-        projetoId: projeto.id,
-        projeto: projeto.nome,
-        pasta: destino.pasta,
-        claudeSessionId,
-        titulo: dono?.titulo ?? `Conversa ${conversa}`,
-        task: null,
-        conversa,
-        orquestrador: null,
-        worktree: destino.worktree
-      })
-      iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false)
-      void titulos?.daConversa(id)
-      return id
+    },
+
+    /** Retoma a conversa de uma task sem conferir o daemon (ver `retomarConversaDireto`). */
+    retomarConversa(projeto: Projeto, conversa: string, claudeSessionId: string): string {
+      const dono = donoDaConversa(projeto, conversa, idAtualDaConversa(projeto, conversa, claudeSessionId))
+      if (emRetomada.has(dono?.id ?? '') || emRetomada.has(`conversa:${projeto.id}/${conversa}`)) throw new RecusaDoApp('esta conversa já está sendo retomada')
+      return retomarConversaDireto(projeto, conversa, claudeSessionId)
+    },
+
+    /** "Retomar o orquestrador": segue o /bg, para a cópia de segundo plano (`claude stop`) e retoma no app. */
+    async retomarConversaConferindo(projeto: Projeto, conversa: string, claudeSessionId: string): Promise<string> {
+      const atual = idAtualDaConversa(projeto, conversa, claudeSessionId)
+      const trava = donoDaConversa(projeto, conversa, atual)?.id ?? `conversa:${projeto.id}/${conversa}`
+      if (emRetomada.has(trava)) throw new RecusaDoApp('esta conversa já está sendo retomada')
+      emRetomada.add(trava)
+      try {
+        await pararSegundoPlano(atual)
+        return retomarConversaDireto(projeto, conversa, claudeSessionId)
+      } finally {
+        emRetomada.delete(trava)
+        deps.aoMudar()
+      }
+    },
+
+    /**
+     * D-003: ao abrir o app, retoma sozinho o que estava vivo quando ele saiu (`viviaAoSair`), um por vez:
+     * orquestradores e conversas primeiro, depois os workers, respeitando o limite de workers por task e conferindo o
+     * segundo plano de cada um. Não retoma: Codex, conversa já aberta em outro terminal, pasta que sumiu, worktree de
+     * conversa removida (não recria sozinho). Worker interrompido no meio do trabalho, ou que não voltou, gera aviso
+     * guardado ao orquestrador da task (D-004); o app não digita "continue" no worker.
+     */
+    async retomarOQueEstavaAberto(): Promise<{ retomadas: string[]; naoRetomadas: { id: string; motivo: string }[] }> {
+      const marcados = catalogo
+        .lista()
+        .filter((r) => r.viviaAoSair)
+        .sort((a, b) => (a.criadaEm < b.criadaEm ? -1 : a.criadaEm > b.criadaEm ? 1 : 0))
+      const ordem = [...marcados.filter((r) => r.papel !== 'worker'), ...marcados.filter((r) => r.papel === 'worker')]
+      const resumo = { retomadas: [] as string[], naoRetomadas: [] as { id: string; motivo: string }[] }
+      for (const marcado of ordem) {
+        const r = catalogo.obter(marcado.id)
+        // O Marcus já retomou (ou o app já abriu) esta enquanto as anteriores abriam.
+        if (!r?.viviaAoSair || gerente.vivo(r.id) || emRetomada.has(r.id)) continue
+        const interrompido = r.papel === 'worker' && r.estadoAoSair != null && r.estadoAoSair !== 'done'
+        // A marca sai antes de tentar: se o app cair no meio, a mesma sessão não é tentada para sempre.
+        catalogo.mudar(r.id, { viviaAoSair: false, estadoAoSair: null }, true)
+        let motivo = motivoParaNaoRetomar(r)
+        let saida: string | null = null
+        if (!motivo) {
+          emRetomada.add(r.id)
+          try {
+            await abrirRetomando(r.id)
+          } catch (erro) {
+            motivo = semPonto((erro as Error).message)
+            saida = erro instanceof FalhaComSaida ? erro.saida : null
+          } finally {
+            emRetomada.delete(r.id)
+          }
+        }
+        if (motivo) {
+          situar(r.id, 'nao-retomada', `Estava aberta quando o app saiu e não foi retomada ao abrir: ${motivo}.`, saida)
+          resumo.naoRetomadas.push({ id: r.id, motivo })
+        } else {
+          resumo.retomadas.push(r.id)
+        }
+        if (r.papel === 'worker' && r.task && (motivo || interrompido)) {
+          const texto = motivo ? avisoDeWorkerNaoRetomado(r.id, r.task, motivo) : avisoDeWorkerInterrompido(r.id, r.task)
+          guardar(r, { tipo: 'worker-interrompido', chave: `worker-interrompido:${r.id}`, texto })
+        }
+        if (!motivo) await esperarAbertura(r.id)
+      }
+      if (ordem.length) log(`retomada ao abrir: ${resumo.retomadas.length} retomada(s), ${resumo.naoRetomadas.length} não (${resumo.naoRetomadas.map((n) => `${n.id}: ${n.motivo}`).join('; ') || 'nenhuma'})`)
+      deps.aoMudar()
+      return resumo
     },
 
     /** Algum terminal do app vivo já roda esta sessão do Claude Code? Antes de trazer do Orca, não pode haver (M6). */
@@ -847,7 +1253,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     async textoDaTela(id: string): Promise<string[]> {
       return (await gerente.espelho(id)?.linhas()) ?? []
     },
+    /**
+     * O app está saindo: marca quem está vivo (e em que estado) para voltar sozinho na próxima abertura (D-003, D-004) e
+     * leva todos os terminais junto. Sessão no meio de uma retomada (claude stop) também conta como viva.
+     */
     encerrarTodos(): void {
+      for (const [id, vivo] of vivos) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
+      for (const id of emRetomada) if (catalogo.obter(id) && !vivos.has(id)) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: 'done' })
       saindo = true
       gerente.encerrarTodos()
       catalogo.gravarAgora()
@@ -855,6 +1267,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     fechar(): void {
       for (const espera of esperasDoMeta) clearTimeout(espera)
       esperasDoMeta.clear()
+      for (const espera of esperasDaTroca) clearTimeout(espera)
+      esperasDaTroca.clear()
       titulos?.parar()
       canal.fechar()
     }

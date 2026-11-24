@@ -106,7 +106,8 @@ beforeAll(async () => {
     aoMudar: () => motor.marcarApp(),
     projeto: (id) => motor.projetos().find((p) => p.id === id),
     vinculoDoTerminal: (t, k) => motor.vinculoDoTerminal(t, k),
-    orquestradorDaTask: (p, k) => motor.orquestradorDaTask(p, k),
+    guardarAviso: (c, k, a) => motor.guardarAviso(c, k, a),
+    aoGravarRegistro: () => motor.marcarRegistro(),
     registrarEvento: (c, k, e) => motor.registrarEvento(c, k, e),
     argumentosExtras: () => extras,
     limiteDeWorkers: () => 8,
@@ -288,7 +289,7 @@ describe('aceite do terminal do app', () => {
   }, 60_000)
 
   it('AT-T07 / SC7: retomar a sessão da task abre um terminal com a conversa anterior', async () => {
-    const { sessao: retomada } = motor.retomarOrquestrador(projeto.id, task)
+    const { sessao: retomada } = await motor.retomarOrquestrador(projeto.id, task)
     await ate('orquestrador religado', () => aTask()?.orquestrador === retomada, 60_000)
     await ate('conversa anterior na tela', async () => (await motor.anexarTerminal(retomada, 120, 32)).includes('PRONTO'), 30_000)
   }, 120_000)

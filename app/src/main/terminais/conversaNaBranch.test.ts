@@ -59,7 +59,6 @@ async function montar(caminho: string, catalogo?: ReturnType<typeof criarCatalog
     aoMudar: () => undefined,
     projeto: (id) => (id === 'r1' ? projeto : undefined),
     vinculoDoTerminal: () => null,
-    orquestradorDaTask: () => null,
     registrarEvento: () => undefined,
     argumentosExtras: () => [],
     limiteDeWorkers: () => 8,

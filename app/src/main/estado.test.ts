@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RESUMO_DA_TASK_CRIADA, criarDecisao, criarTask, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Estado, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
@@ -360,6 +360,61 @@ describe('motor', () => {
     expect(c.avisos.map((a) => [a.tipo, a.corpo])).toEqual([['proposta', 'Talvez relatório']])
     expect(motor.vinculoDoTerminal('T-0000000a', direta.id)).toMatchObject({ confirmada: true, concluida: false })
     expect(motor.vinculoDoTerminal('T-0000000a', proposta.id)).toMatchObject({ confirmada: false })
+  })
+
+  it('aviso guardado na pasta da task sai pelo ciclo para o orquestrador do app parado, uma vez; com ele fora, a task espera', async () => {
+    const c = cenario()
+    let encerrada = true
+    const doApp = (): Sessao =>
+      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+    const digitados: [string, string][] = []
+    const app = {
+      sessoes: () => [doApp()],
+      atualizarAproximados: async () => false,
+      atualizarSubagentes: () => false,
+      trabalhando: () => 0,
+      digitarAviso: async (id: string, texto: string) => void digitados.push([id, texto])
+    }
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => true,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined },
+      agora: () => tempo
+    })
+    registrarConversa(c.projeto.caminho, 'C-abc123', { claudeSessionId: 'sess-orq' })
+    const { task } = criarTask(c.projeto.caminho, { titulo: 'Exportar CSV', pedido: 'Botão', criterios: ['abre no Excel'], conversa: 'C-abc123' })
+    // Guardado pelos terminais do app (worker parou) com o orquestrador fora do terminal.
+    motor.guardarAviso(c.projeto.caminho, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000b', texto: 'Worker T-0000000b da task exportar-csv parou.' })
+    await motor.ciclo()
+    expect(digitados).toEqual([])
+    expect(motor.estado().tasks[0]).toMatchObject({ orquestrador: null, andamento: 'esperando', avisosPendentes: [expect.objectContaining({ id: 'A-001', tipo: 'worker-parou' })] })
+    // O orquestrador volta (retomado) e está parado: o aviso sai uma vez e some do cartão.
+    encerrada = false
+    tempo += 20_000
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(digitados).toEqual([['T-0000000a', 'Worker T-0000000b da task exportar-csv parou.']])
+    expect(lerAviso(c.projeto.caminho, task.id, 'A-001').avisadoEm).toBeTruthy()
+    tempo += 20_000
+    motor.marcarRegistro()
+    await motor.ciclo()
+    expect(digitados).toHaveLength(1)
+    expect(motor.estado().tasks[0].avisosPendentes).toEqual([])
+    // A troca de estratégia também fica guardada e sai pelo mesmo caminho.
+    criarAviso(c.projeto.caminho, task.id, { tipo: 'estrategia', chave: 'estrategia', texto: 'O Marcus trocou a estratégia.' })
+    tempo += 20_000
+    motor.marcarRegistro()
+    await motor.ciclo()
+    expect(digitados.map(([, t]) => t)).toEqual(['Worker T-0000000b da task exportar-csv parou.', 'O Marcus trocou a estratégia.'])
   })
 
   it('só empurra o estado às telas quando algo muda', async () => {
