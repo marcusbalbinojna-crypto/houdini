@@ -7,6 +7,7 @@ import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
+import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { menuAberto } from '@shared/menu'
 import type { ResultadoDoRecarregar } from '@shared/uso'
 import type {
@@ -61,6 +62,7 @@ import {
 } from './projetos/lista'
 import { type AvisoNovo, criarDecisoes } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
+import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
@@ -617,6 +619,11 @@ export function criarMotor(deps: DepsDoMotor) {
       // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado. Decisões respondidas e os
       // avisos guardados na pasta da task (worker parou, interrompido, estratégia) saem pelo mesmo laço, do disco.
       if (retrato) await decisoes.entregarPendentes(retrato.tasks)
+      // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
+      if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
+        registroSujo = true
+        recalcular()
+      }
       if (conversaAberta && deps.janelaVisivel() && tempo >= proximos.conversa) {
         await atualizarConversa()
         proximos.conversa = tempo + ritmo('conversa')
@@ -684,6 +691,25 @@ export function criarMotor(deps: DepsDoMotor) {
       apressar()
     }
   }
+
+  /** Conversas cujo `gasto` mudou e o orquestrador ainda não sabe (`gasto` diferente de `gastoAvisado`). */
+  function pendentesDeGasto(): { projetoId: string; conversa: string }[] {
+    return leituras.flatMap((l) => l.conversas.filter((c) => c.gasto && c.gasto !== (c.gastoAvisado ?? null)).map((c) => ({ projetoId: l.projeto.id, conversa: c.id })))
+  }
+
+  const avisosDeGasto = criarAvisosDeGasto({
+    projeto: (id) => projetos.find((p) => p.id === id),
+    orquestradorDaConversa: (projetoId, conversa) => {
+      // A ligação vem do retrato; o estado (parado ou não), da sessão do app agora, que os ganchos atualizam.
+      const ligada = retrato?.sessoes.find(
+        (s) => s.origem === 'app' && !s.encerrada && s.vinculo?.papel === 'orquestrador' && s.vinculo.projetoId === projetoId && s.vinculo.conversa === conversa
+      )
+      const fresca = ligada ? deps.app?.()?.sessoes().find((s) => s.id === ligada.id) : undefined
+      return fresca && !fresca.encerrada ? fresca : null
+    },
+    avisar: (sessao, texto) => exigirApp().digitarAviso(sessao.id, texto),
+    agora
+  })
 
   function exigirApp(): SessoesDoApp {
     const app = deps.app?.()
@@ -815,7 +841,24 @@ export function criarMotor(deps: DepsDoMotor) {
       return naFila(() => fila.seguir(projetoId, conversa))
     },
 
-    async novaConversa(projetoId: string, pedido: string, anexos: string[] = []): Promise<{ conversa: string; sessao?: string }> {
+    /**
+     * Troca o modo de gasto da conversa no meio dela (U4, D-005): grava no `C-xxxxxx.json` e avisa o orquestrador com
+     * a linha fixa só com ele parado; senão, o aviso fica na fila e o ciclo entrega. O processo vivo não muda (M19).
+     */
+    async trocarGasto(projetoId: string, conversa: string, gasto: unknown): Promise<Entrega> {
+      projetoPorId(projetoId)
+      const entrega = await avisosDeGasto.trocar(projetoId, conversa, gasto)
+      registroSujo = true
+      recalcular()
+      return entrega
+    },
+
+    /**
+     * `gasto`: o modo escolhido na janela (ausente = Padrão). Só vale nos terminais do app; pelo Orca a conversa abre
+     * sem modo e nada é gravado (Decisão 82).
+     */
+    async novaConversa(projetoId: string, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL): Promise<{ conversa: string; sessao?: string }> {
+      if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
       if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
       const skill = estadoDaSkillSeguro()
@@ -823,7 +866,7 @@ export function criarMotor(deps: DepsDoMotor) {
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
       if (app) {
-        const aberta = app.novaConversa(projeto, pedido, anexos)
+        const aberta = app.novaConversa(projeto, pedido, anexos, gasto)
         registroSujo = true
         recalcular()
         return aberta

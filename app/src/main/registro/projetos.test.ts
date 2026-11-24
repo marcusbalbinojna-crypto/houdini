@@ -462,3 +462,73 @@ describe('fila da conversa no cartão (frente 5)', () => {
     expect(filaDoCartao({ estado: 'confirmada', criadaEm: 'x', fila: { ordem: 1, cancelamento: 'texto' } }).fila.cancelamento).toBeNull()
   })
 })
+
+describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
+  const doApp = { origem: 'app' as const, encerrada: false, adormecida: false, papelNoApp: 'orquestrador' as const }
+
+  it('conversa Econômica: cartão da task, cartão sem task e vínculo do orquestrador mostram o modo (AT-G13)', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-e0e0e0', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a', gasto: 'economico', gastoAvisado: 'economico' })
+    registrarConversa(projeto.caminho, 'C-a1a1a1', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-2', terminalApp: 'T-0000000b', gasto: 'all-in', gastoAvisado: 'all-in' })
+    proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-e0e0e0' })
+    const sessoes = [
+      sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }),
+      sessao('T-0000000b', { ...doApp, claudeSessionId: 'sid-2', conversa: 'C-a1a1a1' })
+    ]
+    const leitura = lerProjeto(projeto)
+    expect(leitura.conversas.map((c) => [c.id, c.gasto, c.gastoAvisado])).toEqual([
+      ['C-a1a1a1', 'all-in', 'all-in'],
+      ['C-e0e0e0', 'economico', 'economico']
+    ])
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    expect(tasks[0].gasto).toBe('economico')
+    expect(conversas.map((c) => [c.id, c.gasto])).toEqual([['C-a1a1a1', 'all-in']])
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-e0e0e0', gasto: 'economico', avisoDeGastoPendente: false })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ gasto: 'all-in', avisoDeGastoPendente: false })
+  })
+
+  it('conversa sem modo ou com valor mexido à mão: nulo nos três lugares, sem aviso pendente (AT-G14, M12)', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-0dd0dd', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a' })
+    registrarConversa(projeto.caminho, 'C-707070', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-2', terminalApp: 'T-0000000b', gasto: 'turbo', gastoAvisado: 'ECONOMICO' })
+    proporTask(projeto.caminho, { titulo: 'Antiga', pedido: 'p', conversa: 'C-0dd0dd' })
+    const sessoes = [
+      sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-0dd0dd' }),
+      sessao('T-0000000b', { ...doApp, claudeSessionId: 'sid-2', conversa: 'C-707070' })
+    ]
+    const leitura = lerProjeto(projeto)
+    expect(leitura.conversas.map((c) => [c.gasto, c.gastoAvisado])).toEqual([
+      [null, null],
+      [null, null]
+    ])
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    expect(tasks[0].gasto).toBeNull()
+    expect(conversas[0].gasto).toBeNull()
+    expect(vinculos.get('T-0000000a')).toMatchObject({ gasto: null, avisoDeGastoPendente: false })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ gasto: null, avisoDeGastoPendente: false })
+  })
+
+  it('modo trocado e ainda não avisado: o vínculo do orquestrador marca o aviso pendente (AT-G18, contrato da U4)', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-e0e0e0', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a', gasto: 'all-in', gastoAvisado: 'padrao' })
+    // Conversa antiga que ganhou modo pelo seletor: nunca foi avisada de nenhum.
+    registrarConversa(projeto.caminho, 'C-a1a1a1', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-2', terminalApp: 'T-0000000b', gasto: 'padrao' })
+    const sessoes = [
+      sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }),
+      sessao('T-0000000b', { ...doApp, encerrada: true, claudeSessionId: 'sid-2', conversa: 'C-a1a1a1' })
+    ]
+    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    expect(vinculos.get('T-0000000a')).toMatchObject({ gasto: 'all-in', avisoDeGastoPendente: true })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ gasto: 'padrao', avisoDeGastoPendente: true })
+  })
+
+  it('o vínculo de worker não leva modo', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-e0e0e0', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a', gasto: 'economico', gastoAvisado: 'economico' })
+    const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-e0e0e0' })
+    acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000c', resumo: 'build' })
+    const sessoes = [sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }), sessao('T-0000000c', { origem: 'app', papelNoApp: 'worker' })]
+    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    expect(vinculos.get('T-0000000c')).toEqual({ papel: 'worker', projetoId: 'r1', tasks: [{ id: task.id, titulo: 'Importar' }], conversa: null })
+  })
+})

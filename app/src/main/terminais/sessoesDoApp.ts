@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
+import { type EscolhaDoOrquestrador, GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { REGUA, menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
@@ -16,7 +17,7 @@ import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
 import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
-import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
+import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -505,9 +506,31 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- abrir terminais ----
 
-  /** Modelo e effort pedidos para a linha do `claude`; nulos: o padrão. Conversas e orquestradores usam `PADRAO`. */
+  /**
+   * Modelo e effort pedidos para a linha do `claude`; nulos: o padrão. Conversas usam o padrão; orquestradores, o perfil
+   * do modo de gasto da conversa (`escolhaDoOrquestrador`), que é o padrão na conversa sem modo.
+   */
   type EscolhaDaLinha = { modelo: string | null; effort: string | null }
-  const PADRAO: EscolhaDaLinha = { modelo: null, effort: null }
+
+  /**
+   * Decisões 75 e 76: modo, modelo e effort de toda retomada de orquestrador. Vale o modo atual da conversa (o
+   * `C-xxxxxx.json`); o do catálogo só quando o arquivo sumiu ou está ilegível; sem nenhum, sem flags (M12).
+   */
+  function escolhaDoOrquestrador(projetoCaminho: string | undefined, conversa: string | null, r: RegistroDeSessao | null): EscolhaDoOrquestrador {
+    let doArquivo: { gasto?: unknown } | null = null
+    if (projetoCaminho && conversa) {
+      try {
+        doArquivo = lerConversa(projetoCaminho, conversa) as { gasto?: unknown } | null
+      } catch (erro) {
+        log(`conversa ${conversa}: não consegui ler o modo de gasto (${(erro as Error).message}); vale o do catálogo`)
+      }
+    }
+    const gasto = doArquivo ? (ehGasto(doArquivo.gasto) ? doArquivo.gasto : null) : ehGasto(r?.gasto) ? r.gasto : null
+    return escolhaDoGasto(gasto)
+  }
+
+  /** O processo do orquestrador vai abrir com esta escolha: o catálogo guarda como ele abriu (M7). */
+  const comoAbriu = (e: EscolhaDoOrquestrador): Pick<RegistroDeSessao, 'gasto' | 'modelo' | 'effort'> => ({ gasto: e.gasto, modelo: e.modelo, effort: e.effort })
 
   /**
    * Linha do `claude`. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com dois na
@@ -915,8 +938,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
     if (r.agente !== 'claude' || !r.claudeSessionId) return 'o app não retoma sessões do Codex'
     if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+    // Antes da pasta: a pasta do orquestrador é a worktree, e "removida" diz mais do que "não existe". Nenhum dos dois
+    // chama o git; quem recria a worktree é só o Retomar (`mudancaParaReabrir`).
+    const pastaDoProjeto = deps.projeto(r.projetoId)?.caminho
+    if (pastaDoProjeto && worktreeDaConversaSumiu(r, pastaDoProjeto)) {
+      // Conversa sem task aberta (tudo concluído, worktree removida no fim): não há o que retomar, e a faixa não
+      // convida ao Retomar, que recriaria a worktree.
+      return conversaTemTaskAberta(pastaDoProjeto, r.conversa)
+        ? 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch'
+        : `a conversa ${r.conversa} não tem task aberta e a worktree dela foi removida`
+    }
     if (!existsSync(r.pasta)) return `a pasta ${r.pasta} não existe mais`
-    if (worktreeDaConversaSumiu(r, deps.projeto(r.projetoId)?.caminho)) return 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch'
     if (r.papel === 'worker' && r.task) {
       const limite = deps.limiteDeWorkers()
       const abertos = catalogo.lista().filter((x) => x.papel === 'worker' && x.projetoId === r.projetoId && x.task === r.task && gerente.vivo(x.id)).length
@@ -944,8 +976,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const r = exigirRegistro(id)
     if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
     if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
-    const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
+    const caminho = deps.projeto(r.projetoId)?.caminho
+    const volta = mudancaParaReabrir(r, caminho, log)
     if (volta) catalogo.mudar(id, volta, true)
+    // Orquestrador: o modo atual da conversa (M8), também ao voltar do segundo plano e na retomada ao abrir o app.
+    // Worker e conversa: o modelo e o effort gravados (Decisões 36 e 40).
+    if (r.papel === 'orquestrador' && r.conversa) {
+      const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
+      // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
+      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, escolha), false, true)
+      catalogo.mudar(id, comoAbriu(escolha), true)
+      return
+    }
     iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
   }
 
@@ -960,9 +1002,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       log(`conversa ${conversa}: a sessão ${gravado} continuou em ${claudeSessionId} (segundo plano); o arquivo da conversa foi corrigido`)
     }
     const dono = donoDaConversa(projeto, conversa, claudeSessionId)
+    const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false, true)
+      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, escolha), false, true)
+      // Só depois que o processo abriu (M7), como em `retomarDireto`.
+      catalogo.mudar(dono.id, comoAbriu(escolha), true)
       return dono.id
     }
     const id = novoId()
@@ -979,9 +1024,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       task: null,
       conversa,
       orquestrador: null,
-      worktree: destino.worktree
+      worktree: destino.worktree,
+      ...comoAbriu(escolha)
     })
-    iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, PADRAO), false, true)
+    iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, escolha), false, true)
     void titulos?.daConversa(id)
     return id
   }
@@ -990,6 +1036,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   function paraSessao(r: RegistroDeSessao): Sessao {
     const vivo = vivos.get(r.id)
+    // Como o processo do orquestrador abriu (Decisão 78); registro de antes da feature: tudo nulo, padrão do Claude Code.
+    const abertura = r.papel === 'orquestrador' ? { gasto: ehGasto(r.gasto) ? r.gasto : null, modelo: r.modelo ?? null, effort: r.effort ?? null } : null
     const estado: EstadoSessao = vivo?.estado ?? 'done'
     return {
       id: r.id,
@@ -1019,6 +1067,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       marca: null,
       pedido: null,
       subagentes: subagentesDe(r, Boolean(vivo)),
+      abertura,
       retomada: situacoes.get(r.id) ?? null
     }
   }
@@ -1038,10 +1087,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     atualizarSubagentes,
     digitarAviso,
 
-    /** Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq. */
-    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = []): { conversa: string; sessao: string } {
-      // Pedido e anexos conferidos antes de tudo: com qualquer recusa, nada é gravado.
+    /**
+     * Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq, no
+     * modelo e effort do modo de gasto escolhido (M3 a M7). Sem `gasto`, vale o Padrão.
+     */
+    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL): { conversa: string; sessao: string } {
+      // Pedido, anexos e modo conferidos antes de tudo: com qualquer recusa, nada é gravado (M4).
       const validado = validarPedido(pedido, anexos)
+      if (!ehGasto(gasto)) throw new RecusaDoApp(MENSAGEM_DO_GASTO)
       const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
@@ -1050,7 +1103,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const id = novoId()
       const claudeSessionId = randomUUID()
       const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
-      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, ...camposDoRegistro(naBranch) })
+      // O modo entra já avisado: a linha de abertura diz qual é (Decisão 81).
+      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, gasto, gastoAvisado: gasto, ...camposDoRegistro(naBranch) })
+      const escolha = escolhaDoGasto(gasto)
       const registro = catalogo.criar({
         id,
         agente: 'claude',
@@ -1063,9 +1118,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         task: null,
         conversa,
         orquestrador: null,
-        worktree: naBranch?.catalogo ?? null
+        worktree: naBranch?.catalogo ?? null,
+        ...comoAbriu(escolha)
       })
-      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch)), PADRAO), true)
+      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
@@ -1119,8 +1175,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * D-003: ao abrir o app, retoma sozinho o que estava vivo quando ele saiu (`viviaAoSair`), um por vez:
      * orquestradores e conversas primeiro, depois os workers, respeitando o limite de workers por task e conferindo o
      * segundo plano de cada um. Não retoma: Codex, conversa já aberta em outro terminal, pasta que sumiu, worktree de
-     * conversa removida (não recria sozinho). Worker interrompido no meio do trabalho, ou que não voltou, gera aviso
-     * guardado ao orquestrador da task (D-004); o app não digita "continue" no worker.
+     * conversa removida (não recria sozinho; conversa sem task aberta nem convida ao Retomar). Worker interrompido no
+     * meio do trabalho, ou que não voltou, gera aviso guardado ao orquestrador da task (D-004); o app não digita
+     * "continue" no worker.
      */
     async retomarOQueEstavaAberto(): Promise<{ retomadas: string[]; naoRetomadas: { id: string; motivo: string }[] }> {
       const marcados = catalogo
@@ -1183,6 +1240,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && gerente.vivo(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
       const id = novoId()
+      // Orquestrador de uma conversa `orq`: o modo dela, se tiver (quase nunca: pelo Orca a conversa abre sem modo).
+      const escolha = t.papel === 'orquestrador' ? escolhaDoOrquestrador(t.projeto.caminho, t.conversa, null) : escolhaDoGasto(null)
       const registro = catalogo.criar({
         id,
         agente: 'claude',
@@ -1195,9 +1254,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         task: null,
         conversa: t.conversa,
         orquestrador: null,
-        worktree: null
+        worktree: null,
+        ...(t.papel === 'orquestrador' ? comoAbriu(escolha) : {})
       })
-      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null, PADRAO), false)
+      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null, escolha), false)
       return id
     },
 

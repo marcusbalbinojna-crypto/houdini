@@ -41,24 +41,61 @@ Um brief descreve uma unidade, não a história da sessão.
 
 ## Modelo e effort do worker
 
-No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo`. Não há tabela: escolha pelo trabalho que o brief pede, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
+No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo`. Escolha pelo trabalho que o brief pede e pelo modo de gasto da conversa, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
 
-Critério por tipo de trabalho, como ponto de partida:
+### O modo de gasto da conversa
 
-- **Escrever código de entrega ou rodar `/workflow:build`**: `claude-opus-5-5`, effort `high`. É regra do Marcus; sair dela só com o motivo dizendo por quê. Suba para `xhigh` em unidade de risco ou depois de uma entrega devolvida.
-- **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. `claude-opus-5-5`, effort `high`: o erro aqui só aparece depois que outros já dependem dele.
-- **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. `claude-sonnet-5-5`, effort `medium`. Use `claude-haiku-5-5` com effort `low` quando é volume grande e mecânico (listar, contar, extrair um campo) e a sua conferência pega o erro.
-- **Trabalho mecânico em código com padrão dado e checagem que pega erro**: o mesmo ajuste em vários arquivos, testes num padrão que já existe. `claude-sonnet-5-5`, effort `medium`.
-- **`claude-fable-5-2`, quando for necessário**: o problema já derrubou um worker no Opus 5.5 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco. O motivo diz qual dos dois.
+Uma conversa aberta pelo app tem um modo de gasto: Econômico, Padrão ou All In. Você fica sabendo por três caminhos:
 
-Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais.
+- **A mensagem que abriu a conversa** traz, antes de "Leia o pedido", a frase `Modo de gasto: <Rótulo> (gasto=<valor>).`, com o valor `economico`, `padrao` ou `all-in`. É o modo inicial.
+- **O aviso de troca**, que o app digita quando você está parado: `O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.` Dali em diante, todo worker novo abre no perfil novo, inclusive um worker novo para refazer uma entrega devolvida. Os workers já abertos não mudam: não os encerre nem os reabra por causa da troca, e o retrabalho mandado com `worker enviar` segue no modelo em que o worker abriu. Anote a troca no `registro.md` de cada task aberta da conversa.
+- **O campo `gasto` de `.claude/orq/conversas/C-xxxxxx.json`** (ao lado do pedido, na pasta principal do projeto) é a fonte da verdade do modo atual. Leia-o ao retomar a conversa e sempre que tiver dúvida. Se ele disser um modo diferente do da frase ou do último aviso, vale o do arquivo: o aviso pode estar na fila esperando você parar.
 
-O que o modelo do worker não controla:
+O modo vale para todas as tasks da conversa, não para uma task só. Conversa sem a frase e sem `gasto` no arquivo (aberta antes dos modos, pelo Orca ou trazida do Orca) não tem modo: siga "Conversa sem modo", abaixo.
+
+Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem em você nem num worker (o `/effort` digitado grava o nível como padrão do Marcus). Você passa ao perfil do modo novo quando o app te retomar.
+
+### Tipos de trabalho
+
+- **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-5`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê.
+- **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. O erro aqui só aparece depois que outros já dependem dele.
+- **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs.
+- **Mecânico com checagem**: trabalho em código com padrão dado e checagem que pega erro, como o mesmo ajuste em vários arquivos ou testes num padrão que já existe.
+
+### Perfis
+
+Ponto de partida de cada tipo de trabalho em cada modo. É a mesma tabela de `PERFIS` em `app/src/shared/gasto.ts`, no repositório do app; o teste `scripts/perfis.test.mjs` falha se as duas divergirem.
+
+| Trabalho | Econômico | Padrão | All In |
+|---|---|---|---|
+| Build | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` (`claude-opus-5-5` `xhigh` em unidade de risco) | `claude-opus-5-5` `xhigh` |
+| Julgamento | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` | `claude-fable-5-2` `high` |
+| Levantar fatos | `claude-haiku-5-5` `low` | `claude-sonnet-5-5` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-5` `high` |
+| Mecânico com checagem | Codex (`--agente codex`, sem modelo nem effort) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
+| Fable 5.2 | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.5, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final |
+| Orquestrador (você; quem escolhe é o app) | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` |
+
+"Volume mecânico" é volume grande de listar, contar ou extrair um campo, em que a sua conferência pega o erro.
+
+### Regras do modo
+
+- **O motivo cita o modo.** Comece o `--motivo-modelo` pelo rótulo do modo, por exemplo "Econômico: julgamento do define no Sonnet 5.5; high é o ponto de partida do modo".
+- **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo.
+- **Fable 5.2 segue a linha "Fable 5.2" da tabela.** No Econômico, nunca: nem como degrau, nem em revisão final.
+- **Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo` (o app recusa os três no Codex). Só o que é mecânico de fato vai para ele; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
+- **Padrão e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências.
+- **Subagentes não são forçados.** O modo vale para os workers que você abre, não para os subagentes deles nem para os seus: cada subagente roda no modelo do próprio cabeçalho (ver "O que o modelo do worker não controla").
+
+### Conversa sem modo
+
+É o critério de antes dos modos: a coluna Padrão da tabela como ponto de partida, sem o teto de um degrau, e o motivo não cita modo. Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais. Suba o build para `xhigh` em unidade de risco ou depois de uma entrega devolvida. Use `claude-fable-5-2` quando for necessário: o problema já derrubou um worker no Opus 5.5 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco; o motivo diz qual dos dois. O Codex é opcional no mecânico, como no Padrão.
+
+### O que o modelo do worker não controla
 
 - `/workflow:build` pode fixar o Opus 5.5 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
 - Se o worker encerrar logo depois de abrir com erro do Claude Code sobre modelo ou effort (combinação não aceita), abra de novo com outro nível ou modelo e grave uma nota com o que falhou.
 
-Não passe nenhum dos três ao Codex (`--agente codex`): o app recusa, e o Codex fica no padrão dele nesta etapa. Fora do app (orquestração do Orca) não há escolha de modelo; se a quebra sugeria um, registre na nota do worker que a sugestão não pôde ser seguida.
+Não passe nenhum dos três ao Codex (`--agente codex`): o app recusa, e o Codex fica no padrão dele nesta etapa. Fora do app (orquestração do Orca) não há escolha de modelo nem modo de gasto; se a quebra sugeria um modelo, registre na nota do worker que a sugestão não pôde ser seguida.
 
 ## Ler a entrega
 

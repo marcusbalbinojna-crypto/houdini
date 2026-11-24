@@ -8,6 +8,7 @@ import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import { type VinculoDoOrquestrador, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado } from '../canal/workers'
 import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
+import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
@@ -46,7 +47,7 @@ async function montar(
   vinculo: (t: string, k: string) => VinculoDoOrquestrador | null = () => null,
   agora?: () => number,
   orquestradorDaTask: (p: string, k: string) => string | null = () => null,
-  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp>; caminho?: string } = {}
+  opcoes: { extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[]; deps?: Partial<DepsDasSessoesDoApp>; caminho?: string; falharAbertura?: () => boolean } = {}
 ) {
   const caminho = opcoes.caminho ?? mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
   if (!opcoes.caminho) pastas.push(caminho)
@@ -56,10 +57,11 @@ async function montar(
   }
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
   const processos: Falso[] = []
-  const spawn: Spawn = (_arquivo, args, opcoes) => {
+  const spawn: Spawn = (_arquivo, args, opcoesDoSpawn) => {
+    if (opcoes.falharAbertura?.()) throw new Error('o processo não abriu')
     let aoDado: (d: string) => void = () => undefined
     let aoSair: (s: { exitCode: number }) => void = () => undefined
-    const f: Falso = { args, env: opcoes.env, escritas: [], produzir: (d) => aoDado(d), sair: (c) => aoSair({ exitCode: c }) }
+    const f: Falso = { args, env: opcoesDoSpawn.env, escritas: [], produzir: (d) => aoDado(d), sair: (c) => aoSair({ exitCode: c }) }
     processos.push(f)
     const p: ProcessoDeTerminal = { onData: (o) => (aoDado = o), onExit: (o) => (aoSair = o), write: (d) => f.escritas.push(d), resize: () => undefined, kill: () => f.sair(1) }
     return p
@@ -742,7 +744,7 @@ describe('modelo e effort do worker na linha do claude (U1)', () => {
     expect(antes(args, '--verbose', '--model')).toBe(true)
   })
 
-  it('worker só com modelo retoma sem --effort; conversa retomada sem --model nem --effort (AT-M21)', async () => {
+  it('worker só com modelo retoma sem --effort; o orquestrador retoma no modo da conversa (AT-M21, Decisão 74)', async () => {
     const m = await comOrquestrador()
     const { id } = await m.abrir({ modelo: 'claude-fable-5-2' })
     m.app.encerrarTodos()
@@ -750,10 +752,10 @@ describe('modelo e effort do worker na linha do claude (U1)', () => {
     const args = m.processos[m.processos.length - 1].args
     expect(args).toContain('claude-fable-5-2')
     expect(args).not.toContain('--effort')
+    // A conversa abriu sem `gasto` na chamada: Padrão, com os dois flags explícitos. Sem modo, ver "modos de gasto".
     m.app.retomar(m.orq)
     const daConversa = m.processos[m.processos.length - 1].args
-    expect(daConversa).not.toContain('--model')
-    expect(daConversa).not.toContain('--effort')
+    expect(daConversa.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
   })
 
   it('sessão gravada antes desta frente (sem as chaves modelo e effort): lida e retomada sem --model nem --effort (AT-M08, AT-M21)', async () => {
@@ -963,6 +965,248 @@ describe('subagentes das sessões do app (frente 4)', () => {
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'interno', agent_type: '' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'fantasma', agent_type: 'Explore' })
     expect(subs(m, sessao)).toEqual([])
+  })
+})
+
+describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
+  const pastaDasConversas = (caminho: string) => join(caminho, '.claude', 'orq', 'conversas')
+  const lerJsonDaConversa = (caminho: string, conversa: string) => JSON.parse(readFileSync(join(pastaDasConversas(caminho), `${conversa}.json`), 'utf8'))
+  const doCatalogo = (caminho: string, id: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === id)
+  const ultimaLinha = (m: { processos: Falso[] }) => m.processos[m.processos.length - 1].args
+  const fim = (args: string[]) => args.slice(args.indexOf('--model'), args.indexOf('--model') + 4)
+
+  it('abre em Econômico: grava gasto e gastoAvisado, abre com --model/--effort depois dos extras e antes do pedido, frase na linha, catálogo com os três (AT-G03)', async () => {
+    const m = await montar(undefined, undefined, undefined, { extras: ['--verbose'] })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico')
+    expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico', origem: 'app', terminalApp: sessao })
+    const args = m.processos[0].args
+    expect(args.slice(-5, -1)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(args.indexOf('--verbose')).toBeLessThan(args.indexOf('--model'))
+    expect(args[args.length - 1]).toMatch(/Modo de gasto: Econômico \(gasto=economico\)\. Leia o pedido do Marcus/)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ papel: 'orquestrador', gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+  })
+
+  it('Padrão e All In: effort e frase de cada um (AT-G05)', async () => {
+    const m = await montar()
+    const padrao = m.app.novaConversa(m.projeto, 'a', [], 'padrao')
+    expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
+    expect(m.processos[0].args.at(-1)).toContain('Modo de gasto: Padrão (gasto=padrao).')
+    expect(lerJsonDaConversa(m.projeto.caminho, padrao.conversa).gasto).toBe('padrao')
+    const allIn = m.app.novaConversa(m.projeto, 'b', [], 'all-in')
+    expect(fim(m.processos[1].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(m.processos[1].args.at(-1)).toContain('Modo de gasto: All In (gasto=all-in).')
+    expect(lerJsonDaConversa(m.projeto.caminho, allIn.conversa).gasto).toBe('all-in')
+  })
+
+  it('valor fora da lista: recusado antes de gravar qualquer coisa (AT-G06)', async () => {
+    const m = await montar()
+    const imagem = join(m.projeto.caminho, 'print.png')
+    writeFileSync(imagem, Buffer.from([1]))
+    for (const gasto of ['economico ', 'ECONOMICO', 'modo', '', 42]) {
+      expect(() => m.app.novaConversa(m.projeto, 'x', [imagem], gasto)).toThrow('o modo de gasto aceita economico, padrao, all-in')
+    }
+    expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
+    expect(existsSync(join(m.projeto.caminho, 'dados', 'sessoes.json'))).toBe(false)
+    expect(m.app.sessoes()).toHaveLength(0)
+    expect(m.processos).toHaveLength(0)
+  })
+
+  it('chamada sem gasto (antiga): abre em Padrão (AT-G07)', async () => {
+    const m = await montar()
+    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'padrao', gastoAvisado: 'padrao' })
+    expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
+  })
+
+  it('o --effort do modo vem depois do --effort da preferência (AT-G08)', async () => {
+    const m = await montar(undefined, undefined, undefined, { extras: ['--effort', 'max'] })
+    m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const args = m.processos[0].args
+    expect(args.lastIndexOf('--effort')).toBeGreaterThan(args.indexOf('--effort'))
+    expect(args[args.indexOf('--effort') + 1]).toBe('max')
+    expect(args[args.lastIndexOf('--effort') + 1]).toBe('low')
+  })
+
+  it('Retomar lê o modo atual da conversa e atualiza o catálogo; aviso ainda pendente não muda a linha (AT-G09, AT-G20)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const claude = m.app.sessoes()[0].claudeSessionId as string
+    m.app.encerrarTodos()
+    m.app.retomar(sessao)
+    let args = ultimaLinha(m)
+    expect(args.slice(0, 2)).toEqual(['--resume', claude])
+    expect(args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    // O modo mudou no arquivo (como a troca da U4 grava): a retomada segue o arquivo, não o catálogo.
+    registrarConversa(m.projeto.caminho, conversa, { gasto: 'all-in', gastoAvisado: 'economico' })
+    m.processos[m.processos.length - 1].sair(0)
+    m.app.retomar(sessao)
+    args = ultimaLinha(m)
+    expect(args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
+  })
+
+  it('arquivo da conversa sumiu: vale o modo do catálogo; arquivo sem modo vale mais que o catálogo (Decisão 75)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    m.app.encerrarTodos()
+    const arquivo = join(pastaDasConversas(m.projeto.caminho), `${conversa}.json`)
+    const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
+    rmSync(arquivo)
+    m.app.retomar(sessao)
+    expect(ultimaLinha(m).slice(-2)).toEqual(['--effort', 'low'])
+    m.processos[m.processos.length - 1].sair(0)
+    delete gravado.gasto
+    delete gravado.gastoAvisado
+    writeFileSync(arquivo, JSON.stringify(gravado))
+    m.app.retomar(sessao)
+    expect(ultimaLinha(m)).not.toContain('--model')
+    expect(ultimaLinha(m)).not.toContain('--effort')
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: null, modelo: null, effort: null })
+  })
+
+  it('a retomada que não abre o processo deixa no catálogo o perfil com que ele abriu da última vez (M7)', async () => {
+    let falhar = false
+    const m = await montar(undefined, undefined, undefined, { falharAbertura: () => falhar })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const claude = m.app.sessoes()[0].claudeSessionId as string
+    m.app.encerrarTodos()
+    registrarConversa(m.projeto.caminho, conversa, { gasto: 'all-in', gastoAvisado: 'economico' })
+    falhar = true
+    const antes = { gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' }
+    expect(() => m.app.retomar(sessao)).toThrow('o processo não abriu')
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject(antes)
+    expect(m.app.sessoes()[0].abertura).toEqual(antes)
+    expect(() => m.app.retomarConversa(m.projeto, conversa, claude)).toThrow('o processo não abriu')
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject(antes)
+    // Abrindo de novo, o catálogo passa ao modo do arquivo.
+    falhar = false
+    m.app.retomar(sessao)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
+  })
+
+  it('Retomar o orquestrador da task, pelo terminal antigo e por um novo: modo All In do arquivo (AT-G10)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'all-in')
+    const claude = m.app.sessoes()[0].claudeSessionId as string
+    m.app.encerrarTodos()
+    expect(m.app.retomarConversa(m.projeto, conversa, claude)).toBe(sessao)
+    expect(ultimaLinha(m).slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'all-in', effort: 'high' })
+    // Sem registro no catálogo (apagado): terminal novo, o mesmo modo.
+    const outra = 'C-a11a11'
+    const outroClaude = '22222222-3333-4444-8555-666666666666'
+    registrarConversa(m.projeto.caminho, outra, { agente: 'claude', origem: 'app', claudeSessionId: outroClaude, gasto: 'all-in', gastoAvisado: 'all-in' })
+    const novo = m.app.retomarConversa(m.projeto, outra, outroClaude)
+    expect(novo).not.toBe(sessao)
+    expect(ultimaLinha(m).slice(0, 2)).toEqual(['--resume', outroClaude])
+    expect(ultimaLinha(m).slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(doCatalogo(m.projeto.caminho, novo)).toMatchObject({ papel: 'orquestrador', gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
+  })
+
+  it('Trazer para o app: conversa com modo retoma no perfil; sem modo, como hoje (AT-G11, M12)', async () => {
+    const m = await montar()
+    registrarConversa(m.projeto.caminho, 'C-b0b0b0', { agente: 'claude', origem: 'app', sessionId: null, gasto: 'padrao' })
+    registrarConversa(m.projeto.caminho, 'C-c0c0c0', { agente: 'claude', origem: 'app', sessionId: null })
+    const comModo = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000001', titulo: 'C-b0b0b0', papel: 'orquestrador', conversa: 'C-b0b0b0' })
+    expect(m.processos[0].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
+    expect(doCatalogo(m.projeto.caminho, comModo)).toMatchObject({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' })
+    const semModo = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000002', titulo: 'C-c0c0c0', papel: 'orquestrador', conversa: 'C-c0c0c0' })
+    expect(m.processos[1].args).not.toContain('--model')
+    expect(m.processos[1].args).not.toContain('--effort')
+    expect(doCatalogo(m.projeto.caminho, semModo)).toMatchObject({ gasto: null, modelo: null, effort: null })
+    // Conversa comum (não orquestrador) nunca ganha modo.
+    const comum = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000003', titulo: 'x', papel: 'conversa', conversa: null })
+    expect(m.processos[2].args).not.toContain('--effort')
+    expect(m.app.sessoes().find((s) => s.id === comum)?.abertura).toBeNull()
+  })
+
+  it('orquestrador gravado antes da feature e conversa sem modo (ou com valor mexido à mão): retoma sem flags (AT-G14)', async () => {
+    const antigo = (pasta: string) => ({
+      id: 'T-00000001',
+      agente: 'claude',
+      papel: 'orquestrador',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta,
+      claudeSessionId: '44444444-2222-4333-8444-555555555555',
+      sessoesAnteriores: [],
+      transcricao: null,
+      titulo: 'Conversa antiga',
+      task: null,
+      conversa: 'C-0dd0dd',
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: '',
+      criadaEm: '2026-11-01T10:00:00.000Z',
+      atualizadaEm: '2026-11-01T10:05:00.000Z',
+      encerradaEm: '2026-11-01T10:05:00.000Z',
+      codigoSaida: 0
+    })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (caminho) => [antigo(caminho)] })
+    registrarConversa(m.projeto.caminho, 'C-0dd0dd', { agente: 'claude', origem: 'app', claudeSessionId: '44444444-2222-4333-8444-555555555555', terminalApp: 'T-00000001' })
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: null, modelo: null, effort: null })
+    m.app.retomar('T-00000001')
+    expect(m.processos[0].args).not.toContain('--model')
+    expect(m.processos[0].args).not.toContain('--effort')
+    m.processos[0].sair(0)
+    registrarConversa(m.projeto.caminho, 'C-0dd0dd', { gasto: 'turbo' })
+    m.app.retomar('T-00000001')
+    expect(m.processos[1].args).not.toContain('--effort')
+  })
+
+  it('o app não põe variáveis CLAUDE_CODE_ no terminal do orquestrador (AT-G16)', async () => {
+    const m = await montar()
+    m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    expect(Object.keys(m.processos[0].env).filter((k) => k.startsWith('CLAUDE_CODE_'))).toEqual([])
+  })
+})
+
+describe('troca do modo de gasto com o orquestrador vivo (U4 de MODOS_DE_GASTO)', () => {
+  const pastaDasConversas = (caminho: string) => join(caminho, '.claude', 'orq', 'conversas')
+  const doCatalogo = (caminho: string, id: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === id)
+
+  /** A troca pelo mesmo `digitarAviso` que o motor usa, com o orquestrador desta conversa ligado pelo id. */
+  function avisosPara(m: Awaited<ReturnType<typeof montar>>, sessao: string) {
+    return criarAvisosDeGasto({
+      projeto: (id) => (id === 'r1' ? m.projeto : undefined),
+      orquestradorDaConversa: () => m.app.sessoes().find((s) => s.id === sessao && !s.encerrada) ?? null,
+      avisar: (s, texto) => m.app.digitarAviso(s.id, texto)
+    })
+  }
+
+  it('o único texto digitado é a linha fixa; nenhum processo reabre e o orquestrador segue em medium (AT-G22, M19)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    const entrega = await avisosPara(m, sessao).trocar('r1', conversa, 'economico')
+    expect(entrega.aviso).toBe('entregue')
+    expect(m.processos[0].escritas).toEqual([avisoDeGasto(conversa, 'economico'), '\r'])
+    expect(m.processos[0].escritas.some((t) => t.startsWith('/'))).toBe(false)
+    expect(m.processos).toHaveLength(1)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' })
+    expect(m.app.sessoes()[0].abertura).toEqual({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' })
+  })
+
+  it('conversa sem modo ganha Padrão pelo seletor: avisa e a retomada seguinte sai com --effort medium (AT-G23)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    // Conversa de antes da feature: o JSON não tem modo.
+    const arquivo = join(pastaDasConversas(m.projeto.caminho), `${conversa}.json`)
+    const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
+    delete gravado.gasto
+    delete gravado.gastoAvisado
+    writeFileSync(arquivo, JSON.stringify(gravado))
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('❯ ')
+    expect((await avisosPara(m, sessao).trocar('r1', conversa, 'padrao')).aviso).toBe('entregue')
+    expect(m.processos[0].escritas[0]).toBe(avisoDeGasto(conversa, 'padrao'))
+    m.app.encerrarTodos()
+    m.app.retomar(sessao)
+    expect(m.processos[m.processos.length - 1].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
   })
 })
 
@@ -1349,6 +1593,49 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect(m.processos[0].args.slice(0, 2)).toEqual(['--resume', NOVO])
     expect(m.app.sessoes()[0]).toMatchObject({ claudeSessionId: NOVO, encerrada: false })
     expect(conversaGravada(m, 'C-b09190').claudeSessionId).toBe(NOVO)
+  })
+
+  // Modos de gasto (M7, M8): os caminhos de retomada do segundo plano e da reabertura também abrem o orquestrador no
+  // modo atual da conversa, e o catálogo passa a ele só depois que o processo abriu.
+  const doCatalogo = (caminho: string, id: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === id)
+
+  it('retomada ao abrir o app: o orquestrador volta no modo atual da conversa, não no de quando abriu (M8, D-003)', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    // Trocado para Econômico com o app aberto; o aviso ainda não saiu quando o app fecha.
+    registrarConversa(m.projeto.caminho, conversa, { gasto: 'economico' })
+    m.app.encerrarTodos()
+    const reaberto = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho })
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([sessao])
+    expect(reaberto.processos[0].args.slice(0, 2)).toEqual(['--resume', m.app.sessoes()[0].claudeSessionId])
+    expect(reaberto.processos[0].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+    expect(lerConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'padrao' })
+  })
+
+  it('/bg do orquestrador: volta no modo atual da conversa e o arquivo dela guarda o modo ao passar ao id novo (M8, D-002)', async () => {
+    const m = await orquestradorComDaemon()
+    registrarConversa(m.projeto.caminho, m.conversa, { gasto: 'all-in' })
+    await m.irParaSegundoPlano()
+    expect(await esperar(() => m.processos.length === 2)).toBe(true)
+    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', NOVO])
+    expect(m.processos[1].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(lerConversa(m.projeto.caminho, m.conversa)).toMatchObject({ claudeSessionId: NOVO, gasto: 'all-in', gastoAvisado: 'padrao' })
+    expect(doCatalogo(m.projeto.caminho, m.sessao)).toMatchObject({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
+  })
+
+  it('"Retomar o orquestrador" conferindo o segundo plano: claude stop e abre no modo atual da conversa (M8, AT-G10)', async () => {
+    const d = daemonFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    m.processos[0].sair(0)
+    registrarConversa(m.projeto.caminho, conversa, { gasto: 'all-in' })
+    d.emSegundoPlano(sid, m.projeto.caminho)
+    expect(await m.app.retomarConversaConferindo(m.projeto, conversa, sid)).toBe(sessao)
+    expect(d.paradas).toEqual([idCurto(sid)])
+    expect(m.processos[1].args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'high' })
   })
 })
 

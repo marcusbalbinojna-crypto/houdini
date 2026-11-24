@@ -34,6 +34,7 @@ const task = (mudanca: Partial<TaskCartao> = {}): TaskCartao => ({
   orquestradorEstado: 'working',
   orquestradorRetomavel: false,
   resumoDoAgora: null,
+  gasto: null,
   workers: [worker('a'), worker('b')],
   decisoes: [
     {
@@ -343,5 +344,49 @@ describe('consumo na dica do worker (tracker de uso, Q2 a)', () => {
     expect(com.nodes[1].dica).toBe('worker a\nconsumo: 12 mil saída · 215 mil entrada · ≈ US$ 0,03 (preço de API)')
     expect(com.nodes[2].dica).toBe('worker b\nconsumo: sem transcrição')
     expect(com.nodes.map((n) => [n.titulo, n.texto])).toEqual(sem.nodes.map((n) => [n.titulo, n.texto]))
+  })
+})
+
+describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
+  const comAbertura = (abertura: { gasto: 'economico' | 'padrao' | 'all-in' | null; modelo: string | null; effort: string | null } | null) => [
+    { id: 'sessao-orq', estado: 'done' as const, abertura },
+    { id: 'sessao-a', estado: 'working' as const },
+    { id: 'sessao-b', estado: 'done' as const }
+  ]
+
+  it('mostra o modo, o modelo e o effort do processo; a dica tem o id e o texto continua a estratégia (AT-G12)', () => {
+    const { nodes } = montarFluxo(task({ gasto: 'economico' }), comAbertura({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' }))
+    expect(nodes[0].titulo).toBe('Econômico · Opus 5.5 · low')
+    expect(nodes[0].texto).toBe('Planejar grande, executar pequeno')
+    expect(nodes[0].dica).toBe('modo Econômico · claude-opus-5-5 · effort low\nPlanejar grande, executar pequeno')
+  })
+
+  it('conversa sem modo: "Orquestrador" e a dica é o texto, mesmo com abertura gravada (AT-G14)', () => {
+    for (const abertura of [null, { gasto: null, modelo: null, effort: null }]) {
+      const { nodes } = montarFluxo(task({ gasto: null }), comAbertura(abertura))
+      expect(nodes[0].titulo).toBe('Orquestrador')
+      expect(nodes[0].dica).toBe('Planejar grande, executar pequeno')
+    }
+  })
+
+  it('modo trocado e processo ainda no anterior: o título junta o modo atual e o processo; a dica diz quando muda (AT-G17)', () => {
+    const { nodes } = montarFluxo(task({ gasto: 'economico' }), comAbertura({ gasto: 'padrao', modelo: 'claude-opus-5-5', effort: 'medium' }))
+    expect(nodes[0].titulo).toBe('Econômico · Opus 5.5 · medium')
+    expect(nodes[0].dica).toBe('modo Econômico · claude-opus-5-5 · effort medium\nabriu em Padrão; passa a Econômico quando for retomado\nPlanejar grande, executar pequeno')
+  })
+
+  it('conversa antiga que ganhou modo e ainda não foi retomada: só o rótulo no título', () => {
+    const { nodes } = montarFluxo(task({ gasto: 'all-in' }), comAbertura({ gasto: null, modelo: null, effort: null }))
+    expect(nodes[0].titulo).toBe('All In')
+    expect(nodes[0].dica).toBe('modo All In · modelo padrão · effort padrão\nPlanejar grande, executar pequeno')
+  })
+
+  it('terminal encerrado: a abertura vem do último terminal do app da conversa', () => {
+    const sessoesEncerradas = [
+      { id: 'T-00000001', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 1, abertura: { gasto: 'padrao' as const, modelo: 'claude-opus-5-5', effort: 'medium' } },
+      { id: 'T-00000002', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 2, abertura: { gasto: 'all-in' as const, modelo: 'claude-opus-5-5', effort: 'high' } }
+    ]
+    const { nodes } = montarFluxo(task({ gasto: 'all-in', orquestrador: null, workers: [] }), sessoesEncerradas)
+    expect(nodes[0].titulo).toBe('All In · Opus 5.5 · high')
   })
 })

@@ -8,9 +8,10 @@
     "app:aceite": "npm --prefix app run aceite",
     "typecheck": "tsc -p plugin",
     "test:registro": "node --test plugin/skill/orq/scripts/registro.test.mjs",
+    "test:perfis": "node --test plugin/skill/orq/scripts/perfis.test.mjs",
     "test:plugin": "orca plugin test plugin --json",
     "validate": "orca plugin validate plugin --json",
-    "check": "npm run typecheck && npm run validate && npm run test:registro && npm run test:plugin"
+    "check": "npm run typecheck && npm run validate && npm run test:registro && npm run test:perfis && npm run test:plugin"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

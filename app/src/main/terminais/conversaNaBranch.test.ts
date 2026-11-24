@@ -7,7 +7,8 @@ import type { Projeto } from '@shared/protocolo'
 import { criarCatalogo } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, apagarPastaVaziaDaConversa, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, raizPrincipal } from './conversaNaBranch'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
-import { type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
+import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
+import { concluirTask, criarTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -39,7 +40,7 @@ const mesma = (a: string, b: string) => expect(resolve(a).toLowerCase()).toBe(re
 
 type Falso = { args: string[]; cwd: string; sair(c: number): void }
 
-async function montar(caminho: string, catalogo?: ReturnType<typeof criarCatalogo>) {
+async function montar(caminho: string, catalogo?: ReturnType<typeof criarCatalogo>, deps: Partial<DepsDasSessoesDoApp> = {}) {
   const dados = pastaTemporaria()
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
   const processos: Falso[] = []
@@ -62,7 +63,8 @@ async function montar(caminho: string, catalogo?: ReturnType<typeof criarCatalog
     registrarEvento: () => undefined,
     argumentosExtras: () => [],
     limiteDeWorkers: () => 8,
-    log: (m) => logs.push(m)
+    log: (m) => logs.push(m),
+    ...deps
   })
   abertos.push(app)
   const registro = (conversa: string) => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'conversas', `${conversa}.json`), 'utf8'))
@@ -299,6 +301,68 @@ describe('retomar a conversa', () => {
     expect(mudancaParaReabrir({ papel: 'worker', pasta: join(p, 'sumiu'), worktree: null, conversa: null }, p)).toBeNull()
     expect(mudancaParaReabrir({ papel: 'orquestrador', pasta: p, worktree: null, conversa: 'C-abc123' }, p)).toBeNull()
     expect(mudancaParaReabrir({ papel: 'orquestrador', pasta: join(p, 'sumiu'), worktree: null, conversa: null }, p)).toEqual({ pasta: p, worktree: null })
+  })
+})
+
+describe('retomada ao abrir o app com a worktree da conversa removida', () => {
+  /**
+   * Orquestrador de uma conversa com uma task (concluída ou não), vivo quando o app sai; depois o app reabre no mesmo
+   * catálogo. `antesDeReabrir` mexe na worktree entre a saída e a abertura.
+   */
+  async function reiniciar(concluida: boolean, antesDeReabrir: (worktree: string, p: string) => void) {
+    const p = repo()
+    const arquivo = join(pastaTemporaria(), 'sessoes.json')
+    const m = await montar(p, criarCatalogo(arquivo))
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x')
+    const worktree = join(p, '.claude', 'worktrees', `conversa-${conversa}`)
+    const { task } = criarTask(p, { titulo: 'Tarefa', pedido: 'fazer', criterios: ['feito'], conversa }) as { task: { id: string } }
+    if (concluida) concluirTask(p, task.id)
+    m.app.encerrarTodos()
+    antesDeReabrir(worktree, p)
+    const reaberto = await montar(p, criarCatalogo(arquivo), { pausa: async () => undefined })
+    const resumo = await reaberto.app.retomarOQueEstavaAberto()
+    const registradas = () => g(p, 'worktree', 'list', '--porcelain')
+    return { p, conversa, sessao, worktree, reaberto, resumo, registradas }
+  }
+  const removerDeixandoVazia = (worktree: string, p: string) => {
+    g(p, 'worktree', 'remove', worktree)
+    mkdirSync(worktree)
+  }
+
+  it('conversa sem task aberta, pasta vazia deixada pela remoção: não retoma, não recria e não convida ao Retomar', async () => {
+    const r = await reiniciar(true, removerDeixandoVazia)
+    expect(r.resumo).toEqual({ retomadas: [], naoRetomadas: [{ id: r.sessao, motivo: `a conversa ${r.conversa} não tem task aberta e a worktree dela foi removida` }] })
+    expect(r.reaberto.processos).toHaveLength(0)
+    // Nada no git: a worktree não voltou ao registro e a pasta continua vazia, sem `.git`.
+    expect(r.registradas()).not.toContain(`conversa-${r.conversa}`)
+    expect(existsSync(join(r.p, '.git', 'worktrees', `conversa-${r.conversa}`))).toBe(false)
+    expect(readdirSync(r.worktree)).toEqual([])
+    expect(r.reaberto.logs.some((l) => l.includes('recriada'))).toBe(false)
+    const faixa = r.reaberto.app.sessoes()[0].retomada
+    expect(faixa).toMatchObject({ tipo: 'nao-retomada', texto: `Estava aberta quando o app saiu e não foi retomada ao abrir: a conversa ${r.conversa} não tem task aberta e a worktree dela foi removida.` })
+    expect(faixa?.texto).not.toContain('Retomar')
+  })
+
+  it('conversa sem task aberta, pasta ausente: o mesmo motivo, e a pasta não é criada', async () => {
+    const r = await reiniciar(true, (worktree, p) => g(p, 'worktree', 'remove', worktree))
+    expect(r.resumo.naoRetomadas).toEqual([{ id: r.sessao, motivo: `a conversa ${r.conversa} não tem task aberta e a worktree dela foi removida` }])
+    expect(r.reaberto.processos).toHaveLength(0)
+    expect(existsSync(r.worktree)).toBe(false)
+    expect(r.registradas()).not.toContain(`conversa-${r.conversa}`)
+  })
+
+  it('conversa com task aberta e worktree no lugar: retoma nela', async () => {
+    const r = await reiniciar(false, () => undefined)
+    expect(r.resumo).toEqual({ retomadas: [r.sessao], naoRetomadas: [] })
+    mesma(r.reaberto.processos[0].cwd, r.worktree)
+    expect(r.reaberto.processos[0].args[0]).toBe('--resume')
+  })
+
+  it('conversa com task aberta e worktree removida: não recria sozinha (risco v) e a faixa aponta o Retomar', async () => {
+    const r = await reiniciar(false, removerDeixandoVazia)
+    expect(r.resumo.naoRetomadas).toEqual([{ id: r.sessao, motivo: 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch' }])
+    expect(r.reaberto.processos).toHaveLength(0)
+    expect(r.registradas()).not.toContain(`conversa-${r.conversa}`)
   })
 })
 
