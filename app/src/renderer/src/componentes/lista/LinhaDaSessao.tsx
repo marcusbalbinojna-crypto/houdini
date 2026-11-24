@@ -7,6 +7,7 @@ import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
 import { Lampada } from '../basicos'
+import { EtiquetaDoGasto } from '../Gasto'
 
 const PAPEL: Record<PapelNaLista, { rotulo: string; dica: string; Icone: typeof Network }> = {
   orquestrador: { rotulo: 'orq', dica: 'Orquestrador: conduz a task e abre os workers', Icone: Network },
@@ -125,6 +126,8 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
           <EtiquetaDoPapel papel={papel} />
           {totalDeWorkers > 0 && <ProgressoDaTask entregues={entregues} total={totalDeWorkers} />}
           {papel === 'orquestrador' && !tasks.length && <span className="sem-task">sem task</span>}
+          {/* O modo da conversa, só na linha do orquestrador dela (M11); conversa sem modo, nada (D-008). */}
+          {papel === 'orquestrador' && <EtiquetaDoGasto gasto={sessao.vinculo?.gasto} />}
           {sessao.conversa && <span className="codigo-conversa">{sessao.conversa}</span>}
           {sessao.origem === 'orca' && (
             <span className="origem-orca" title="Sessão aberta no Orca">

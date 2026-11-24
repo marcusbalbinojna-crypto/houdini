@@ -4,6 +4,7 @@ import { BellRing, ChevronDown, ChevronUp, Play, Power, TerminalSquare } from 'l
 import { useEffect, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
+import { TrocarGasto } from '../componentes/Gasto'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
@@ -65,6 +66,14 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
               <span className="codigo-conversa" title="Código da conversa">
                 {sessao.conversa}
               </span>
+            )}
+            {sessao.vinculo?.papel === 'orquestrador' && sessao.vinculo.conversa && (
+              <TrocarGasto
+                projetoId={sessao.vinculo.projetoId}
+                conversa={sessao.vinculo.conversa}
+                gasto={sessao.vinculo.gasto ?? null}
+                avisoPendente={Boolean(sessao.vinculo.avisoDeGastoPendente)}
+              />
             )}
             <span className="etiqueta">
               <TerminalSquare size={11} aria-hidden /> terminal do app

@@ -5,6 +5,7 @@ import type { AlvoDeDecisao } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
+import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 
@@ -13,6 +14,7 @@ const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
 const ID_DE_TASK = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ID_DE_DECISAO = /^D-\d{3,}$/
 const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
+const ID_DE_CONVERSA = /^C-[a-z0-9]{4,12}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LIMITE_DO_NOME = 80
 
@@ -100,10 +102,22 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
 
   ipcMain.handle(
     'conversa.nova',
-    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown }) => {
+    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
-      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[])
+      // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos três valores (M4).
+      exigir(dados.gasto === undefined || ehGasto(dados.gasto), MENSAGEM_DO_GASTO)
+      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto)
+    })
+  )
+
+  ipcMain.handle(
+    'conversa.gasto',
+    tratar((dados: { projetoId?: unknown; conversa?: unknown; gasto?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.conversa === 'string' && ID_DE_CONVERSA.test(dados.conversa), 'conversa inválida')
+      exigir(ehGasto(dados.gasto), MENSAGEM_DO_GASTO)
+      return motor.trocarGasto(dados.projetoId as string, dados.conversa as string, dados.gasto)
     })
   )
 

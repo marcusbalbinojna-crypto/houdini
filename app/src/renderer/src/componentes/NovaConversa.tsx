@@ -1,9 +1,12 @@
-// Nova conversa em qualquer projeto (M5): escolhe o projeto, escreve o pedido (com anexos, como no Compositor);
-// o motor abre o orquestrador com a skill orq.
+// Nova conversa em qualquer projeto (M5): escolhe o projeto, o modo de gasto (MODOS_DE_GASTO) e escreve o pedido (com
+// anexos, como no Compositor); o motor abre o orquestrador com a skill orq.
 import { FolderPlus, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { GASTO_INICIAL, type Gasto } from '@shared/gasto'
 import { mensagemDeErro, useOrq } from '../estado'
 import { BotaoDeAnexar, ChipsDeAnexos, useAnexos } from './Anexos'
+import { ChipDeCota } from './Cota'
+import { ResumoDoPerfil, SeletorDeGasto } from './Gasto'
 import { useAdicionarPasta } from './Projetos'
 
 export function NovaConversa() {
@@ -17,6 +20,10 @@ export function NovaConversa() {
   const [pedido, setPedido] = useState('')
   const { anexos, juntar, tirar, colar, arrastando, soltura } = useAnexos()
   const [enviando, setEnviando] = useState(false)
+  // A janela monta a cada abertura: começa sempre no Padrão, sem lembrar a última escolha (D-008).
+  const [gasto, setGasto] = useState<Gasto>(GASTO_INICIAL)
+  // Pelo Orca a conversa abre sem modo (Decisão 82): nem seletor, nem gasto na chamada.
+  const comModo = Boolean(estado?.terminaisDoApp)
   // Um print sozinho já é pedido: o orquestrador lê a imagem.
   const temPedido = Boolean(pedido.trim()) || anexos.length > 0
   const campo = useRef<HTMLTextAreaElement>(null)
@@ -47,7 +54,7 @@ export function NovaConversa() {
     if (!temPedido || !projeto || bloqueio || enviando) return
     setEnviando(true)
     try {
-      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido, anexos)
+      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido, anexos, comModo ? gasto : undefined)
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
       abrirNovaConversa(false)
       if (sessao) irPara({ tela: 'conversas', sessao })
@@ -93,6 +100,26 @@ export function NovaConversa() {
               </button>
             </div>
             {escolhido && escolhido.pastaExiste && !escolhido.git && <span className="dica">Esta pasta não é um repositório git: workers com worktree não abrem nela.</span>}
+          </div>
+          <div className="campo">
+            <span className="rotulo" id="rotulo-gasto">
+              Modo de gasto
+            </span>
+            {comModo ? (
+              <>
+                <div className="linha-gasto">
+                  <SeletorDeGasto valor={gasto} mudar={setGasto} desativado={enviando} />
+                  {/* A cota que o modo vai gastar, igual à da faixa de baixo (D-006, Decisão 84). */}
+                  <span className="cota-da-janela">
+                    <ChipDeCota provedor="claude" nome="Claude" />
+                    <ChipDeCota provedor="codex" nome="Codex" />
+                  </span>
+                </div>
+                <ResumoDoPerfil gasto={gasto} />
+              </>
+            ) : (
+              <span className="dica">Pelo Orca a conversa abre sem modo de gasto.</span>
+            )}
           </div>
           <div className="campo" {...soltura()}>
             <label className="rotulo" htmlFor="nova-pedido">

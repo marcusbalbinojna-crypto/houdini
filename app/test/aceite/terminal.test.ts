@@ -1,6 +1,7 @@
 // Aceite do ORQUESTRADOR_TERMINAL contra o Claude Code real, num projeto de rascunho registrado no Orca
 // (padrão "orq-probe"). Abre um orquestrador e dois workers em terminais do app e encerra tudo ao final.
-// Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota.
+// Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota. O orquestrador abre em
+// modo Econômico (Opus 5.5 low, o mais barato), que também prova o modo de gasto (AT-G03, AT-G04, AT-G09).
 // Rodar: npm run aceite:terminal
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -9,6 +10,7 @@ import { join, resolve } from 'node:path'
 import * as pty from 'node-pty'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import { lerConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Aviso } from '../../src/main/avisos'
 import { type Motor, criarMotor } from '../../src/main/estado'
 import { criarCli } from '../../src/main/orca/cli'
@@ -32,6 +34,8 @@ let task = ''
 const workers: string[] = []
 /** Argumentos extras do agente. O Marcus usa o modo "auto", que aprova sozinho; o worker da permissão abre em "default". */
 let extras: string[] = []
+/** A linha de cada processo que o app abriu, na ordem: o que o `claude` recebeu de verdade. */
+const linhas: string[][] = []
 
 const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -99,7 +103,10 @@ beforeAll(async () => {
     log: (m) => console.log(`[motor] ${m}`)
   })
   terminais = await criarSessoesDoApp({
-    spawn: pty.spawn as unknown as Spawn,
+    spawn: (arquivo, args, opcoes) => {
+      linhas.push(args)
+      return (pty.spawn as unknown as Spawn)(arquivo, args, opcoes)
+    },
     catalogo: criarCatalogo(join(dados, 'sessoes.json')),
     settings,
     emitirDados: () => undefined,
@@ -130,14 +137,18 @@ afterAll(async () => {
 })
 
 describe('aceite do terminal do app', () => {
-  it('AT-T01 / SC1: nova conversa abre um terminal com o Claude Code e o pedido já enviado', async () => {
+  it('AT-T01 / SC1 / AT-G03: nova conversa em Econômico abre um terminal com o Claude Code, o perfil e o pedido já enviado', async () => {
     const pedido =
       'Teste de aceite do terminal do app Orquestrador. Proponha uma task com o título "Teste do terminal do app" e o critério "nada a mudar no projeto". ' +
       'Depois de confirmada, registre a estratégia direto e NÃO conclua a task: responda só PRONTO e espere novas instruções. Não crie nem edite arquivos fora do registro.'
     const inicio = Date.now()
-    const aberta = await motor.novaConversa(projeto.id, pedido)
+    const aberta = await motor.novaConversa(projeto.id, pedido, [], 'economico')
     orquestrador = aberta.sessao as string
     expect(orquestrador).toMatch(/^T-[0-9a-f]{8}$/)
+    expect(lerConversa(projeto.caminho, aberta.conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico' })
+    const linha = linhas[linhas.length - 1]
+    expect(linha.slice(-5, -1)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(linha[linha.length - 1]).toContain('Modo de gasto: Econômico (gasto=economico). Leia o pedido')
     const { ms } = await ate('tela do Claude Code', async () => (await motor.anexarTerminal(orquestrador, 120, 32)).includes('Claude Code'), 15_000)
     medicoes.terminalNaTela = Date.now() - inicio
     expect(ms).toBeLessThan(15_000)
@@ -151,6 +162,11 @@ describe('aceite do terminal do app', () => {
     expect(valor.orquestrador).toBe(orquestrador)
     await ate('parada depois da proposta', () => sessao(orquestrador)?.estado === 'done', 120_000)
     expect(avisos.some((a) => a.tipo === 'proposta')).toBe(true)
+    // AT-G04: toda resposta do orquestrador saiu no Opus 5.5 low.
+    const respostas = respostasDaTranscricao(sessao(orquestrador)?.claudeSessionId as string)
+    expect(respostas.length).toBeGreaterThan(0)
+    expect(respostas.every((x) => x.model === 'claude-opus-5-5' && x.effort === 'low')).toBe(true)
+    expect(valor.gasto).toBe('economico')
   }, 400_000)
 
   it('AT-T13: confirmar no cartão grava e digita o aviso no terminal do orquestrador parado', async () => {
@@ -288,11 +304,21 @@ describe('aceite do terminal do app', () => {
     expect(sessao(orquestrador)?.vinculo).toBeNull()
   }, 60_000)
 
-  it('AT-T07 / SC7: retomar a sessão da task abre um terminal com a conversa anterior', async () => {
+  it('AT-T07 / SC7 / AT-G09: retomar a sessão da task abre um terminal com a conversa anterior, no modo da conversa', async () => {
     const { sessao: retomada } = await motor.retomarOrquestrador(projeto.id, task)
+    // O --effort não persiste no --resume (A-M9): a retomada repassa o do modo.
+    expect(linhas[linhas.length - 1].slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
     await ate('orquestrador religado', () => aTask()?.orquestrador === retomada, 60_000)
     await ate('conversa anterior na tela', async () => (await motor.anexarTerminal(retomada, 120, 32)).includes('PRONTO'), 30_000)
-  }, 120_000)
+    const claudeSessionId = sessao(retomada)?.claudeSessionId as string
+    const antes = respostasDaTranscricao(claudeSessionId).length
+    await pausa(3000)
+    await digitar(retomada, 'Responda apenas com a palavra RETOMADO. Não use ferramentas.')
+    await ate('resposta depois da retomada', () => respostasDaTranscricao(claudeSessionId).length > antes && sessao(retomada)?.estado === 'done', 180_000)
+    const novas = respostasDaTranscricao(claudeSessionId).slice(antes)
+    expect(novas.every((x) => x.model === 'claude-opus-5-5' && x.effort === 'low')).toBe(true)
+    expect(sessao(retomada)?.abertura).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+  }, 300_000)
 
   it('AT-T15: sessões do Orca continuam na lista, marcadas como do Orca', () => {
     const doOrca = motor.estado().sessoes.filter((s) => s.origem === 'orca')
