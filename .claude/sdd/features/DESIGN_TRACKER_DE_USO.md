@@ -9,10 +9,10 @@
 | **Feature** | TRACKER_DE_USO |
 | **Data** | 24/11/2026 |
 | **Autor** | Claude (worker da task `proxima-etapa-do-app-seis-frentes`) |
-| **DEFINE** | [DEFINE_TRACKER_DE_USO.md](./DEFINE_TRACKER_DE_USO.md) (v1.0, com Q1 a Q3 ao Marcus) |
+| **DEFINE** | [DEFINE_TRACKER_DE_USO.md](./DEFINE_TRACKER_DE_USO.md) (v1.1, Q1 a Q3 decididas pelo Marcus em 24/11/2026, D-018) |
 | **Etapa anterior** | [DESIGN_SUBAGENTES_NO_FLUXO.md](./DESIGN_SUBAGENTES_NO_FLUXO.md). As Decisões 13 a 49 continuam valendo; as deste documento começam na 50 |
 | **Repositório / Camada** | `orquestrador` / `app/` (script de statusline, canal, serviço de uso novo com thread de leitura, motor, protocolo, faixa do topo, painel da task, Fluxo). Skill `orq` e `orq.mjs` não mudam |
-| **Status** | Pronto para o build depois das respostas de Q1 a Q3 (a recomendação de cada uma já está desenhada; outra resposta muda constantes e um componente da tela) |
+| **Status** | Pronto para o build: Q1 a Q3 decididas pelo Marcus pela recomendação, que já era a desenhada |
 | **Quem faz o build** | `/workflow:build` no modelo `claude-opus-5-5`, em `feat/orquestrador-app`, com typecheck e o passo a passo no app |
 
 ---
@@ -134,7 +134,7 @@ Fontes: documentação atual pelo Context7, consultada em 24/11/2026 (`/websites
 | M14 | todos os módulos novos | Sem `fetch`, `http(s)`, `net.connect` para fora do canal, sem ler credencial (AT-U20 confere por busca) |
 | M15 | `main/uso/servico.ts` | `carregar()`/`gravar()` de `<userData>/uso.json`; nada depende do Orca |
 | M16 | `main/uso/varredura.ts` | Thread `worker_threads` por `?modulePath` (F20) |
-| S1 (Q1) | `shared/precos.ts` | `custoDe(modelo, tokens): number \| null` |
+| S1 (Q1 b) | `shared/precos.ts` | `custoDe(modelo, tokens): number \| null` |
 | S2 | `PainelDaTask.tsx` | Modelo pedido (`WorkerDaTask.modelo`) ao lado de `porModelo`; marca quando há modelo usado diferente |
 | S3 | `servico.ts`, `sessoesDoApp.ts` | `marcar(claudeSessionId)` no `Stop`/`SubagentStop`: próxima varredura em até 1 s |
 
@@ -259,7 +259,7 @@ Os eventos da task são lidos pelo próprio tracker (`lerEventos(pasta, 100_000)
 3. **`orca account list --json`** (F22): não toca em credencial e traz contas inativas, mas pede ao Orca para renovar janelas vencidas pela rede e só funciona com o Orca aberto.
 4. **Endpoint OAuth interno** (F21): não documentado, exige ler o token do Marcus, e o Orca já sofre 429 nele.
 
-[NEEDS CLARIFICATION: Q3 — completar a cota quando não houver leitura recente das sessões do app? (a) não, só fontes locais, mostrando a idade da leitura (recomendado e desenhado aqui); (b) com o Orca aberto, `orca account list --json` no máximo a cada 15 min e só com leitura local mais velha que 15 min, entrando em `servico.ts` como mais uma fonte (`fonte: 'orca'`) com prioridade menor que a statusline; (c) endpoints internos com o token do Marcus (não recomendado)]
+Decidido pelo Marcus em 24/11/2026 (D-018): Q3 (a), só fontes locais, mostrando a idade da leitura. Sem `orca account list` e sem endpoints internos; `servico.ts` tem só as fontes `statusline` e `codex`.
 
 **Consequências:** sem sessão do app respondendo, a cota do Claude envelhece; a faixa mostra "lida há 2 h", e a janela que passou do reset vira "sem dado" (Decisão 57). Um `statusLine` de projeto ou local (`.claude/settings*.json`) ficaria abaixo do `--settings` e não muda nada.
 
@@ -327,26 +327,26 @@ No consumo: arquivo ligado que não existe vira "sem transcrição", e a soma em
 
 ---
 
-### Decisão 60: Custo estimado (depende de Q1)
+### Decisão 60: Custo estimado (Q1)
 
 **Contexto:** com assinatura, custo em US$ não é cobrado (F9), mas é o peso de cada modelo na cota: na tabela do Orca, Fable 5.2 custa o dobro do Opus 5.5 por token (mapa 2.3).
 
-**Escolha desenhada (recomendação de Q1, opção b):** `shared/precos.ts` com a tabela por modelo em US$ por milhão (entrada, saída, cache lido, cache gravado 5 min, cache gravado 1 h; Codex: entrada, entrada em cache, saída), partindo dos valores do Orca e **conferida no build** na página de preços da Anthropic e da OpenAI, com a data da conferência no arquivo. Fórmula do Claude como a do Orca: `entrada×p.entrada + saida×p.saida + cacheLido×p.cacheLido + cacheGravado5m×p.cacheGravado + cacheGravado1h×p.cacheGravado1h`, dividido por 10⁶. Preço de contexto longo (a tabela do Orca tem limite em alguns modelos, ex.: Haiku 5.5 acima de 100 mil tokens) vale por resposta: o serviço soma `porModelo` separado por faixa de entrada total da resposta (`entrada + cacheLido + cacheGravado`), com os limites fixos de `precos.ts` (`LIMITES_DE_CONTEXTO = [100_000, 200_000]`), e a fórmula usa o preço da faixa. Calculado na hora (nada de custo gravado em `uso.json`), rotulado "≈ US$ 4,20 (preço de API)". Modelo fora da tabela: "sem preço" e `parcial`.
+**Escolha (Q1, opção b):** `shared/precos.ts` com a tabela por modelo em US$ por milhão (entrada, saída, cache lido, cache gravado 5 min, cache gravado 1 h; Codex: entrada, entrada em cache, saída), partindo dos valores do Orca e **conferida no build** na página de preços da Anthropic e da OpenAI, com a data da conferência no arquivo. Fórmula do Claude como a do Orca: `entrada×p.entrada + saida×p.saida + cacheLido×p.cacheLido + cacheGravado5m×p.cacheGravado + cacheGravado1h×p.cacheGravado1h`, dividido por 10⁶. Preço de contexto longo (a tabela do Orca tem limite em alguns modelos, ex.: Haiku 5.5 acima de 100 mil tokens) vale por resposta: o serviço soma `porModelo` separado por faixa de entrada total da resposta (`entrada + cacheLido + cacheGravado`), com os limites fixos de `precos.ts` (`LIMITES_DE_CONTEXTO = [100_000, 200_000]`), e a fórmula usa o preço da faixa. Calculado na hora (nada de custo gravado em `uso.json`), rotulado "≈ US$ 4,20 (preço de API)". Modelo fora da tabela: "sem preço" e `parcial`.
 
-[NEEDS CLARIFICATION: Q1 — mostrar custo estimado? (a) só tokens: `precos.ts` não é criado e a linha de consumo mostra "12,3 mil de saída · 215 mil de entrada nova · 4,1 mi do cache"; (b) tokens e custo "equivalente a preço de API" (recomendado e desenhado aqui); (c) custo só na dica]
+Decidido pelo Marcus em 24/11/2026 (D-018): Q1 (b), tokens e custo "equivalente a preço de API". `precos.ts` é criado; modelo fora da tabela mostra "sem preço" e marca `parcial`.
 
 **Consequências:** a tabela precisa de manutenção quando sair modelo novo; até lá, "sem preço" deixa claro.
 
 ---
 
-### Decisão 61: Onde aparece (depende de Q2)
+### Decisão 61: Onde aparece (Q2)
 
-**Escolha desenhada (recomendação de Q2, opção a):**
+**Escolha (Q2, opção a):**
 - **Faixa do topo** (`FaixaDeStatus`, `App.tsx:11`): dois chips, "Claude 5h 12% · sem 90%" e "Codex 5h 3% · sem 44%", com classe `alerta` a partir de 80% em qualquer janela; ao passar o mouse, a tabela da Decisão 57 (reset, idade, conta, plano). "sem dado" aparece por extenso no chip.
 - **Painel da task** (`PainelDaTask.tsx`): bloco "Consumo" acima dos workers: total (tokens e, com Q1 b, custo), por papel (orquestrador, workers, subagentes, conversa sem task), por modelo; em cada worker da lista, uma linha "consumo: …" com o modelo usado e, com S2, a marca quando difere do pedido. "lendo…" enquanto a primeira leitura não acabou; "parcial" quando há parte sem transcrição.
 - **Fluxo** (`app/src/shared/fluxo.ts`): a dica do node do worker ganha a linha de consumo; o node não muda de tamanho.
 
-[NEEDS CLARIFICATION: Q2 — onde mostrar? (a) faixa do topo + bloco no painel da task + dica no Fluxo (recomendado e desenhado aqui); (b) aba nova "Uso" com tabela por task, worker e modelo, que entraria como quarta tela em `TELAS` com `Ctrl 4`; (c) as duas]
+Decidido pelo Marcus em 24/11/2026 (D-018): Q2 (a), faixa do topo + bloco no painel da task + dica no Fluxo. Sem aba nova.
 
 **Alternativa rejeitada:** mostrar na statusline dos terminais do app (quebra M13).
 
@@ -361,7 +361,7 @@ Ordem de construção. Todos em `app/`. U1 é a única unidade.
 | 0 | (sondas do primeiro passo) | Conferir | A-U4 e A-U8 antes de escrever código | (geral) | - | Resultado no relatório do build |
 | 1 | `src/shared/uso.ts` | Criar | Tipos e regras puras (Decisões 53, 54, 56, 57, 58) | (geral) | 0 | `Tokens`, `ConsumoDaTask`, `CotaDaConta`, `JanelaDeCota`, `UsoNoRetrato` |
 | 2 | `src/shared/uso.test.ts` | Criar | AT-U01, U03, U07, U13, U14, U16, U17 em unidade | @test-generator | 1 | - |
-| 3 | `src/shared/precos.ts` e `precos.test.ts` | Criar (só com Q1 b ou c) | Tabela e `custoDe`; AT-U23 | (geral) | 1 | `custoDe(modelo, tokens)` |
+| 3 | `src/shared/precos.ts` e `precos.test.ts` | Criar (Q1 b) | Tabela e `custoDe`; AT-U23 | (geral) | 1 | `custoDe(modelo, tokens)` |
 | 4 | `src/main/uso/leitor.ts` e `leitor.test.ts` | Criar | `lerNovasLinhas` (linha incompleta, arquivo trocado) | (geral) | - | - |
 | 5 | `src/main/uso/arquivos.ts` e `arquivos.test.ts` | Criar | `arquivosDaSessao`, `rolloutsRecentes`, `metaDoRollout`, `citacoes` | (geral) | 4 | - |
 | 6 | `src/main/uso/varredura.ts` | Criar | Entrada da thread: lê, interpreta, devolve respostas compactas | (geral) | 1, 4 | Mensagens `{ ler: ArquivoALer[] }` → `{ lidos: ArquivoLido[] }` |
@@ -550,7 +550,7 @@ App reaberto
 | AT-U20 | `aceite -- uso` busca em `src/main/uso/**`, `scripts/statusline.cjs` e `src/shared/uso.ts`: `credentials`, `auth.json`, `fetch(`, `require('http`, `from 'node:http`, `node:https`, `account list`; esperado 0 ocorrências |
 | AT-U21 | `ligacoes.test.ts` e `servico.test.ts`: registro com `transcricao` para arquivo inexistente → "sem transcrição", `parcial: true` |
 | AT-U22 | `servico.test.ts` com arquivo gerado de 50 MB: o tempo da linha principal por passo fica abaixo de 20 ms (a leitura é da thread); no app, o log do tick não acusa atraso |
-| AT-U23 | `precos.test.ts` (com Q1 b ou c) |
+| AT-U23 | `precos.test.ts` e `servico.test.ts` ("sem preço" e `parcial`) |
 
 ---
 
@@ -568,7 +568,7 @@ App reaberto
 |---|---|---|
 | Claude Code | Arquivos `.jsonl` (leitura) e statusline por `--settings` da sessão | Nenhuma |
 | Codex CLI | Arquivos de sessão (leitura) | Nenhuma |
-| Orca | Nenhuma nesta frente (salvo Q3 b) | - |
+| Orca | Nenhuma nesta frente (Q3 a) | - |
 | Rede | Nenhuma | - |
 
 ---
@@ -643,7 +643,8 @@ Nenhum campo novo no catálogo, nos eventos ou nas conversas. Desfazer: apagar `
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial: Passo 0 pela documentação (Context7) e arquivos reais, Decisões 50 a 61, Q1 a Q3 desenhadas pela recomendação |
+| 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-018) pela recomendação; marcadores trocados nas Decisões 55, 60 e 61; `precos.ts` deixa de ser condicional |
 
 ## Próximo passo
 
-Respostas de Q1 a Q3 pelo Marcus (`/workflow:iterate` nos dois documentos); depois, `/workflow:build .claude/sdd/features/DESIGN_TRACKER_DE_USO.md`, começando pelo primeiro passo.
+`/workflow:build .claude/sdd/features/DESIGN_TRACKER_DE_USO.md`, começando pelo primeiro passo.

@@ -12,8 +12,8 @@
 | **Origem** | Brainstorm da etapa 2, seção 3.6 ("os dois": consumo e cota), memória `plano-tracker-de-uso`, mapa de como o Orca mede uso (Orca 1.4.271), documentação oficial conferida pelo Context7 em 24/11/2026 (ver "O que as fontes permitem") |
 | **Vem de** | [MODELO_POR_WORKER](./DEFINE_MODELO_POR_WORKER.md) (o `modelo` e o `effort` gravados no `worker-iniciado` e no catálogo). Conversa com [SUBAGENTES_NO_FLUXO](./DEFINE_SUBAGENTES_NO_FLUXO.md) (mesmo `--settings`, mesma pasta `subagents/`) |
 | **Prepara** | Frente 7, contas de provedor: toda leitura de cota já sai ligada a uma conta |
-| **Status** | Precisa de esclarecimento: três perguntas ao Marcus (Q1 a Q3, em "Perguntas abertas"), cada uma com recomendação |
-| **Clarity Score** | 13/15 |
+| **Status** | Pronto para o build: Q1 a Q3 decididas pelo Marcus em 24/11/2026 (D-018), todas pela recomendação (ver "Decisões do Marcus") |
+| **Clarity Score** | 15/15 |
 
 ---
 
@@ -41,7 +41,7 @@
 | Tokens do Codex | `~/.codex/sessions/**`, eventos `token_count`, diferença entre totais | **Mesma fonte e mesma regra de diferença**, ligada ao worker Codex pela pasta, pelo horário e pelo pedido inicial |
 | Cota do Claude | Endpoint OAuth interno a cada 15 min **e** `rate_limits` da statusline nos terminais do Orca | **Só a statusline**, nas sessões do app, por um `--settings` próprio de cada sessão. Sem endpoint, sem token |
 | Cota do Codex | `codex app-server` (`account/rateLimits/read`) e `chatgpt.com/backend-api/wham/usage` | **`rate_limits` que o próprio Codex grava em cada `token_count` do arquivo de sessão** (achado deste define: o Orca não usa). Sem processo, sem rede |
-| Custo | Tabela de preços no código, calculado na hora, rotulado como estimativa | Igual, se o Marcus quiser (Q1) |
+| Custo | Tabela de preços no código, calculado na hora, rotulado como estimativa | Igual, rotulado "preço de API" (Q1, decidido) |
 | Por conta | Cota por conta (ativa e inativas); tokens nunca por conta | Cota ligada à conta da sessão que a leu; tokens sem conta (as transcrições não dizem a conta) |
 
 ---
@@ -57,7 +57,7 @@ Detalhe e citações no [DESIGN, Passo 0](./DESIGN_TRACKER_DE_USO.md#passo-0-as-
 | Tokens por resposta do Claude | `message.usage` nas linhas `assistant` da transcrição `.jsonl`; respostas com várias ferramentas repetem o mesmo `message.id` | Parcial: a documentação descreve o `usage` e o descarte por id no Agent SDK; **o formato do `.jsonl` não é contrato público** |
 | Cota do Codex | `rate_limits` dentro do evento `token_count` do arquivo de sessão (`primary`/`secondary` com `used_percent`, `window_minutes`, `resets_at`), mais `plan_type` | Sim no protocolo do Codex (`TokenCountEvent { info, rate_limits }`, código-fonte público em `codex-rs/protocol`); o arquivo de sessão em si é formato interno. Conferido num arquivo real (16 de 16 eventos com `rate_limits`, Codex 0.147.0) |
 | Tokens do Codex | `info.total_token_usage` e `last_token_usage` do mesmo evento | Mesma situação |
-| Endpoint `api.anthropic.com/api/oauth/usage` e `chatgpt.com/backend-api/wham/usage` | Só o mapa (código do Orca) | **Não documentados.** Exigem o token do Marcus. Fora, salvo decisão (Q3) |
+| Endpoint `api.anthropic.com/api/oauth/usage` e `chatgpt.com/backend-api/wham/usage` | Só o mapa (código do Orca) | **Não documentados.** Exigem o token do Marcus. Fora (Q3, decidido) |
 
 ---
 
@@ -80,7 +80,7 @@ Detalhe e citações no [DESIGN, Passo 0](./DESIGN_TRACKER_DE_USO.md#passo-0-as-
 | M11 | **Por conta.** Toda leitura de cota guarda a conta que a produziu: para o Claude, a pasta de configuração da sessão (`CLAUDE_CONFIG_DIR`, ou `~/.claude` quando não há); para o Codex, a pasta `CODEX_HOME` do arquivo lido (ou `~/.codex`). Hoje há uma conta de cada; a estrutura aceita várias, para a frente 7. Leitura de uma conta nunca sobrescreve a de outra |
 | M12 | **A statusline global continua do Orca.** O app não grava em `~/.claude/settings.json` nem em nenhum arquivo do Orca. A statusline do app só existe nas sessões que ele abre, pelo `--settings` que já usa para os ganchos |
 | M13 | **A tela do terminal não muda.** A statusline do app não imprime nada: os terminais do app continuam com a mesma tela de hoje (onde a statusline do Orca já sai sem imprimir, porque o app tira as variáveis `ORCA_*`), e a leitura do estado pela tela continua valendo |
-| M14 | **Sem credencial e sem rede nova.** O app não lê `.credentials.json`, `auth.json` nem o Keychain, não chama endpoint e não roda `orca account list`. Toda fonte é arquivo local ou o canal local que já existe (salvo a resposta de Q3) |
+| M14 | **Sem credencial e sem rede nova.** O app não lê `.credentials.json`, `auth.json` nem o Keychain, não chama endpoint e não roda `orca account list`. Toda fonte é arquivo local ou o canal local que já existe (Q3, decidido) |
 | M15 | **Funciona com o Orca fechado** e depois de reabrir o app: os números voltam do que ficou gravado, sem reler as transcrições inteiras, e continuam de onde pararam |
 | M16 | **Não trava o app.** A leitura das transcrições roda fora da linha principal do processo de fundo; a primeira leitura de uma transcrição grande não atrasa a tela nem os ganchos |
 
@@ -88,7 +88,7 @@ Detalhe e citações no [DESIGN, Passo 0](./DESIGN_TRACKER_DE_USO.md#passo-0-as-
 
 | ID | Objetivo |
 |---|---|
-| S1 | **Custo estimado em US$**, rotulado como equivalente a preço de API (Q1) |
+| S1 | **Custo estimado em US$**, rotulado como equivalente a preço de API (Q1, decidido); modelo fora da tabela mostra "sem preço" e o total "parcial" |
 | S2 | O worker mostra o modelo pedido (frente 3) ao lado dos modelos usados, e marca quando diferem (ex.: subagente com modelo fixo, `/workflow:build`) |
 | S3 | O consumo do worker aparece enquanto ele trabalha, atualizado em até 5 s com a janela visível |
 
@@ -145,13 +145,13 @@ Todos podem falhar hoje: o app não lê `usage`, não tem statusline e não most
 | AT-U20 | Código do build | Procurar nos módulos novos | Nenhuma leitura de `.credentials.json`, `auth.json`, nenhum `fetch`, `http`, `https` ou `net.connect` para fora do canal local, nenhuma chamada a `orca account` (M14) |
 | AT-U21 | Worker do catálogo sem `transcricao` e cujo arquivo não existe mais | Painel da task | O worker mostra "sem transcrição", e o total da task diz "parcial" (M10) |
 | AT-U22 | Transcrição de 50 MB ligada a uma task, lida pela primeira vez | Abrir o app | A tela continua respondendo; nenhum tick do motor atrasa mais que 100 ms (M16, SC7) |
-| AT-U23 | (Se Q1 = custo) Transcrição de teste com tokens conhecidos de Opus 5.5, Fable 5.2 e um modelo fora da tabela | Painel da task | O custo é o da fórmula da tabela; o modelo fora da tabela mostra "sem preço" e o total diz "parcial", não soma 0 (S1) |
+| AT-U23 | Transcrição de teste com tokens conhecidos de Opus 5.5, Fable 5.2 e um modelo fora da tabela | Painel da task | O custo é o da fórmula da tabela; o modelo fora da tabela mostra "sem preço" e o total diz "parcial", não soma 0 (S1) |
 
 ---
 
 ## Fora do escopo
 
-- **Endpoints internos** (`api.anthropic.com/api/oauth/usage`, `chatgpt.com/backend-api/wham/usage`) e o `codex app-server`: precisam de credencial ou chamam a rede. Só entram se o Marcus decidir em Q3.
+- **Endpoints internos** (`api.anthropic.com/api/oauth/usage`, `chatgpt.com/backend-api/wham/usage`), o `codex app-server` e `orca account list`: precisam de credencial ou chamam a rede. Fora por decisão do Marcus (Q3).
 - **Cota de contas inativas** (que não rodaram nenhuma sessão): entra na frente 7, com a fonte que ela escolher.
 - **Tokens por conta:** as transcrições não dizem qual conta respondeu e os perfis do Orca apontam para a mesma pasta (mapa, 3).
 - **Sessões que não são de task** (todas as de `~/.claude/projects`), totais do projeto e do dia: o app lê só o que liga a uma task.
@@ -246,25 +246,22 @@ Todos podem falhar hoje: o app não lê `usage`, não tem statusline e não most
 |---|---|---|
 | Problema | 3 | Quatro lacunas, com arquivo e o que o Orca faz |
 | Usuários | 3 | Marcus e a frente 7 |
-| Objetivos | 2 | Fontes e regras fechadas; custo (Q1) e lugar na tela (Q2) dependem do Marcus |
+| Objetivos | 3 | Fontes e regras fechadas; custo (Q1) e lugar na tela (Q2) decididos pelo Marcus |
 | Sucesso | 3 | Conferível contra contagem independente e contra `/usage` |
-| Escopo | 2 | Fronteira de rede e credencial depende de Q3 |
-| **Total** | **13/15** | |
+| Escopo | 3 | Sem rede e sem credencial (Q3) |
+| **Total** | **15/15** | |
 
 ---
 
-## Perguntas abertas
+## Decisões do Marcus
 
-Três perguntas que só o Marcus responde. Cada uma está no ponto do DESIGN onde a resposta muda o desenho, com a recomendação já desenhada; responder outra coisa muda só constantes e um componente da tela.
+As três perguntas foram respondidas pela recomendação.
 
-**Q1. Custo em US$.**
-[NEEDS CLARIFICATION: Q1 — mostrar custo estimado em US$ além dos tokens? (a) só tokens; (b) tokens e custo estimado "equivalente a preço de API", com a tabela de preços no código conferida na página de preços no build (recomendado: com assinatura o custo não é cobrado, mas é a melhor medida para comparar modelos, já que o Fable custa o dobro do Opus por token e a cota anda com isso); (c) custo só na dica, ao passar o mouse]
+**Q1. Custo em US$.** Decidido pelo Marcus em 24/11/2026 (D-018): tokens **e** custo estimado "equivalente a preço de API", com a tabela de preços no código (`shared/precos.ts`) conferida no build. Modelo fora da tabela mostra "sem preço" e a soma em que ele entra fica "parcial", nunca soma 0 (S1, AT-U23).
 
-**Q2. Onde fica na tela.**
-[NEEDS CLARIFICATION: Q2 — onde mostrar? (a) cota em dois chips na faixa de status do topo (Claude e Codex, com 5 h e semana; detalhes ao passar o mouse) e consumo num bloco "Consumo" no painel da task (total, por papel, por worker, por modelo) e na dica do node do worker no Fluxo (recomendado: usa lugares que já existem e não cria tela nova); (b) uma aba nova "Uso" com tabela por task, worker e modelo; (c) as duas]
+**Q2. Onde fica na tela.** Decidido pelo Marcus em 24/11/2026 (D-018): cota em dois chips na faixa de status do topo (Claude e Codex, com 5 h e semana; detalhes ao passar o mouse); consumo num bloco "Consumo" no painel da task (total, por papel, por worker, por modelo) e na dica do node do worker no Fluxo. Sem tela nova.
 
-**Q3. Fonte extra para a cota, com rede.**
-[NEEDS CLARIFICATION: Q3 — quando não houver leitura recente das sessões do app (ex.: o Marcus só usou o Orca), completar a cota por outra fonte? (a) não: só fontes locais, e a faixa mostra a idade da leitura (recomendado: sem rede e sem credencial; a semanal muda devagar e qualquer sessão do app a atualiza); (b) com o Orca aberto, `orca account list --json` no máximo uma vez a cada 15 min e só se a leitura local tiver mais de 15 min (o Orca pode chamar a rede por conta dele, mas o app não toca em credencial; traz também as contas inativas); (c) chamar o endpoint OAuth interno do Claude e o `wham/usage` do Codex com o token do Marcus (não recomendado: não documentados, exigem ler a credencial, podem quebrar a qualquer versão e o Orca já sofre 429 neles)]
+**Q3. Fonte extra para a cota, com rede.** Decidido pelo Marcus em 24/11/2026 (D-018): só fontes locais; a faixa mostra há quanto tempo a cota foi lida. Nada de `orca account list` nem dos endpoints internos (M14).
 
 ---
 
@@ -273,7 +270,8 @@ Três perguntas que só o Marcus responde. Cada uma está no ponto do DESIGN ond
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial, a partir do brainstorm 3.6, do mapa do Orca e da documentação conferida no Context7 |
+| 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-018) pela recomendação: custo a preço de API com "sem preço"/"parcial", chips no topo + bloco Consumo + dica no Fluxo, só fontes locais |
 
 ## Próximo passo
 
-Respostas de Q1 a Q3 pelo Marcus (`/workflow:iterate`); o DESIGN já foi escrito junto: [DESIGN_TRACKER_DE_USO](./DESIGN_TRACKER_DE_USO.md).
+`/workflow:build .claude/sdd/features/DESIGN_TRACKER_DE_USO.md`, começando pelo passo 0.
