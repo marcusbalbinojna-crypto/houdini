@@ -270,10 +270,18 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
       <div className="cabeca-coluna">
         <GitBranch size={15} aria-hidden color="var(--texto-3)" />
         <span className="rotulo">{sessao?.vinculo?.papel === 'worker' ? 'Task deste worker' : 'Task'}</span>
-        {tasks.length > 1 && (
-          <div className="abas-task" style={{ marginLeft: 'auto' }}>
+        {/* Sempre que a sessão tem task, mesmo uma só: a aba marcada diz qual task o painel mostra. */}
+        {tasks.length > 0 && (
+          <div className="abas-task" role="group" aria-label="Tasks da sessão">
             {tasks.map((t) => (
-              <button key={t.chave} type="button" className={`botao pequeno${t.chave === atual?.chave ? '' : ' fantasma'}`} onClick={() => setEscolhida(t.chave)} title={t.titulo}>
+              <button
+                key={t.chave}
+                type="button"
+                className={`botao pequeno${t.chave === atual?.chave ? '' : ' fantasma'}`}
+                aria-pressed={t.chave === atual?.chave}
+                onClick={() => setEscolhida(t.chave)}
+                title={t.titulo}
+              >
                 {t.titulo.slice(0, 18)}
               </button>
             ))}

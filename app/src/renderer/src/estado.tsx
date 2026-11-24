@@ -1,6 +1,6 @@
 // Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { Conversa, Estado, Navegacao, PreferenciasDaLista, Tela } from '@shared/protocolo'
+import { type Conversa, type Estado, LISTA_PADRAO, type Navegacao, type PreferenciasDaLista, type Tela } from '@shared/protocolo'
 
 export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string }
 
@@ -32,7 +32,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [nav, setNav] = useState<Navegacao>({ tela: 'conversas', sessao: null, task: null })
   const [toasts, setToasts] = useState<Toast[]>([])
   const [novaConversaAberta, abrirNovaConversa] = useState(false)
-  const [lista, setLista] = useState<PreferenciasDaLista>({ inativasAbertas: false, projetosRecolhidos: [] })
+  const [lista, setLista] = useState<PreferenciasDaLista>(LISTA_PADRAO)
   const mudarLista = useCallback((mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista) => setLista(mudanca), [])
   const [projetosAbertos, abrirProjetos] = useState(false)
   const carregouPreferencias = useRef(false)

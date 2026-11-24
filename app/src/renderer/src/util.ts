@@ -38,6 +38,41 @@ export function tempoDesde(ms: number, agora: number): string {
 
 export const tempoDeIso = (iso: string, agora: number): string => (iso ? tempoDesde(Date.parse(iso), agora) : '')
 
+/** Duração curta ("menos de 1 min", "12 min", "3 h", "2 d"), para "trabalhando há 12 min". */
+export function duracao(ms: number): string {
+  const minutos = Math.floor(Math.max(0, ms) / 60_000)
+  if (minutos < 1) return 'menos de 1 min'
+  if (minutos < 60) return `${minutos} min`
+  const horas = Math.floor(minutos / 60)
+  if (horas < 24) return `${horas} h`
+  return `${Math.floor(horas / 24)} d`
+}
+
+/**
+ * Trabalhando há este tempo sem nenhuma atualização (`atualizadaEm`): a lista destaca a sessão, discreta, como
+ * possivelmente travada. Abaixo disso o normal é um passo longo (build, testes), e o destaque viraria ruído.
+ */
+export const LIMITE_DE_TRAVADA_MS = 30 * 60_000
+
+/** Trabalhando e sem sinal novo há `LIMITE_DE_TRAVADA_MS` ou mais. Sem hora conhecida, nunca. */
+export function estaTravada(s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada' | 'atualizadaEm' | 'desde'>, agora: number): boolean {
+  if (estadoVisivel(s) !== 'working') return false
+  const ultimoSinal = s.atualizadaEm || s.desde
+  return ultimoSinal > 0 && agora - ultimoSinal >= LIMITE_DE_TRAVADA_MS
+}
+
+/**
+ * O rótulo da linha da lista. Com o estado próprio da sessão, leva o tempo nele ("trabalhando há 12 min"); o
+ * derivado dos workers e o de encerrada, fechada ou adormecida não, porque `desde` mede o estado do agente.
+ */
+export function rotuloNaLista(s: Sessao, exibicao: Exibicao, agora: number): string {
+  if (exibicao.viaWorkers || estadoVisivel(s) !== s.estado) return exibicao.rotulo
+  return rotuloComTempo(exibicao.rotulo, s.desde, agora)
+}
+
+/** O rótulo do estado com o tempo nele: "trabalhando há 12 min". Sem `desde`, só o rótulo. */
+export const rotuloComTempo = (rotulo: string, desde: number, agora: number): string => (desde > 0 ? `${rotulo} há ${duracao(agora - desde)}` : rotulo)
+
 /** Encerrada, fechada ou adormecida: vai para a seção "Inativas" da lista lateral. Parada (done) não é inativa. */
 export const estaInativa = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): boolean => {
   const estado = estadoVisivel(s)
@@ -125,19 +160,86 @@ export function agruparPorProjeto(sessoes: Sessao[]): GrupoDeProjeto[] {
 
 const URGENCIA: Record<string, number> = { waiting: 0, blocked: 0, working: 1 }
 
-/** A lâmpada do cabeçalho de um projeto recolhido: o estado mais urgente entre as sessões dele. */
-export function estadoDoGrupo(grupo: GrupoDeProjeto, exibicao: (s: Sessao) => Exibicao): string {
+/** Esperando você antes de trabalhando; nenhum dos dois, 'done'. */
+export function estadoMaisUrgente(estados: Iterable<string>): string {
   let melhor = 'done'
-  for (const no of grupo.nos) {
-    for (const s of [no.sessao, ...no.workers]) {
-      const estado = exibicao(s).estado
-      if ((URGENCIA[estado] ?? 9) < (URGENCIA[melhor] ?? 9)) melhor = estado
-    }
-  }
+  for (const estado of estados) if ((URGENCIA[estado] ?? 9) < (URGENCIA[melhor] ?? 9)) melhor = estado
   return melhor
 }
 
-/** Liga ou desliga um nome numa lista de recolhidos, sem repetir. */
+/** A lâmpada do cabeçalho de um projeto recolhido: o estado mais urgente entre as sessões dele. */
+export const estadoDoGrupo = (grupo: GrupoDeProjeto, exibicao: (s: Sessao) => Exibicao): string =>
+  estadoMaisUrgente(grupo.nos.flatMap((no) => [no.sessao, ...no.workers]).map((s) => exibicao(s).estado))
+
+/** Workers recolhidos embaixo do orquestrador: a linha que fica no lugar deles e a lâmpada mais urgente. */
+export function resumoDosWorkers(workers: Sessao[], exibicao: (s: Sessao) => Exibicao): { texto: string; estado: string } {
+  const estados = workers.map((w) => exibicao(w).estado)
+  const trabalhando = estados.filter((e) => e === 'working').length
+  const esperando = estados.filter(ESPERA_VOCE).length
+  const partes = [workers.length === 1 ? '1 worker' : `${workers.length} workers`]
+  if (trabalhando) partes.push(`${trabalhando} trabalhando`)
+  if (esperando) partes.push(`${esperando} esperando você`)
+  return { texto: partes.join(', '), estado: estadoMaisUrgente(estados) }
+}
+
+/** Mostrar o botão de recolher os workers só a partir deste número: com um worker, recolher não poupa linha. */
+export const MINIMO_PARA_RECOLHER_WORKERS = 2
+
+/**
+ * Andamento das tasks do orquestrador: quantos workers já entregaram, de quantos. Vale a task em curso (as não
+ * concluídas); com todas concluídas, todas. Nulo quando não é orquestrador ou a task ainda não abriu worker.
+ */
+export function progressoDaSessao(sessao: Sessao, tasks: TaskCartao[]): { entregues: number; total: number } | null {
+  if (sessao.vinculo?.papel !== 'orquestrador') return null
+  const daSessao = tasksDaSessao(sessao, tasks)
+  const emCurso = daSessao.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada')
+  const workers = (emCurso.length ? emCurso : daSessao).flatMap((t) => t.workers)
+  if (!workers.length) return null
+  return { entregues: workers.filter((w) => w.entrega).length, total: workers.length }
+}
+
+/**
+ * Sessões fixadas no topo, na ordem em que foram fixadas. O orquestrador fixado leva os workers dele; o worker
+ * fixado cujo orquestrador também está fixado aparece embaixo dele. `resto` é o que sobra para os projetos.
+ */
+export function separarFixadas(sessoes: Sessao[], fixadas: string[]): { nos: NoDaLista[]; resto: Sessao[] } {
+  if (!fixadas.length) return { nos: [], resto: sessoes }
+  const porId = new Map(sessoes.map((s) => [s.id, s]))
+  const orqs = fixadas.map((id) => porId.get(id)).filter((s): s is Sessao => s?.vinculo?.papel === 'orquestrador')
+  const usadas = new Set<string>()
+  const nos: NoDaLista[] = []
+  for (const id of fixadas) {
+    const s = porId.get(id)
+    if (!s || usadas.has(id)) continue
+    if (s.vinculo?.papel === 'worker' && orqs.some((o) => o.id !== id && ligadoAoOrquestrador(o, s))) continue
+    usadas.add(id)
+    const workers = orqs.includes(s)
+      ? sessoes.filter((w) => !usadas.has(w.id) && ligadoAoOrquestrador(s, w)).sort((a, b) => b.atualizadaEm - a.atualizadaEm)
+      : []
+    for (const w of workers) usadas.add(w.id)
+    nos.push({ sessao: s, workers })
+  }
+  return { nos, resto: sessoes.filter((s) => !usadas.has(s.id)) }
+}
+
+/** Para onde o foco vai na lista com a tecla: setas andam uma linha, Home e End vão às pontas. Outra tecla, nulo. */
+export function indiceAoNavegar(tecla: string, atual: number, total: number): number | null {
+  if (total <= 0) return null
+  switch (tecla) {
+    case 'ArrowDown':
+      return atual < 0 ? 0 : Math.min(atual + 1, total - 1)
+    case 'ArrowUp':
+      return atual < 0 ? total - 1 : Math.max(atual - 1, 0)
+    case 'Home':
+      return 0
+    case 'End':
+      return total - 1
+    default:
+      return null
+  }
+}
+
+/** Liga ou desliga um nome (ou id) numa lista de recolhidos ou de fixadas, sem repetir; o novo vai para o fim. */
 export const alternarRecolhido = (recolhidos: string[], projeto: string): string[] =>
   recolhidos.includes(projeto) ? recolhidos.filter((p) => p !== projeto) : [...recolhidos, projeto]
 

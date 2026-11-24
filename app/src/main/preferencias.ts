@@ -2,7 +2,7 @@
 // pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { AparenciaDoTerminal, Preferencias, PreferenciasDaLista, Projeto, Tela } from '@shared/protocolo'
+import { type AparenciaDoTerminal, LISTA_PADRAO, type Preferencias, type PreferenciasDaLista, type Projeto, type Tela } from '@shared/protocolo'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -41,7 +41,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, lista: { inativasAbertas: false, projetosRecolhidos: [] } },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -58,18 +58,28 @@ function gravarJson(arquivo: string, valor: unknown): void {
 }
 
 export const LIMITE_DE_RECOLHIDOS = 100
+/** Fixar é para o punhado do dia: passou disso, saem as fixadas há mais tempo. */
+export const LIMITE_DE_FIXADAS = 30
+
+/** Nomes ou ids válidos, sem repetir, ficando os últimos `limite`. */
+function listaDeNomes(valor: unknown, limite: number): string[] {
+  const nomes = Array.isArray(valor) ? valor.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200) : []
+  return [...new Set(nomes)].slice(-limite)
+}
 
 /**
- * Seção das inativas e projetos recolhidos. Na primeira execução (e com valor estranho), as inativas começam
- * recolhidas. Arquivo de antes desta versão só tem `filtroDaLista`: "todas" vira a seção aberta.
+ * Seção das inativas, projetos e orquestradores recolhidos e sessões fixadas. Na primeira execução (e com valor
+ * estranho), as inativas começam recolhidas e nada vem fixado. Arquivo de antes desta versão só tem
+ * `filtroDaLista`: "todas" vira a seção aberta.
  */
 export function validarLista(lista: unknown, filtroAntigo: unknown): PreferenciasDaLista {
   const l = (lista ?? {}) as Record<string, unknown>
-  const inativasAbertas = typeof l.inativasAbertas === 'boolean' ? l.inativasAbertas : filtroAntigo === 'todas'
-  const recolhidos = Array.isArray(l.projetosRecolhidos)
-    ? l.projetosRecolhidos.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200)
-    : []
-  return { inativasAbertas, projetosRecolhidos: [...new Set(recolhidos)].slice(-LIMITE_DE_RECOLHIDOS) }
+  return {
+    inativasAbertas: typeof l.inativasAbertas === 'boolean' ? l.inativasAbertas : filtroAntigo === 'todas',
+    projetosRecolhidos: listaDeNomes(l.projetosRecolhidos, LIMITE_DE_RECOLHIDOS),
+    orquestradoresRecolhidos: listaDeNomes(l.orquestradoresRecolhidos, LIMITE_DE_RECOLHIDOS),
+    fixadas: listaDeNomes(l.fixadas, LIMITE_DE_FIXADAS)
+  }
 }
 
 export function validarPreferencias(valor: unknown): Preferencias {
