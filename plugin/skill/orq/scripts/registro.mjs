@@ -45,12 +45,15 @@ export const TIPOS_EVENTO = [
   'permissao',
   'sessao',
   'nota',
+  // Gravado pelo orquestrador depois do merge local pré-autorizado da branch da conversa na branch base (SKILL, passo 6):
+  // branch, base, commits e arquivos que entraram. Tipo próprio para o histórico separar integração de nota solta.
+  'integracao',
   // Gravado pelo comando `orq agora`: guarda a evolução do resumo do que está acontecendo na task.
   'agora'
 ]
 
 /** O que o script orq aceita em `evento`. Decisão respondida e permissão só o plugin grava. */
-export const TIPOS_DO_ORQUESTRADOR = ['worker-iniciado', 'worker-entrega', 'pergunta-respondida', 'sessao', 'nota']
+export const TIPOS_DO_ORQUESTRADOR = ['worker-iniciado', 'worker-entrega', 'pergunta-respondida', 'sessao', 'nota', 'integracao']
 
 /**
  * @typedef {object} Task
@@ -216,13 +219,8 @@ function reservarPasta(projeto, base) {
   }
 }
 
-/**
- * Cria a pasta da task em estado "proposta" e a decisão de confirmação que o Marcus responde.
- * @param {string} projeto
- * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null}} dados
- */
-export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null, conversa = null }) {
-  if (!titulo || !pedido) throw new ErroRegistro('task propor exige --titulo e --pedido')
+/** Pasta, task.json e registro.md de uma task nova. O estado decide se a confirmação vem do Marcus ou já veio no pedido. */
+function novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, estado }) {
   const id = reservarPasta(projeto, slug(titulo))
   const pasta = pastaTask(projeto, id)
   mkdirSync(join(pasta, 'decisoes'), { recursive: true })
@@ -232,7 +230,7 @@ export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null
     titulo,
     pedido,
     criterios,
-    estado: 'proposta',
+    estado,
     estrategia: null,
     sdd: sdd ? { feature: sdd } : null,
     fase: null,
@@ -240,15 +238,30 @@ export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null
     criadaEm: agora()
   })
   const lista = criterios.length ? criterios.map((c) => `- ${c}`).join('\n') : '- (a definir)'
+  const estrategia =
+    estado === 'proposta'
+      ? '(definida depois que o Marcus confirmar a task)'
+      : '(a escolher; a task entrou confirmada: pedido claro do Marcus, sem cartão de confirmação)'
   writeFileSync(
     join(pasta, 'registro.md'),
     `# ${titulo}\n\n## Pedido\n\n${pedido}\n\n## Critérios de aceite\n\n${lista}\n\n` +
-      '## Estratégia\n\n(definida depois que o Marcus confirmar a task)\n\n' +
+      `## Estratégia\n\n${estrategia}\n\n` +
       '## Entregas\n\n(nenhuma ainda)\n\n## Pendências\n\n(nenhuma ainda)\n',
     'utf8'
   )
+  return { task, pasta }
+}
+
+/**
+ * Cria a pasta da task em estado "proposta" e a decisão de confirmação que o Marcus responde.
+ * @param {string} projeto
+ * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null}} dados
+ */
+export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null, conversa = null }) {
+  if (!titulo || !pedido) throw new ErroRegistro('task propor exige --titulo e --pedido')
+  const { task, pasta } = novaTaskNaPasta(projeto, { titulo, pedido, criterios, sdd, conversa, estado: 'proposta' })
   acrescentarEvento(pasta, { tipo: 'task-proposta', ator: 'orquestrador', titulo })
-  const decisao = criarDecisao(projeto, id, {
+  const decisao = criarDecisao(projeto, task.id, {
     tipo: 'confirmar-task',
     categoria: 'escopo',
     pergunta: `Confirma a task "${titulo}"? Pedido entendido: ${pedido}`,
@@ -257,21 +270,60 @@ export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null
   return { task, decisao }
 }
 
+/** Texto do evento de uma task que entrou confirmada: o painel mostra como "task confirmada · <isto>". */
+export const RESUMO_DA_TASK_CRIADA = 'Entrou confirmada pelo orquestrador: pedido claro do Marcus, sem cartão de confirmação'
+
+/**
+ * Pedido claro do Marcus: cria a task já confirmada, sem a decisão `confirmar-task`. Exige ao menos um critério,
+ * porque "claro" é justamente conseguir escrever os critérios sem escolher entre leituras do pedido.
+ * @param {string} projeto
+ * @param {{titulo: string, pedido: string, criterios?: string[], sdd?: string | null, conversa?: string | null}} dados
+ */
+export function criarTask(projeto, { titulo, pedido, criterios = [], sdd = null, conversa = null }) {
+  if (!String(titulo ?? '').trim() || !String(pedido ?? '').trim()) {
+    throw new ErroRegistro('task criar exige --titulo e --pedido')
+  }
+  const limpos = criterios.map((c) => String(c).trim()).filter(Boolean)
+  if (limpos.length !== criterios.length) throw new ErroRegistro('task criar recusa --criterio vazio')
+  if (!limpos.length) {
+    throw new ErroRegistro(
+      'task criar exige ao menos um --criterio: sem critérios o pedido não está claro; use task propor'
+    )
+  }
+  const { task, pasta } = novaTaskNaPasta(projeto, { titulo, pedido, criterios: limpos, sdd, conversa, estado: 'confirmada' })
+  acrescentarEvento(pasta, {
+    tipo: 'task-confirmada',
+    ator: 'orquestrador',
+    origem: 'pedido-claro',
+    titulo,
+    resumo: RESUMO_DA_TASK_CRIADA
+  })
+  return { task }
+}
+
 function mudarTask(projeto, id, mudanca) {
   return gravarTask(projeto, { ...lerTask(projeto, id), ...mudanca })
 }
 
 /**
- * O Marcus pediu ajuste no entendimento: corrige a task ainda proposta e pede a confirmação de novo.
+ * O Marcus pediu ajuste no entendimento.
+ * - Task ainda proposta: corrige e pede a confirmação de novo.
+ * - Task que entrou confirmada pelo `task criar` (nunca teve cartão de confirmação): corrige sem novo cartão, porque
+ *   a correção veio do próprio Marcus, e registra uma nota com o entendimento novo.
+ * Task confirmada pelo cartão, ou já concluída, não é ajustada: mudança de escopo sobe como decisão.
  * @param {string} projeto
  * @param {string} id
  * @param {{titulo?: string, pedido?: string, criterios?: string[]}} ajuste
  */
 export function ajustarTask(projeto, id, { titulo, pedido, criterios }) {
   const atual = lerTask(projeto, id)
-  if (atual.estado !== 'proposta') throw new ErroRegistro('só uma task ainda não confirmada pode ser ajustada')
   const pasta = pastaTask(projeto, id)
-  if (listarDecisoes(pasta).some((d) => d.tipo === 'confirmar-task' && !d.resposta)) {
+  const confirmacoes = listarDecisoes(pasta).filter((d) => d.tipo === 'confirmar-task')
+  const criadaConfirmada = atual.estado === 'confirmada' && confirmacoes.length === 0
+  if (atual.estado !== 'proposta' && !criadaConfirmada) {
+    throw new ErroRegistro('só uma task ainda não confirmada, ou criada já confirmada pelo task criar, pode ser ajustada')
+  }
+  if (confirmacoes.some((d) => !d.resposta)) {
     throw new ErroRegistro('já existe uma confirmação esperando a resposta do Marcus')
   }
   const task = gravarTask(projeto, {
@@ -280,6 +332,14 @@ export function ajustarTask(projeto, id, { titulo, pedido, criterios }) {
     pedido: pedido || atual.pedido,
     criterios: criterios?.length ? criterios : atual.criterios
   })
+  if (criadaConfirmada) {
+    acrescentarEvento(pasta, {
+      tipo: 'nota',
+      ator: 'orquestrador',
+      resumo: `Entendimento corrigido pelo Marcus: ${task.pedido}`
+    })
+    return { task, decisao: null }
+  }
   const decisao = criarDecisao(projeto, id, {
     tipo: 'confirmar-task',
     categoria: 'escopo',

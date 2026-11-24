@@ -14,6 +14,7 @@ import {
   concluirTask,
   confirmarTask,
   criarDecisao,
+  criarTask,
   deduzirFase,
   LIMITE_DO_AGORA,
   definirAgora,
@@ -31,7 +32,11 @@ import { pedir } from './canal.mjs'
 const AJUDA = `orq: registro de tasks do orquestrador
 
   task propor     --titulo T --pedido P [--criterio C]... [--sdd FEATURE] [--conversa C-xxxx]
+                  (cria a task com o cartão de confirmação que o Marcus responde)
+  task criar      --titulo T --pedido P --criterio C [--criterio C]... [--sdd FEATURE] [--conversa C-xxxx]
+                  (pedido claro do Marcus: a task já entra confirmada, sem cartão; exige ao menos um critério)
   task ajustar    --task ID [--titulo T] [--pedido P] [--criterio C]...
+                  (task proposta: pede nova confirmação; task criada já confirmada: corrige sem cartão)
   task confirmar  --task ID
   task concluir   --task ID
   estrategia      --task ID --nome <${Object.keys(ESTRATEGIAS).join('|')}> --motivo M
@@ -39,6 +44,7 @@ const AJUDA = `orq: registro de tasks do orquestrador
   agora           --task ID --texto "<1 a 3 linhas, até ${LIMITE_DO_AGORA} caracteres: quem faz o quê agora e o que vem depois>"
   decisao         --task ID --categoria <${CATEGORIAS.join('|')}> --pergunta P [--opcao O]... [--origem X]
   evento          --task ID --tipo <tipo> [--resumo R] [--chave valor]...
+                  (merge local feito: --tipo integracao --resumo R --branch B --base BASE --commits "..." --arquivos "...")
   listar          [--task ID]
 
 Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
@@ -115,6 +121,16 @@ function lerArgumentos(argv) {
   return { posicionais, opcoes }
 }
 
+/** Opções que `task criar` aceita. Qualquer outra é recusada: estado, decisão e quem confirmou não vêm da linha de comando. */
+const OPCOES_DE_TASK_CRIAR = new Set(['projeto', 'titulo', 'pedido', 'criterio', 'sdd', 'conversa'])
+
+function recusarOpcoesDesconhecidas(opcoes, aceitas, comando) {
+  const sobra = Object.keys(opcoes).filter((chave) => !aceitas.has(chave))
+  if (sobra.length) {
+    throw new ErroRegistro(`${comando} não aceita ${sobra.map((c) => `--${c}`).join(', ')}. Use: ${[...aceitas].map((c) => `--${c}`).join(' ')}`)
+  }
+}
+
 function exigir(opcoes, ...chaves) {
   for (const chave of chaves) if (!opcoes[chave]) throw new ErroRegistro(`falta --${chave}`)
 }
@@ -130,6 +146,17 @@ function executar(posicionais, opcoes) {
       titulo: opcoes.titulo,
       pedido: opcoes.pedido,
       criterios: opcoes.criterio ?? [],
+      sdd: opcoes.sdd ?? null,
+      conversa: opcoes.conversa ?? null
+    })
+  }
+  if (comando === 'task' && acao === 'criar') {
+    recusarOpcoesDesconhecidas(opcoes, OPCOES_DE_TASK_CRIAR, 'task criar')
+    exigir(opcoes, 'titulo', 'pedido', 'criterio')
+    return criarTask(projeto, {
+      titulo: opcoes.titulo,
+      pedido: opcoes.pedido,
+      criterios: opcoes.criterio,
       sdd: opcoes.sdd ?? null,
       conversa: opcoes.conversa ?? null
     })
@@ -150,6 +177,7 @@ function executar(posicionais, opcoes) {
     if (pendente) {
       throw new ErroRegistro(`o Marcus ainda não respondeu ${pendente.id}; não confirme a task por conta própria`)
     }
+    if (lerTask(projeto, opcoes.task).estado !== 'proposta') throw new ErroRegistro(`a task ${opcoes.task} não está proposta`)
     return confirmarTask(projeto, opcoes.task)
   }
   if (comando === 'task' && acao === 'concluir') {

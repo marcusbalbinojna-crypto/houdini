@@ -21,7 +21,7 @@ No PowerShell, troque `~` por `$HOME`. O caminho do projeto vem na mensagem que 
 
 O trabalho da task é feito por workers. Você não edita código nem documentos de entrega, não escreve nem roda testes como execução e não investiga a fundo: tudo isso vai num brief para um worker, e você fica livre para cuidar das outras frentes enquanto ele trabalha.
 
-O seu papel é: entender e propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
+O seu papel é: entender e criar ou propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
 
 Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas) é escrito por você. Documentos SDD de entrega (brainstorm, define, design) também vão para worker, salvo o ajuste de uma linha que o Marcus pediu numa decisão. A regra vale igual dentro e fora do app.
 
@@ -29,7 +29,22 @@ Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas
 
 ### 1. Entender e devolver o entendimento
 
-Leia o pedido no arquivo indicado na mensagem (`.claude/orq/conversas/C-xxxxxx.md`). Se o pedido tiver a seção `## Anexos`, leia cada arquivo listado nela com Read antes de propor a task. Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos. Então proponha a task:
+Leia o pedido no arquivo indicado na mensagem (`.claude/orq/conversas/C-xxxxxx.md`). Se o pedido tiver a seção `## Anexos`, leia cada arquivo listado nela com Read antes de criar a task. Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos. Então decida se o pedido é claro.
+
+**Pedido claro** é aquele em que o Marcus pediu uma mudança ou entrega concreta e você consegue escrever os critérios de aceite sem escolher entre leituras diferentes do pedido. Pedido claro vira task **já confirmada**, sem cartão de confirmação:
+
+```bash
+orq.mjs task criar --projeto "..." --conversa C-xxxxxx --titulo "<título curto>" \
+  --pedido "<o que você entendeu, em uma ou duas frases>" \
+  --criterio "<checagem que passa ou falha>" --criterio "<outra>" [--sdd NOME_DA_FEATURE]
+```
+
+O script exige ao menos um `--criterio`: se você não consegue escrever nenhum, o pedido não está claro. Mesmo sem cartão, diga ao Marcus no turno, em uma linha, o entendimento e os critérios (eles também ficam no cartão da task), para ele poder corrigir; depois siga direto para a estratégia (passo 3). Se ele corrigir o entendimento, rode `orq.mjs task ajustar --task <task> --pedido "<corrigido>" [--criterio ...]`: numa task criada assim, o ajuste grava sem novo cartão, porque a correção veio dele.
+
+**Continua com cartão de confirmação** (`task propor`):
+
+- task que você inventa: dividir uma task em outra, propor trabalho que o Marcus não pediu, transformar uma pergunta dele em task;
+- escopo ambíguo, ou pedido que admite duas leituras com entregas diferentes.
 
 ```bash
 orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto>" \
@@ -37,13 +52,13 @@ orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto
   --criterio "<checagem que passa ou falha>" --criterio "<outra>" [--sdd NOME_DA_FEATURE]
 ```
 
-Isso cria o cartão e a confirmação que o Marcus responde no quadro. Diga em uma linha que a proposta está no quadro e **encerre o turno**. Antes da confirmação você não inicia worker, não escolhe estratégia e não edita código: uma task mal entendida é o erro mais caro, e confirmar custa ao Marcus um clique.
+Isso cria o cartão e a confirmação que o Marcus responde no quadro. Diga em uma linha que a proposta está no quadro e por que ela pede confirmação (qual leitura do pedido está em jogo, ou que a task foi ideia sua), e **encerre o turno**. Antes da confirmação você não inicia worker, não escolhe estratégia e não edita código: uma task mal entendida é o erro mais caro, e na dúvida entre claro e ambíguo, proponha.
 
 Use `--sdd` quando a task é uma feature do fluxo SDD do projeto: o cartão mostra a fase como etiqueta, conforme os documentos que existem. Se os documentos não refletem a fase real (uma feature em construção que só tem o brainstorm, por exemplo), informe-a com `orq.mjs fase`. As colunas do quadro não dependem disso: elas mostram o andamento, que o plugin calcula sozinho.
 
 ### 2. Receber a confirmação
 
-O plugin avisa com uma linha: `Decisão D-00N da task <task> respondida pelo Marcus. Leia ...`. Leia o arquivo indicado.
+Só para a task proposta com cartão; a criada com `task criar` já está confirmada e pula este passo. O plugin avisa com uma linha: `Decisão D-00N da task <task> respondida pelo Marcus. Leia ...`. Leia o arquivo indicado.
 
 - Resposta "Confirmar": `orq.mjs task confirmar --task <task>`.
 - Qualquer outra resposta é um ajuste: `orq.mjs task ajustar --task <task> --pedido "<entendimento corrigido>" [--criterio ...]`, diga que há nova confirmação no quadro e encerre o turno.
@@ -86,7 +101,7 @@ No app, você roda numa worktree da conversa, na branch dela (o pedido que abriu
     orq.mjs worker mover --worker <W> --de <task> --para <task-nova>   # mesmo terminal, modelo e worktree
     ```
     Ao dividir uma task (propor uma task nova a partir dela) com um worker aberto que passa a trabalhar na nova, rode `worker mover` logo depois de a nova ser confirmada: sem isso, o quadro e o Fluxo seguem mostrando o worker na task antiga.
-    Se `worker abrir` recusar com "só o orquestrador de uma task confirmada" logo depois de `task confirmar`, tente de novo uma vez: o app leva um instante para ver a confirmação. Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Quando um worker para, o app digita para você "Worker W da task T parou..."; rode `orq.mjs worker listar --task <task>` para se situar, leia o worker com `worker ler` e continue.
+    Se `worker abrir` recusar com "só o orquestrador de uma task confirmada" logo depois de `task confirmar` ou `task criar`, tente de novo uma vez: o app leva um instante para ver a confirmação. Grave o brief num arquivo da pasta da task antes de abrir. Worker que edita código vai com `--worktree <nome>`: o app cria a worktree em `.claude/worktrees` numa branch `orq/<task>/<nome>`, e `--remover-worktree` remove a pasta e mantém a branch para você conferir e integrar. O app grava sozinho o evento `worker-iniciado`; a entrega você grava com `orq.mjs evento --tipo worker-entrega`. O `esperar` segura o comando até 9 minutos: chame a ferramenta Bash com `timeout: 600000` (o padrão de 2 minutos corta antes), ou passe `--limite 100`. Se `esperar` devolver `waiting`, o worker está num pedido do Marcus: não escreva nele, espere de novo. Quando um worker para, o app digita para você "Worker W da task T parou..."; rode `orq.mjs worker listar --task <task>` para se situar, leia o worker com `worker ler` e continue.
 
     Todo worker do Claude abre com modelo, effort e motivo; o critério está em `references/contrato-worker.md`, seção "Modelo e effort do worker" (o build abre no Opus 5.5, effort `high`). Com `--agente codex`, nenhum dos três. Depois de abrir, confira em `worker listar --task <task>` que o worker veio com o `modelo` e o `effort` pedidos. Se vierem nulos, a skill ou o app instalados são anteriores à escolha de modelo: grave `orq.mjs evento --tipo nota` pedindo ao Marcus "Instalar a skill" e não conte com a escolha.
   - **Fora do app** (sem `ORQ_APP_CANAL`): inicie pela skill de orquestração do Orca (`orchestration`), para que apareçam no Orca e possam perguntar. Worker que edita código roda em worktree próprio. Fora do app não há escolha de modelo; registre na nota do worker se a quebra sugeria um.
@@ -130,15 +145,29 @@ Depois **encerre o turno**; o plugin avisa quando o Marcus responder. Não tome 
 
 Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente.
 
-Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a branch do Marcus, e só com o ok dele:
+Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as quatro condições abaixo valem; fora delas, ele sobe como decisão.
 
-1. Na pasta principal do projeto, confira a branch atual (`git -C <projeto> branch --show-current`) e as mudanças pendentes (`git -C <projeto> status --porcelain`).
-2. Suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`: merge local na pasta principal, sem push. Diga o que entra (os commits e os arquivos). Se a pasta principal não estiver na `branchBase`, ou tiver mudanças em arquivos que o merge tocaria, diga isso na decisão em vez de forçar.
-3. Com o ok, faça o merge na pasta principal (`git -C <projeto> merge <branch da conversa>`). Depois remova a worktree da conversa, mantendo a branch: desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta: o app apaga a pasta vazia quando o seu terminal encerra.
+1. **Pasta principal na `branchBase`:** `git -C <projeto> branch --show-current` devolve a `branchBase`.
+2. **Nada pendente nos arquivos que o merge toca:** compare `git -C <projeto> diff --name-only <branchBase>...<branch da conversa>` com `git -C <projeto> status --porcelain`; nenhum arquivo pode estar nas duas listas. Mudança pendente em outros arquivos não impede.
+3. **Sem conflito:** `git -C <projeto> merge-tree --write-tree <branchBase> <branch da conversa>` sai com código 0.
+4. **Checagem do app verde, quando o merge toca `app/`:** na sua worktree, traga a `branchBase` para a branch da conversa (`git merge --no-edit <branchBase>`, só se ela andou) e rode `npm run check` em `<worktree>/app`. Precisa passar. Se o merge não toca `app/`, esta condição não se aplica.
+
+Com as quatro valendo:
+
+- Guarde o que entra antes de juntar: `git -C <projeto> log --oneline <branchBase>..<branch da conversa>` e a lista de arquivos do passo 2.
+- Faça o merge na pasta principal: `git -C <projeto> merge --no-edit <branch da conversa>`.
+- Grave o evento da integração, que o Marcus vê no painel da task:
+  ```bash
+  orq.mjs evento --task <task> --tipo integracao --resumo "<branch da conversa> em <branchBase>: <o que entrou, em uma linha>" \
+    --branch <branch da conversa> --base <branchBase> --commits "<hash título; hash título>" --arquivos "<a, b, c>"
+  ```
+- Remova a worktree da conversa, mantendo a branch, só se `git -C <worktree> status --porcelain` estiver vazio (nada sem commit se perde): desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta: o app apaga a pasta vazia quando o seu terminal encerra.
+
+Se alguma condição falhar, não force nem conserte por conta própria: suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`, dizendo o que entra (commits e arquivos) e qual condição falhou, com a saída literal (a branch atual da pasta principal, os arquivos pendentes em comum, os conflitos ou o erro do `npm run check`). Com o ok, siga os mesmos passos acima. Se o `merge` na pasta principal falhar mesmo assim, rode `git -C <projeto> merge --abort` e suba a decisão.
 
 ## Limites
 
 - **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus. No app, `worker enviar` é recusado enquanto o worker tem pedido aberto.
-- **Push, merge na branch do Marcus, deploy, migration em banco, apagar arquivos e enviar algo para fora da máquina** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. O merge que precisa de decisão é o que leva para a branch do Marcus (a `branchBase` ou qualquer branch que não seja da conversa ou dos workers); juntar a branch de um worker na branch da conversa é a integração normal da task.
-- Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu.
+- **Push, deploy, migration em banco, apagar arquivos, enviar algo para fora da máquina e merge em qualquer branch do Marcus** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. Duas integrações não pedem decisão: juntar a branch de um worker na branch da conversa (integração normal da task) e o merge local, sem push, da branch da conversa na `branchBase` quando as quatro condições do passo 6 valem. Merge em outra branch que não a `branchBase`, ou na `branchBase` com alguma condição falhando, sobe.
+- Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu. `task criar` é só para o pedido claro do próprio Marcus; task que é ideia sua passa pelo cartão.
 - Uma conversa pode cuidar de mais de uma task. Cite sempre o id da task nos comandos, e não misture o registro de uma com o de outra.
