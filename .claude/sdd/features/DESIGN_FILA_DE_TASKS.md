@@ -416,6 +416,30 @@ A sessão é a do orquestrador da primeira pendente (`deps.orquestrador(projetoI
 1. Exigir `--trecho` e `--modo` sempre: recusaria a chamada dos orquestradores abertos com a skill instalada.
 2. Gravar `task-confirmada` também na chamada da fila: mudaria a lista exata de eventos que os testes da fila conferem (AT-F01, AT-F02), sem ganho para o painel, que já distingue as duas pelo rótulo.
 
+### Decisão 74: Quinta condição do merge pré-autorizado: nenhuma outra task da conversa vai junto
+
+| Atributo | Valor |
+|---|---|
+| **Status** | Aceita (pedida pelo Marcus na D-021 da task `proxima-etapa-do-app-seis-frentes`) |
+| **Data** | 24/11/2026 |
+
+**Contexto:** a SKILL (passo 6) pré-autoriza o merge local da branch da conversa na `branchBase` com quatro condições (pasta principal na `branchBase`, nada pendente nos arquivos tocados, sem conflito, `npm run check` do app verde). Com a fila, uma conversa tem várias tasks, e as em paralelo juntam o trabalho dos workers na mesma branch da conversa. Ao concluir uma task, o merge levaria junto o trabalho, ainda não aceito, de outra task da conversa em andamento ou pendente.
+
+**Escolha:** uma quinta condição. O merge só é pré-autorizado se nenhuma outra task da mesma conversa, em andamento ou pendente, tem commits na branch da conversa que não estão na `branchBase`; havendo, ele sobe como decisão `irreversivel` dizendo quais tasks e commits iriam junto. Quem confere é o `orq.mjs fila junto --task <a que conclui>`, sem registro novo:
+
+- **As outras tasks ativas** saem da fila (`tasksDaConversa` e `situacaoNaFila`, as mesmas do `orq.mjs fila`).
+- **O trabalho de cada uma** sai das branches dos workers dela: a `branch` que o app já grava no `worker-iniciado` e no `worker-movido` de chegada (`branchesDaTask`, no `registro.mjs`), mais as branches `orq/<task>/<nome>` que existem no git (o nome que o app dá à worktree do worker).
+- **Os commits que iriam junto** são os do merge (`git log <branch da conversa> --not <branchBase>`) que estão numa dessas branches, contados a partir de onde a branch saiu: a entrada de criação do reflog dela ("branch: Created from"). O que a branch da conversa já tinha quando o worker abriu é de outra task e não conta. Sem esse reflog, conta tudo desde a `branchBase`: a condição falha a mais, nunca a menos.
+- **Branch e base** saem do registro da conversa (`branch` e `branchBase`, gravados pelo app ao abrir a conversa na branch própria); `--branch` e `--base` trocam, para a conversa que não os tem.
+- **Saída:** `{ task, conversa, branch, base, entram, outrasAtivas, junto }`, com `junto` = `[{ id, titulo, situacao, branches, commits: ["hash título"] }]`. A condição vale com `junto` vazio; a decisão leva o `junto` como saída literal.
+
+Fica de fora, e a SKILL diz: commit de outra task ativa que não veio de branch de worker (worker sem `--worktree` que commitou na branch da conversa). O orquestrador que sabe de um conta como junto. Um worker movido de task leva a branch para a task de destino: os commits de antes da mudança passam a contar também nela, o que de novo só faz a condição falhar a mais.
+
+**Alternativas rejeitadas:**
+1. Só listar as tasks ativas (`orq.mjs fila`) e mandar o orquestrador achar os commits com `git` à mão: o ponto de partida de cada branch de worker (reflog) e a interseção com o merge são fáceis de errar num passo a passo em texto.
+2. Gravar no registro, a cada integração de worker na branch da conversa, quais commits entraram: registro novo para um dado que o git e as branches de worker já dão.
+3. Exigir `--no-ff` na integração do worker e achar a task pela mensagem do merge: não cobre as integrações já feitas por fast-forward.
+
 ---
 
 ## Manifesto de arquivos
@@ -658,7 +682,7 @@ Sem banco. Formato em arquivo:
 |---|---|---|
 | O orquestrador confundir "ajuste" com "pedido novo" (A-F1) | Task duplicada ou ajuste perdido | Cancelar no painel corrige; AT-F03 no aceite manual; se acontecer muito, C1 entra numa próxima volta |
 | Corrida rara: o Marcus move uma pendente no mesmo instante em que o orquestrador a inicia (A-F3) | Uma das duas gravações perde o campo da outra (`mudarTask` lê e grava) | O evento das duas fica no `eventos.jsonl`; o painel mostra o resultado real. Aceito: a janela é de milissegundos |
-| Duas tasks em paralelo na mesma branch da conversa (A-F5) | Conflito de merge | O orquestrador escolhe paralelo só para trabalho independente; conflito ele resolve como hoje |
+| Duas tasks em paralelo na mesma branch da conversa (A-F5) | Conflito de merge; e o merge na `branchBase` ao concluir uma levaria o trabalho da outra | O orquestrador escolhe paralelo só para trabalho independente; conflito ele resolve como hoje. O merge que levaria outra task ativa sobe como decisão (Decisão 74, `orq.mjs fila junto`) |
 | Orquestrador aberto com o texto antigo da skill depois da reinstalação | Continua propondo com cartão e confirmando sem modo | Funciona (Decisão 69); o fluxo novo vale a partir da próxima conversa |
 
 ---
@@ -671,6 +695,7 @@ Sem banco. Formato em arquivo:
 | 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-020), todas pela recomendação: Decisões 68, 70 e 71 aceitas, sem as variantes não escolhidas; alternativas rejeitadas escritas por extenso; status aprovado |
 | 1.2 | 24/11/2026 | Claude (worker do build, continuação) | Ajustes do build, detalhados no [BUILD_REPORT_FILA_DE_TASKS](../reports/BUILD_REPORT_FILA_DE_TASKS.md): proposta sem a chave `iniciadaEm` (Decisão 63); `task confirmar` sem `--modo` com os eventos de antes (Decisão 65); vigia do registro ligado ao iniciar o motor (F6); `TaskCartao.situacao` e `fila` opcionais no protocolo, como `subagentes` |
 | 1.3 | 24/11/2026 | Claude (worker da integração) | Integração com `feat/orquestrador-app` (`2b48122`): `task criar` único, que aceita a chamada da skill de antes da fila e a da fila, com critério obrigatório salvo na task rápida, `--trecho` opcional e, sem `--modo` no formato antigo, paralelo "criada sem modo" (Decisão 73); `task cancelar` pelo script fecha o cartão da task a confirmar (Decisão 68) |
+| 1.4 | 24/11/2026 | Claude (worker da integração) | Quinta condição do merge pré-autorizado (D-021): nenhuma outra task da conversa em andamento ou pendente com commits na branch da conversa que iriam junto, conferida por `orq.mjs fila junto` pelas branches de worker que o registro já guarda; senão, decisão com as tasks e os commits (Decisão 74) |
 
 ---
 

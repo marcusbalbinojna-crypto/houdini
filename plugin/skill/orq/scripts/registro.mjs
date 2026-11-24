@@ -323,6 +323,20 @@ export function proximaDaFila(projeto, conversa) {
   return { id: primeira.id, titulo: primeira.titulo, podeComecar: !lista.some((t) => situacaoNaFila(t) === 'em-andamento') }
 }
 
+/**
+ * Branches de worker da task, como o registro já guarda: a `branch` do `worker-iniciado` (gravada pelo app ao abrir
+ * um worker com worktree) e a do `worker-movido` de chegada (o worker veio de outra task com a worktree dele). Sem
+ * repetição, na ordem dos eventos. Lê todos os eventos, não só os últimos.
+ */
+export function branchesDaTask(projeto, id) {
+  const branches = []
+  for (const e of lerEventos(pastaTask(projeto, id), Infinity)) {
+    const chegou = e.tipo === 'worker-iniciado' || (e.tipo === 'worker-movido' && typeof e.de === 'string')
+    if (chegou && typeof e.branch === 'string' && e.branch.trim() && !branches.includes(e.branch.trim())) branches.push(e.branch.trim())
+  }
+  return branches
+}
+
 /** Ordem de uma task nova: agora, e sempre depois da última da conversa (M6: task nova entra no fim). */
 function ordemNova(projeto, conversa) {
   const ultima = tasksDaConversa(projeto, conversa).reduce((maior, t) => Math.max(maior, filaDe(t).ordem), -Infinity)

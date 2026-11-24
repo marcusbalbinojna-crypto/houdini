@@ -15,6 +15,7 @@ import {
   TIPOS_DO_ORQUESTRADOR,
   acrescentarEvento,
   ajustarTask,
+  branchesDaTask,
   cancelarTask,
   concluirTask,
   confirmarTask,
@@ -1065,4 +1066,157 @@ test('aviso: recusa tipo desconhecido, texto de várias linhas ou que vira coman
   mkdirSync(join(pastaTask(projeto, task.id), 'avisos'), { recursive: true })
   writeFileSync(join(pastaTask(projeto, task.id), 'avisos', 'A-001.json'), '[1]')
   assert.deepEqual(listarAvisos(pastaTask(projeto, task.id)), [{ id: 'A-001', erro: 'arquivo de aviso inválido' }])
+})
+
+// ---- fila junto: a quinta condição do merge pré-autorizado (SKILL, passo 6) ----
+
+test('branchesDaTask: a branch do worker-iniciado e a do worker-movido de chegada, sem repetir; a de saída não traz branch', () => {
+  const { task } = novaTask()
+  const pasta = pastaTask(projeto, task.id)
+  assert.deepEqual(branchesDaTask(projeto, task.id), [])
+  acrescentarEvento(pasta, { tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000a', branch: 'orq/x/a' })
+  acrescentarEvento(pasta, { tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000b' })
+  acrescentarEvento(pasta, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-0000000c', de: 'outra', branch: 'orq/outra/c' })
+  acrescentarEvento(pasta, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-0000000a', para: 'mais-uma' })
+  acrescentarEvento(pasta, { tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000d', branch: 'orq/x/a' })
+  assert.deepEqual(branchesDaTask(projeto, task.id), ['orq/x/a', 'orq/outra/c'])
+})
+
+const CONVERSA_DO_MERGE = 'C-junto1'
+const BRANCH_DA_CONVERSA = `orq/conversa/${CONVERSA_DO_MERGE}`
+const tarefa = (titulo, extra = {}) =>
+  criarTask(projeto, { titulo, pedido: `pedido ${titulo}`, conversa: CONVERSA_DO_MERGE, trecho: `faz ${titulo}`, criterios: [`${titulo} pronta`], ...extra })
+    .task
+const junto = (...args) => spawnSync(process.execPath, [ORQ, 'fila', 'junto', ...args, '--projeto', projeto], { encoding: 'utf8' })
+const juntoOk = (...args) => {
+  const saida = junto(...args)
+  assert.equal(saida.status, 0, saida.stderr)
+  return JSON.parse(saida.stdout)
+}
+
+/** Repositório git de verdade na pasta do projeto: `main`, a branch da conversa saindo dela e registrada na conversa. */
+function repositorioDaConversa({ registrarBranch = true } = {}) {
+  const g = (...args) => execFileSync('git', ['-C', projeto, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  g('init', '-q', '-b', 'main')
+  g('config', 'user.name', 'Teste')
+  g('config', 'user.email', 'teste@exemplo.invalid')
+  g('config', 'commit.gpgsign', 'false')
+  // O registro do orquestrador (.claude/orq) fica fora do git neste teste.
+  writeFileSync(join(projeto, '.gitignore'), '.claude/\n')
+  g('add', '.gitignore')
+  g('commit', '-q', '-m', 'início')
+  g('branch', BRANCH_DA_CONVERSA)
+  registrarConversa(projeto, CONVERSA_DO_MERGE, registrarBranch ? { branch: BRANCH_DA_CONVERSA, branchBase: 'main' } : {})
+  return {
+    g,
+    /** Um commit na branch, com um arquivo novo; devolve "hash curto título", como o `fila junto`. */
+    commit(branch, arquivo) {
+      g('switch', '-q', branch)
+      writeFileSync(join(projeto, arquivo), `${arquivo}\n`)
+      g('add', arquivo)
+      g('commit', '-q', '-m', `muda ${arquivo}`)
+      return `${g('rev-parse', '--short', 'HEAD')} muda ${arquivo}`
+    },
+    /** Worker da task como o app abre: branch orq/<task>/<nome> saindo da branch da conversa e o evento com a branch. */
+    worker(task, nome, { gravarBranch = true } = {}) {
+      const branch = `orq/${task}/${nome}`
+      g('branch', branch, BRANCH_DA_CONVERSA)
+      acrescentarEvento(pastaTask(projeto, task), {
+        tipo: 'worker-iniciado',
+        ator: 'orquestrador',
+        agente: 'claude',
+        resumo: nome,
+        workerApp: 'T-0000000a',
+        ...(gravarBranch ? { branch } : {})
+      })
+      return branch
+    },
+    /** Integração normal da task: o orquestrador junta a branch do worker na da conversa. */
+    juntar(branch) {
+      g('switch', '-q', BRANCH_DA_CONVERSA)
+      g('merge', '-q', '--no-ff', '--no-edit', branch)
+    }
+  }
+}
+
+test('fila junto: outra task em andamento com commit já juntado vai junto, só com o que é dela; concluída, não vai mais', () => {
+  const r = repositorioDaConversa()
+  const a = tarefa('a')
+  const b = tarefa('b', { modo: 'paralelo', motivo: 'arquivos diferentes' })
+  tarefa('c', { modo: 'fila', motivo: 'depende de a' })
+  assert.deepEqual(situacoes(CONVERSA_DO_MERGE), ['a:em-andamento', 'b:em-andamento', 'c:pendente'])
+  // A entrega primeiro: a1 entra na branch da conversa.
+  const wa = r.worker(a.id, 'w')
+  const a1 = r.commit(wa, 'a1.txt')
+  r.juntar(wa)
+  // O worker de B sai da branch da conversa já com a1, entrega b1 (juntado) e segue com b2 (ainda não juntado).
+  const wb = r.worker(b.id, 'w')
+  const b1 = r.commit(wb, 'b1.txt')
+  r.juntar(wb)
+  r.commit(wb, 'b2.txt')
+
+  const deA = juntoOk('--task', a.id)
+  assert.deepEqual(
+    { task: deA.task, branch: deA.branch, base: deA.base, conversa: deA.conversa, entram: deA.entram, outrasAtivas: deA.outrasAtivas },
+    { task: 'a', branch: BRANCH_DA_CONVERSA, base: 'main', conversa: CONVERSA_DO_MERGE, entram: 4, outrasAtivas: ['b', 'c'] }
+  )
+  // a1 já estava na branch da conversa quando o worker de B abriu: não é de B. b2 ainda não foi juntado: não entra.
+  assert.deepEqual(deA.junto, [{ id: 'b', titulo: 'b', situacao: 'em-andamento', branches: [wb], commits: [b1] }])
+
+  // Do lado de B, é A que iria junto.
+  assert.deepEqual(juntoOk('--task', b.id).junto, [{ id: 'a', titulo: 'a', situacao: 'em-andamento', branches: [wa], commits: [a1] }])
+
+  // B concluída: não é mais outra task ativa; C, pendente e sem trabalho, não vai junto.
+  concluirTask(projeto, b.id)
+  const depois = juntoOk('--task', a.id)
+  assert.deepEqual(depois.outrasAtivas, ['c'])
+  assert.deepEqual(depois.junto, [])
+  // As opções da linha de comando valem sobre o registro da conversa: com a base na própria branch, nada entra.
+  assert.deepEqual(juntoOk('--task', a.id, '--branch', BRANCH_DA_CONVERSA, '--base', BRANCH_DA_CONVERSA), {
+    ...depois,
+    base: BRANCH_DA_CONVERSA,
+    entram: 0
+  })
+})
+
+test('fila junto: pendente com trabalho juntado vai junto, achada pela branch orq/<task>/<nome> mesmo sem a branch no evento', () => {
+  const r = repositorioDaConversa()
+  const a = tarefa('a')
+  const p = tarefa('p', { modo: 'fila', motivo: 'depois de a' })
+  const wp = r.worker(p.id, 'w', { gravarBranch: false })
+  const p1 = r.commit(wp, 'p1.txt')
+  r.juntar(wp)
+  // Worker de A que ainda não entregou nada, saindo da conversa já com p1: A não ganha commit nenhum por isso.
+  r.worker(a.id, 'w')
+  assert.deepEqual(juntoOk('--task', a.id).junto, [{ id: 'p', titulo: 'p', situacao: 'pendente', branches: [wp], commits: [p1] }])
+})
+
+test('fila junto: branch de worker sem o reflog da criação conta tudo desde a base (falha a mais, nunca a menos)', () => {
+  const r = repositorioDaConversa()
+  const a = tarefa('a')
+  const b = tarefa('b', { modo: 'paralelo', motivo: 'arquivos diferentes' })
+  const wa = r.worker(a.id, 'w')
+  const a1 = r.commit(wa, 'a1.txt')
+  r.juntar(wa)
+  const mergeDeA = r.g('log', '-1', '--format=%h %s', BRANCH_DA_CONVERSA)
+  const wb = r.worker(b.id, 'w')
+  // Com o reflog, a branch de B saiu depois de a1 e não traz nada.
+  assert.deepEqual(juntoOk('--task', a.id).junto, [])
+  // Sem ele, não há como saber de onde ela saiu: a1 e o merge dele, que vieram antes, também contam.
+  r.g('reflog', 'expire', '--expire=now', '--all')
+  assert.deepEqual(juntoOk('--task', a.id).junto, [{ id: 'b', titulo: 'b', situacao: 'em-andamento', branches: [wb], commits: [mergeDeA, a1] }])
+})
+
+test('fila junto: recusa sem conversa, sem branch registrada, com branch que não existe ou nome que vira opção', () => {
+  repositorioDaConversa({ registrarBranch: false })
+  const a = tarefa('a')
+  const semBranch = junto('--task', a.id)
+  assert.equal(semBranch.status, 1)
+  assert.match(semBranch.stderr, /a conversa C-junto1 não registra a branch dela e a branchBase: passe --branch/)
+  assert.equal(juntoOk('--task', a.id, '--branch', BRANCH_DA_CONVERSA, '--base', 'main').entram, 0)
+  assert.match(junto('--task', a.id, '--branch', 'nao-existe', '--base', 'main').stderr, /--branch nao-existe não existe no repositório do projeto/)
+  assert.match(junto('--task', a.id, '--branch', BRANCH_DA_CONVERSA, '--base', '-x').stderr, /--base inválida: -x/)
+  const { task: solta } = proporTask(projeto, { titulo: 'solta', pedido: 'p' })
+  assert.match(junto('--task', solta.id).stderr, /a task solta não está ligada a uma conversa/)
+  assert.match(junto().stderr, /falta --task/)
 })

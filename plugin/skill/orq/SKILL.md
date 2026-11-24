@@ -173,14 +173,15 @@ Depois **encerre o turno**; o plugin avisa quando o Marcus responder. Não tome 
 
 Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente. A resposta traz `proxima`, a primeira pendente da conversa: siga a fila (seção "Fila da conversa") antes de encerrar o turno.
 
-Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as quatro condições abaixo valem; fora delas, ele sobe como decisão.
+Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as cinco condições abaixo valem; fora delas, ele sobe como decisão.
 
 1. **Pasta principal na `branchBase`:** `git -C <projeto> branch --show-current` devolve a `branchBase`.
 2. **Nada pendente nos arquivos que o merge toca:** compare `git -C <projeto> diff --name-only <branchBase>...<branch da conversa>` com `git -C <projeto> status --porcelain`; nenhum arquivo pode estar nas duas listas. Mudança pendente em outros arquivos não impede.
 3. **Sem conflito:** `git -C <projeto> merge-tree --write-tree <branchBase> <branch da conversa>` sai com código 0.
 4. **Checagem do app verde, quando o merge toca `app/`:** na sua worktree, traga a `branchBase` para a branch da conversa (`git merge --no-edit <branchBase>`, só se ela andou) e rode `npm run check` em `<worktree>/app`. Precisa passar. Se o merge não toca `app/`, esta condição não se aplica.
+5. **Nenhuma outra task da conversa vai junto:** a branch da conversa é de todas as tasks dela, e o merge leva tudo o que ela tem. Rode `orq.mjs fila junto --task <task>`: ele pega as outras tasks da conversa em andamento ou pendentes (as mesmas de `orq.mjs fila`) e lista em `junto` as que já têm commits na branch da conversa que não estão na `branchBase`, achados pelas branches dos workers delas (a `orq/<task>/<nome>` que o registro guarda), cada uma com os commits. `junto` precisa vir vazio. A branch da conversa e a `branchBase` saem do registro da conversa; se o comando recusar por não tê-las, passe `--branch <branch da conversa> --base <branchBase>`. Commit de outra task ativa que não veio de branch de worker (um worker sem `--worktree` que commitou na branch da conversa) o comando não vê: se você sabe de um, ele também vai junto.
 
-Com as quatro valendo:
+Com as cinco valendo:
 
 - Guarde o que entra antes de juntar: `git -C <projeto> log --oneline <branchBase>..<branch da conversa>` e a lista de arquivos do passo 2.
 - Faça o merge na pasta principal: `git -C <projeto> merge --no-edit <branch da conversa>`.
@@ -191,7 +192,7 @@ Com as quatro valendo:
   ```
 - Remova a worktree da conversa, mantendo a branch, só se `git -C <worktree> status --porcelain` estiver vazio (nada sem commit se perde): desfaça antes as junções `node_modules` (`cmd /c rmdir <worktree>\node_modules`, e o mesmo nas subpastas, como `<worktree>\app\node_modules`; nunca `rm -rf`) e rode `git -C <projeto> worktree remove <worktree>`. No Windows a pasta em que você roda não pode ser apagada enquanto você está nela: o git tira os arquivos e o registro da worktree e deixa a pasta vazia, e isso basta: o app apaga a pasta vazia quando o seu terminal encerra.
 
-Se alguma condição falhar, não force nem conserte por conta própria: suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`, dizendo o que entra (commits e arquivos) e qual condição falhou, com a saída literal (a branch atual da pasta principal, os arquivos pendentes em comum, os conflitos ou o erro do `npm run check`). Com o ok, siga os mesmos passos acima. Se o `merge` na pasta principal falhar mesmo assim, rode `git -C <projeto> merge --abort` e suba a decisão.
+Se alguma condição falhar, não force nem conserte por conta própria: suba uma decisão (categoria `irreversivel`) pedindo para levar a branch da conversa para a `branchBase`, dizendo o que entra (commits e arquivos) e qual condição falhou, com a saída literal (a branch atual da pasta principal, os arquivos pendentes em comum, os conflitos, o erro do `npm run check` ou, na quinta, cada task de `junto` com os commits dela que iriam junto). Com o ok, siga os mesmos passos acima. Se o `merge` na pasta principal falhar mesmo assim, rode `git -C <projeto> merge --abort` e suba a decisão.
 
 ## Fila da conversa
 
@@ -213,6 +214,6 @@ orq.mjs task cancelar --task <task> --motivo "<o pedido dele>"
 ## Limites
 
 - **Nunca aprove um pedido de permissão de worker**, mesmo que o Orca ofereça essa possibilidade. Permissão é do Marcus. No app, `worker enviar` é recusado enquanto o worker tem pedido aberto.
-- **Push, deploy, migration em banco, apagar arquivos, enviar algo para fora da máquina e merge em qualquer branch do Marcus** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. Duas integrações não pedem decisão: juntar a branch de um worker na branch da conversa (integração normal da task) e o merge local, sem push, da branch da conversa na `branchBase` quando as quatro condições do passo 6 valem. Merge em outra branch que não a `branchBase`, ou na `branchBase` com alguma condição falhando, sobe.
+- **Push, deploy, migration em banco, apagar arquivos, enviar algo para fora da máquina e merge em qualquer branch do Marcus** são ações difíceis de desfazer: sobem como decisão, e a resposta autoriza só o que ela diz. Duas integrações não pedem decisão: juntar a branch de um worker na branch da conversa (integração normal da task) e o merge local, sem push, da branch da conversa na `branchBase` quando as cinco condições do passo 6 valem. Merge em outra branch que não a `branchBase`, ou na `branchBase` com alguma condição falhando, sobe.
 - Você não escreve a resposta de uma decisão nem confirma a própria proposta. O script recusa `task confirmar` enquanto o Marcus não respondeu, e numa task que não está proposta. A única resposta que o script grava por você é a do `task cancelar` numa task a confirmar ("Cancelada pelo orquestrador"). `task criar` é só para o pedido claro do próprio Marcus, com as palavras dele no `--trecho`; task que é ideia sua passa pelo cartão (`task propor`).
 - Uma conversa pode cuidar de mais de uma task. Cite sempre o id da task nos comandos, e não misture o registro de uma com o de outra.
