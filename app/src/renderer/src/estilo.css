@@ -35,6 +35,8 @@
   --erro-fundo: rgba(255, 111, 97, 0.09);
   --trabalhando-fundo: rgba(95, 227, 161, 0.08);
   --orq-fundo: rgba(124, 200, 242, 0.08);
+  --orq-trilho: rgba(124, 200, 242, 0.3);
+  --orq-trilho-forte: rgba(124, 200, 242, 0.6);
 
   --f-texto: 'IBM Plex Sans', 'Segoe UI', sans-serif;
   --f-rotulo: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
@@ -488,18 +490,10 @@ button:disabled {
   min-height: 52px;
 }
 
-/* Cabeçalho da lista de sessões: a busca ocupa a primeira linha inteira e o
-   filtro e o botão Projetos vão para a segunda. Numa linha só, a busca ficaria
-   com uns 60px na largura da coluna (250 a 330px). */
+/* Cabeçalho da lista de sessões: busca e botão Projetos numa linha. Sem o antigo
+   select de filtro, a busca fica com uns 170px na coluna mais estreita (250px). */
 .cabeca-lista {
-  flex-wrap: wrap;
-}
-.cabeca-lista .busca {
-  flex: 1 1 100%;
-}
-.cabeca-lista .filtro-da-lista {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex-wrap: nowrap;
 }
 
 .busca {
@@ -529,43 +523,9 @@ button:disabled {
   background: transparent;
   font-size: 13px;
 }
-
-.filtro-da-lista {
-  flex: none;
-  height: 32px;
-  padding: 0 6px;
-  border-radius: var(--r-2);
-  border: 1px solid var(--linha);
-  background: var(--fundo);
-  color: var(--texto-2);
-  font-size: 12px;
-}
-.filtro-da-lista:hover {
-  border-color: var(--linha-forte);
-}
-.filtro-da-lista option {
-  background: var(--painel);
-}
-
-.mostrar-inativas {
-  display: block;
-  width: 100%;
-  padding: 10px var(--s-4);
-  border: 0;
-  border-top: 1px solid var(--linha);
-  background: transparent;
-  color: var(--texto-3);
-  font-size: 12px;
-  text-align: left;
-}
-.mostrar-inativas:hover {
-  color: var(--texto-2);
-  background: var(--elevado);
-}
-
-/* Rótulo derivado: o orquestrador está quieto, mas os workers dele não. */
-.sessao-meta .via-workers {
-  color: var(--texto-2);
+.busca input::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(1.6);
+  cursor: pointer;
 }
 
 .rolagem {
@@ -574,21 +534,120 @@ button:disabled {
   min-height: 0;
 }
 
+.lista-sem-resultado {
+  margin: 0;
+  padding: var(--s-4);
+  color: var(--texto-3);
+  font-size: 12.5px;
+}
+
+/* ---------- grupos da lista: "Precisa de você", projetos e "Inativas" ---------- */
+
 .grupo {
-  padding: var(--s-2) 0;
+  padding: var(--s-1) 0 var(--s-2);
 }
 .grupo + .grupo {
   border-top: 1px solid var(--linha);
 }
-.grupo-titulo {
+.grupo-cabeca {
+  margin: 0;
+  font: inherit;
+}
+.grupo-fixo {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px var(--s-4) 6px;
+  padding: 10px var(--s-4) 6px;
 }
-.grupo.precisa .grupo-titulo .rotulo {
+.grupo[data-tom='precisa'] {
+  background: linear-gradient(180deg, var(--esperando-fundo), transparent 70%);
+}
+.grupo[data-tom='precisa'] .rotulo {
   color: var(--esperando);
+}
+
+.grupo-alternar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px var(--s-4) 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  text-align: left;
+}
+.grupo-alternar:focus-visible {
+  outline-offset: -2px;
+}
+.grupo-alternar .rotulo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--rapido) var(--curva);
+}
+.grupo-alternar:hover .rotulo,
+.grupo-alternar:hover .grupo-seta {
+  color: var(--texto-2);
+}
+.grupo-alternar .lampada {
+  margin: 0 8px 0 4px;
+}
+.grupo-seta {
+  flex: none;
+  color: var(--texto-3);
+  transition: transform var(--medio) var(--curva), color var(--rapido) var(--curva);
+}
+.grupo-alternar[aria-expanded='true'] .grupo-seta {
+  transform: rotate(90deg);
+}
+
+.grupo[data-tom='inativas'] {
+  background: rgba(12, 13, 16, 0.45);
+}
+.grupo[data-tom='inativas'] .grupo-alternar {
+  min-height: 40px;
+}
+.grupo[data-tom='inativas'] .grupo-corpo .sessao {
+  opacity: 0.74;
+}
+.grupo[data-tom='inativas'] .grupo-corpo .sessao:hover,
+.grupo[data-tom='inativas'] .grupo-corpo .sessao:focus-visible,
+.grupo[data-tom='inativas'] .grupo-corpo .sessao[aria-current='true'] {
+  opacity: 1;
+}
+.subgrupo + .subgrupo {
+  margin-top: var(--s-1);
+}
+.subgrupo-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 6px var(--s-4) 2px 29px;
+  font: 500 11px/1.4 var(--f-mono);
+  color: var(--texto-3);
+}
+.subgrupo-titulo .contador {
+  font-size: 11px;
+}
+
+/* ---------- árvore: orquestrador, workers aninhados e o trilho entre eles ---------- */
+
+.arvore,
+.ramos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.no,
+.ramo {
+  position: relative;
 }
 
 .sessao {
@@ -596,17 +655,20 @@ button:disabled {
   display: grid;
   grid-template-columns: 12px 1fr auto;
   align-items: start;
-  gap: 2px 10px;
+  gap: 3px 10px;
   width: 100%;
-  padding: 8px var(--s-4) 8px var(--s-4);
+  padding: 8px var(--s-4);
   border: 0;
   border-left: 2px solid transparent;
   background: transparent;
   text-align: left;
-  transition: background var(--rapido) var(--curva);
+  transition: background var(--rapido) var(--curva), opacity var(--rapido) var(--curva);
 }
 .sessao:hover {
   background: var(--elevado);
+}
+.sessao:focus-visible {
+  outline-offset: -2px;
 }
 .sessao[aria-current='true'] {
   background: var(--sobre);
@@ -622,22 +684,60 @@ button:disabled {
 .sessao .lampada {
   margin-top: 6px;
 }
-.sessao.adormecida {
+.sessao[data-adormecida] {
   opacity: 0.62;
 }
-.sessao.recuada {
-  padding-left: calc(var(--s-4) + 18px);
+.sessao[data-papel='orquestrador'] .sessao-titulo {
+  font-weight: 600;
 }
-.sessao.recuada::before {
+
+/* O trilho sai de baixo da lâmpada do orquestrador e desce até o último worker,
+   que fecha numa curva até a lâmpada dele. */
+.sessao[data-com-workers]::after {
   content: '';
   position: absolute;
+  left: calc(var(--s-4) + 2px);
+  top: 26px;
+  bottom: 0;
+  border-left: 1px solid var(--orq-trilho);
+  pointer-events: none;
+}
+.sessao[data-nivel='1'] {
+  padding-left: calc(var(--s-4) + 20px);
+}
+.sessao[data-nivel='1'] .sessao-titulo {
+  font-size: 13px;
+}
+.ramo::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
   left: calc(var(--s-4) + 4px);
   top: 0;
-  bottom: 50%;
-  width: 10px;
-  border-left: 1px solid var(--linha-forte);
-  border-bottom: 1px solid var(--linha-forte);
-  border-bottom-left-radius: 5px;
+  bottom: 0;
+  border-left: 1px solid var(--orq-trilho);
+  pointer-events: none;
+}
+.ramo::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--s-4) + 4px);
+  top: 0;
+  width: 12px;
+  height: 19px;
+  border-left: 1px solid var(--orq-trilho);
+  border-bottom: 1px solid var(--orq-trilho);
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
+}
+.ramo:last-child::before {
+  display: none;
+}
+.no:hover > .sessao[data-com-workers]::after,
+.no:hover .ramo::before,
+.no:hover .ramo::after {
+  border-color: var(--orq-trilho-forte);
 }
 
 .sessao-titulo {
@@ -660,14 +760,24 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
 }
+.sessao-meta > * {
+  flex: none;
+}
+.sessao-meta > .sessao-tasks {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Rótulo derivado: o orquestrador está quieto, mas os workers dele não. */
+.sessao-meta .via-workers {
+  color: var(--texto-2);
+}
 .codigo-conversa {
   font: 400 11px/1.4 var(--f-mono);
   color: var(--texto-3);
   opacity: 0.8;
   user-select: text;
-}
-.sessao-meta .papel {
-  color: var(--orq);
 }
 .sessao-meta .sem-task {
   color: var(--esperando);
@@ -677,6 +787,33 @@ button:disabled {
   color: var(--texto-3);
   white-space: nowrap;
 }
+
+/* Papel da sessão: orquestrador com fundo azul (o pai), worker só com contorno,
+   conversa avulsa sem moldura. Sempre ícone e texto, nunca só a cor. */
+.etiqueta-papel {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  padding: 0 5px 0 4px;
+  border-radius: var(--r-1);
+  font: 500 10.5px/1 var(--f-mono);
+  letter-spacing: 0.02em;
+}
+.etiqueta-papel[data-papel='orquestrador'] {
+  color: var(--orq);
+  background: var(--orq-fundo);
+  box-shadow: inset 0 0 0 1px var(--orq-trilho);
+}
+.etiqueta-papel[data-papel='worker'] {
+  color: var(--texto-2);
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+.etiqueta-papel[data-papel='conversa'] {
+  padding-left: 0;
+  color: var(--texto-3);
+}
+
 .marca-aviso {
   display: inline-flex;
   align-items: center;
@@ -686,7 +823,7 @@ button:disabled {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.marca-aviso.concluida {
+.marca-aviso[data-marca='concluida'] {
   color: var(--feito);
 }
 

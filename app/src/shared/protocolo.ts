@@ -262,10 +262,13 @@ export type Navegacao = { tela: Tela; sessao: string | null; task: string | null
 
 export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
-/** Lista lateral: só as sessões ativas (sem as encerradas, fechadas e adormecidas) ou todas. */
-export type FiltroDaLista = 'ativas' | 'todas'
+/**
+ * Lista lateral: a seção das inativas (encerradas, fechadas e adormecidas) aberta ou recolhida, e os projetos
+ * recolhidos (pelo nome do grupo). Substitui o antigo `filtroDaLista` ('ativas' | 'todas'), que ainda é lido.
+ */
+export type PreferenciasDaLista = { inativasAbertas: boolean; projetosRecolhidos: string[] }
 
-export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; filtroDaLista: FiltroDaLista }
+export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; lista: PreferenciasDaLista }
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
 export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }
