@@ -1,7 +1,7 @@
-// Casca: barra do topo com as três telas, faixa de status, avisos globais e a tela aberta.
+// Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
 import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
-import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, idade, textoDaJanela } from '@shared/uso'
+import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
@@ -11,7 +11,8 @@ import { Quadro } from './telas/Quadro'
 
 /**
  * Chip de cota de um provedor (tracker de uso, Q2 a): 5 h e semana, por extenso quando não há dado (Decisão 57); a
- * dica traz reset, idade da leitura, conta e plano. Alerta a partir de 80% em qualquer janela.
+ * dica traz reset, idade da leitura, conta e plano. Alerta a partir de 80% em qualquer janela. Janela vencida do
+ * Codex aparece como 0% (sem uso desde o reset) e não alerta.
  */
 function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
   const { estado } = useOrq()
@@ -26,22 +27,46 @@ function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
     `semana: ${textoDaJanela(cota.semana, agora, provedor)}`,
     cota.lidaEm ? `última leitura ${idade(cota.lidaEm, agora)}${cota.conta ? ` · conta ${cota.conta}` : ''}` : 'nenhuma leitura ainda'
   ].join('\n')
-  const iguais = cota.cincoHoras.tipo === 'semDado' && cota.semana.tipo === 'semDado' && curtoDaJanela(cota.cincoHoras) === curtoDaJanela(cota.semana)
+  const semDado5h = semDadoNaTela(cota.cincoHoras, provedor)
+  const semDadoSemana = semDadoNaTela(cota.semana, provedor)
+  const iguais = semDado5h && semDadoSemana && curtoDaJanela(cota.cincoHoras, provedor) === curtoDaJanela(cota.semana, provedor)
   return (
     <span className={`chip-cota${alerta ? ' alerta' : ''}`} title={dica} aria-label={dica.replace(/\n/g, '; ')} data-provedor={provedor}>
       {nome}
       {iguais ? (
-        <b className="sem-dado">{curtoDaJanela(cota.semana)}</b>
+        <b className="sem-dado">{curtoDaJanela(cota.semana, provedor)}</b>
       ) : (
         <>
           <span>
-            5h <b className={cota.cincoHoras.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.cincoHoras)}</b>
+            5h <b className={semDado5h ? 'sem-dado' : undefined}>{curtoDaJanela(cota.cincoHoras, provedor)}</b>
           </span>
           <span>
-            sem. <b className={cota.semana.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.semana)}</b>
+            sem. <b className={semDadoSemana ? 'sem-dado' : undefined}>{curtoDaJanela(cota.semana, provedor)}</b>
           </span>
         </>
       )}
+    </span>
+  )
+}
+
+/**
+ * Chip da semana do Fable (D-003): lida de /api/oauth/usage a cada 15 min, só a janela semanal. Janela vencida segue
+ * a regra do Claude ("zerou"); alerta a partir de 80%, como os outros.
+ */
+function ChipDoFable() {
+  const { estado } = useOrq()
+  const agora = useAgora()
+  const uso = estado?.uso
+  if (!uso) return null
+  const semana = fableNaTela(uso.fable, agora)
+  const alerta = semana.tipo === 'valor' && semana.usadoPct >= ALERTA_DE_COTA
+  const dica = dicaDoFable(uso.fable, agora)
+  return (
+    <span className={`chip-cota${alerta ? ' alerta' : ''}`} title={dica} aria-label={dica.replace(/\n/g, '; ')} data-provedor="fable">
+      Fable
+      <span>
+        sem. <b className={semDadoNaTela(semana, 'claude') ? 'sem-dado' : undefined}>{curtoDaJanela(semana, 'claude')}</b>
+      </span>
     </span>
   )
 }
@@ -54,8 +79,6 @@ function FaixaDeStatus() {
   const tasksAbertas = estado.tasks.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada').length
   return (
     <div className="faixa-status" aria-live="polite">
-      <ChipDeCota provedor="claude" nome="Claude" />
-      <ChipDeCota provedor="codex" nome="Codex" />
       <span className="opcional">
         ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
       </span>
@@ -72,6 +95,17 @@ function FaixaDeStatus() {
         <b>{esperando}</b> esperando você
       </span>
     </div>
+  )
+}
+
+/** Barra fina do rodapé, em todas as telas, com os chips de cota à direita (como a status bar do Orca). */
+function Rodape() {
+  return (
+    <footer className="rodape" aria-label="Cota dos provedores">
+      <ChipDeCota provedor="claude" nome="Claude" />
+      <ChipDoFable />
+      <ChipDeCota provedor="codex" nome="Codex" />
+    </footer>
   )
 }
 
@@ -176,6 +210,7 @@ export function App() {
         {nav.tela === 'quadro' && <Quadro />}
         {nav.tela === 'fluxo' && <Fluxo />}
       </div>
+      <Rodape />
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
       <Toasts />
