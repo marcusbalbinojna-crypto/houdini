@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { TrocarGasto } from '../componentes/Gasto'
+import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, tempoDesde } from '../util'
@@ -18,6 +19,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const [ocupado, setOcupado] = useState(false)
   const [expandida, setExpandida] = useState<string | null>(null)
   const visivel = estadoVisivel(sessao)
+  // O app está trazendo esta sessão de volta do segundo plano (claude stop e --resume): o Retomar espera.
+  const trazendo = sessao.retomada?.tipo === 'trazendo'
   const pendentes =
     sessao.vinculo?.papel === 'orquestrador'
       ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
@@ -86,7 +89,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
           </div>
         </div>
         {sessao.encerrada ? (
-          <button type="button" className="botao primario pequeno" onClick={() => void retomar()} disabled={ocupado}>
+          <button type="button" className="botao primario pequeno" onClick={() => void retomar()} disabled={ocupado || trazendo}>
             <Play size={13} aria-hidden />
             Retomar
           </button>
@@ -128,9 +131,15 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
         </section>
       )}
 
-      {sessao.encerrada && (
+      {sessao.retomada && (
+        <div className="faixa-retomada">
+          <SituacaoDaRetomada situacao={sessao.retomada} />
+        </div>
+      )}
+      {sessao.encerrada && !trazendo && (
         <div className="faixa atencao" role="status">
-          A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal.
+          A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal
+          e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.
         </div>
       )}
 

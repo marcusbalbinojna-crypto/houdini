@@ -500,6 +500,100 @@ export function marcarAviso(projeto, id, decisaoId) {
   return marcada
 }
 
+/**
+ * Avisos fixos ao orquestrador guardados na pasta da task (`avisos/A-001.json`) até serem entregues: o app grava,
+ * digita a linha no terminal do orquestrador parado e só então marca `avisadoEm`, como faz com as decisões. Sobrevivem
+ * a reiniciar o app e ao orquestrador fora do terminal.
+ * - worker-parou: um worker aberto pelo app parou sem o orquestrador esperar por ele;
+ * - worker-interrompido: o worker estava aberto quando o app saiu (retomado parado, ou não retomado);
+ * - estrategia: o Marcus trocou a estratégia da task no app.
+ */
+export const TIPOS_DE_AVISO = ['worker-parou', 'worker-interrompido', 'estrategia']
+
+/**
+ * @typedef {object} AvisoGuardado
+ * @property {1} v
+ * @property {string} id            A-001, A-002...
+ * @property {string} tipo          um de TIPOS_DE_AVISO
+ * @property {string} chave         o assunto: um aviso ainda não entregue com a mesma chave não ganha outro arquivo
+ * @property {string} texto         a linha que o app digita no terminal do orquestrador
+ * @property {string} criadoEm
+ * @property {string | null} avisadoEm
+ */
+
+const LIMITE_DO_AVISO = 2_000
+
+export function listarAvisos(pasta) {
+  const raiz = join(pasta, 'avisos')
+  if (!existsSync(raiz)) return []
+  const avisos = []
+  for (const nome of readdirSync(raiz).sort()) {
+    if (!/^A-\d{3,}\.json$/.test(nome)) continue
+    const id = nome.replace(/\.json$/, '')
+    try {
+      const aviso = lerJson(join(raiz, nome))
+      if (!aviso || typeof aviso !== 'object' || typeof aviso.texto !== 'string') avisos.push({ id, erro: 'arquivo de aviso inválido' })
+      else avisos.push({ ...aviso, id })
+    } catch (erro) {
+      avisos.push({ id, erro: String(erro.message) })
+    }
+  }
+  return avisos
+}
+
+/**
+ * Guarda um aviso ao orquestrador. Já havendo um não entregue com a mesma chave, não cria outro: troca o texto dele
+ * (a troca de estratégia repetida vale a última) e devolve o mesmo id. A task precisa existir.
+ * @param {string} projeto
+ * @param {string} id
+ * @param {{tipo: string, chave: string, texto: string}} dados
+ */
+export function criarAviso(projeto, id, { tipo, chave, texto }) {
+  if (!TIPOS_DE_AVISO.includes(tipo)) throw new ErroRegistro(`tipo de aviso desconhecido: ${tipo}`)
+  const linha = String(texto ?? '').trim()
+  // A linha vai digitada no terminal: uma linha só, sem teclas de controle, e sem virar comando do Claude Code.
+  // eslint-disable-next-line no-control-regex
+  if (!linha || linha.length > LIMITE_DO_AVISO || /[\x00-\x1f\x7f]/.test(linha) || /^[!/#]/.test(linha)) {
+    throw new ErroRegistro('aviso precisa de um texto de uma linha só')
+  }
+  if (!String(chave ?? '').trim()) throw new ErroRegistro('aviso precisa de uma chave')
+  const pasta = pastaTask(projeto, id)
+  if (!existsSync(join(pasta, 'task.json'))) throw new ErroRegistro(`task não encontrada: ${id}`)
+  mkdirSync(join(pasta, 'avisos'), { recursive: true })
+  const existentes = listarAvisos(pasta)
+  const pendente = existentes.find((a) => !a.erro && !a.avisadoEm && a.chave === chave)
+  if (pendente) {
+    const atualizado = { ...pendente, texto: linha }
+    if (pendente.texto !== linha) gravarJson(join(pasta, 'avisos', `${pendente.id}.json`), atualizado)
+    return atualizado
+  }
+  const dados = { v: 1, id: '', tipo, chave, texto: linha, criadoEm: agora(), avisadoEm: null }
+  let aviso = dados
+  // Criação exclusiva, como as decisões: outro processo que pegou o número faz este tentar o seguinte.
+  for (let numero = existentes.length + 1; ; numero += 1) {
+    aviso = { ...dados, id: `A-${String(numero).padStart(3, '0')}` }
+    if (criarJsonNovo(join(pasta, 'avisos', `${aviso.id}.json`), aviso)) break
+  }
+  return aviso
+}
+
+/** O aviso como está no disco, ou nulo quando o arquivo não existe. */
+export function lerAviso(projeto, id, avisoId) {
+  if (!/^A-\d{3,}$/.test(avisoId)) throw new ErroRegistro(`id de aviso inválido: ${avisoId}`)
+  const arquivo = join(pastaTask(projeto, id), 'avisos', `${avisoId}.json`)
+  return existsSync(arquivo) ? lerJson(arquivo) : null
+}
+
+/** Marca o aviso como entregue. Já marcado, fica como está. */
+export function marcarAvisoEntregue(projeto, id, avisoId) {
+  const aviso = lerAviso(projeto, id, avisoId)
+  if (!aviso) throw new ErroRegistro(`aviso não encontrado: ${avisoId}`)
+  if (aviso.avisadoEm) return aviso
+  const marcado = { ...aviso, avisadoEm: agora() }
+  gravarJson(join(pastaTask(projeto, id), 'avisos', `${avisoId}.json`), marcado)
+  return marcado
+}
+
 /** O arquivo que a aba Quadro abre. Guarda só a identidade do projeto. */
 export function garantirQuadro(projeto, { projectId, nome }) {
   const pasta = pastaOrq(projeto)

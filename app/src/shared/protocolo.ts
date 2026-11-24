@@ -133,6 +133,34 @@ export type Sessao = {
    * Nulos: abriu sem modo (padrão do Claude Code). Nulo ou ausente nas outras sessões.
    */
   abertura?: { gasto: Gasto | null; modelo: string | null; effort: string | null } | null
+  /**
+   * Sessão do app que foi para o segundo plano do Claude Code ou que não voltou numa retomada: o que o app está
+   * fazendo ou por que não conseguiu. Nula (ou ausente) no normal. Só em memória: some quando a sessão volta a abrir.
+   */
+  retomada?: SituacaoDeRetomada | null
+}
+
+/**
+ * - trazendo: a conversa foi para o segundo plano (/bg) e o app está trazendo de volta (claude stop e --resume);
+ * - falhou: o claude stop ou a retomada falharam; o botão Retomar tenta de novo, uma vez por clique;
+ * - em-segundo-plano: o Claude Code saiu logo ao retomar porque a conversa roda em segundo plano;
+ * - nao-retomada: estava aberta quando o app saiu e o app não a retomou sozinho ao abrir (o motivo vem no texto).
+ */
+export type SituacaoDeRetomada = {
+  tipo: 'trazendo' | 'falhou' | 'em-segundo-plano' | 'nao-retomada'
+  /** Frase pronta para o Marcus. */
+  texto: string
+  /** Saída do comando que falhou (claude stop) ou as últimas linhas da tela do terminal; cortada. */
+  saida: string | null
+  desde: number
+}
+
+/** Aviso fixo ao orquestrador guardado na pasta da task e ainda não entregue (worker parou, interrompido, estratégia). */
+export type AvisoGuardado = {
+  id: string
+  tipo: string
+  texto: string
+  criadoEm: string
 }
 
 export type DecisaoCartao = {
@@ -212,6 +240,11 @@ export type TaskCartao = {
   gasto: Gasto | null
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
+  /**
+   * Avisos guardados em `.claude/orq/tasks/<task>/avisos/` esperando o orquestrador parado (os entregues não vêm).
+   * Opcional: cartão de formato antigo vale como sem avisos.
+   */
+  avisosPendentes?: AvisoGuardado[]
   eventos: EventoTask[]
   criadaEm: string
   erro: string | null

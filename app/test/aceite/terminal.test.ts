@@ -113,7 +113,8 @@ beforeAll(async () => {
     aoMudar: () => motor.marcarApp(),
     projeto: (id) => motor.projetos().find((p) => p.id === id),
     vinculoDoTerminal: (t, k) => motor.vinculoDoTerminal(t, k),
-    orquestradorDaTask: (p, k) => motor.orquestradorDaTask(p, k),
+    guardarAviso: (c, k, a) => motor.guardarAviso(c, k, a),
+    aoGravarRegistro: () => motor.marcarRegistro(),
     registrarEvento: (c, k, e) => motor.registrarEvento(c, k, e),
     argumentosExtras: () => extras,
     limiteDeWorkers: () => 8,
@@ -304,7 +305,7 @@ describe('aceite do terminal do app', () => {
   }, 60_000)
 
   it('AT-T07 / SC7 / AT-G09: retomar a sessão da task abre um terminal com a conversa anterior, no modo da conversa', async () => {
-    const { sessao: retomada } = motor.retomarOrquestrador(projeto.id, task)
+    const { sessao: retomada } = await motor.retomarOrquestrador(projeto.id, task)
     // O --effort não persiste no --resume (A-M9): a retomada repassa o do modo.
     expect(linhas[linhas.length - 1].slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
     await ate('orquestrador religado', () => aTask()?.orquestrador === retomada, 60_000)

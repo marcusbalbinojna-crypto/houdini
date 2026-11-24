@@ -2,7 +2,7 @@
 // e empurra às telas só quando muda. Também é por aqui que passam as ações do Marcus.
 import { type FSWatcher, existsSync, watch } from 'node:fs'
 import { resolve } from 'node:path'
-import { ESTRATEGIAS, acrescentarEvento, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { ESTRATEGIAS, acrescentarEvento, criarAviso, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { ServicoDeUso } from './uso/servico'
@@ -58,7 +58,7 @@ import {
   situacaoDaPasta,
   removerProjeto as tirarDaLista
 } from './projetos/lista'
-import { criarDecisoes } from './registro/decisoes'
+import { type AvisoNovo, criarDecisoes } from './registro/decisoes'
 import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
@@ -613,9 +613,9 @@ export function criarMotor(deps: DepsDoMotor) {
         const resolveu = await resolverDispatches(retrato.tasks)
         if (leuPedidos || resolveu) recalcular()
       }
-      // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado.
+      // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado. Decisões respondidas e os
+      // avisos guardados na pasta da task (worker parou, interrompido, estratégia) saem pelo mesmo laço, do disco.
       if (retrato) await decisoes.entregarPendentes(retrato.tasks)
-      if (app) await app.entregarAvisosPendentes()
       // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
       if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
         registroSujo = true
@@ -1008,15 +1008,19 @@ export function criarMotor(deps: DepsDoMotor) {
       }
     },
 
-    /** O terminal do app que é o orquestrador da task agora, pelo retrato. Nulo depois de /clear ou com ele encerrado. */
-    orquestradorDaTask(projetoId: string, task: string): string | null {
-      recalcular()
-      const id = retrato?.tasks.find((x) => x.projetoId === projetoId && x.id === task)?.orquestrador
-      return id && sessoesPorId.get(id)?.origem === 'app' ? id : null
-    },
-
     registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void {
       acrescentarEvento(pastaTask(projetoCaminho, task), evento)
+      registroSujo = true
+    },
+
+    /** Aviso ao orquestrador guardado na pasta da task (D-005); sai no ciclo em que ele estiver vivo e parado. */
+    guardarAviso(projetoCaminho: string, task: string, aviso: AvisoNovo): void {
+      criarAviso(projetoCaminho, task, aviso)
+      registroSujo = true
+    },
+
+    /** Os terminais do app gravaram no registro de um projeto (o arquivo da conversa mudou de id): relê no próximo ciclo. */
+    marcarRegistro(): void {
       registroSujo = true
     },
 
@@ -1028,17 +1032,20 @@ export function criarMotor(deps: DepsDoMotor) {
       await exigirSessaoDoApp(id).encerrar(id)
       return { ok: true, motivo: null }
     },
-    retomarSessao(id: string): { ok: boolean; motivo: string | null } {
-      exigirSessaoDoApp(id).retomar(id)
+    /** Retomar do terminal: confere antes se a conversa roda em segundo plano no Claude Code (D-002). */
+    async retomarSessao(id: string): Promise<{ ok: boolean; motivo: string | null }> {
+      await exigirSessaoDoApp(id).retomarConferindo(id)
       recalcular()
       return { ok: true, motivo: null }
     },
-    retomarOrquestrador(projetoId: string, task: string): { sessao: string } {
+    /** "Retomar o orquestrador" da task: o id gravado na conversa, seguindo o /bg, e parando a cópia de segundo plano. */
+    async retomarOrquestrador(projetoId: string, task: string): Promise<{ sessao: string }> {
       const projeto = projetoPorId(projetoId)
       const t = retrato?.tasks.find((x) => x.projetoId === projetoId && x.id === task)
       const conversa = t?.conversa ? leituras.find((l) => l.projeto.id === projetoId)?.conversas.find((c) => c.id === t.conversa) : undefined
       if (!t?.orquestradorRetomavel || !conversa?.claudeSessionId) throw new envio.Recusa('esta task não tem conversa do app para retomar')
-      const sessao = exigirApp().retomarConversa(projeto, conversa.id, conversa.claudeSessionId)
+      const sessao = await exigirApp().retomarConversaConferindo(projeto, conversa.id, conversa.claudeSessionId)
+      registroSujo = true
       recalcular()
       return { sessao }
     },

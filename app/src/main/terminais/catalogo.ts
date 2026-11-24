@@ -45,6 +45,13 @@ export type RegistroDeSessao = {
    */
   gasto?: Gasto | null
   estado: EstadoSessao
+  /**
+   * D-003: a sessão estava viva quando o app saiu (marcado em `encerrarTodos`); ao abrir, o app a retoma sozinho e
+   * limpa a marca. Ausente nas sessões gravadas antes desta frente: elas não voltam sozinhas.
+   */
+  viviaAoSair?: boolean
+  /** O estado em que ela estava quando o app saiu: worker fora de "parado" foi interrompido no meio (D-004). */
+  estadoAoSair?: EstadoSessao | null
   ultimaMensagem: string
   criadaEm: string
   atualizadaEm: string

@@ -397,3 +397,16 @@ export function criarWorkers(deps: DepsDosWorkers) {
 }
 
 export type Workers = ReturnType<typeof criarWorkers>
+
+/** Motivo dentro de uma linha fixa: sem quebra de linha nem tecla de controle, e curto. */
+const motivoNaLinha = (motivo: string): string =>
+  // eslint-disable-next-line no-control-regex
+  motivo.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+
+/** D-004: o worker trabalhava quando o app saiu; ao reabrir, o app o retomou parado e o orquestrador decide. */
+export const avisoDeWorkerInterrompido = (id: string, task: string): string =>
+  `Worker ${id} da task ${task} foi interrompido pelo reinício do app e retomado parado. Leia com "orq.mjs worker ler --id ${id}" e decida: continuar (worker enviar), trocar ou encerrar.`
+
+/** O worker estava aberto quando o app saiu e não voltou ao reabrir (Codex, pasta removida, falha ao retomar). */
+export const avisoDeWorkerNaoRetomado = (id: string, task: string, motivo: string): string =>
+  `Worker ${id} da task ${task} estava aberto quando o app reiniciou e não foi retomado: ${motivoNaLinha(motivo)}. Leia com "orq.mjs worker ler --id ${id}" e decida: abrir outro ou seguir sem ele.`

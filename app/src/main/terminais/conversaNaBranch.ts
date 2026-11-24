@@ -194,6 +194,17 @@ export function pastaDaConversa(
 }
 
 /**
+ * A worktree da conversa de um orquestrador (do catálogo ou, sem ela, do registro da conversa) não está mais no disco:
+ * retomar a recriaria a partir da branch. A retomada automática depois de reiniciar o app não faz isso sozinha (risco v
+ * do mapa): deixa para o Retomar do Marcus.
+ */
+export function worktreeDaConversaSumiu(r: Pick<RegistroDeSessao, 'papel' | 'worktree' | 'conversa'>, pastaDoProjeto: string | undefined): boolean {
+  if (r.papel !== 'orquestrador' || !pastaDoProjeto) return false
+  const alvo = worktreeConhecida(pastaDoProjeto, r.conversa, r.worktree)
+  return Boolean(alvo && !ehWorktree(alvo.caminho))
+}
+
+/**
  * Antes de retomar o orquestrador de uma conversa: a pasta e a worktree que ele deve usar (`pastaDaConversa`), como
  * mudança do catálogo. Nulo quando nada muda ou não é orquestrador. Projeto fora do cadastro: sem raiz para conferir,
  * a worktree do catálogo não é aceita (vira nula, e o encerrar não tem o que apagar); a pasta fica como está.

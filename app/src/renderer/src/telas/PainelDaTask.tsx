@@ -16,6 +16,7 @@ import {
 } from '@shared/uso'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { SecaoDoPainel } from '../componentes/SecaoDoPainel'
+import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO, ROTULO_DO_ESTADO, estadoVisivel, rotuloDoWorker, tasksDaSessao, tempoDeIso } from '../util'
@@ -73,6 +74,7 @@ function TrocarEstrategia({ task }: { task: TaskCartao }) {
     try {
       const e = await window.orq.trocarEstrategia(task.projetoId, task.id, nome)
       if (e.aviso === 'entregue') avisar('Estratégia trocada; o orquestrador foi avisado.', 'ok')
+      else if (e.aviso === 'pendente') avisar('Estratégia trocada. O aviso ao orquestrador ficou guardado e sai quando ele estiver aberto e parado.', 'atencao')
       else avisar(`Estratégia gravada, mas o orquestrador não foi avisado: ${e.motivo ?? ''}`, 'atencao')
     } catch (erro) {
       avisar(mensagemDeErro(erro), 'erro')
@@ -102,8 +104,9 @@ function TrocarEstrategia({ task }: { task: TaskCartao }) {
 }
 
 /**
- * A conversa da task foi aberta no app e a sessão do Claude Code dela não está em terminal vivo (o app saiu, ou um
- * /clear trocou a sessão do terminal, AT-T14): oferece retomá-la. Nada é retomado sozinho.
+ * A conversa da task foi aberta no app e a sessão do Claude Code dela não está em terminal vivo (não voltou ao reabrir
+ * o app, a retomada falhou, ou um /clear trocou a sessão do terminal, AT-T14): oferece retomá-la. Se ela roda em
+ * segundo plano no Claude Code, o app para a cópia de lá antes (claude stop).
  */
 function RetomarOrquestrador({ task }: { task: TaskCartao }) {
   const { irPara, avisar } = useOrq()
@@ -122,13 +125,39 @@ function RetomarOrquestrador({ task }: { task: TaskCartao }) {
   return (
     <div className="estrategia" role="status">
       <strong>O orquestrador desta task não está aberto.</strong>
-      <div className="motivo-estrategia">Os avisos de decisão ficam na fila até ele voltar. Retomar reabre a conversa dele num terminal do app.</div>
+      <div className="motivo-estrategia">
+        Os avisos para ele (decisões respondidas, worker parou, troca de estratégia) ficam guardados na pasta da task até ele voltar. Retomar reabre a
+        conversa dele num terminal do app; se ela estiver em segundo plano no Claude Code, o app para a cópia de lá antes.
+      </div>
       <div className="linha-acoes">
         <button type="button" className="botao pequeno primario" onClick={() => void retomar()} disabled={ocupado}>
           <Play size={13} aria-hidden />
           Retomar o orquestrador
         </button>
       </div>
+    </div>
+  )
+}
+
+/** O que o app fez com o orquestrador da task que foi para o segundo plano ou não voltou ao reabrir (D-002, D-003). */
+function situacaoDoOrquestrador(task: TaskCartao, sessoes: Sessao[]) {
+  if (!task.conversa) return null
+  return sessoes.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.projetoId === task.projetoId && s.conversa === task.conversa && s.retomada)?.retomada ?? null
+}
+
+/** Avisos ao orquestrador guardados na pasta da task e ainda não entregues (D-005). */
+function AvisosGuardados({ task }: { task: TaskCartao }) {
+  const avisos = task.avisosPendentes ?? []
+  if (!avisos.length) return null
+  return (
+    <div className="estrategia avisos-guardados" role="status">
+      <strong>{avisos.length === 1 ? '1 aviso guardado para o orquestrador' : `${avisos.length} avisos guardados para o orquestrador`}</strong>
+      <div className="motivo-estrategia">Saem sozinhos, um por vez, quando ele estiver aberto e parado.</div>
+      <ul>
+        {avisos.map((a) => (
+          <li key={a.id}>{a.texto}</li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -255,6 +284,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
   const recentes = [...comAvisoPendente, ...respondidas.filter((d) => d.avisadaEm).slice(-3).reverse()]
   const vivas = new Set((estado?.sessoes ?? []).map((s) => s.id))
   const consumo = estado?.uso?.tasks[task.chave]
+  const retomada = situacaoDoOrquestrador(task, estado?.sessoes ?? [])
 
   if (task.erro) {
     return (
@@ -285,7 +315,10 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             </button>
           )}
         </div>
-        {task.orquestradorRetomavel && <RetomarOrquestrador task={task} />}
+        {retomada && <SituacaoDaRetomada situacao={retomada} />}
+        {/* Trazendo de volta do segundo plano: o app já está retomando; o botão volta se falhar. */}
+        {task.orquestradorRetomavel && retomada?.tipo !== 'trazendo' && <RetomarOrquestrador task={task} />}
+        <AvisosGuardados task={task} />
       </div>
 
       {task.resumoDoAgora && (
