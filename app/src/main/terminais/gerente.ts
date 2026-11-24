@@ -85,7 +85,9 @@ export function criarGerente(deps: DepsDoGerente) {
     abrir(pedido: PedidoDeTerminal): void {
       if (vivos.has(pedido.id)) throw new Error('este terminal já está aberto')
       const { arquivo, argumentos } = comandoDeAbertura(pedido.comando, pedido.argumentos)
-      const env = ambienteLimpo(deps.ambiente ?? process.env, pedido.variaveis)
+      // O node-pty não põe o TERM no Windows. Sem ele (app aberto fora de um terminal), o Claude Code acha que a tela
+      // não tem Unicode e desenha o campo de entrada com ">" no lugar de "❯". A tela é um xterm: o TERM diz isso.
+      const env = ambienteLimpo(deps.ambiente ?? process.env, { TERM: 'xterm-256color', ...pedido.variaveis })
       const processo = deps.spawn(arquivo, argumentos, { name: 'xterm-256color', cols: pedido.cols, rows: pedido.rows, cwd: pedido.pasta, env })
       // Um terminal retomado começa com a tela limpa: o agente redesenha tudo.
       espelhos.get(pedido.id)?.descartar()

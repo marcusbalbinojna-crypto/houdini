@@ -3,7 +3,8 @@
 import type { Menu, OpcaoDeMenu } from './protocolo'
 
 const OPCAO = /^\s*(?:[❯›>]\s*)?(\d)\.\s+(.+?)\s*$/
-const REGUA = /^\s*[─━═-]{8,}\s*$/
+/** Linha horizontal do Claude Code: separa a pergunta das opções e fecha a caixa do campo de entrada. */
+export const REGUA = /^\s*[─━═-]{8,}\s*$/
 const RODAPE = /(Enter to (select|confirm)|Esc to (cancel|exit)|↑\/↓ to navigate)/i
 
 type Achado = { tecla: number; rotulo: string; linha: number }
