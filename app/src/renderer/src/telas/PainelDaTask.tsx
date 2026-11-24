@@ -1,6 +1,8 @@
-// Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos).
-import { GitBranch, Play, Repeat, Workflow } from 'lucide-react'
+// Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos). Na sessão do
+// orquestrador, a lista das tasks da conversa vem no topo, na ordem da fila (frente 5), e o detalhe da escolhida embaixo.
+import { GitBranch, ListOrdered, Play, Repeat, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/fila'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
 import {
@@ -15,6 +17,7 @@ import {
   totalDeTokens
 } from '@shared/uso'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
+import { FilaDaConversa, linhaDoModo } from '../componentes/FilaDaConversa'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO, ROTULO_DO_ESTADO, estadoVisivel, rotuloDoWorker, tasksDaSessao, tempoDeIso } from '../util'
@@ -35,7 +38,11 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   permissao: 'permissão',
   sessao: 'sessão',
   nota: 'nota',
-  agora: 'resumo do agora'
+  agora: 'resumo do agora',
+  'task-criada': 'task criada',
+  'task-iniciada': 'task iniciada',
+  'task-cancelada': 'task cancelada',
+  'fila-movida': 'mudou de lugar na fila'
 }
 
 /**
@@ -65,7 +72,8 @@ function TrocarEstrategia({ task }: { task: TaskCartao }) {
   const [nome, setNome] = useState(task.estrategia?.nome ?? '')
   const [enviando, setEnviando] = useState(false)
   useEffect(() => setNome(task.estrategia?.nome ?? ''), [task.estrategia?.nome])
-  if (task.estado !== 'confirmada') return null
+  // Pendente na fila: a estratégia é escolhida quando ela começar; trocar agora mandaria o orquestrador trabalhar nela.
+  if (task.estado !== 'confirmada' || situacaoDe(task) === 'pendente') return null
   async function trocar() {
     setEnviando(true)
     try {
@@ -253,6 +261,9 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
   const recentes = [...comAvisoPendente, ...respondidas.filter((d) => d.avisadaEm).slice(-3).reverse()]
   const vivas = new Set((estado?.sessoes ?? []).map((s) => s.id))
   const consumo = estado?.uso?.tasks[task.chave]
+  const situacao = situacaoDe(task)
+  const fila = filaDaTask(task)
+  const modo = linhaDoModo(task)
 
   if (task.erro) {
     return (
@@ -268,10 +279,19 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
       <div className="secao">
         <div className="linha-etiquetas">
           <span className={`etiqueta${task.andamento === 'esperando' ? ' atencao' : task.andamento === 'em-andamento' ? ' ok' : ''}`}>{ROTULO_DO_ANDAMENTO[task.andamento]}</span>
+          {situacao === 'cancelada' && <span className="etiqueta erro">cancelada</span>}
+          {fila.rapida && <span className="etiqueta">rápida</span>}
           <span className="etiqueta projeto">{task.projeto}</span>
           {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
         </div>
         <h2>{task.titulo}</h2>
+        {modo && <div className="modo-fila">{modo}</div>}
+        {fila.cancelamento && (
+          <div className="modo-fila">
+            cancelada {fila.cancelamento.por === 'marcus' ? 'por você' : 'pelo orquestrador'}
+            {fila.cancelamento.motivo ? ` · ${fila.cancelamento.motivo}` : ''}
+          </div>
+        )}
         <div className="linha-acoes" style={{ marginTop: 0 }}>
           <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'fluxo', task: task.chave })}>
             <Workflow size={13} aria-hidden />
@@ -305,7 +325,10 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
       <div className="secao">
         <span className="rotulo">Estratégia</span>
         <div className="estrategia">
-          <strong>{task.estrategia?.rotulo ?? (task.estado === 'proposta' ? 'Escolhida depois da confirmação' : 'Ainda não escolhida')}</strong>
+          <strong>
+            {task.estrategia?.rotulo ??
+              (task.estado === 'proposta' ? 'Escolhida depois da confirmação' : situacao === 'pendente' ? 'Escolhida quando a task começar' : 'Ainda não escolhida')}
+          </strong>
           {task.estrategia?.motivo && <div className="motivo-estrategia">{task.estrategia.motivo}</div>}
           <TrocarEstrategia task={task} />
         </div>
@@ -313,6 +336,12 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
 
       <div className="secao">
         <span className="rotulo">Pedido</span>
+        {/* As palavras do Marcus que criaram a task sem cartão (Decisão 67): texto, nunca HTML. */}
+        {fila.trecho && (
+          <blockquote className="trecho" title="O que você escreveu na conversa">
+            “{fila.trecho}”
+          </blockquote>
+        )}
         <p>{task.pedido}</p>
         {task.criterios.length > 0 && (
           <ul className="criterios" aria-label="Critérios de aceite">
@@ -388,18 +417,30 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
 
 export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
   const { estado } = useOrq()
-  const tasks = tasksDaSessao(sessao, estado?.tasks ?? [])
   const [escolhida, setEscolhida] = useState<string | null>(null)
-  const atual = tasks.find((t) => t.chave === escolhida) ?? tasks.find((t) => t.estado !== 'concluida') ?? tasks[0]
+  // Sessão do orquestrador: a lista é a da conversa, lida de todas as tasks (vale também com o terminal encerrado).
+  const vinculo = sessao?.vinculo
+  const conversa = vinculo?.papel === 'orquestrador' && vinculo.conversa ? vinculo.conversa : null
+  const daFila = conversa && vinculo ? filaDaConversa(estado?.tasks ?? [], vinculo.projetoId, conversa) : null
+  const tasks = daFila ? [...daFila.abertas, ...daFila.recolhidas] : tasksDaSessao(sessao, estado?.tasks ?? [])
+  const atual = daFila
+    ? taskEscolhida(daFila.abertas, daFila.recolhidas, escolhida)
+    : (tasks.find((t) => t.chave === escolhida) ?? tasks.find((t) => t.estado !== 'concluida') ?? tasks[0])
   const conversaSemTask = sessao ? estado?.conversas.find((c) => c.sessao === sessao.id) : undefined
+  const orquestrador = sessao && !sessao.encerrada && !sessao.fechada ? sessao : null
 
   return (
     <aside className="coluna lateral" aria-label="Task">
       <div className="cabeca-coluna">
-        <GitBranch size={15} aria-hidden color="var(--texto-3)" />
-        <span className="rotulo">{sessao?.vinculo?.papel === 'worker' ? 'Task deste worker' : 'Task'}</span>
-        {/* Sempre que a sessão tem task, mesmo uma só: a aba marcada diz qual task o painel mostra. */}
-        {tasks.length > 0 && (
+        {daFila ? <ListOrdered size={15} aria-hidden color="var(--texto-3)" /> : <GitBranch size={15} aria-hidden color="var(--texto-3)" />}
+        <span className="rotulo">{vinculo?.papel === 'worker' ? 'Task deste worker' : daFila ? 'Tasks da conversa' : 'Task'}</span>
+        {daFila && (
+          <span className="contador" title={`${daFila.abertas.length} abertas, ${daFila.recolhidas.length} concluídas ou canceladas`}>
+            {daFila.abertas.length}
+          </span>
+        )}
+        {/* Worker: sempre que a sessão tem task, mesmo uma só, a aba marcada diz qual task o painel mostra. */}
+        {!daFila && tasks.length > 0 && (
           <div className="abas-task" role="group" aria-label="Tasks da sessão">
             {tasks.map((t) => (
               <button
@@ -418,6 +459,17 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
       </div>
       <div className="rolagem">
         {!sessao && <div className="vazio">A task da sessão escolhida aparece aqui.</div>}
+        {daFila && conversa && vinculo && (
+          <FilaDaConversa
+            projetoId={vinculo.projetoId}
+            conversa={conversa}
+            orquestrador={orquestrador}
+            abertas={daFila.abertas}
+            recolhidas={daFila.recolhidas}
+            escolhida={atual?.chave}
+            aoEscolher={setEscolhida}
+          />
+        )}
         {/* Os cartões ficam na conversa quando a sessão é o orquestrador da task; nas outras, aqui (M4). */}
         {sessao && atual && <DetalheDaTask task={atual} mostrarCartoes={atual.orquestrador !== sessao.id} />}
         {sessao && !atual && conversaSemTask && (
@@ -425,7 +477,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
             <span className="etiqueta atencao" style={{ alignSelf: 'flex-start' }}>
               ainda sem task
             </span>
-            <p className="dica">O orquestrador está lendo o pedido. A proposta de task aparece como cartão para você confirmar.</p>
+            <p className="dica">O orquestrador está lendo o pedido. A task aparece aqui assim que ele a criar.</p>
             <div className="secao">
               <span className="rotulo">Pedido · {conversaSemTask.id}</span>
               <p>{conversaSemTask.pedido}</p>
