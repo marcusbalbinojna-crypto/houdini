@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import amostras from '../../test/amostras/ganchos-subagentes.json'
 import type { EstadoSessao } from './protocolo'
-import { type EventoDeGancho, GANCHOS_DO_APP, efeitoDoGancho } from './estadoPorGancho'
+import { type EsperaDeSubagente, type EventoDeGancho, GANCHOS_DO_APP, efeitoDoGancho, esperaDoSubagente } from './estadoPorGancho'
 
 describe('efeitoDoGancho (sequência real do passo 0)', () => {
   it('pedido inicial: SessionStart → UserPromptSubmit → Stop com a última mensagem inteira', () => {
@@ -90,5 +90,63 @@ describe('ganchos de dentro de um subagente (M7, Decisão 44)', () => {
     expect(depoisDoStop.length).toBeGreaterThan(0)
     expect(depoisDoStop.every((x) => x === 'done')).toBe(true)
     expect(estado).toBe('done')
+  })
+})
+
+describe('esperaDoSubagente: fim do "esperando você" aberto por um subagente (Decisão 44, achado no aceite)', () => {
+  const sub = { agent_id: 'ae3940da5c4becfbd', agent_type: 'general-purpose' }
+  /** Aplica os eventos como o app faz (efeito, depois a espera) e devolve o estado depois de cada um. */
+  function rodar(inicial: EstadoSessao, eventos: EventoDeGancho[]): EstadoSessao[] {
+    let estado = inicial
+    let espera: EsperaDeSubagente | null = null
+    return eventos.map((e) => {
+      const efeito = efeitoDoGancho(e, estado)
+      const r = esperaDoSubagente(espera, e, estado, efeito)
+      espera = r.espera
+      estado = efeito.estado ?? r.estado ?? estado
+      return estado
+    })
+  }
+
+  it('sequência do aceite (primeiro plano, sessão trabalhando): aprovado o pedido, o Bash do subagente devolve "trabalhando"', () => {
+    expect(
+      rodar('working', [
+        { hook_event_name: 'PreToolUse', tool_name: 'Bash', ...sub },
+        { hook_event_name: 'PermissionRequest', tool_name: 'Bash', ...sub },
+        { hook_event_name: 'PostToolUse', tool_name: 'Bash', ...sub }
+      ])
+    ).toEqual(['working', 'waiting', 'working'])
+  })
+
+  it('segundo plano depois do Stop: volta a "parado", mesmo com a notificação de reserva no meio; o fim do subagente também encerra a espera', () => {
+    expect(
+      rodar('done', [
+        { hook_event_name: 'PermissionRequest', tool_name: 'Bash', ...sub },
+        { hook_event_name: 'Notification', notification_type: 'permission_prompt' },
+        { hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', ...sub }
+      ])
+    ).toEqual(['waiting', 'waiting', 'done'])
+    expect(rodar('done', [{ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', ...sub }, { hook_event_name: 'SubagentStop', ...sub }])).toEqual(['waiting', 'done'])
+  })
+
+  it('ferramenta de outro subagente não encerra a espera; gancho da própria sessão que muda o estado a encerra', () => {
+    expect(
+      rodar('done', [
+        { hook_event_name: 'PermissionRequest', tool_name: 'Bash', ...sub },
+        { hook_event_name: 'PostToolUse', tool_name: 'Read', agent_id: 'outro1', agent_type: 'Explore' }
+      ])
+    ).toEqual(['waiting', 'waiting'])
+    expect(
+      rodar('done', [
+        { hook_event_name: 'PermissionRequest', tool_name: 'Bash', ...sub },
+        { hook_event_name: 'UserPromptSubmit' },
+        { hook_event_name: 'Stop' },
+        { hook_event_name: 'PostToolUse', tool_name: 'Bash', ...sub }
+      ])
+    ).toEqual(['waiting', 'working', 'done', 'done'])
+  })
+
+  it('pedido da própria sessão não vira espera de subagente', () => {
+    expect(rodar('working', [{ hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, { hook_event_name: 'PostToolUse', tool_name: 'Bash', ...sub }])).toEqual(['waiting', 'waiting'])
   })
 })

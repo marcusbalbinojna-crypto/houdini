@@ -93,6 +93,41 @@ export function efeitoDoGancho(evento: EventoDeGancho, estadoAtual: EstadoSessao
   return efeito
 }
 
+/** Pedido aberto por um subagente: quem pediu e o estado da sessão antes do pedido. */
+export type EsperaDeSubagente = { agentId: string; antes: EstadoSessao }
+
+const FERRAMENTA_DO_SUBAGENTE = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop'])
+
+/**
+ * Fim do "esperando você" aberto por um subagente (Decisão 44, achado no aceite do build). O PermissionRequest (ou o
+ * diálogo) do subagente põe a sessão em espera, mas as ferramentas dele não mudam o estado da sessão: sem isto, depois
+ * que o Marcus responde, a sessão ficaria "esperando você" (segurando os avisos fixos) até o próximo gancho da própria
+ * sessão, que num subagente em segundo plano depois do Stop só vem quando ele termina. A próxima ferramenta desse
+ * subagente, ou o fim dele, mostra que o pedido foi respondido: a sessão volta ao estado de antes do pedido.
+ *
+ * `estado`: o estado a aplicar (só na volta); `espera`: o que o app guarda para o próximo gancho.
+ */
+export function esperaDoSubagente(
+  espera: EsperaDeSubagente | null,
+  evento: EventoDeGancho,
+  estadoAtual: EstadoSessao,
+  efeito: Efeito
+): { espera: EsperaDeSubagente | null; estado: EstadoSessao | null } {
+  if (efeito.estado === 'waiting') {
+    // Pedido de subagente: guarda quem pediu e o estado de antes (se já esperava, o de antes da primeira espera).
+    if (doSubagente(evento)) return { espera: { agentId: evento.agent_id as string, antes: espera?.antes ?? (estadoAtual === 'waiting' ? 'working' : estadoAtual) }, estado: null }
+    // Pedido da própria sessão (ou a notificação de reserva do mesmo pedido): a espera continua valendo.
+    return { espera, estado: null }
+  }
+  if (!espera) return { espera: null, estado: null }
+  if (evento.agent_id === espera.agentId && FERRAMENTA_DO_SUBAGENTE.has(String(evento.hook_event_name))) {
+    return { espera: null, estado: estadoAtual === 'waiting' ? espera.antes : null }
+  }
+  // Gancho da própria sessão que muda o estado: ela já disse onde está; a espera do subagente acabou.
+  if (efeito.estado !== null && !doSubagente(evento)) return { espera: null, estado: null }
+  return { espera, estado: null }
+}
+
 /**
  * Eventos que o app pede no --settings. Matcher "*" nos que filtram por ferramenta ou tipo. SubagentStart e
  * SubagentStop sem matcher: pegam todos os tipos (o filtro de internos fica no app, `@shared/subagentes`).

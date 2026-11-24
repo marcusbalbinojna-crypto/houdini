@@ -661,6 +661,22 @@ describe('subagentes das sessões do app (frente 4)', () => {
     expect(subs(m, m.w)[0]).toMatchObject({ estado: 'trabalhando', tipo: 'Explore' })
   })
 
+  it('pedido de subagente respondido depois do Stop: a próxima ferramenta dele devolve "parado", sem segundo aviso de parada (AT-S08, Decisão 44)', async () => {
+    const m = await comWorker()
+    await gancho(m.app, m.w, { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' })
+    // O worker termina o turno com o subagente em segundo plano: o aviso de parada entra na fila do orquestrador.
+    await gancho(m.app, m.w, { hook_event_name: 'Stop', last_assistant_message: 'feito' })
+    await gancho(m.app, m.w, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', agent_id: 'a1', agent_type: 'general-purpose' })
+    await gancho(m.app, m.w, { hook_event_name: 'Notification', notification_type: 'permission_prompt' })
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('waiting')
+    // O Marcus aprova: o Bash do subagente roda.
+    await gancho(m.app, m.w, { hook_event_name: 'PostToolUse', tool_name: 'Bash', agent_id: 'a1', agent_type: 'general-purpose' })
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.estado).toBe('done')
+    expect(subs(m, m.w)[0]).toMatchObject({ estado: 'trabalhando' })
+    await m.app.entregarAvisosPendentes()
+    expect(m.processos[0].escritas.filter((x) => x === m.aviso)).toHaveLength(1)
+  })
+
   it('a sessão sai com subagente trabalhando: fica interrompido; retomar mantém a lista e soma os novos (AT-S05, M6)', async () => {
     const m = await montar()
     const { sessao } = m.app.novaConversa(m.projeto, 'x')

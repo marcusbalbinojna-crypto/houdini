@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import { type EventoDeGancho, doSubagente, efeitoDoGancho } from '@shared/estadoPorGancho'
+import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
@@ -147,6 +147,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const subagentesLidos = new Map<string, SubagenteDaSessao[]>()
   /** Última conferência da reserva do fim, por terminal. */
   const conferidoEm = new Map<string, number>()
+  /** Pedido aberto por um subagente, por terminal: a próxima ferramenta dele encerra a espera (Decisão 44). */
+  const esperasDeSubagente = new Map<string, EsperaDeSubagente>()
   const esperasDoMeta = new Set<ReturnType<typeof setTimeout>>()
 
   function agendarEnvio(): void {
@@ -191,6 +193,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const sub = subagentes.get(id)
       if (sub) subagentes.set(id, { ...sub, lista: interromper(sub.lista, agora()), chamadas: [] })
       conferidoEm.delete(id)
+      esperasDeSubagente.delete(id)
       canal.esquecer(id)
       fichas.delete(id)
       catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
@@ -206,7 +209,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   // ---- ganchos ----
 
   /** Único caminho de mudança de estado: ganchos, tela e digitação passam por aqui. */
-  function mudarEstado(id: string, estado: EstadoSessao): void {
+  /** `voltaDeSubagente`: volta ao estado de antes de um pedido de subagente; se é parado, já tinha parado (sem aviso novo). */
+  function mudarEstado(id: string, estado: EstadoSessao, voltaDeSubagente = false): void {
     const vivo = vivos.get(id)
     if (!vivo || vivo.estado === estado) return
     const antes = vivo.estado
@@ -217,7 +221,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     catalogo.mudar(id, { estado })
     // Parou vindo de trabalhando ou de um pedido aberto (permissão recusada com Esc não tem gancho: a tela leva
     // de waiting direto para done).
-    if (antes !== 'done' && estado === 'done' && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
+    if (antes !== 'done' && estado === 'done' && !voltaDeSubagente && catalogo.obter(id)?.papel === 'worker') aoWorkerParar(id)
     deps.aoMudar()
   }
 
@@ -255,7 +259,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (efeito.ultimaMensagem !== null) mudanca.ultimaMensagem = efeito.ultimaMensagem
     if (Object.keys(mudanca).length) catalogo.mudar(id, mudanca, Boolean(mudanca.claudeSessionId))
     if (idNovo) log(`terminal ${id}: o terminal passou para outra sessão do Claude Code; o vínculo com a task anterior caiu`)
+    const espera = esperaDoSubagente(esperasDeSubagente.get(id) ?? null, evento, vivo.estado, efeito)
+    if (espera.espera) esperasDeSubagente.set(id, espera.espera)
+    else esperasDeSubagente.delete(id)
     if (efeito.estado) mudarEstado(id, efeito.estado)
+    else if (espera.estado) mudarEstado(id, espera.estado, true)
     aplicarAosSubagentesDe(id, evento, catalogo.obter(id) ?? registro)
     // Gancho novo da própria sessão confirma o estado: a contagem da reserva pela tela recomeça. Gancho de dentro de
     // um subagente não diz nada do estado da sessão (Decisão 44).
