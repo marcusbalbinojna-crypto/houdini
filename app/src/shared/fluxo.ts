@@ -150,7 +150,15 @@ const linhaDoMembro = (m: SubagenteDaSessao): string => curto(`${m.tipo}: ${m.de
 
 function dicaDoItem(item: ItemDeSubagente, agora: number): string {
   if (item.tipo === 'workflow') return [item.titulo, item.descricao, ...item.membros.slice(0, 12).map(linhaDoMembro)].join('\n')
-  const tempo = item.fim === null ? `começou há ${duracao(agora - item.inicio)}` : `durou ${duracao(item.fim - item.inicio)}`
+  // Interrompido sem fim conhecido (reaberto da transcrição): sem "começou há", que soaria como se ainda rodasse.
+  const tempo =
+    item.estado === 'interrompido'
+      ? item.fim === null
+        ? 'interrompido'
+        : `interrompido depois de ${duracao(item.fim - item.inicio)}`
+      : item.fim === null
+        ? `começou há ${duracao(agora - item.inicio)}`
+        : `durou ${duracao(item.fim - item.inicio)}`
   return [item.titulo, curto(item.descricao ?? 'sem descrição', 300), tempo].join('\n')
 }
 

@@ -84,6 +84,21 @@ export function lerMeta(pasta: string | null, agentId: string): { meta: MetaDoSu
   return null
 }
 
+/**
+ * Início e fim pela transcrição do subagente (agent-<id>.jsonl): criada no início e escrita até o fim. O .meta.json
+ * não serve para isso: o Claude Code o regrava quando o subagente termina (visto no aceite: criação = fim, e a dica
+ * mostrava "durou 0 s"). Sem o .jsonl, ficam os instantes do .meta.json.
+ */
+function instantes(dir: string, agentId: string, reserva: { criadoEm: number; mudadoEm: number }): { criadoEm: number; mudadoEm: number } {
+  try {
+    const info = statSync(join(dir, `agent-${agentId}.jsonl`))
+    if (!info.isFile()) return reserva
+    return { criadoEm: info.birthtimeMs || reserva.criadoEm, mudadoEm: info.mtimeMs || reserva.mudadoEm }
+  } catch {
+    return reserva
+  }
+}
+
 /** Todos os subagentes da pasta (até 200 arquivos, 64 KiB cada). Pasta inexistente ou ilegível: lista vazia. */
 export function lerTodosOsMetas(pasta: string | null): SubagenteNaTranscricao[] {
   if (!pasta) return []
@@ -96,7 +111,7 @@ export function lerTodosOsMetas(pasta: string | null): SubagenteNaTranscricao[] 
       const lido = lerJson(join(dir, d.name))
       if (!lido) continue
       const terminou = terminados ? terminados.has(m[1]) : lido.meta.finished === true
-      lidos.push({ agentId: m[1], meta: lido.meta, workflow, terminou, criadoEm: lido.criadoEm, mudadoEm: lido.mudadoEm })
+      lidos.push({ agentId: m[1], meta: lido.meta, workflow, terminou, ...instantes(dir, m[1], lido) })
     }
   }
   lerDe(pasta, null, null)

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -91,6 +91,21 @@ describe('lerMeta e lerTodosOsMetas com os arquivos reais do passo 0', () => {
     expect(lerMeta(pasta, '../a1')).toBeNull()
     expect(lerMeta(pasta, 'a1')).toMatchObject({ meta: { agentType: 'Explore' } })
     expect(lerMeta(null, 'a1')).toBeNull()
+  })
+
+  it('início e fim pelo agent-<id>.jsonl, não pelo .meta.json, que o Claude Code regrava no fim; sem .jsonl, os do .meta.json', () => {
+    const { pasta } = projeto({ 'agent-a1.jsonl': '{}', 'agent-a1.meta.json': { agentType: 'Explore', finished: true }, 'agent-a2.meta.json': { agentType: 'Explore', finished: true } })
+    // Transcrição do subagente escrita até as 10:00:30; o .meta.json regravado depois, às 10:00:31.
+    const fimDaTranscricao = new Date('2026-11-24T10:00:30Z')
+    utimesSync(join(pasta, 'agent-a1.jsonl'), fimDaTranscricao, fimDaTranscricao)
+    utimesSync(join(pasta, 'agent-a1.meta.json'), new Date('2026-11-24T10:00:31Z'), new Date('2026-11-24T10:00:31Z'))
+    const a2 = new Date('2026-11-24T11:00:00Z')
+    utimesSync(join(pasta, 'agent-a2.meta.json'), a2, a2)
+    const lidos = lerTodosOsMetas(pasta)
+    const a1Lido = lidos.find((x) => x.agentId === 'a1')
+    expect(a1Lido?.mudadoEm).toBe(fimDaTranscricao.getTime())
+    expect(a1Lido?.criadoEm).toBe(statSync(join(pasta, 'agent-a1.jsonl')).birthtimeMs)
+    expect(lidos.find((x) => x.agentId === 'a2')?.mudadoEm).toBe(a2.getTime())
   })
 
   it('no máximo 200 arquivos por pasta', () => {

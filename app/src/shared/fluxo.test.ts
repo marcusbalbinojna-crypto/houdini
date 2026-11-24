@@ -222,6 +222,12 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
     expect(nodes.find((n) => n.id === 'sub:f')?.dica).toBe('general-purpose\ndescrição f\ndurou 45 s')
   })
 
+  it('interrompido: a dica diz "interrompido", nunca "começou há" (que soaria como se ainda rodasse)', () => {
+    const { nodes } = montarFluxo(task(), com([sub('r', { estado: 'interrompido', inicio: 10_000, fim: null }), sub('v', { estado: 'interrompido', inicio: 10_000, fim: 70_000 })]), AGORA)
+    expect(nodes.find((n) => n.id === 'sub:r')?.dica).toBe('general-purpose\ndescrição r\ninterrompido')
+    expect(nodes.find((n) => n.id === 'sub:v')?.dica).toBe('general-purpose\ndescrição v\ninterrompido depois de 1 min')
+  })
+
   it('Q1 (b): os 3 terminados mais recentes como node; os demais num grupo "N terminados" com tipo e descrição na dica', () => {
     const terminados = [1, 2, 3, 4, 5].map((i) => sub(`t${i}`, { estado: 'terminou', fim: i * 1000, tipo: i === 1 ? 'Explore' : 'general-purpose' }))
     const { nodes, setas } = montarFluxo(task(), com(terminados), AGORA)
