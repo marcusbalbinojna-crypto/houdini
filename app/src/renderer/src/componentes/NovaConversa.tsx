@@ -1,7 +1,9 @@
-// Nova conversa em qualquer projeto (M5): escolhe o projeto, escreve o pedido; o motor abre o orquestrador com a skill orq.
+// Nova conversa em qualquer projeto (M5): escolhe o projeto, escreve o pedido (com anexos, como no Compositor);
+// o motor abre o orquestrador com a skill orq.
 import { FolderPlus, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { mensagemDeErro, useOrq } from '../estado'
+import { BotaoDeAnexar, ChipsDeAnexos, useAnexos } from './Anexos'
 import { useAdicionarPasta } from './Projetos'
 
 export function NovaConversa() {
@@ -13,6 +15,7 @@ export function NovaConversa() {
   const [adicionarPasta, adicionando] = useAdicionarPasta()
   const escolhido = projetos.find((p) => p.id === projeto)
   const [pedido, setPedido] = useState('')
+  const { anexos, juntar, tirar, colar, arrastando, soltura } = useAnexos()
   const [enviando, setEnviando] = useState(false)
   const campo = useRef<HTMLTextAreaElement>(null)
 
@@ -42,7 +45,7 @@ export function NovaConversa() {
     if (!pedido.trim() || !projeto || bloqueio || enviando) return
     setEnviando(true)
     try {
-      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido)
+      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido, anexos)
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
       abrirNovaConversa(false)
       if (sessao) irPara({ tela: 'conversas', sessao })
@@ -89,7 +92,7 @@ export function NovaConversa() {
             </div>
             {escolhido && escolhido.pastaExiste && !escolhido.git && <span className="dica">Esta pasta não é um repositório git: workers com worktree não abrem nela.</span>}
           </div>
-          <div className="campo">
+          <div className="campo" {...soltura()}>
             <label className="rotulo" htmlFor="nova-pedido">
               Pedido
             </label>
@@ -98,13 +101,22 @@ export function NovaConversa() {
               ref={campo}
               value={pedido}
               onChange={(e) => setPedido(e.target.value)}
+              onPaste={(e) => void colar(e)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void abrir()
               }}
               placeholder="O que você quer que seja feito? O orquestrador lê, devolve o entendimento e espera a sua confirmação antes de começar."
               maxLength={20000}
+              style={arrastando ? { borderColor: 'var(--orq)' } : undefined}
             />
-            <span className="dica">O pedido fica em .claude/orq/conversas do projeto. O orquestrador abre {estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.</span>
+            <ChipsDeAnexos anexos={anexos} tirar={tirar} style={{ padding: 0 }} />
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <BotaoDeAnexar juntar={juntar} />
+              <span className="dica">
+                Cole um print (Ctrl+V), arraste ou escolha arquivos para anexar. O pedido e as cópias dos anexos ficam em .claude/orq/conversas do projeto. O orquestrador abre{' '}
+                {estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.
+              </span>
+            </div>
           </div>
         </div>
         <footer>

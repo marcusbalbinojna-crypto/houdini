@@ -1,9 +1,9 @@
 // Tudo o que o app escreve numa sessão. Texto e teclas só saem de uma ação do Marcus;
 // a única exceção é o aviso fixo de decisão respondida, e só para sessão parada (Decisão 6).
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { PedidoDoAgente, Projeto, Recibo, RespostaDePedido, Sessao, TeclaEspecial } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
@@ -191,15 +191,53 @@ export function pedidoDeAbertura(conversa: string, projeto: Projeto, naBranch?: 
   )
 }
 
-/** Abre o orquestrador no projeto. O pedido vai para um arquivo; no terminal entra só a linha fixa. */
-export async function novaConversa(orca: Cli, projeto: Projeto, pedido: string): Promise<ConversaAberta> {
+export type PedidoValidado = { texto: string; anexos: string[] }
+
+/** Confere o pedido de uma conversa nova antes de gravar qualquer coisa: texto não vazio e anexos válidos. */
+export function validarPedido(pedido: unknown, anexos: unknown = []): PedidoValidado {
   const texto = String(pedido ?? '').trim()
   if (!texto) throw new Recusa('escreva o pedido antes de iniciar a conversa')
   if (texto.length > LIMITE_DO_TEXTO) throw new Recusa('pedido longo demais')
-  const conversa = `C-${randomBytes(3).toString('hex')}`
-  const pasta = join(pastaOrq(projeto.caminho), 'conversas')
+  return { texto, anexos: validarAnexos(anexos) }
+}
+
+/** Seção que fecha o `.md` do pedido quando há anexos; `pedidoDaConversa` (titulos.ts) corta a partir dela. */
+export const SECAO_DE_ANEXOS = '## Anexos'
+
+/**
+ * Grava `.claude/orq/conversas/<conversa>.md`, nos dois caminhos (terminais do app e Orca). Os anexos são copiados
+ * para `conversas/<conversa>/anexos/` (o `%TEMP%` pode ser limpo antes de uma retomada, e o Read dentro do projeto
+ * não pede permissão) e listados no fim do pedido, um caminho absoluto por linha. Se uma cópia falha, nada fica gravado.
+ */
+export function gravarPedido(pastaDoProjeto: string, conversa: string, { texto, anexos }: PedidoValidado): string {
+  const pasta = join(pastaOrq(pastaDoProjeto), 'conversas')
   mkdirSync(pasta, { recursive: true })
-  writeFileSync(join(pasta, `${conversa}.md`), `# Pedido do Marcus\n\n${texto}\n`, 'utf8')
+  const copias: string[] = []
+  if (anexos.length) {
+    const destino = join(pasta, conversa, 'anexos')
+    try {
+      mkdirSync(destino, { recursive: true })
+      anexos.forEach((origem, i) => {
+        const copia = join(destino, `${i + 1}-${basename(origem)}`)
+        copyFileSync(origem, copia)
+        copias.push(barras(copia))
+      })
+    } catch (erro) {
+      rmSync(join(pasta, conversa), { recursive: true, force: true })
+      throw new Recusa(`não consegui copiar o anexo: ${(erro as Error).message}`)
+    }
+  }
+  const secao = copias.length ? `\n${SECAO_DE_ANEXOS}\n\n${copias.map((c) => `- ${c}`).join('\n')}\n` : ''
+  const arquivo = join(pasta, `${conversa}.md`)
+  writeFileSync(arquivo, `# Pedido do Marcus\n\n${texto}\n${secao}`, 'utf8')
+  return arquivo
+}
+
+/** Abre o orquestrador no projeto. O pedido vai para um arquivo; no terminal entra só a linha fixa. */
+export async function novaConversa(orca: Cli, projeto: Projeto, pedido: string, anexos: string[] = []): Promise<ConversaAberta> {
+  const validado = validarPedido(pedido, anexos)
+  const conversa = `C-${randomBytes(3).toString('hex')}`
+  gravarPedido(projeto.caminho, conversa, validado)
   registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null })
   const { outcome } = await orca<LancamentoDoCli>(
     ['agent', 'launch', '--agent', 'claude', '--worktree', `path:${projeto.caminho}`, '--surface', 'terminal', '--prompt', pedidoDeAbertura(conversa, projeto)],

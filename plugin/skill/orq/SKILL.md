@@ -29,7 +29,7 @@ Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas
 
 ### 1. Entender e devolver o entendimento
 
-Leia o pedido no arquivo indicado na mensagem (`.claude/orq/conversas/C-xxxxxx.md`). Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos. Então proponha a task:
+Leia o pedido no arquivo indicado na mensagem (`.claude/orq/conversas/C-xxxxxx.md`). Se o pedido tiver a seção `## Anexos`, leia cada arquivo listado nela com Read antes de propor a task. Leia o `CLAUDE.md`, as memórias do projeto e, se a task tocar uma feature que já tem documentos em `.claude/sdd/`, esses documentos. Então proponha a task:
 
 ```bash
 orq.mjs task propor --projeto "..." --conversa C-xxxxxx --titulo "<título curto>" \

@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto, Sessao } from '@shared/protocolo'
 import { assinaturaDaTela, lerMenu } from '@shared/menu'
@@ -261,6 +261,27 @@ describe('novaConversa', () => {
     const caminho = pastaTemporaria()
     const { cli, chamadas } = falso(() => ({}))
     await expect(novaConversa(cli, { id: 'r1', nome: 'p', caminho }, '   ')).rejects.toThrow(Recusa)
+    expect(chamadas).toHaveLength(0)
+    expect(existsSync(join(caminho, '.claude'))).toBe(false)
+  })
+
+  it('com anexo: copia para a pasta da conversa e lista o caminho da cópia na seção Anexos', async () => {
+    const caminho = pastaTemporaria()
+    const imagem = gravarImagem('print.png', 'image/png', new Uint8Array([7, 8]), pastaTemporaria())
+    const { cli } = falso(() => ({ outcome: { kind: 'terminal', handle: 'term_novo', paneKey: 'tab:leaf' } }))
+    const { conversa } = await novaConversa(cli, { id: 'r1', nome: 'p', caminho }, 'Corrigir o menu', [imagem])
+    const pasta = join(caminho, '.claude', 'orq', 'conversas')
+    const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
+    expect(readFileSync(copia)).toEqual(Buffer.from([7, 8]))
+    expect(readFileSync(join(pasta, `${conversa}.md`), 'utf8')).toBe(`# Pedido do Marcus\n\nCorrigir o menu\n\n## Anexos\n\n- ${copia.replace(/\\/g, '/')}\n`)
+  })
+
+  it('anexo relativo ou inexistente é recusado e nada é gravado nem aberto', async () => {
+    const caminho = pastaTemporaria()
+    const { cli, chamadas } = falso(() => ({}))
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    await expect(novaConversa(cli, projeto, 'x', ['relativo.png'])).rejects.toThrow(Recusa)
+    await expect(novaConversa(cli, projeto, 'x', [join(caminho, 'nao-existe.png')])).rejects.toThrow(Recusa)
     expect(chamadas).toHaveLength(0)
     expect(existsSync(join(caminho, '.claude'))).toBe(false)
   })

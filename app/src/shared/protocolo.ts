@@ -296,7 +296,8 @@ export type PonteOrq = {
   reavisarDecisao(alvo: AlvoDeDecisao): Promise<Entrega>
   trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
-  novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string; sessao?: string }>
+  /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
+  novaConversa(projetoId: string, pedido: string, anexos: string[]): Promise<{ conversa: string; sessao?: string }>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
   anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
   /** Caminho no disco de um arquivo arrastado ou escolhido. */

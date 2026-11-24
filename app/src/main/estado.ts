@@ -766,7 +766,7 @@ export function criarMotor(deps: DepsDoMotor) {
       return entrega
     },
 
-    async novaConversa(projetoId: string, pedido: string): Promise<{ conversa: string; sessao?: string }> {
+    async novaConversa(projetoId: string, pedido: string, anexos: string[] = []): Promise<{ conversa: string; sessao?: string }> {
       const projeto = projetoPorId(projetoId)
       if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
       const skill = estadoDaSkillSeguro()
@@ -774,13 +774,13 @@ export function criarMotor(deps: DepsDoMotor) {
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
       if (app) {
-        const aberta = app.novaConversa(projeto, pedido)
+        const aberta = app.novaConversa(projeto, pedido, anexos)
         registroSujo = true
         recalcular()
         return aberta
       }
       if (!situacaoDoOrca.aberto) throw new envio.Recusa('O Orca não está aberto.')
-      const aberta = await envio.novaConversa(orca, projeto, pedido)
+      const aberta = await envio.novaConversa(orca, projeto, pedido, anexos)
       if (aberta.terminal && aberta.painel) conhecidos.set(aberta.painel, { handle: aberta.terminal, paneKey: aberta.painel, em: agora() })
       registroSujo = true
       precisaTerminais = true
