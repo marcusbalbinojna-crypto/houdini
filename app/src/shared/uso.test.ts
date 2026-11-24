@@ -6,6 +6,9 @@ import {
   cotaDoCodex,
   cotaNaTela,
   curtoDaJanela,
+  dicaDoFable,
+  fableDoUso,
+  fableNaTela,
   deltaDoCodex,
   formatarTokens,
   hashCurto,
@@ -14,6 +17,7 @@ import {
   lerStatusline,
   paraTela,
   respostaDoClaude,
+  semDadoNaTela,
   taskEmFoco,
   textoDaJanela,
   textoDoCusto,
@@ -87,7 +91,8 @@ describe('cota (M8 a M11, Decisões 55 a 58)', () => {
     const c = cotaNaTela([], 'claude', agora)
     expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
     expect(textoDaJanela(c.semana, agora, 'claude')).toBe('sem dado (nenhuma sessão do app respondeu ainda)')
-    expect(curtoDaJanela(c.semana)).toBe('sem dado')
+    expect(curtoDaJanela(c.semana, 'claude')).toBe('sem dado')
+    expect(curtoDaJanela(cotaNaTela([], 'codex', agora).semana, 'codex')).toBe('sem dado')
     expect(textoDaJanela(cotaNaTela([], 'codex', agora).semana, agora, 'codex')).toBe('sem dado (nenhum arquivo de sessão do Codex)')
     expect(cotaNaTela([], 'claude', agora, true).semana).toEqual({ tipo: 'semDado', motivo: 'sem-node' })
     expect(janelaNaTela(undefined, agora)).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
@@ -103,6 +108,30 @@ describe('cota (M8 a M11, Decisões 55 a 58)', () => {
     expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'zerou', zerouEm: zera5h })
     expect(textoDaJanela(c.cincoHoras, depois, 'claude')).toBe('zerou às 14:00, sem leitura nova')
     expect(textoDaJanela(c.semana, depois, 'claude')).toMatch(/^90% · zera .+ · lida há 2 h$/)
+  })
+
+  it('janela vencida: no Codex vira 0% (sem uso desde o reset), no Claude segue "zerou"', () => {
+    const zera5h = new Date(2026, 10, 24, 14, 0).getTime()
+    const depois = agora + 2 * 3_600_000 // 15:00
+    const codex = cotaDoCodex(
+      { limit_id: 'codex', primary: { used_percent: 85, window_minutes: 300, resets_at: zera5h / 1000 }, secondary: { used_percent: 44, window_minutes: 10080, resets_at: (agora + 3 * 86_400_000) / 1000 } },
+      agora,
+      'codex:~/.codex',
+      'arquivo'
+    )!
+    const c = cotaNaTela([codex], 'codex', depois)
+    expect(c.cincoHoras).toEqual({ tipo: 'semDado', motivo: 'zerou', zerouEm: zera5h })
+    expect(curtoDaJanela(c.cincoHoras, 'codex')).toBe('0%')
+    expect(semDadoNaTela(c.cincoHoras, 'codex')).toBe(false)
+    expect(textoDaJanela(c.cincoHoras, depois, 'codex')).toBe('0% · zerou às 14:00, sem uso desde então')
+    expect(curtoDaJanela(c.semana, 'codex')).toBe('44%')
+
+    const claude = lerStatusline(null, 'claude:~/.claude', { five_hour: { used_percentage: 85, resets_at: zera5h / 1000 } }, agora, 'T-1')!
+    const k = cotaNaTela([claude], 'claude', depois)
+    expect(curtoDaJanela(k.cincoHoras, 'claude')).toBe('zerou')
+    expect(semDadoNaTela(k.cincoHoras, 'claude')).toBe(true)
+    expect(textoDaJanela(k.cincoHoras, depois, 'claude')).toBe('zerou às 14:00, sem leitura nova')
+    expect(curtoDaJanela(k.semana, 'claude')).toBe('sem dado')
   })
 
   it('statusline sem rate_limits não muda nada; só com seven_day, a de 5 h vira "a sessão não informou" (AT-U14)', () => {
@@ -181,5 +210,61 @@ describe('consumo na tela (S1, AT-U23)', () => {
     expect(formatarTokens(412)).toBe('412')
     expect(formatarTokens(12_345)).toBe('12 mil')
     expect(formatarTokens(4_100_000)).toBe('4,1 mi')
+  })
+})
+
+describe('Fable pelo /api/oauth/usage (D-003)', () => {
+  const AGORA = Date.parse('2026-11-24T15:00:00.000Z')
+  const ZERA = Date.parse('2026-11-28T03:00:00.000Z')
+
+  it('limits[] com weekly_scoped e modelo "fable": usa percent e resets_at em ISO', () => {
+    const r = {
+      five_hour: { utilization: 12, resets_at: '2026-11-24T18:00:00Z' },
+      limits: [
+        { kind: 'weekly_scoped', percent: 90, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: 'Opus' } } },
+        { kind: 'session', percent: 50, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: 'Fable' } } },
+        { kind: 'weekly_scoped', percent: 37, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: '  Fable ' } } }
+      ]
+    }
+    expect(fableDoUso(r, AGORA)).toEqual({ tipo: 'valor', usadoPct: 37, zeraEm: ZERA, lidaEm: AGORA })
+  })
+
+  it('nomes antigos: fable_weekly, fable_seven_day e seven_day_fable, com utilization ou used_percentage e epoch em segundos', () => {
+    const epoch = ZERA / 1000
+    expect(fableDoUso({ fable_weekly: { utilization: 20, resets_at: epoch } }, AGORA)).toMatchObject({ tipo: 'valor', usadoPct: 20, zeraEm: ZERA })
+    expect(fableDoUso({ fable_seven_day: { used_percentage: 21, resets_at: epoch } }, AGORA)).toMatchObject({ usadoPct: 21, zeraEm: ZERA })
+    expect(fableDoUso({ seven_day_fable: { utilization: 22, resets_at: '2026-11-28T03:00:00Z' } }, AGORA)).toMatchObject({ usadoPct: 22, zeraEm: ZERA })
+    // limits[] sem o Fable cai nos nomes antigos
+    expect(fableDoUso({ limits: [{ kind: 'weekly_scoped', percent: 5, scope: { model: { display_name: 'Opus' } } }], fable_weekly: { utilization: 7, resets_at: epoch } }, AGORA)).toMatchObject({ usadoPct: 7 })
+  })
+
+  it('resposta sem o Fable: "a conta não informou", nunca 0%', () => {
+    const l = fableDoUso({ five_hour: { utilization: 10, resets_at: '2026-11-24T18:00:00Z' }, seven_day: { utilization: 30, resets_at: '2026-11-28T03:00:00Z' } }, AGORA)
+    expect(l).toEqual({ tipo: 'naoInformada', lidaEm: AGORA })
+    expect(fableDoUso(null, AGORA).tipo).toBe('naoInformada')
+    expect(fableDoUso({ fable_weekly: { utilization: 'x', resets_at: 1 } }, AGORA).tipo).toBe('naoInformada')
+    const f = { conta: 'claude:~/.claude', semana: l, tentadaEm: AGORA, motivo: null, proximaEm: null }
+    expect(dicaDoFable(f, AGORA)).toContain('a conta não informou')
+  })
+
+  it('valores fora de faixa ficam entre 0 e 100', () => {
+    expect(fableDoUso({ fable_weekly: { utilization: 130, resets_at: ZERA } }, AGORA)).toMatchObject({ usadoPct: 100 })
+    expect(fableDoUso({ limits: [{ kind: 'weekly_scoped', percent: -4, resets_at: ZERA, scope: { model: { display_name: 'fable' } } }] }, AGORA)).toMatchObject({ usadoPct: 0 })
+  })
+
+  it('na tela: credencial vence o valor, limite guarda o último valor, janela vencida "zerou" (regra do Claude)', () => {
+    const semana = { tipo: 'valor' as const, usadoPct: 37, zeraEm: ZERA, lidaEm: AGORA }
+    const base = { conta: 'claude:~/.claude', semana, tentadaEm: AGORA, motivo: null, proximaEm: null }
+    expect(fableNaTela(null, AGORA)).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
+    expect(curtoDaJanela(fableNaTela(base, AGORA), 'claude')).toBe('37%')
+    expect(fableNaTela({ ...base, motivo: 'token-vencido' }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'token-vencido' })
+    expect(fableNaTela({ ...base, motivo: 'sem-login', semana: null }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'sem-login' })
+    expect(fableNaTela({ ...base, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA).tipo).toBe('valor')
+    expect(fableNaTela({ ...base, semana: null, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'limite' })
+    const vencida = fableNaTela(base, ZERA + 1)
+    expect(curtoDaJanela(vencida, 'claude')).toBe('zerou')
+    expect(dicaDoFable({ ...base, motivo: 'token-vencido' }, AGORA)).toContain('token vencido')
+    expect(dicaDoFable({ ...base, semana: null, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA)).toContain('limite de consultas: nova tentativa às')
+    expect(dicaDoFable({ ...base, semana: null, motivo: 'falha' }, AGORA)).toContain('a consulta falhou')
   })
 })

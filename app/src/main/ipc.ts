@@ -163,6 +163,8 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
     })
   )
   ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
+  // Sem argumento: a tela só pede; o token fica no leitor do Fable e a resposta é só o resultado.
+  ipcMain.handle('cota.recarregar', tratar(() => motor.recarregarCota()))
 
   ipcMain.handle(
     'link.abrir',

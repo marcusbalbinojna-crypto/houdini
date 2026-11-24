@@ -57,6 +57,7 @@
   --curva: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   --topo: 52px;
+  --rodape: 26px;
 }
 
 *,
@@ -163,7 +164,7 @@ button:disabled {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-rows: var(--topo) auto 1fr;
+  grid-template-rows: var(--topo) auto 1fr var(--rodape);
   height: 100%;
 }
 
@@ -269,10 +270,31 @@ button:disabled {
   color: var(--esperando);
 }
 
-/* Chips de cota (tracker de uso, Q2 a): "sem dado" por extenso, nunca 0%. */
+/* Rodapé (status bar, como no Orca): linha fina em todas as telas, chips de cota à direita. Ocupa a última linha
+   do grid da casca, então a tela aberta encolhe para caber e nada fica por baixo. */
+.rodape {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: 0 var(--s-3);
+  border-top: 1px solid var(--linha);
+  background: var(--painel);
+  font: 500 11px/1 var(--f-mono);
+  color: var(--texto-3);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Chips de cota (tracker de uso, Q2 a): "sem dado" por extenso; só a janela vencida do Codex vira 0%. */
 .chip-cota {
   flex-shrink: 0;
-  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
   padding: 0 8px;
   border: 1px solid var(--linha-forte);
   border-radius: 999px;
@@ -280,11 +302,17 @@ button:disabled {
   background: var(--elevado);
   cursor: default;
 }
-.faixa-status .chip-cota span {
+.chip-cota span {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
   color: var(--texto-3);
 }
-.faixa-status .chip-cota b.sem-dado {
+.chip-cota b {
+  color: var(--texto);
+  font-weight: 500;
+}
+.chip-cota b.sem-dado {
   color: var(--texto-3);
   font-style: italic;
 }
@@ -323,6 +351,29 @@ button:disabled {
 .cota-da-janela b.sem-dado {
   color: var(--texto-3);
   font-style: italic;
+}
+
+/* Recarregar a cota: só o ícone, discreto, na altura dos chips; gira (.girando) enquanto a consulta corre. */
+.recarregar-cota {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texto-3);
+  cursor: pointer;
+}
+.recarregar-cota:hover {
+  color: var(--texto);
+  background: var(--elevado);
+}
+.recarregar-cota[aria-busy='true'] {
+  cursor: progress;
 }
 
 /* ---------- botões ---------- */
@@ -1637,6 +1688,64 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
 }
+/* Seção que abre e recolhe pelo título (SecaoDoPainel): o título é o botão, com a seta e, recolhida, um resumo. */
+.secao-cabeca {
+  margin: 0;
+  font: inherit;
+}
+.secao-alternar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  text-align: left;
+}
+.secao-alternar .rotulo {
+  flex: none;
+  transition: color var(--rapido) var(--curva);
+}
+.secao-alternar:hover .rotulo,
+.secao-alternar:hover .secao-seta {
+  color: var(--texto-2);
+}
+.secao-seta {
+  flex: none;
+  margin-left: -2px;
+  color: var(--texto-3);
+  transition: transform var(--medio) var(--curva), color var(--rapido) var(--curva);
+}
+.secao-alternar[aria-expanded='true'] .secao-seta {
+  transform: rotate(90deg);
+}
+.secao-fim {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.secao-resumo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px/1 var(--f-mono);
+  color: var(--texto-3);
+}
+.secao-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.secao-corpo[hidden] {
+  display: none;
+}
 .secao p {
   margin: 0;
   color: var(--texto-2);
@@ -2388,7 +2497,7 @@ button:disabled {
 .toasts {
   position: fixed;
   right: var(--s-4);
-  bottom: var(--s-4);
+  bottom: calc(var(--rodape) + var(--s-4));
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -2430,7 +2539,7 @@ button:disabled {
   }
 }
 
-/* Com os chips de cota (tracker de uso), a faixa abre mão primeiro do que a lista já mostra. */
+/* Faixa estreita: abre mão primeiro do que a lista já mostra. Os chips de cota moram no rodapé e não somem. */
 @media (max-width: 1600px) {
   .faixa-status .opcional,
   .faixa-status .opcional-media {

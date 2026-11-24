@@ -9,10 +9,13 @@ import { promisify } from 'node:util'
 import {
   ESTRATEGIAS,
   ErroRegistro,
+  RESUMO_DA_TASK_CRIADA,
+  TIPOS_DO_ORQUESTRADOR,
   acrescentarEvento,
   ajustarTask,
   confirmarTask,
   criarDecisao,
+  criarTask,
   deduzirFase,
   definirAgora,
   definirEstrategia,
@@ -298,6 +301,95 @@ test('nomes herdados de Object não são estratégias', () => {
   for (const nome of ['constructor', 'toString', '__proto__']) {
     assert.throws(() => definirEstrategia(projeto, task.id, nome, 'x'), /estratégia desconhecida/)
   }
+})
+
+test('criar: pedido claro entra confirmado, sem decisão, com o evento que diz quem confirmou', () => {
+  const { task } = criarTask(projeto, {
+    titulo: 'Exportar relatório',
+    pedido: 'Botão que exporta o relatório mensal em CSV',
+    criterios: ['  O CSV abre no Excel  '],
+    sdd: 'EXPORTAR',
+    conversa: 'C-ab12cd'
+  })
+  assert.equal(task.estado, 'confirmada')
+  assert.deepEqual(task.criterios, ['O CSV abre no Excel'])
+  assert.equal(task.conversa, 'C-ab12cd')
+  const pasta = pastaTask(projeto, task.id)
+  assert.deepEqual(listarDecisoes(pasta), [])
+  const eventos = lerEventos(pasta)
+  assert.deepEqual(eventos.map((e) => e.tipo), ['task-confirmada'])
+  assert.equal(eventos[0].ator, 'orquestrador')
+  assert.equal(eventos[0].origem, 'pedido-claro')
+  assert.equal(eventos[0].resumo, RESUMO_DA_TASK_CRIADA)
+  assert.match(readFileSync(join(pasta, 'registro.md'), 'utf8'), /O CSV abre no Excel[\s\S]*entrou confirmada/)
+  // Estratégia pode vir logo em seguida, sem esperar o Marcus.
+  assert.equal(definirEstrategia(projeto, task.id, 'direto', 'um arquivo').estrategia.nome, 'direto')
+})
+
+test('criar recusa pedido sem critério, critério vazio, título ou pedido em branco', () => {
+  assert.throws(() => criarTask(projeto, { titulo: 'X', pedido: 'p' }), /ao menos um --criterio/)
+  assert.throws(() => criarTask(projeto, { titulo: 'X', pedido: 'p', criterios: ['ok', '  '] }), /--criterio vazio/)
+  assert.throws(() => criarTask(projeto, { titulo: '  ', pedido: 'p', criterios: ['c'] }), /exige --titulo e --pedido/)
+  assert.throws(() => criarTask(projeto, { titulo: 'X', pedido: '', criterios: ['c'] }), /exige --titulo e --pedido/)
+  assert.deepEqual(listarTasks(projeto), [])
+})
+
+test('ajustar task criada já confirmada corrige sem cartão; a confirmada pelo cartão continua travada', () => {
+  const { task } = criarTask(projeto, { titulo: 'Exportar', pedido: 'CSV', criterios: ['abre no Excel'] })
+  const { task: ajustada, decisao } = ajustarTask(projeto, task.id, { pedido: 'CSV e XLSX', criterios: ['os dois abrem'] })
+  assert.equal(decisao, null)
+  assert.equal(ajustada.estado, 'confirmada')
+  assert.deepEqual(ajustada.criterios, ['os dois abrem'])
+  const pasta = pastaTask(projeto, task.id)
+  assert.deepEqual(listarDecisoes(pasta), [])
+  assert.match(lerEventos(pasta).at(-1).resumo, /corrigido pelo Marcus: CSV e XLSX/)
+
+  const { task: outra } = novaTask()
+  responderDecisao(projeto, outra.id, 'D-001', 'Confirmar')
+  confirmarTask(projeto, outra.id)
+  assert.throws(() => ajustarTask(projeto, outra.id, { pedido: 'y' }), /só uma task ainda não confirmada/)
+})
+
+test('script orq: task criar pela linha de comando e recusa de opções inválidas', () => {
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })
+  const ok = orq('task', 'criar', '--titulo', 'Corrigir login', '--pedido', 'Login cai com senha longa', '--criterio', 'Senha de 80 caracteres entra', '--conversa', 'C-ab12cd')
+  assert.equal(ok.status, 0, ok.stderr)
+  const { task } = JSON.parse(ok.stdout)
+  assert.equal(task.estado, 'confirmada')
+  assert.deepEqual(listarDecisoes(pastaTask(projeto, task.id)), [])
+  assert.equal(lerEventos(pastaTask(projeto, task.id)).at(-1).tipo, 'task-confirmada')
+
+  // Já confirmada: `task confirmar` não grava uma segunda confirmação.
+  const deNovo = orq('task', 'confirmar', '--task', task.id)
+  assert.equal(deNovo.status, 1)
+  assert.match(deNovo.stderr, /não está proposta/)
+
+  for (const [args, erro] of [
+    [['--titulo', 'A', '--pedido', 'p'], /falta --criterio/],
+    [['--pedido', 'p', '--criterio', 'c'], /falta --titulo/],
+    [['--titulo', 'A', '--pedido', 'p', '--criterio', 'c', '--estado', 'concluida'], /não aceita --estado/],
+    [['--titulo', 'A', '--pedido', 'p', '--criterio', 'c', '--confirmada', 'sim'], /não aceita --confirmada/],
+    [['--titulo', 'A', '--pedido', 'p', '--criterio'], /--criterio exige um valor/]
+  ]) {
+    const recusado = orq('task', 'criar', ...args)
+    assert.equal(recusado.status, 1, `deveria recusar ${JSON.stringify(args)}`)
+    assert.match(recusado.stderr, erro)
+  }
+  assert.equal(listarTasks(projeto).length, 1)
+  assert.match(orq('ajuda').stdout, /task criar +--titulo T --pedido P --criterio C/)
+})
+
+test('integracao: o orquestrador grava o merge local feito, com commits e arquivos', () => {
+  const { task } = criarTask(projeto, { titulo: 'Merge', pedido: 'p', criterios: ['c'] })
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })
+  const r = orq('evento', '--task', task.id, '--tipo', 'integracao', '--resumo', 'orq/conversa/C-ab12cd em main', '--branch', 'orq/conversa/C-ab12cd', '--base', 'main', '--commits', 'abc123 feat: x', '--arquivos', 'app/a.ts, README.md')
+  assert.equal(r.status, 0, r.stderr)
+  const e = lerEventos(pastaTask(projeto, task.id)).at(-1)
+  assert.deepEqual(
+    { tipo: e.tipo, ator: e.ator, base: e.base, commits: e.commits, arquivos: e.arquivos },
+    { tipo: 'integracao', ator: 'orquestrador', base: 'main', commits: 'abc123 feat: x', arquivos: 'app/a.ts, README.md' }
+  )
+  assert.ok(TIPOS_DO_ORQUESTRADOR.includes('integracao'))
 })
 
 test('worker-movido: o app grava pelo registro, mas o script não aceita como evento do orquestrador', () => {

@@ -1,5 +1,5 @@
 // Os nós de um grupo: cada orquestrador com os workers dele numa sublista ligada por um trilho, e as sessões soltas.
-// Com dois workers ou mais, uma linha fina abre a sublista e recolhe os workers numa só ("5 workers, 2 trabalhando").
+// Com um worker ou mais, uma linha fina abre a sublista e recolhe os workers numa só ("5 workers, 2 trabalhando").
 import { ChevronRight } from 'lucide-react'
 import { useId } from 'react'
 import type { Sessao } from '@shared/protocolo'

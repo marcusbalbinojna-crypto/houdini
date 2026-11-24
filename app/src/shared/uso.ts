@@ -1,5 +1,6 @@
 // Tracker de uso (frente 6): tipos e regras puras. Consumo das transcrições do Claude Code e dos arquivos de sessão
-// do Codex (Decisões 50, 53, 54 e 56); cota pela statusline e pelo `rate_limits` do Codex (Decisões 55 a 58).
+// do Codex (Decisões 50, 53, 54 e 56); cota pela statusline e pelo `rate_limits` do Codex (Decisões 55 a 58); a
+// semana do Fable pelo endpoint OAuth (D-003).
 // Os dois lados (processo de fundo e telas) leem este arquivo.
 import { chaveDePreco, custoDe, modeloBase } from './precos'
 
@@ -138,7 +139,8 @@ export type LeituraDeCota = {
   semana: LeituraDeJanela
 }
 
-export type MotivoSemDado = 'sem-leitura' | 'nao-informou' | 'zerou' | 'sem-node'
+/** Os três últimos são só do Fable (D-003). */
+export type MotivoSemDado = 'sem-leitura' | 'nao-informou' | 'zerou' | 'sem-node' | 'sem-login' | 'token-vencido' | 'limite'
 
 /** O que a tela mostra de uma janela (Decisão 57). "Sem dado" é um estado, nunca 0%. */
 export type JanelaDeCota = { tipo: 'valor'; usadoPct: number; zeraEm: number; lidaEm: number } | { tipo: 'semDado'; motivo: MotivoSemDado; zerouEm?: number }
@@ -204,6 +206,107 @@ export function lerStatusline(anterior: LeituraDeCota | null, conta: string, rat
   }
 }
 
+// ---- Fable (D-003): janela semanal do Fable lida de GET /api/oauth/usage ----
+
+/** Por que a última consulta ao endpoint não trouxe o Fable. Nulo quando ela deu certo. */
+export type MotivoDoFable = 'sem-login' | 'token-vencido' | 'limite' | 'falha'
+
+/**
+ * Estado da leitura do Fable de uma conta do Claude (a pasta de configuração do app). Fica fora de `LeituraDeCota`
+ * para a statusline (que não traz o Fable) e o endpoint (que é só do Fable) não se apagarem. Nunca guarda o token.
+ */
+export type LeituraDoFable = {
+  /** `claude:<pasta de configuração>` (Decisão 58). */
+  conta: string
+  /** Última janela lida; uma consulta que não deu certo não a apaga (a tela decide o que mostrar pelo `motivo`). */
+  semana: LeituraDeJanela | null
+  /** Última consulta (ou tentativa barrada antes da rede). */
+  tentadaEm: number
+  motivo: MotivoDoFable | null
+  /** Limite de consultas (429): não consulta antes disto. */
+  proximaEm: number | null
+}
+
+/**
+ * Resposta do botão de recarregar a cota (nunca leva o token). `consultado`: o endpoint respondeu com a semana;
+ * `limite`: há um 429 em espera até `ate` (o endpoint não foi chamado, ou respondeu 429 agora); `desligado`: o app
+ * roda sem o leitor do Fable. A passada local (statusline, rollouts do Codex e transcrições) acontece em todos os casos.
+ */
+export type ResultadoDoRecarregar = {
+  fable: 'consultado' | 'limite' | 'sem-login' | 'token-vencido' | 'falha' | 'desligado'
+  ate?: number
+}
+
+/** Instante de `resets_at`: epoch em segundos ou ms, ou texto ISO. */
+function instante(v: unknown): number | null {
+  if (typeof v === 'string' && v.trim()) {
+    const t = Date.parse(v)
+    return Number.isFinite(t) && t > 0 ? t : null
+  }
+  return epoch(v)
+}
+
+function janelaDoUso(j: unknown, agora: number): LeituraDeJanela | null {
+  const o = j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : null
+  if (!o) return null
+  const usado = pct(o.utilization) ?? pct(o.used_percentage)
+  const zera = instante(o.resets_at)
+  return usado !== null && zera !== null ? { tipo: 'valor', usadoPct: usado, zeraEm: zera, lidaEm: agora } : null
+}
+
+/**
+ * Janela semanal do Fable na resposta de /api/oauth/usage, na ordem do Orca 1.4.271: `limits[]` com
+ * `kind: "weekly_scoped"` e modelo "fable"; depois os nomes antigos `fable_weekly`, `fable_seven_day`, `seven_day_fable`.
+ * Sem nenhum: "a conta não informou".
+ */
+export function fableDoUso(resposta: unknown, agora: number): LeituraDeJanela {
+  const r = resposta && typeof resposta === 'object' && !Array.isArray(resposta) ? (resposta as Record<string, unknown>) : {}
+  if (Array.isArray(r.limits)) {
+    for (const l of r.limits) {
+      if (!l || typeof l !== 'object') continue
+      const o = l as Record<string, unknown>
+      const modelo = (o.scope as { model?: { display_name?: unknown } } | undefined)?.model?.display_name
+      if (o.kind !== 'weekly_scoped' || typeof modelo !== 'string' || modelo.trim().toLowerCase() !== 'fable') continue
+      const usado = pct(o.percent)
+      const zera = instante(o.resets_at)
+      if (usado !== null && zera !== null) return { tipo: 'valor', usadoPct: usado, zeraEm: zera, lidaEm: agora }
+    }
+  }
+  for (const chave of ['fable_weekly', 'fable_seven_day', 'seven_day_fable']) {
+    const j = janelaDoUso(r[chave], agora)
+    if (j) return j
+  }
+  return { tipo: 'naoInformada', lidaEm: agora }
+}
+
+/** A janela do Fable na tela: problema de credencial vence o valor guardado; limite e falha deixam o último valor. */
+export function fableNaTela(f: LeituraDoFable | null | undefined, agora: number): JanelaDeCota {
+  if (!f) return { tipo: 'semDado', motivo: 'sem-leitura' }
+  if (f.motivo === 'sem-login' || f.motivo === 'token-vencido') return { tipo: 'semDado', motivo: f.motivo }
+  if (f.semana) return janelaNaTela(f.semana, agora)
+  if (f.motivo === 'limite') return { tipo: 'semDado', motivo: 'limite' }
+  return { tipo: 'semDado', motivo: 'sem-leitura' }
+}
+
+/** Dica do chip do Fable: a janela, a idade da leitura e o motivo quando a última consulta não deu certo. */
+export function dicaDoFable(f: LeituraDoFable | null | undefined, agora: number): string {
+  const j = fableNaTela(f, agora)
+  const texto =
+    j.tipo === 'semDado' && j.motivo === 'nao-informou'
+      ? 'sem dado (a conta não informou)'
+      : j.tipo === 'semDado' && j.motivo === 'sem-leitura'
+        ? f?.motivo === 'falha'
+          ? 'sem dado (a consulta falhou)'
+          : 'sem dado (nenhuma consulta ainda)'
+        : textoDaJanela(j, agora, 'claude')
+  const linhas = [`Fable · semana: ${texto}`]
+  if (f?.motivo === 'limite') linhas.push(`limite de consultas: nova tentativa ${f.proximaEm ? quandoZera(f.proximaEm, agora) : 'no próximo ciclo'}`)
+  if (f?.motivo === 'falha') linhas.push(`a última consulta falhou (${idade(f.tentadaEm, agora)}); tenta de novo em 15 min`)
+  const leitura = f?.semana?.lidaEm
+  linhas.push(leitura ? `última leitura ${idade(leitura, agora)}${f?.conta ? ` · conta ${f.conta}` : ''}` : 'nenhuma leitura ainda')
+  return linhas.join('\n')
+}
+
 /** Cota de um `token_count` do Codex; a janela vem por `window_minutes` (300 = 5 h, 10080 = semana), não pela posição. */
 export function cotaDoCodex(rateLimits: unknown, ts: number, conta: string, origem: string): LeituraDeCota | null {
   if (!rateLimits || typeof rateLimits !== 'object') return null
@@ -245,6 +348,13 @@ export function quandoZera(zeraEm: number, agora: number): string {
   return mesmoDia ? `às ${hora(zeraEm)}` : `${DIAS[z.getDay()]} ${hora(zeraEm)}`
 }
 
+/** Aviso do botão de recarregar durante a espera de um 429 do Fable. */
+export const textoDoLimiteDoFable = (ate: number): string => `limite de consultas do Fable até ${hora(ate)}`
+
+/** Fim da espera de um 429 do Fable, se ainda está correndo. */
+export const limiteDoFable = (f: LeituraDoFable | null | undefined, agora: number): number | null =>
+  f?.motivo === 'limite' && f.proximaEm && f.proximaEm > agora ? f.proximaEm : null
+
 /** "agora", "há 3 min", "há 2 h", "há 3 d". */
 export function idade(desde: number, agora: number): string {
   const s = Math.max(0, Math.round((agora - desde) / 1000))
@@ -260,19 +370,37 @@ const MOTIVOS: Record<MotivoSemDado, string> = {
   'sem-leitura': 'sem dado',
   'nao-informou': 'sem dado (a sessão não informou)',
   zerou: 'zerou',
-  'sem-node': 'sem dado (o app não achou o node)'
+  'sem-node': 'sem dado (o app não achou o node)',
+  'sem-login': 'sem dado (sem login do Claude Code nesta pasta)',
+  'token-vencido': 'sem dado (token vencido; o Claude Code renova ao ser usado)',
+  limite: 'sem dado (limite de consultas)'
 }
+
+/**
+ * Janela vencida do Codex: a leitura dele vem do `rate_limits` de cada resposta, então sem leitura depois do reset
+ * quer dizer que nada foi usado desde então: 0%, não falta de dado. O Claude segue "zerou", porque a statusline só
+ * chega com uma sessão aberta e pode estar velha. Só na tela: `uso.json` e `LeituraDeCota` não mudam.
+ */
+const zerouSemUso = (j: JanelaDeCota, provedor: Provedor): boolean => provedor === 'codex' && j.tipo === 'semDado' && j.motivo === 'zerou'
+
+/** A janela aparece como "sem dado" (itálico, apagada) no chip. */
+export const semDadoNaTela = (j: JanelaDeCota, provedor: Provedor): boolean => j.tipo === 'semDado' && !zerouSemUso(j, provedor)
 
 /** Texto completo de uma janela (Decisão 57). */
 export function textoDaJanela(j: JanelaDeCota, agora: number, provedor: Provedor): string {
   if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}% · zera ${quandoZera(j.zeraEm, agora)} · lida ${idade(j.lidaEm, agora)}`
+  if (zerouSemUso(j, provedor)) return `0% · zerou às ${hora(j.zerouEm ?? agora)}, sem uso desde então`
   if (j.motivo === 'zerou') return `zerou às ${hora(j.zerouEm ?? agora)}, sem leitura nova`
   if (j.motivo === 'sem-leitura') return provedor === 'claude' ? 'sem dado (nenhuma sessão do app respondeu ainda)' : 'sem dado (nenhum arquivo de sessão do Codex)'
   return MOTIVOS[j.motivo]
 }
 
-/** Texto curto do chip: "12%", "sem dado", "zerou". */
-export const curtoDaJanela = (j: JanelaDeCota): string => (j.tipo === 'valor' ? `${Math.round(j.usadoPct)}%` : j.motivo === 'zerou' ? 'zerou' : 'sem dado')
+/** Texto curto do chip: "12%", "sem dado", "zerou" (Claude); a janela vencida do Codex dá "0%". */
+export function curtoDaJanela(j: JanelaDeCota, provedor: Provedor): string {
+  if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}%`
+  if (zerouSemUso(j, provedor)) return '0%'
+  return j.motivo === 'zerou' ? 'zerou' : 'sem dado'
+}
 
 export const ALERTA_DE_COTA = 80
 
@@ -360,6 +488,8 @@ export type ConsumoDaTask = {
 
 export type UsoNoRetrato = {
   cotas: LeituraDeCota[]
+  /** Janela semanal do Fable pelo endpoint OAuth (D-003); nula sem consulta ainda. Opcional: retrato antigo não tem. */
+  fable?: LeituraDoFable | null
   /** Sem node no PATH: as sessões do app não têm statusline. */
   semNode: boolean
   /** Por `TaskCartao.chave` (`projetoId/id`). */

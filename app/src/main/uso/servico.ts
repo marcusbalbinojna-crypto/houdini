@@ -1,6 +1,8 @@
 // Serviço de uso (frente 6): dono do estado de cada arquivo lido, das ligações e das cotas. A leitura pesada vai à
 // thread (Decisão 52); aqui ficam a duplicata (Decisão 53), as somas por sessão → worker → task (Decisões 51 e 54),
-// as cotas por conta (Decisões 55 a 58), o ritmo (Decisão 59) e o `uso.json`. Sem rede e sem credencial (M14).
+// as cotas por conta (Decisões 55 a 58), o ritmo (Decisão 59) e o `uso.json`. Sem rede e sem credencial (M14), com
+// uma exceção autorizada pelo Marcus na D-003: a semana do Fable, lida de /api/oauth/usage pelo `oauth.ts` com o token
+// do Claude Code, que nunca sai daquele módulo.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,9 +13,11 @@ import {
   type ConsumoDoWorker,
   type Foco,
   type LeituraDeCota,
+  type LeituraDoFable,
   type PorModelo,
   type RespostaLida,
   type Tokens,
+  type ResultadoDoRecarregar,
   type TotaisDoCodex,
   type UsoNoRetrato,
   contaDoClaude,
@@ -33,6 +37,7 @@ import {
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
 import { LINHA_MAXIMA, type LeituraFeita } from './leitor'
+import { type Buscar, type LeitorDoFable, criarLeitorDoFable } from './oauth'
 import { type Ligacao, type ProjetoDoTracker, type TaskDoTracker, type TranscricaoConhecida, fimDaTask, montarLigacoes } from './ligacoes'
 import type { PedidoDaThread, ResultadoDaThread } from './varredura'
 
@@ -85,6 +90,8 @@ type Gravado = {
   metas: Record<string, MetaDoRollout>
   ligacoes: Ligacao[]
   cotas: LeituraDeCota[]
+  /** Semana do Fable (D-003). Opcional: `uso.json` gravado antes dela continua valendo. Nunca guarda o token. */
+  fable?: LeituraDoFable | null
 }
 
 export type DadosDaStatusline = { session_id?: unknown; version?: unknown; model?: unknown; rate_limits?: unknown }
@@ -104,6 +111,11 @@ export type DepsDoUso = {
   log?: (mensagem: string) => void
   /** Leitura do registro de um projeto (trocável nos testes). */
   lerRegistro?: (projeto: Projeto) => ProjetoDoTracker
+  /**
+   * Semana do Fable pelo endpoint OAuth (D-003). Sem isto, nada de rede (os testes do serviço). `pasta`: a pasta de
+   * configuração do Claude Code; padrão `CLAUDE_CONFIG_DIR` ou `~/.claude`.
+   */
+  fable?: { buscar: Buscar; pasta?: string }
 }
 
 type Bruto = Record<string, unknown>
@@ -210,6 +222,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   const contadas = new Set<string>()
   for (const a of Object.values(g.arquivos)) for (const h of a.chaves) contadas.add(h)
   const cotas = new Map(g.cotas.map((c) => [c.conta, c]))
+  let fable: LeituraDoFable | null = g.fable ?? null
 
   let registro: ProjetoDoTracker[] = []
   let proximo = 0
@@ -695,7 +708,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         lendo: a.lendo
       }
     }
-    return { cotas: [...cotas.values()].sort((x, y) => x.conta.localeCompare(y.conta)), semNode: Boolean(deps.semNode), tasks: resultado, parado }
+    return { cotas: [...cotas.values()].sort((x, y) => x.conta.localeCompare(y.conta)), fable, semNode: Boolean(deps.semNode), tasks: resultado, parado }
   }
 
   // ---- gravação ----
@@ -705,6 +718,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       mkdirSync(dirname(deps.arquivo), { recursive: true })
       const temporario = `${deps.arquivo}.${process.pid}.tmp`
       g.cotas = [...cotas.values()]
+      g.fable = fable
       writeFileSync(temporario, JSON.stringify(g), 'utf8')
       renameSync(temporario, deps.arquivo)
       sujoParaGravar = false
@@ -716,9 +730,26 @@ export function criarServicoDeUso(deps: DepsDoUso) {
 
   const marcadas = new Set<string>()
 
+  const pastaDoClaude = deps.fable?.pasta ?? process.env.CLAUDE_CONFIG_DIR ?? ''
+  const leitorDoFable: LeitorDoFable | null = deps.fable
+    ? criarLeitorDoFable({
+        pasta: pastaDoClaude || join(casa, '.claude'),
+        conta: contaDoClaude(pastaDoClaude, casa),
+        buscar: deps.fable.buscar,
+        agora,
+        anterior: fable,
+        aoLer: (leitura) => {
+          fable = leitura
+          marcarMudanca()
+        },
+        log
+      })
+    : null
+
   return {
     /** Chamado a cada tick do motor; só trabalha no ritmo (5 s visível, 30 s em segundo plano) ou depois de um Stop. */
     passo(janelaVisivel: boolean): void {
+      leitorDoFable?.passo()
       const tempo = agora()
       if (emCurso || tempo < proximo) return
       proximo = tempo + RITMO_DO_USO[janelaVisivel ? 0 : 1]
@@ -734,6 +765,15 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     marcar(claudeSessionId: string | null): void {
       if (claudeSessionId) marcadas.add(claudeSessionId)
       proximo = Math.min(proximo, agora() + DEPOIS_DO_STOP_MS)
+    },
+    /**
+     * Botão de recarregar a cota: a próxima passada local vem no tick seguinte e relê o registro (statusline, rollouts
+     * do Codex e transcrições), e o leitor do Fable consulta na hora, dentro dos limites dele.
+     */
+    recarregar(): Promise<ResultadoDoRecarregar> {
+      proximo = 0
+      proximoRegistro = 0
+      return leitorDoFable ? leitorDoFable.recarregar() : Promise.resolve({ fable: 'desligado' })
     },
     /** O catálogo do app mudou (sessão nova, /clear): as ligações são refeitas na próxima passada. */
     catalogoMudou(): void {
@@ -761,7 +801,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     gravar,
     /** Espera a passada em curso (testes e saída do app). */
     async esperar(): Promise<void> {
-      await emCurso
+      await Promise.all([emCurso, leitorDoFable?.esperar()])
     },
     tempoNaLinhaPrincipal: () => tempoNaLinhaPrincipal,
     fechar(): void {

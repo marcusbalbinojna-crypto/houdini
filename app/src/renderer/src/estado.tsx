@@ -1,6 +1,17 @@
 // Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { type Conversa, type Estado, LISTA_PADRAO, type Navegacao, type PreferenciasDaLista, type Tela } from '@shared/protocolo'
+import {
+  type Conversa,
+  type Estado,
+  LISTA_PADRAO,
+  type Navegacao,
+  PAINEL_PADRAO,
+  type PreferenciasDaLista,
+  type PreferenciasDoPainel,
+  type SecaoDoPainel,
+  type Tela
+} from '@shared/protocolo'
+import { alternarSecaoDoPainel } from './util'
 
 export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string }
 
@@ -19,6 +30,9 @@ type Contexto = {
   mudarLista(mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista): void
   projetosAbertos: boolean
   abrirProjetos(abertos: boolean): void
+  /** Painel da task: seções abertas ou recolhidas, iguais para todas as tasks. Guardado nas preferências. */
+  painel: PreferenciasDoPainel
+  alternarSecao(secao: SecaoDoPainel): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -35,6 +49,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [lista, setLista] = useState<PreferenciasDaLista>(LISTA_PADRAO)
   const mudarLista = useCallback((mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista) => setLista(mudanca), [])
   const [projetosAbertos, abrirProjetos] = useState(false)
+  const [painel, setPainel] = useState<PreferenciasDoPainel>(PAINEL_PADRAO)
+  const alternarSecao = useCallback((secao: SecaoDoPainel) => setPainel((atual) => alternarSecaoDoPainel(atual, secao)), [])
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -57,6 +73,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
     void window.orq.preferencias().then((p) => {
       carregouPreferencias.current = true
       setLista(p.lista)
+      setPainel(p.painel)
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
@@ -101,13 +118,13 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!carregouPreferencias.current) return
-    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista }), 400)
+    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel }), 400)
     return () => window.clearTimeout(espera)
-  }, [nav, lista])
+  }, [nav, lista, painel])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, lista, mudarLista, projetosAbertos, abrirProjetos }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos]
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, lista, mudarLista, projetosAbertos, abrirProjetos, painel, alternarSecao }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

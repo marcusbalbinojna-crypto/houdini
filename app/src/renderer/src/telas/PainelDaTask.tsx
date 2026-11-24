@@ -15,6 +15,7 @@ import {
   totalDeTokens
 } from '@shared/uso'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
+import { SecaoDoPainel } from '../componentes/SecaoDoPainel'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO, ROTULO_DO_ESTADO, estadoVisivel, rotuloDoWorker, tasksDaSessao, tempoDeIso } from '../util'
@@ -35,6 +36,7 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   permissao: 'permissão',
   sessao: 'sessão',
   nota: 'nota',
+  integracao: 'integração',
   agora: 'resumo do agora'
 }
 
@@ -153,34 +155,34 @@ function LinhaDoPapel({ nome, tokens, consumo, nota }: { nome: string; tokens: T
  * subagentes; "conversa, sem task" à parte), por modelo, e os workers do Orca. "lendo…" na primeira leitura;
  * "parcial" quando falta transcrição ou preço (Decisão 57).
  */
-function BlocoDeConsumo({ task, consumo, parado }: { task: TaskCartao; consumo: ConsumoDaTask | undefined; parado: boolean }) {
+function BlocoDeConsumo({ consumo, parado }: { consumo: ConsumoDaTask | undefined; parado: boolean }) {
   if (!consumo) {
     return (
-      <div className="secao consumo">
-        <span className="rotulo">Consumo</span>
+      <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo">
         <p className="dica">{parado ? 'Leitura de uso parada: a thread de leitura caiu três vezes.' : 'Nenhuma transcrição ligada a esta task.'}</p>
-      </div>
+      </SecaoDoPainel>
     )
   }
   const { total } = consumo
   const doOrca = Object.entries(consumo.porWorker).filter(([, w]) => w.origem === 'orca')
   const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
-  return (
-    <div className="secao consumo" data-task={task.chave}>
-      <span className="rotulo">
-        Consumo
-        <span className="consumo-etiquetas">
-          {consumo.lendo && <span className="etiqueta">lendo…</span>}
-          {total.parcial && (
-            <span className="etiqueta atencao" title="Há parte sem transcrição achada (worker fora do catálogo, transcrição apagada ou worker do Orca sem a pasta da task no pedido).">
-              parcial
-            </span>
-          )}
-          {parado && <span className="etiqueta erro">leitura de uso parada</span>}
-        </span>
+  const linhaDoTotal = linhaDeConsumo({ ...total, parcial: false })
+  const etiquetas =
+    consumo.lendo || total.parcial || parado ? (
+      <span className="consumo-etiquetas">
+        {consumo.lendo && <span className="etiqueta">lendo…</span>}
+        {total.parcial && (
+          <span className="etiqueta atencao" title="Há parte sem transcrição achada (worker fora do catálogo, transcrição apagada ou worker do Orca sem a pasta da task no pedido).">
+            parcial
+          </span>
+        )}
+        {parado && <span className="etiqueta erro">leitura de uso parada</span>}
       </span>
+    ) : null
+  return (
+    <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo" extra={etiquetas} resumo={totalDeTokens(total.tokens) > 0 ? linhaDoTotal : null}>
       <p className="consumo-total" title={`Soma das partes: ${somaDasPartes} tokens`}>
-        <b>{linhaDeConsumo({ ...total, parcial: false })}</b>
+        <b>{linhaDoTotal}</b>
       </p>
       <ul className="consumo-lista" aria-label="Consumo por papel">
         {consumo.orquestrador ? (
@@ -219,7 +221,7 @@ function BlocoDeConsumo({ task, consumo, parado }: { task: TaskCartao; consumo: 
           ))}
         </ul>
       )}
-    </div>
+    </SecaoDoPainel>
   )
 }
 
@@ -287,12 +289,12 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
       </div>
 
       {task.resumoDoAgora && (
-        <div className="secao">
-          <span className="rotulo">Agora</span>
+        <SecaoDoPainel secao="agora" titulo="Agora">
           <ResumoDoAgora task={task} />
-        </div>
+        </SecaoDoPainel>
       )}
 
+      {/* Fora das seções recolhíveis de propósito: decisão pendente nunca fica escondida. */}
       {mostrarCartoes && pendentes.length > 0 && (
         <div className="secao">
           <span className="rotulo">Esperando você</span>
@@ -302,17 +304,15 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </div>
       )}
 
-      <div className="secao">
-        <span className="rotulo">Estratégia</span>
+      <SecaoDoPainel secao="estrategia" titulo="Estratégia">
         <div className="estrategia">
           <strong>{task.estrategia?.rotulo ?? (task.estado === 'proposta' ? 'Escolhida depois da confirmação' : 'Ainda não escolhida')}</strong>
           {task.estrategia?.motivo && <div className="motivo-estrategia">{task.estrategia.motivo}</div>}
           <TrocarEstrategia task={task} />
         </div>
-      </div>
+      </SecaoDoPainel>
 
-      <div className="secao">
-        <span className="rotulo">Pedido</span>
+      <SecaoDoPainel secao="pedido" titulo="Pedido">
         <p>{task.pedido}</p>
         {task.criterios.length > 0 && (
           <ul className="criterios" aria-label="Critérios de aceite">
@@ -321,14 +321,14 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             ))}
           </ul>
         )}
-      </div>
+      </SecaoDoPainel>
 
-      {estado?.uso && <BlocoDeConsumo task={task} consumo={consumo} parado={estado.uso.parado} />}
+      {estado?.uso && <BlocoDeConsumo consumo={consumo} parado={estado.uso.parado} />}
 
-      <div className="secao">
-        <span className="rotulo">
-          Workers <span className="contador">{task.workers.length}</span>
-        </span>
+      <SecaoDoPainel
+        secao="workers"
+        titulo="Workers"
+extra={<span className="contador">{task.workers.length}</span>}>
         {!task.workers.length && <p className="dica">Nenhum worker registrado.</p>}
         <div className="workers">
           {task.workers.map((w) => {
@@ -356,19 +356,17 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             )
           })}
         </div>
-      </div>
+      </SecaoDoPainel>
 
       {recentes.length > 0 && (
-        <div className="secao">
-          <span className="rotulo">Decisões respondidas</span>
+        <SecaoDoPainel secao="respondidas" titulo="Decisões respondidas" resumo={respondidas.length}>
           {recentes.map((d) => (
             <DecisaoRespondida key={d.id} task={task} decisao={d} />
           ))}
-        </div>
+        </SecaoDoPainel>
       )}
 
-      <div className="secao">
-        <span className="rotulo">Eventos</span>
+      <SecaoDoPainel secao="eventos" titulo="Eventos" resumo={task.eventos.length}>
         <ol className="eventos">
           {[...task.eventos]
             .reverse()
@@ -381,7 +379,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
               </li>
             ))}
         </ol>
-      </div>
+      </SecaoDoPainel>
     </div>
   )
 }

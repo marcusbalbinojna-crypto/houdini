@@ -9,6 +9,7 @@ import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
 import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { menuAberto } from '@shared/menu'
+import type { ResultadoDoRecarregar } from '@shared/uso'
 import type {
   AlvoDeDecisao,
   Conversa,
@@ -1042,6 +1043,11 @@ export function criarMotor(deps: DepsDoMotor) {
       return { sessao }
     },
     trabalhandoNoApp: (): number => deps.app?.()?.trabalhando() ?? 0,
+
+    /** Botão de recarregar a cota no rodapé: passada local na hora e consulta do Fable dentro dos limites dele. */
+    recarregarCota(): Promise<ResultadoDoRecarregar> {
+      return deps.uso ? deps.uso.recarregar() : Promise.resolve({ fable: 'desligado' })
+    },
 
     instalarSkill(): { ok: boolean; mensagem: string } {
       try {

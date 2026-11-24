@@ -1,10 +1,11 @@
-// Casca: barra do topo com as três telas, faixa de status, avisos globais e a tela aberta.
-import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
-import { useEffect } from 'react'
-import { ChipDeCota } from './componentes/Cota'
+// Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
+import { CircleAlert, Plus, PlugZap, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
+import { ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
-import { TELAS, mensagemDeErro, useOrq } from './estado'
+import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Quadro } from './telas/Quadro'
@@ -17,8 +18,6 @@ function FaixaDeStatus() {
   const tasksAbertas = estado.tasks.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada').length
   return (
     <div className="faixa-status" aria-live="polite">
-      <ChipDeCota provedor="claude" nome="Claude" />
-      <ChipDeCota provedor="codex" nome="Codex" />
       <span className="opcional">
         ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
       </span>
@@ -35,6 +34,49 @@ function FaixaDeStatus() {
         <b>{esperando}</b> esperando você
       </span>
     </div>
+  )
+}
+
+/**
+ * Recarregar a cota (como o do Orca): passada local na hora e consulta do Fable fora do ciclo de 15 min, sem furar
+ * os limites (uma consulta por vez, nada durante a espera de um 429). Gira até a consulta terminar; clique durante
+ * o giro não dispara nada novo.
+ */
+function BotaoDeRecarregar() {
+  const { estado, avisar } = useOrq()
+  const agora = useAgora()
+  const [girando, setGirando] = useState(false)
+  if (!estado?.uso) return null
+  const limite = limiteDoFable(estado.uso.fable, agora)
+  const dica = limite ? `Recarregar a cota\n${textoDoLimiteDoFable(limite)}` : 'Recarregar a cota'
+  async function recarregar() {
+    if (girando) return
+    setGirando(true)
+    try {
+      const r = await window.orq.recarregarCota()
+      if (r.fable === 'limite' && r.ate) avisar(textoDoLimiteDoFable(r.ate), 'atencao')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setGirando(false)
+    }
+  }
+  return (
+    <button type="button" className="recarregar-cota" title={dica} aria-label="Recarregar a cota" aria-busy={girando} onClick={recarregar}>
+      <RefreshCw size={12} aria-hidden className={girando ? 'girando' : undefined} />
+    </button>
+  )
+}
+
+/** Barra fina do rodapé, em todas as telas, com os chips de cota à direita (como a status bar do Orca). */
+function Rodape() {
+  return (
+    <footer className="rodape" aria-label="Cota dos provedores">
+      <ChipDeCota provedor="claude" nome="Claude" />
+      <ChipDoFable />
+      <ChipDeCota provedor="codex" nome="Codex" />
+      <BotaoDeRecarregar />
+    </footer>
   )
 }
 
@@ -139,6 +181,7 @@ export function App() {
         {nav.tela === 'quadro' && <Quadro />}
         {nav.tela === 'fluxo' && <Fluxo />}
       </div>
+      <Rodape />
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
       <Toasts />
