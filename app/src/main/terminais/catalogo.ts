@@ -2,6 +2,7 @@
 // listar e retomar depois que o processo terminou (o app saiu, travou ou o computador reiniciou).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import type { Gasto } from '@shared/gasto'
 import type { EstadoSessao } from '@shared/protocolo'
 
 export type PapelNoApp = 'conversa' | 'orquestrador' | 'worker'
@@ -27,15 +28,22 @@ export type RegistroDeSessao = {
   orquestrador: string | null
   worktree: WorktreeDoWorker | null
   /**
-   * Worker: o modelo pedido na abertura (um id de `@shared/modelos`), repassado como `--model` ao retomar. Ausente ou
-   * nulo: o padrão do Claude Code (sessões gravadas antes desta frente não têm o campo).
+   * O modelo com que o processo atual abriu (um id de `@shared/modelos`). Worker: o pedido na abertura, repassado como
+   * `--model` ao retomar. Orquestrador: o do perfil do modo de gasto (Decisão 75), só para mostrar no node; a retomada
+   * recalcula pelo modo atual da conversa. Ausente ou nulo: o padrão do Claude Code (sessões gravadas antes não têm).
    */
   modelo?: string | null
   /**
-   * Worker: o effort pedido na abertura (um nível de `@shared/modelos`), repassado como `--effort` ao retomar, porque o
-   * `--effort` não persiste no `--resume` (A-M9). Ausente ou nulo: o padrão do Claude Code.
+   * O effort com que o processo atual abriu (um nível de `@shared/modelos`). Worker: repassado como `--effort` ao
+   * retomar, porque o `--effort` não persiste no `--resume` (A-M9). Orquestrador: como em `modelo`. Ausente ou nulo:
+   * o padrão do Claude Code.
    */
   effort?: string | null
+  /**
+   * Orquestrador: o modo de gasto com que o processo atual abriu (Decisão 75). O modo atual da conversa é o do
+   * `C-xxxxxx.json`; este só vale para a retomada quando o arquivo sumiu. Ausente ou nulo: abriu sem modo.
+   */
+  gasto?: Gasto | null
   estado: EstadoSessao
   ultimaMensagem: string
   criadaEm: string

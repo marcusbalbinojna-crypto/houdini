@@ -7,6 +7,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { PedidoDoAgente, Projeto, Recibo, RespostaDePedido, Sessao, TeclaEspecial } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
+import { type Gasto, fraseDoGasto } from '@shared/gasto'
 import { menuAberto } from '@shared/menu'
 import { podeEnviar } from '@shared/regras'
 import { type Cli, ErroDoOrca } from './cli'
@@ -181,13 +182,15 @@ const barras = (p: string): string => p.replace(/\\/g, '/')
  * branch própria, o orquestrador roda na worktree da conversa: a linha diz a branch, a worktree e a branch base, e o
  * caminho do pedido vai completo, porque a pasta dele não é a do projeto.
  */
-export function pedidoDeAbertura(conversa: string, projeto: Projeto, naBranch?: { branch: string; worktree: string; branchBase: string } | null): string {
+export function pedidoDeAbertura(conversa: string, projeto: Projeto, naBranch?: { branch: string; worktree: string; branchBase: string } | null, gasto?: Gasto | null): string {
   const raiz = barras(projeto.caminho)
-  if (!naBranch) return `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
+  // Com modo de gasto, a frase vem logo antes de "Leia o pedido" (Decisão 77); sem, a linha é a de sempre.
+  const modo = gasto ? `${fraseDoGasto(gasto)} ` : ''
+  if (!naBranch) return `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. ${modo}Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
   return (
     `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. ` +
     `Você roda na worktree ${barras(naBranch.worktree)}, na branch ${naBranch.branch}, criada a partir da branch base ${naBranch.branchBase}. ` +
-    `Leia o pedido do Marcus em ${raiz}/.claude/orq/conversas/${conversa}.md e siga a skill.`
+    `${modo}Leia o pedido do Marcus em ${raiz}/.claude/orq/conversas/${conversa}.md e siga a skill.`
   )
 }
 

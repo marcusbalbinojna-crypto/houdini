@@ -1,4 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+import type { Gasto } from './gasto'
 import type { SubagenteDaSessao } from './subagentes'
 import type { UsoNoRetrato } from './uso'
 
@@ -41,6 +42,13 @@ export type Vinculo = {
   tasks: { id: string; titulo: string }[]
   /** Conversa do orquestrador (C-xxxxxx), quando a sessão é um orquestrador. */
   conversa: string | null
+  /**
+   * Orquestrador: o modo de gasto atual da conversa (`C-xxxxxx.json`), nulo na conversa sem modo. Ausente no vínculo de
+   * worker e em retrato de formato antigo.
+   */
+  gasto?: Gasto | null
+  /** Orquestrador: o modo mudou e ele ainda não foi avisado (`gasto` diferente de `gastoAvisado`, Decisão 81). */
+  avisoDeGastoPendente?: boolean
 }
 
 export type OpcaoDeMenu = { tecla: string; rotulo: string; detalhe: string }
@@ -120,6 +128,11 @@ export type Sessao = {
    * do Orca (Decisão 49). Opcional: retrato de formato antigo, sem o campo, vale como vazia (M9).
    */
   subagentes?: SubagenteDaSessao[]
+  /**
+   * Sessão do app aberta como orquestrador: modo, modelo e effort com que o processo atual abriu (catálogo, Decisão 75).
+   * Nulos: abriu sem modo (padrão do Claude Code). Nulo ou ausente nas outras sessões.
+   */
+  abertura?: { gasto: Gasto | null; modelo: string | null; effort: string | null } | null
 }
 
 export type DecisaoCartao = {
@@ -195,6 +208,8 @@ export type TaskCartao = {
   orquestradorRetomavel: boolean
   /** O que está acontecendo agora na task, escrito pelo orquestrador (`orq.mjs agora`), com a hora. Nulo = nunca escreveu. */
   resumoDoAgora: { texto: string; em: string } | null
+  /** Modo de gasto atual da conversa da task (`C-xxxxxx.json`); nulo na conversa sem modo (D-008). */
+  gasto: Gasto | null
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
   eventos: EventoTask[]
@@ -211,6 +226,8 @@ export type ConversaSemTask = {
   pedido: string
   iniciadaEm: string
   sessao: string | null
+  /** Modo de gasto da conversa; nulo na conversa sem modo (D-008). */
+  gasto: Gasto | null
 }
 
 export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
@@ -320,7 +337,8 @@ export type PonteOrq = {
   trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
-  novaConversa(projetoId: string, pedido: string, anexos: string[]): Promise<{ conversa: string; sessao?: string }>
+  /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
+  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto): Promise<{ conversa: string; sessao?: string }>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
   anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
   /** Caminho no disco de um arquivo arrastado ou escolhido. */

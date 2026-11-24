@@ -316,4 +316,16 @@ describe('pedidoDeAbertura', () => {
     expect(texto).toContain('branch base main')
     expect(texto).toContain('C:/Projetos/p/.claude/orq/conversas/C-abc123.md')
   })
+
+  it('com modo de gasto: a frase logo antes de "Leia o pedido", com e sem branch (AT-G03, AT-G05)', () => {
+    expect(pedidoDeAbertura('C-abc123', projeto, null, 'economico')).toBe(
+      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Modo de gasto: Econômico (gasto=economico). Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
+    )
+    const naBranch = { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' }
+    const comBranch = pedidoDeAbertura('C-abc123', projeto, naBranch, 'all-in')
+    expect(comBranch).toContain('Modo de gasto: All In (gasto=all-in). Leia o pedido do Marcus em C:/Projetos/p/.claude/orq/conversas/C-abc123.md')
+    expect(comBranch.indexOf('branch base main')).toBeLessThan(comBranch.indexOf('Modo de gasto'))
+    // Sem modo, byte a byte a linha de sempre (M12).
+    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, null)).toBe(pedidoDeAbertura('C-abc123', projeto, naBranch))
+  })
 })

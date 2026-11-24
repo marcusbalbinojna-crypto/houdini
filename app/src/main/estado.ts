@@ -7,6 +7,7 @@ import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
+import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { menuAberto } from '@shared/menu'
 import type {
   AlvoDeDecisao,
@@ -775,7 +776,12 @@ export function criarMotor(deps: DepsDoMotor) {
       return entrega
     },
 
-    async novaConversa(projetoId: string, pedido: string, anexos: string[] = []): Promise<{ conversa: string; sessao?: string }> {
+    /**
+     * `gasto`: o modo escolhido na janela (ausente = Padrão). Só vale nos terminais do app; pelo Orca a conversa abre
+     * sem modo e nada é gravado (Decisão 82).
+     */
+    async novaConversa(projetoId: string, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL): Promise<{ conversa: string; sessao?: string }> {
+      if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
       if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
       const skill = estadoDaSkillSeguro()
@@ -783,7 +789,7 @@ export function criarMotor(deps: DepsDoMotor) {
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
       if (app) {
-        const aberta = app.novaConversa(projeto, pedido, anexos)
+        const aberta = app.novaConversa(projeto, pedido, anexos, gasto)
         registroSujo = true
         recalcular()
         return aberta

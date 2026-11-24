@@ -774,3 +774,88 @@ describe('trazer para o app (Decisões 26 a 30)', () => {
     await expect(c.motor().prepararTrazer('cx')).rejects.toThrow('sessões do Codex continuam no Orca')
   })
 })
+
+describe('modo de gasto na nova conversa (U1 de MODOS_DE_GASTO)', () => {
+  const skillAntes = process.env.ORQ_SKILL_DIR
+  afterEach(() => {
+    if (skillAntes === undefined) delete process.env.ORQ_SKILL_DIR
+    else process.env.ORQ_SKILL_DIR = skillAntes
+  })
+
+  /** Motor com ou sem os terminais do app; a skill "instalada" é a do próprio repositório (estado ok). */
+  function motorDaConversa(comApp: boolean) {
+    process.env.ORQ_SKILL_DIR = join(raizDoRepo, 'plugin', 'skill', 'orq')
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-gasto-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
+    const pedidosAoApp: unknown[][] = []
+    const lancados: string[][] = []
+    const app = {
+      sessoes: () => [],
+      atualizarAproximados: async () => false,
+      atualizarSubagentes: () => false,
+      entregarAvisosPendentes: async () => undefined,
+      trabalhando: () => 0,
+      novaConversa: (...args: unknown[]) => {
+        pedidosAoApp.push(args)
+        return { conversa: 'C-a0a0a0', sessao: 'T-0000000a' }
+      }
+    }
+    const motor = criarMotor({
+      orca: async <T,>(args: string[]): Promise<T> => {
+        const r = (valor: unknown) => valor as T
+        const [a, b] = args
+        if (a === 'repo' && b === 'list') return r({ repos: [{ id: 'r1', path: caminho, displayName: 'projeto' }] })
+        if (a === 'agent' && b === 'list') return r({ agents: [] })
+        if (a === 'terminal' && b === 'list') return r({ terminals: [] })
+        if (a === 'status') return r({ runtime: { appVersion: '1.4.271' } })
+        if (a === 'agent' && b === 'launch') {
+          lancados.push(args)
+          return r({ outcome: { kind: 'launched', handle: 'term_1', paneKey: 't1:l1' } })
+        }
+        if (a === 'orchestration') return r({ terminal: null })
+        throw new Error(`chamada inesperada: ${args.join(' ')}`)
+      },
+      raizDoRepo,
+      ...(comApp ? { app: () => app as unknown as SessoesDoApp } : {}),
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [projeto], gravar: () => undefined }
+    })
+    return { motor, projeto, pedidosAoApp, lancados }
+  }
+
+  it('com os terminais do app: repassa o modo; sem modo na chamada, Padrão (AT-G03, AT-G07)', async () => {
+    const c = motorDaConversa(true)
+    await c.motor.ciclo()
+    await c.motor.novaConversa('r1', 'x', [], 'economico')
+    await c.motor.novaConversa('r1', 'y')
+    expect(c.pedidosAoApp.map((a) => [a[1], a[3]])).toEqual([
+      ['x', 'economico'],
+      ['y', 'padrao']
+    ])
+  })
+
+  it('modo fora da lista direto no motor: recusa antes de chegar ao app (AT-G06)', async () => {
+    const c = motorDaConversa(true)
+    await c.motor.ciclo()
+    for (const gasto of ['economico ', 'ECONOMICO', 'modo', '', 42]) {
+      await expect(c.motor.novaConversa('r1', 'x', [], gasto)).rejects.toThrow('o modo de gasto aceita economico, padrao, all-in')
+    }
+    expect(c.pedidosAoApp).toEqual([])
+  })
+
+  it('pelo Orca: abre sem modo e o JSON da conversa não ganha gasto (AT-G15, Decisão 82)', async () => {
+    const c = motorDaConversa(false)
+    await c.motor.ciclo()
+    const { conversa } = await c.motor.novaConversa('r1', 'x', [], 'economico')
+    expect(c.lancados).toHaveLength(1)
+    expect(c.lancados[0].join(' ')).not.toContain('Modo de gasto')
+    const gravada = JSON.parse(readFileSync(join(c.projeto.caminho, '.claude', 'orq', 'conversas', `${conversa}.json`), 'utf8'))
+    expect(gravada).not.toHaveProperty('gasto')
+    expect(gravada).not.toHaveProperty('gastoAvisado')
+  })
+})

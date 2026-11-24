@@ -5,6 +5,7 @@ import type { AlvoDeDecisao } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
+import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 
@@ -100,10 +101,12 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
 
   ipcMain.handle(
     'conversa.nova',
-    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown }) => {
+    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
-      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[])
+      // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos três valores (M4).
+      exigir(dados.gasto === undefined || ehGasto(dados.gasto), MENSAGEM_DO_GASTO)
+      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto)
     })
   )
 

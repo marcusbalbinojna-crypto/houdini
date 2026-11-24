@@ -2,6 +2,7 @@
 // subagentes que cada um disparou (frente 4), com o estado de cada um. Decisões, perguntas, pedido e entrega não são
 // nodes: ficam nos cartões. Sem estado próprio.
 import dagre from '@dagrejs/dagre'
+import { ROTULO_DO_GASTO } from './gasto'
 import { rotuloDoEffort, rotuloDoModelo } from './modelos'
 import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
 import { type ConsumoDaTask, consumoDoWorker, textoDoWorker } from './uso'
@@ -211,7 +212,30 @@ function montarSubagentes(
   distribuir(nodeDaSessao, null)
 }
 
-type SessaoDoFluxo = Pick<Sessao, 'id' | 'estado' | 'subagentes'> & Partial<Pick<Sessao, 'origem' | 'papelNoApp' | 'conversa' | 'atualizadaEm'>>
+type SessaoDoFluxo = Pick<Sessao, 'id' | 'estado' | 'subagentes'> & Partial<Pick<Sessao, 'origem' | 'papelNoApp' | 'conversa' | 'atualizadaEm' | 'abertura'>>
+
+type Abertura = NonNullable<Sessao['abertura']>
+
+/**
+ * Decisão 79: o modo **atual** da conversa e, quando o processo abriu com modelo e effort, os dois ("Econômico · Opus
+ * 5.5 · low"). Conversa sem modo: "Orquestrador", como antes (M12).
+ */
+function tituloDoOrquestrador(task: TaskCartao, abertura: Abertura | null): string {
+  if (!task.gasto) return 'Orquestrador'
+  const partes = [ROTULO_DO_GASTO[task.gasto]]
+  if (abertura?.modelo && abertura.effort) partes.push(rotuloDoModelo(abertura.modelo), abertura.effort)
+  return partes.join(' · ')
+}
+
+/** "modo Econômico · claude-opus-5-5 · effort low"; se o processo abriu noutro modo, a linha de quando ele passa ao novo. */
+function dicaDoOrquestrador(task: TaskCartao, abertura: Abertura | null, texto: string): string {
+  if (!task.gasto) return texto
+  const linhas = [`modo ${ROTULO_DO_GASTO[task.gasto]} · ${abertura?.modelo ?? 'modelo padrão'} · ${rotuloDoEffort(abertura?.effort ?? null)}`]
+  if (abertura?.gasto && abertura.gasto !== task.gasto) {
+    linhas.push(`abriu em ${ROTULO_DO_GASTO[abertura.gasto]}; passa a ${ROTULO_DO_GASTO[task.gasto]} quando for retomado`)
+  }
+  return [...linhas, texto].join('\n')
+}
 
 /**
  * Sessão cujos subagentes ficam embaixo do orquestrador. A ligada à task; sem ela (o terminal encerrou, ou o app foi
@@ -238,16 +262,17 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
 
   const orquestradorAberto = task.orquestrador !== null && viva.has(task.orquestrador)
   const textoDoOrquestrador = task.estrategia ? task.estrategia.rotulo : task.estado === 'proposta' ? 'Esperando a confirmação' : 'Sem estratégia'
+  const doOrquestrador = sessaoDoOrquestrador(task, sessoes)
+  const abertura = (doOrquestrador ? sessoes.find((s) => s.id === doOrquestrador)?.abertura : null) ?? null
   nodes.push({
     id: 'orquestrador',
     tipo: 'orquestrador',
-    titulo: 'Orquestrador',
+    titulo: tituloDoOrquestrador(task, abertura),
     texto: textoDoOrquestrador,
-    dica: textoDoOrquestrador,
+    dica: dicaDoOrquestrador(task, abertura, textoDoOrquestrador),
     estado: estadoDoOrquestrador(task, orquestradorAberto ? (estadoVivo.get(task.orquestrador as string) ?? null) : null),
     alvo: orquestradorAberto ? { tipo: 'sessao', sessao: task.orquestrador as string } : null
   })
-  const doOrquestrador = sessaoDoOrquestrador(task, sessoes)
   if (SESSOES_COM_SUBAGENTES.has('orquestrador') && doOrquestrador) pendentes.push(['orquestrador', doOrquestrador, orquestradorAberto ? { tipo: 'sessao', sessao: doOrquestrador } : null])
 
   for (const worker of task.workers) {

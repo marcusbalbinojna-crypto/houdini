@@ -12,6 +12,7 @@ import {
   pastaTask
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
+import { type Gasto, ehGasto } from '@shared/gasto'
 import type {
   ConversaSemTask,
   DecisaoCartao,
@@ -41,6 +42,13 @@ export type ConversaLida = {
   orcaSessionId: string | null
   /** Conversa aberta num terminal do app: a sessão do Claude Code dela. Única pista que vale para o app. */
   claudeSessionId: string | null
+  /**
+   * Modo de gasto atual da conversa (Decisão 78). Nulo: conversa sem modo (antiga, do Orca ou trazida) ou valor fora
+   * da lista, editado à mão (M12). Opcional só para leituras montadas à mão (testes); `lerProjeto` sempre preenche.
+   */
+  gasto?: Gasto | null
+  /** O último modo que o orquestrador ficou sabendo; diferente de `gasto` = aviso pendente (Decisão 81). */
+  gastoAvisado?: Gasto | null
 }
 
 export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
@@ -76,7 +84,9 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
         terminalId: texto(c.terminalId),
         paneKey: texto(c.paneKey),
         orcaSessionId: texto(c.orcaSessionId),
-        claudeSessionId: texto(c.claudeSessionId)
+        claudeSessionId: texto(c.claudeSessionId),
+        gasto: ehGasto(c.gasto) ? c.gasto : null,
+        gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null
       })
     )
     return { projeto, tasks, conversas, erro: null }
@@ -317,7 +327,8 @@ export function montarTasks(
       const dono = s ?? orquestradorEncerrado(c, sessoes, projeto.id)
       if (dono) {
         donoNaLista.set(c.id, dono)
-        vinculos.set(dono.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id })
+        const gasto = c.gasto ?? null
+        vinculos.set(dono.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id, gasto, avisoDeGastoPendente: gasto !== null && gasto !== (c.gastoAvisado ?? null) })
       }
     }
     const conversaPorId = new Map(conversasLidas.map((c) => [c.id, c]))
@@ -362,6 +373,7 @@ export function montarTasks(
         orquestradorEstado: orquestrador?.estado ?? null,
         orquestradorRetomavel: !orquestrador && Boolean(conversa && conversaPorId.get(conversa)?.claudeSessionId) && base.estado !== 'concluida' && base.estado !== 'cancelada',
         resumoDoAgora: resumoDoAgora(t.agora),
+        gasto: (conversa ? conversaPorId.get(conversa)?.gasto : null) ?? null,
         workers,
         decisoes,
         eventos,
@@ -381,7 +393,7 @@ export function montarTasks(
       const sessao = sessaoDe.get(c.id)
       // Conversa fechada e sem task não volta a aparecer: não há o que acompanhar nela.
       if (conversasComTask.has(c.id) || !sessao) continue
-      conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id })
+      conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id, gasto: c.gasto ?? null })
     }
   }
   return { tasks, conversas, vinculos, orquestradores }
@@ -405,6 +417,7 @@ function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
     orquestradorEstado: null,
     orquestradorRetomavel: false,
     resumoDoAgora: null,
+    gasto: null,
     workers: [],
     decisoes: [],
     eventos: [],
