@@ -17,6 +17,8 @@ export function NovaConversa() {
   const [pedido, setPedido] = useState('')
   const { anexos, juntar, tirar, colar, arrastando, soltura } = useAnexos()
   const [enviando, setEnviando] = useState(false)
+  // Um print sozinho já é pedido: o orquestrador lê a imagem.
+  const temPedido = Boolean(pedido.trim()) || anexos.length > 0
   const campo = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export function NovaConversa() {
             : null
 
   async function abrir() {
-    if (!pedido.trim() || !projeto || bloqueio || enviando) return
+    if (!temPedido || !projeto || bloqueio || enviando) return
     setEnviando(true)
     try {
       const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido, anexos)
@@ -124,7 +126,7 @@ export function NovaConversa() {
           <button type="button" className="botao fantasma" onClick={() => abrirNovaConversa(false)}>
             Cancelar
           </button>
-          <button type="button" className="botao primario" onClick={() => void abrir()} disabled={!pedido.trim() || !projeto || Boolean(bloqueio) || enviando}>
+          <button type="button" className="botao primario" onClick={() => void abrir()} disabled={!temPedido || !projeto || Boolean(bloqueio) || enviando}>
             {enviando && <LoaderCircle size={14} className="girando" aria-hidden />}
             Abrir conversa
             <kbd className="mono" style={{ opacity: 0.6, fontSize: 11 }}>

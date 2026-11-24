@@ -193,12 +193,16 @@ export function pedidoDeAbertura(conversa: string, projeto: Projeto, naBranch?: 
 
 export type PedidoValidado = { texto: string; anexos: string[] }
 
-/** Confere o pedido de uma conversa nova antes de gravar qualquer coisa: texto não vazio e anexos válidos. */
+/**
+ * Confere o pedido de uma conversa nova antes de gravar qualquer coisa: anexos válidos e texto, que só pode faltar
+ * quando há anexo (um print sozinho já é pedido).
+ */
 export function validarPedido(pedido: unknown, anexos: unknown = []): PedidoValidado {
   const texto = String(pedido ?? '').trim()
-  if (!texto) throw new Recusa('escreva o pedido antes de iniciar a conversa')
   if (texto.length > LIMITE_DO_TEXTO) throw new Recusa('pedido longo demais')
-  return { texto, anexos: validarAnexos(anexos) }
+  const caminhos = validarAnexos(anexos)
+  if (!texto && !caminhos.length) throw new Recusa('escreva o pedido ou anexe um arquivo antes de iniciar a conversa')
+  return { texto, anexos: caminhos }
 }
 
 /** Seção que fecha o `.md` do pedido quando há anexos; `pedidoDaConversa` (titulos.ts) corta a partir dela. */
@@ -229,7 +233,7 @@ export function gravarPedido(pastaDoProjeto: string, conversa: string, { texto, 
   }
   const secao = copias.length ? `\n${SECAO_DE_ANEXOS}\n\n${copias.map((c) => `- ${c}`).join('\n')}\n` : ''
   const arquivo = join(pasta, `${conversa}.md`)
-  writeFileSync(arquivo, `# Pedido do Marcus\n\n${texto}\n${secao}`, 'utf8')
+  writeFileSync(arquivo, `# Pedido do Marcus\n\n${texto ? `${texto}\n${secao}` : secao.trimStart()}`, 'utf8')
   return arquivo
 }
 
