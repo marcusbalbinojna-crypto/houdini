@@ -42,12 +42,12 @@ describe('ambiente do agente (Decisão 22, AT-T17)', () => {
 })
 
 describe('gerente de terminais', () => {
-  it('abre com o ambiente limpo, repassa a saída e alimenta o espelho', async () => {
+  it('abre com o ambiente limpo e TERM de xterm (sem ele o Claude Code troca o ❯ do campo por >), repassa a saída e alimenta o espelho', async () => {
     const pty = ptyFalso()
     const saidas: string[] = []
     const g = criarGerente({ spawn: pty.spawn, aoProduzir: (_, d) => saidas.push(d), aoEncerrar: () => undefined, ambiente: { PATH: 'p', CLAUDECODE: '1' } })
     g.abrir(pedido())
-    expect(pty.abertos[0].opcoes.env).toEqual({ PATH: 'p', ORQ_APP_TERMINAL: 'T-00000001' })
+    expect(pty.abertos[0].opcoes.env).toEqual({ PATH: 'p', TERM: 'xterm-256color', ORQ_APP_TERMINAL: 'T-00000001' })
     expect(pty.abertos[0].opcoes.cwd).toBe('C:/p')
     pty.controles[0].produzir('\x1b[32molá\x1b[0m')
     expect(saidas).toEqual(['\x1b[32molá\x1b[0m'])
