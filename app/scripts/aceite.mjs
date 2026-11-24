@@ -1,7 +1,10 @@
 // Roteiro dos testes de aceite contra o Orca e o Claude Code reais.
 // `npm run aceite` roda todos os arquivos de test/aceite; `npm run aceite:terminal` só o do terminal do app;
 // `npm run aceite -- sair-do-orca` só o do "Trazer para o app" (cria e fecha as próprias sessões no Orca).
-// Abrem sessões do Claude Code no projeto de rascunho e as fecham ao final: gastam cota.
+// `npm run aceite -- uso` só o do tracker de uso (test/aceite/uso.test.ts): contagem independente de 5 transcrições
+// reais contra a do app (SC1), busca de credencial e rede nos módulos novos (AT-U20) e o hash do
+// ~/.claude/settings.json antes e depois (AT-U10). Só lê arquivos: não abre sessão nem gasta cota.
+// Os outros abrem sessões do Claude Code no projeto de rascunho e as fecham ao final: gastam cota.
 // ORQ_ACEITE_PROJETO=<nome no Orca> troca o projeto.
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
