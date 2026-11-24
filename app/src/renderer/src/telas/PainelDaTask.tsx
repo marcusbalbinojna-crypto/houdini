@@ -36,6 +36,7 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   permissao: 'permissão',
   sessao: 'sessão',
   nota: 'nota',
+  integracao: 'integração',
   agora: 'resumo do agora'
 }
 

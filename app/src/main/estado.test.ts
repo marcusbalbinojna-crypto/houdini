@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { criarDecisao, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { RESUMO_DA_TASK_CRIADA, criarDecisao, criarTask, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Estado, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
@@ -300,6 +300,43 @@ describe('motor', () => {
     await motor.ciclo()
     expect(c.avisos).toHaveLength(1)
     expect(semRepetidos([{ orcaSessionId: 'a' }, { orcaSessionId: 'a' }, { orcaSessionId: 'b' }])).toHaveLength(2)
+  })
+
+  it('task criada já confirmada (task criar): sem aviso de confirmação, fora de "A confirmar" e com workers liberados', async () => {
+    const c = cenario()
+    const doApp = { id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'working', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null } as Sessao
+    const app = { sessoes: () => [doApp], atualizarAproximados: async () => false, atualizarSubagentes: () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: (a) => c.avisos.push(a),
+      projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined },
+      agora: () => tempo
+    })
+    registrarConversa(c.projeto.caminho, 'C-abc123', { claudeSessionId: 'sess-orq' })
+    await motor.ciclo()
+
+    const { task: direta } = criarTask(c.projeto.caminho, { titulo: 'Exportar CSV', pedido: 'Botão de exportar', criterios: ['abre no Excel'], conversa: 'C-abc123' })
+    const { task: proposta } = proporTask(c.projeto.caminho, { titulo: 'Talvez relatório', pedido: 'ambíguo', conversa: 'C-abc123' })
+    tempo += 10_100
+    motor.marcarApp()
+    await motor.ciclo()
+
+    const cartao = motor.estado().tasks.find((t) => t.id === direta.id)
+    expect(cartao).toMatchObject({ estado: 'confirmada', andamento: 'em-andamento', orquestrador: 'T-0000000a', decisoes: [] })
+    expect(cartao?.eventos.map((e) => [e.tipo, e.texto])).toEqual([['task-confirmada', RESUMO_DA_TASK_CRIADA]])
+    // Só a proposta gera "Task para confirmar"; a criada já confirmada não gera aviso nenhum.
+    expect(c.avisos.map((a) => [a.tipo, a.corpo])).toEqual([['proposta', 'Talvez relatório']])
+    expect(motor.vinculoDoTerminal('T-0000000a', direta.id)).toMatchObject({ confirmada: true, concluida: false })
+    expect(motor.vinculoDoTerminal('T-0000000a', proposta.id)).toMatchObject({ confirmada: false })
   })
 
   it('só empurra o estado às telas quando algo muda', async () => {
