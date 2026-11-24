@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { COLUNAS } from '@shared/andamento'
 import type { Andamento, ConversaSemTask, TaskCartao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
+import { EtiquetaDoGasto } from '../componentes/Gasto'
 import { useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
 import { ResumoDoAgora } from './PainelDaTask'
@@ -19,6 +20,7 @@ function CartaoTask({ task }: { task: TaskCartao }) {
       <div className="linha">
         <span className="etiqueta projeto">{task.projeto}</span>
         {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
+        <EtiquetaDoGasto gasto={task.gasto} />
       </div>
       <button type="button" onClick={abrir} style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Abrir ${task.titulo}`}>
         <h3>{task.titulo}</h3>
@@ -77,6 +79,7 @@ function CartaoSemTask({ conversa }: { conversa: ConversaSemTask }) {
       <div className="linha">
         <span className="etiqueta projeto">{conversa.projeto}</span>
         <span className="etiqueta atencao">ainda sem task</span>
+        <EtiquetaDoGasto gasto={conversa.gasto} />
       </div>
       <span className="pedido">{conversa.pedido || conversa.id}</span>
       <div className="linha">

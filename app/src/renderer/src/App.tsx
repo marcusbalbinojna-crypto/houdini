@@ -1,50 +1,13 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais e a tela aberta.
 import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
-import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, idade, textoDaJanela } from '@shared/uso'
+import { ChipDeCota } from './componentes/Cota'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
-import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
+import { TELAS, mensagemDeErro, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Quadro } from './telas/Quadro'
-
-/**
- * Chip de cota de um provedor (tracker de uso, Q2 a): 5 h e semana, por extenso quando não há dado (Decisão 57); a
- * dica traz reset, idade da leitura, conta e plano. Alerta a partir de 80% em qualquer janela.
- */
-function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
-  const { estado } = useOrq()
-  const agora = useAgora()
-  const uso = estado?.uso
-  if (!uso) return null
-  const cota = cotaNaTela(uso.cotas, provedor, agora, uso.semNode)
-  const alerta = [cota.cincoHoras, cota.semana].some((j) => j.tipo === 'valor' && j.usadoPct >= ALERTA_DE_COTA)
-  const dica = [
-    `${nome}${cota.plano ? ` · plano ${cota.plano}` : ''}`,
-    `5 horas: ${textoDaJanela(cota.cincoHoras, agora, provedor)}`,
-    `semana: ${textoDaJanela(cota.semana, agora, provedor)}`,
-    cota.lidaEm ? `última leitura ${idade(cota.lidaEm, agora)}${cota.conta ? ` · conta ${cota.conta}` : ''}` : 'nenhuma leitura ainda'
-  ].join('\n')
-  const iguais = cota.cincoHoras.tipo === 'semDado' && cota.semana.tipo === 'semDado' && curtoDaJanela(cota.cincoHoras) === curtoDaJanela(cota.semana)
-  return (
-    <span className={`chip-cota${alerta ? ' alerta' : ''}`} title={dica} aria-label={dica.replace(/\n/g, '; ')} data-provedor={provedor}>
-      {nome}
-      {iguais ? (
-        <b className="sem-dado">{curtoDaJanela(cota.semana)}</b>
-      ) : (
-        <>
-          <span>
-            5h <b className={cota.cincoHoras.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.cincoHoras)}</b>
-          </span>
-          <span>
-            sem. <b className={cota.semana.tipo === 'semDado' ? 'sem-dado' : undefined}>{curtoDaJanela(cota.semana)}</b>
-          </span>
-        </>
-      )}
-    </span>
-  )
-}
 
 function FaixaDeStatus() {
   const { estado } = useOrq()

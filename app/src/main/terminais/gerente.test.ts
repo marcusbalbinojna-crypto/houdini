@@ -35,6 +35,11 @@ describe('ambiente do agente (Decisão 22, AT-T17)', () => {
     expect(env).toEqual({ PATH: 'p', USERPROFILE: 'u', ORQ_APP_FICHA: 'f' })
   })
 
+  it('não deixa passar o modelo dos subagentes nem o effort do ambiente do app: o modo de gasto vale (AT-G16, M14)', () => {
+    const env = ambienteLimpo({ CLAUDE_CODE_SUBAGENT_MODEL: 'x', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: 'x', CLAUDE_CODE_EFFORT_LEVEL: 'max', PATH: 'p' }, {})
+    expect(env).toEqual({ PATH: 'p' })
+  })
+
   it('.cmd passa pelo cmd.exe com argumentos em lista; .exe vai direto', () => {
     expect(comandoDeAbertura('C:/x/codex.cmd', ['a b']).argumentos).toEqual(['/d', '/s', '/c', 'C:/x/codex.cmd', 'a b'])
     expect(comandoDeAbertura('C:/x/claude.exe', ['a'])).toEqual({ arquivo: 'C:/x/claude.exe', argumentos: ['a'] })

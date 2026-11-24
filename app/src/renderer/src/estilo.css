@@ -293,6 +293,38 @@ button:disabled {
   background: var(--esperando-fundo);
 }
 
+/* A cota na janela Nova conversa: os mesmos chips da faixa, no mesmo desenho (Decisão 84). */
+.cota-da-janela {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-left: auto;
+  font: 500 11.5px/1 var(--f-mono);
+  color: var(--texto-3);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.cota-da-janela span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cota-da-janela .chip-cota span {
+  gap: 4px;
+  color: var(--texto-3);
+}
+.cota-da-janela b {
+  color: var(--texto);
+  font-weight: 500;
+}
+.cota-da-janela .alerta b {
+  color: var(--esperando);
+}
+.cota-da-janela b.sem-dado {
+  color: var(--texto-3);
+  font-style: italic;
+}
+
 /* ---------- botões ---------- */
 
 .botao {
@@ -481,6 +513,89 @@ button:disabled {
   color: var(--trabalhando);
   border-color: rgba(95, 227, 161, 0.35);
   background: var(--trabalhando-fundo);
+}
+
+/* Modo de gasto da conversa (MODOS_DE_GASTO): uma cor por modo, a mesma no Quadro, na lista e no cabeçalho (S2).
+   Sempre com o nome escrito: a cor nunca é o único sinal. */
+.etiqueta-gasto {
+  --cor-gasto: var(--texto-2);
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  color: var(--cor-gasto);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cor-gasto) 45%, transparent);
+  background: color-mix(in srgb, var(--cor-gasto) 9%, transparent);
+  font: 500 10.5px/1 var(--f-mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+[data-gasto='economico'] {
+  --cor-gasto: #6fd3c7;
+}
+[data-gasto='padrao'] {
+  --cor-gasto: var(--texto-2);
+}
+[data-gasto='all-in'] {
+  --cor-gasto: #f29bc0;
+}
+
+.linha-gasto {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-3);
+}
+.seletor-gasto {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--r-2);
+  background: var(--fundo);
+}
+.seletor-gasto label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-1);
+  color: var(--texto-2);
+  font: 500 12.5px/1 var(--f-texto);
+  cursor: pointer;
+  transition:
+    background var(--rapido) var(--curva),
+    color var(--rapido) var(--curva);
+}
+.seletor-gasto label:hover {
+  color: var(--texto);
+  background: var(--sobre);
+}
+.seletor-gasto label[data-marcado] {
+  color: var(--cor-gasto);
+  background: color-mix(in srgb, var(--cor-gasto) 12%, var(--sobre));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cor-gasto) 50%, transparent);
+}
+.seletor-gasto label[data-gasto='padrao'][data-marcado] {
+  color: var(--texto);
+}
+/* O rádio fica no lugar (teclado e leitor de tela), mas invisível: o rótulo inteiro é o alvo. */
+.seletor-gasto input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seletor-gasto label:has(input:focus-visible) {
+  outline: 2px solid var(--orq);
+  outline-offset: 1px;
+}
+.resumo-perfil {
+  font: 400 11.5px/1.5 var(--f-mono);
+  color: var(--texto-3);
 }
 
 /* ---------- tela Conversas ---------- */
