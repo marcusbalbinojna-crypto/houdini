@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Sessao } from '@shared/protocolo'
-import { agruparPorProjeto, contarEscondidas, estaInativa, exibicaoDaSessao, filtrarGrupos, visivelNoFiltro } from './util'
+import { agruparPorProjeto, alternarRecolhido, estaInativa, estadoDoGrupo, exibicaoDaSessao, papelDaSessao, separarAtivas, vaiParaInativas } from './util'
 
 let relogio = 1000
 function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
@@ -107,58 +107,107 @@ describe('exibicaoDaSessao', () => {
   })
 })
 
-describe('filtro "Só ativas"', () => {
-  it('esconde inativas, mantém paradas, e "Todas" deixa como está', () => {
+const ids = (lista: Sessao[]) => lista.map((s) => s.id)
+const arvore = (sessoes: Sessao[]) => agruparPorProjeto(sessoes).map((g) => [g.projeto, g.total, g.nos.map((n) => [n.sessao.id, ids(n.workers)])])
+
+describe('seção "Inativas"', () => {
+  it('encerradas, fechadas e adormecidas vão para as inativas; parada fica entre as ativas', () => {
     const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('fech', { fechada: true }), sessao('dorm', { adormecida: true })]
-    const grupos = agruparPorProjeto(todas)
-    const ativas = filtrarGrupos(grupos, todas, 'ativas')
-    expect(ativas[0].itens.map((i) => i.sessao.id)).toEqual(['parada'])
-    expect(filtrarGrupos(grupos, todas, 'todas')).toEqual(grupos)
+    const { ativas, inativas } = separarAtivas(todas, todas)
+    expect(ids(ativas)).toEqual(['parada'])
+    expect(ids(inativas)).toEqual(['enc', 'fech', 'dorm'])
   })
 
-  it('o contador do grupo conta só o visível e grupo vazio some', () => {
+  it('cada parte vira seus grupos por projeto, e o contador conta só o que está na parte', () => {
     const todas = [sessao('a'), sessao('b', { encerrada: true }), sessao('c', { projeto: 'outro', fechada: true })]
-    const ativas = filtrarGrupos(agruparPorProjeto(todas), todas, 'ativas')
-    expect(ativas).toHaveLength(1)
-    expect(ativas[0]).toMatchObject({ projeto: 'orquestrador' })
-    expect(ativas[0].itens).toHaveLength(1)
+    const { ativas, inativas } = separarAtivas(todas, todas)
+    expect(arvore(ativas)).toEqual([['orquestrador', 1, [['a', []]]]])
+    expect(arvore(inativas)).toEqual([
+      ['orquestrador', 1, [['b', []]]],
+      ['outro', 1, [['c', []]]]
+    ])
   })
 
-  it('orquestrador inativo com worker ativo fica; workers inativos dele somem', () => {
+  it('orquestrador inativo com worker ativo fica entre as ativas; o worker inativo dele vai para as inativas', () => {
     const o = orq('o', { encerrada: true })
     const ativo = worker('ativo', { estado: 'working' })
     const morto = worker('morto', { estado: 'working', encerrada: true })
     const todas = [o, ativo, morto]
-    expect(visivelNoFiltro(o, todas, 'ativas')).toBe(true)
-    expect(visivelNoFiltro(morto, todas, 'ativas')).toBe(false)
-    const itens = filtrarGrupos(agruparPorProjeto(todas), todas, 'ativas')[0].itens
-    expect(itens.map((i) => [i.sessao.id, i.recuado])).toEqual([
-      ['o', false],
-      ['ativo', true]
-    ])
+    expect(vaiParaInativas(o, todas)).toBe(false)
+    expect(vaiParaInativas(morto, todas)).toBe(true)
+    const { ativas, inativas } = separarAtivas(todas, todas)
+    expect(arvore(ativas)).toEqual([['orquestrador', 2, [['o', ['ativo']]]]])
+    expect(arvore(inativas)).toEqual([['orquestrador', 1, [['morto', []]]]])
   })
 
-  it('orquestrador inativo sem worker ativo some junto com os workers', () => {
+  it('orquestrador inativo sem worker ativo vai com os workers para as inativas, ainda aninhados', () => {
     const o = orq('o', { adormecida: true })
     const todas = [o, worker('w', { fechada: true })]
-    expect(filtrarGrupos(agruparPorProjeto(todas), todas, 'ativas')).toEqual([])
+    const { ativas, inativas } = separarAtivas(todas, todas)
+    expect(ativas).toEqual([])
+    expect(arvore(inativas)).toEqual([['orquestrador', 2, [['o', ['w']]]]])
   })
 
-  it('conta as escondidas sem as que já aparecem em "Precisa de você"', () => {
-    const todas = [
-      sessao('parada'),
-      sessao('enc', { encerrada: true }),
-      sessao('fech', { fechada: true }),
-      sessao('enc-com-decisao', { encerrada: true, marca: 'decisao' }),
-      sessao('dorm-com-pedido', { adormecida: true, marca: 'pedido' })
-    ]
-    expect(contarEscondidas(todas, todas, 'ativas')).toBe(2)
-    expect(contarEscondidas(todas, todas, 'todas')).toBe(0)
+  it('a sessão que espera o Marcus também aparece na parte dela (o topo "Precisa de você" é à parte)', () => {
+    const todas = [sessao('enc-com-decisao', { encerrada: true, marca: 'decisao' }), sessao('parada', { marca: 'pedido' })]
+    const { ativas, inativas } = separarAtivas(todas, todas)
+    expect(ids(ativas)).toEqual(['parada'])
+    expect(ids(inativas)).toEqual(['enc-com-decisao'])
   })
 
   it('com busca, o orquestrador enxerga os workers pela lista inteira', () => {
     const o = orq('o', { encerrada: true, titulo: 'Conversa C-5d5cdd' })
     const todas = [o, worker('w', { estado: 'working', titulo: 'Avaliador da correção' })]
-    expect(filtrarGrupos(agruparPorProjeto([o]), todas, 'ativas')[0].itens.map((i) => i.sessao.id)).toEqual(['o'])
+    expect(ids(separarAtivas([o], todas).ativas)).toEqual(['o'])
+  })
+})
+
+describe('árvore da lista', () => {
+  it('workers ficam embaixo do orquestrador da mesma task; o resto segue solto, do mais recente ao mais antigo', () => {
+    const o = orq('o')
+    const w1 = worker('w1')
+    const outra = sessao('outra', { vinculo: vinculo('worker', 't9') })
+    const avulsa = sessao('avulsa')
+    expect(arvore([avulsa, w1, outra, o])).toEqual([
+      [
+        'orquestrador',
+        4,
+        [
+          ['o', ['w1']],
+          ['outra', []],
+          ['avulsa', []]
+        ]
+      ]
+    ])
+  })
+
+  it('worker de outro projeto não entra embaixo do orquestrador', () => {
+    const o = orq('o')
+    const longe = worker('longe', { projeto: 'outro' })
+    expect(arvore([o, longe]).map((g) => g[2])).toEqual([[['o', []]], [['longe', []]]])
+  })
+
+  it('a lâmpada do grupo recolhido é a do estado mais urgente', () => {
+    const exibicao = (s: Sessao) => exibicaoDaSessao(s, [])
+    const grupo = (...sessoes: Sessao[]) => agruparPorProjeto(sessoes)[0]
+    expect(estadoDoGrupo(grupo(sessao('a'), sessao('b', { encerrada: true })), exibicao)).toBe('done')
+    expect(estadoDoGrupo(grupo(sessao('a'), sessao('b', { estado: 'working' })), exibicao)).toBe('working')
+    expect(estadoDoGrupo(grupo(sessao('a', { estado: 'working' }), sessao('b', { estado: 'blocked' })), exibicao)).toBe('blocked')
+  })
+
+  it('alterna o projeto recolhido sem repetir', () => {
+    expect(alternarRecolhido([], 'a')).toEqual(['a'])
+    expect(alternarRecolhido(['a', 'b'], 'a')).toEqual(['b'])
+  })
+})
+
+describe('papel na lista', () => {
+  it('vem do vínculo; sem vínculo, do papel com que o app abriu o terminal; senão é conversa', () => {
+    expect(papelDaSessao(orq('o'))).toBe('orquestrador')
+    expect(papelDaSessao(worker('w', { papelNoApp: 'conversa' }))).toBe('worker')
+    expect(papelDaSessao(sessao('t', { papelNoApp: 'worker' }))).toBe('worker')
+    expect(papelDaSessao(sessao('t', { papelNoApp: 'orquestrador' }))).toBe('orquestrador')
+    expect(papelDaSessao(sessao('t', { papelNoApp: 'conversa' }))).toBe('conversa')
+    expect(papelDaSessao(sessao('orca', { origem: 'orca' }))).toBe('conversa')
   })
 })

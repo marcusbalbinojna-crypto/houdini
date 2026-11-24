@@ -3,8 +3,10 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Projeto } from '@shared/protocolo'
+import { proporTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import type { Projeto, Sessao } from '@shared/protocolo'
 import type { VinculoDoOrquestrador } from '../canal/workers'
+import { avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
 import { criarCatalogo } from './catalogo'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
@@ -103,6 +105,24 @@ async function comWorker(agora?: () => number) {
   const aviso = `Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`
   return { ...m, orq, w, comando, terminou, aviso }
 }
+
+/**
+ * Retrato real do fim da tela: sonda do Claude Code 2.1.331 retomando a conversa C-b09190 num pty sem TERM (120x32),
+ * como o app abria antes. Sem TERM o campo de entrada vem com ">" no lugar de "❯".
+ */
+const telaSemTerm = (campo: string): string =>
+  [
+    '\x1b[2J\x1b[H● A task "Aviso de decisão que fica pendente" está proposta no quadro e espera a sua confirmação (D-001 dela).',
+    '',
+    '  O aviso ainda está quebrado, então quando você confirmar, me avise por aqui também.',
+    '',
+    '✻ Cogitated for 14s · done 10:28',
+    '',
+    '─'.repeat(120),
+    campo,
+    '─'.repeat(120),
+    '  ⏵⏵ auto mode on (shift+tab to cycle) · ← 7 agents'
+  ].join('\r\n')
 
 describe('sessões do app', () => {
   it('nova conversa: grava o pedido e a sessão do Claude Code na conversa; abre com --session-id, --settings e o pedido por último', async () => {
@@ -204,6 +224,37 @@ describe('sessões do app', () => {
     expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
     expect(m.app.sessoes()[0].estado).toBe('working')
     await expect(m.app.digitarAviso(sessao, 'outro')).rejects.toThrow(/não está parado/)
+  })
+
+  it('Claude Code 2.1 aberto sem TERM desenha o campo com ">": o aviso sai; ">" solto na conversa não é o campo', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir(telaSemTerm('> meu rascunho'))
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado/)
+    m.processos[0].produzir('\x1b[2J\x1b[H● Resumo do arquivo:\r\n\r\n> citação no meio da resposta\r\n')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/campo de entrada/)
+    m.processos[0].produzir(telaSemTerm('> '))
+    await m.app.digitarAviso(sessao, 'aviso')
+    expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('responder uma decisão com o orquestrador parado no campo ">" entrega o aviso e marca a decisão como avisada', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir(telaSemTerm('> '))
+    const { task } = proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
+    const decisoes = criarDecisoes({
+      projeto: (id) => (id === 'r1' ? m.projeto : undefined),
+      orquestrador: async () => ({ id: sessao, origem: 'app', estado: 'done' }) as Sessao,
+      avisar: (s, texto) => m.app.digitarAviso(s.id, texto)
+    })
+    const entrega = await decisoes.responder({ projetoId: 'r1', task: task.id, id: 'D-001' }, 'Confirmar')
+    expect(entrega).toEqual({ gravada: true, aviso: 'entregue', motivo: null })
+    expect(m.processos[0].escritas).toEqual([avisoDeDecisao(task.id, 'D-001'), '\r'])
+    const gravada = JSON.parse(readFileSync(join(m.projeto.caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', 'D-001.json'), 'utf8'))
+    expect(gravada.avisadaEm).toBeTruthy()
   })
 
   it('dois avisos ao mesmo tempo: só um é digitado', async () => {

@@ -2,7 +2,7 @@
 // pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { AparenciaDoTerminal, Preferencias, Projeto, Tela } from '@shared/protocolo'
+import type { AparenciaDoTerminal, Preferencias, PreferenciasDaLista, Projeto, Tela } from '@shared/protocolo'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -41,7 +41,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, filtroDaLista: 'ativas' },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: { inativasAbertas: false, projetosRecolhidos: [] } },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -57,6 +57,21 @@ function gravarJson(arquivo: string, valor: unknown): void {
   renameSync(temporario, arquivo)
 }
 
+export const LIMITE_DE_RECOLHIDOS = 100
+
+/**
+ * Seção das inativas e projetos recolhidos. Na primeira execução (e com valor estranho), as inativas começam
+ * recolhidas. Arquivo de antes desta versão só tem `filtroDaLista`: "todas" vira a seção aberta.
+ */
+export function validarLista(lista: unknown, filtroAntigo: unknown): PreferenciasDaLista {
+  const l = (lista ?? {}) as Record<string, unknown>
+  const inativasAbertas = typeof l.inativasAbertas === 'boolean' ? l.inativasAbertas : filtroAntigo === 'todas'
+  const recolhidos = Array.isArray(l.projetosRecolhidos)
+    ? l.projetosRecolhidos.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 200)
+    : []
+  return { inativasAbertas, projetosRecolhidos: [...new Set(recolhidos)].slice(-LIMITE_DE_RECOLHIDOS) }
+}
+
 export function validarPreferencias(valor: unknown): Preferencias {
   const p = (valor ?? {}) as Record<string, unknown>
   const texto = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null)
@@ -64,8 +79,7 @@ export function validarPreferencias(valor: unknown): Preferencias {
     tela: TELAS.includes(p.tela as Tela) ? (p.tela as Tela) : 'conversas',
     sessao: texto(p.sessao),
     task: texto(p.task),
-    // Na primeira execução (e com valor estranho), a lista começa só com as ativas.
-    filtroDaLista: p.filtroDaLista === 'todas' ? 'todas' : 'ativas'
+    lista: validarLista(p.lista, p.filtroDaLista)
   }
 }
 

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { criarGuarda, validarPreferencias } from './preferencias'
+import { LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -15,19 +15,44 @@ const pasta = () => {
   return p
 }
 
-describe('filtro da lista lateral nas preferências', () => {
-  it('começa em "Só ativas" e recusa valor estranho', () => {
-    expect(validarPreferencias(undefined).filtroDaLista).toBe('ativas')
-    expect(validarPreferencias({ tela: 'quadro' }).filtroDaLista).toBe('ativas')
-    expect(validarPreferencias({ filtroDaLista: 'qualquer' }).filtroDaLista).toBe('ativas')
-    expect(validarPreferencias({ filtroDaLista: 'todas' }).filtroDaLista).toBe('todas')
+describe('lista lateral nas preferências', () => {
+  it('começa com as inativas recolhidas e nenhum projeto recolhido; recusa valor estranho', () => {
+    const recolhida = { inativasAbertas: false, projetosRecolhidos: [] }
+    expect(validarPreferencias(undefined).lista).toEqual(recolhida)
+    expect(validarPreferencias({ tela: 'quadro' }).lista).toEqual(recolhida)
+    expect(validarPreferencias({ lista: { inativasAbertas: 'sim', projetosRecolhidos: 'orquestrador' } }).lista).toEqual(recolhida)
+    expect(validarPreferencias({ lista: { inativasAbertas: true, projetosRecolhidos: ['a', 7, '', 'a', 'x'.repeat(201), 'b'] } }).lista).toEqual({
+      inativasAbertas: true,
+      projetosRecolhidos: ['a', 'b']
+    })
+  })
+
+  it('migra o filtro antigo: "todas" abre a seção das inativas, "ativas" e valor estranho deixam recolhida', () => {
+    expect(validarPreferencias({ filtroDaLista: 'todas' }).lista.inativasAbertas).toBe(true)
+    expect(validarPreferencias({ filtroDaLista: 'ativas' }).lista.inativasAbertas).toBe(false)
+    expect(validarPreferencias({ filtroDaLista: 'qualquer' }).lista.inativasAbertas).toBe(false)
+    // O valor novo, quando existe, vale mais que o antigo.
+    expect(validarPreferencias({ filtroDaLista: 'todas', lista: { inativasAbertas: false } }).lista.inativasAbertas).toBe(false)
+    expect(validarPreferencias({ filtroDaLista: 'todas' })).not.toHaveProperty('filtroDaLista')
+  })
+
+  it('limita a lista de projetos recolhidos', () => {
+    const muitos = Array.from({ length: LIMITE_DE_RECOLHIDOS + 20 }, (_, i) => `p${i}`)
+    const lista = validarPreferencias({ lista: { inativasAbertas: false, projetosRecolhidos: muitos } }).lista
+    expect(lista.projetosRecolhidos).toHaveLength(LIMITE_DE_RECOLHIDOS)
+    expect(lista.projetosRecolhidos.at(-1)).toBe(`p${LIMITE_DE_RECOLHIDOS + 19}`)
   })
 
   it('a escolha sobrevive a reabrir o app', () => {
-    const dados = mkdtempSync(join(tmpdir(), 'orq-pref-'))
-    pastas.push(dados)
-    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, filtroDaLista: 'todas' })
-    expect(criarGuarda(dados).preferencias().filtroDaLista).toBe('todas')
+    const dados = pasta()
+    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: ['orquestrador'] } })
+    expect(criarGuarda(dados).preferencias().lista).toEqual({ inativasAbertas: true, projetosRecolhidos: ['orquestrador'] })
+  })
+
+  it('arquivo gravado pela versão anterior (só com filtroDaLista) abre com a seção das inativas no estado de antes', () => {
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, preferencias: { tela: 'quadro', sessao: null, task: null, filtroDaLista: 'todas' } }))
+    expect(criarGuarda(dados).preferencias()).toEqual({ tela: 'quadro', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: [] } })
   })
 })
 

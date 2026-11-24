@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EventoDeGancho, efeitoDoGancho } from '@shared/estadoPorGancho'
-import { menuAberto } from '@shared/menu'
+import { REGUA, menuAberto } from '@shared/menu'
 import type { EstadoSessao, Projeto, Sessao } from '@shared/protocolo'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from '../canal/workers'
@@ -76,10 +76,14 @@ export const trabalhandoNaTela = (linhas: string[]): boolean =>
     .slice(-8)
     .some((l) => TRABALHANDO_NA_TELA.test(l))
 
-/** O campo de entrada do Claude Code (a última linha que começa com ❯): null quando não está na tela. */
+/**
+ * O campo de entrada do Claude Code: a última linha que começa com ❯, ou com > logo abaixo da régua da caixa.
+ * Sem TERM (o app aberto fora de um terminal), o Claude Code 2.1 troca o ❯ por > (visto na sonda); um > solto,
+ * sem a régua em cima, é texto da conversa (citação, saída de comando) e não conta. Null quando não está na tela.
+ */
 function campoDeEntrada(linhas: string[]): string | null {
   for (let i = linhas.length - 1; i >= 0; i -= 1) {
-    const m = /^\s*❯(.*)$/.exec(linhas[i])
+    const m = /^\s*❯(.*)$/.exec(linhas[i]) ?? (i > 0 && REGUA.test(linhas[i - 1]) ? /^\s*>(.*)$/.exec(linhas[i]) : null)
     if (m) return m[1].trim()
   }
   return null

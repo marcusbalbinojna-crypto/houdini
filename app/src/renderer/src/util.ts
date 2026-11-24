@@ -1,5 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
-import type { Andamento, EstadoDoWorker, EstadoSessao, FiltroDaLista, Sessao, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -38,7 +38,7 @@ export function tempoDesde(ms: number, agora: number): string {
 
 export const tempoDeIso = (iso: string, agora: number): string => (iso ? tempoDesde(Date.parse(iso), agora) : '')
 
-/** Encerrada, fechada ou adormecida: some da lista lateral no filtro "Só ativas". Parada (done) não é inativa. */
+/** Encerrada, fechada ou adormecida: vai para a seção "Inativas" da lista lateral. Parada (done) não é inativa. */
 export const estaInativa = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): boolean => {
   const estado = estadoVisivel(s)
   return estado === 'encerrada' || estado === 'fechada' || estado === 'adormecida'
@@ -73,59 +73,73 @@ export function exibicaoDaSessao(sessao: Sessao, sessoes: Sessao[]): Exibicao {
   return { estado: 'working', rotulo: ativos.length > 1 ? 'workers trabalhando' : 'worker trabalhando', viaWorkers: true }
 }
 
-/** "Só ativas" esconde as inativas, menos o orquestrador inativo que tem worker em andamento. */
-export function visivelNoFiltro(sessao: Sessao, sessoes: Sessao[], filtro: FiltroDaLista): boolean {
-  if (filtro === 'todas' || !estaInativa(sessao)) return true
-  return exibicaoDaSessao(sessao, sessoes).viaWorkers
+/** Como a lista mostra a sessão. Sem vínculo, vale o papel com que o app abriu o terminal; senão, conversa avulsa. */
+export type PapelNaLista = 'orquestrador' | 'worker' | 'conversa'
+
+export function papelDaSessao(s: Pick<Sessao, 'vinculo' | 'papelNoApp'>): PapelNaLista {
+  if (s.vinculo) return s.vinculo.papel
+  return s.papelNoApp === 'orquestrador' || s.papelNoApp === 'worker' ? s.papelNoApp : 'conversa'
 }
 
-export type ItemDaLista = { sessao: Sessao; recuado: boolean }
-export type GrupoDeProjeto = { projeto: string; itens: ItemDaLista[]; atividade: number }
+/** A sessão vai para a seção "Inativas"? O orquestrador inativo com worker em andamento continua entre as ativas. */
+export function vaiParaInativas(sessao: Sessao, sessoes: Sessao[]): boolean {
+  return estaInativa(sessao) && !exibicaoDaSessao(sessao, sessoes).viaWorkers
+}
 
-/** Orquestradores com os workers recuados embaixo; depois as sessões avulsas e os workers sem orquestrador visível. */
+/** Separa ativas e inativas. `todas` é a lista inteira (sem a busca), para o orquestrador enxergar os workers dele. */
+export function separarAtivas(sessoes: Sessao[], todas: Sessao[]): { ativas: Sessao[]; inativas: Sessao[] } {
+  const ativas: Sessao[] = []
+  const inativas: Sessao[] = []
+  for (const s of sessoes) (vaiParaInativas(s, todas) ? inativas : ativas).push(s)
+  return { ativas, inativas }
+}
+
+/** Um nó da árvore: a sessão e, se for orquestrador, os workers dele embaixo. */
+export type NoDaLista = { sessao: Sessao; workers: Sessao[] }
+/** `total` conta orquestradores, workers e avulsas do grupo: é o contador do cabeçalho. */
+export type GrupoDeProjeto = { projeto: string; nos: NoDaLista[]; total: number; atividade: number }
+
+/**
+ * Orquestradores com os workers embaixo; depois as sessões avulsas e os workers sem orquestrador na mesma lista.
+ * Grupos e sessões do mais recente para o mais antigo.
+ */
 export function agruparPorProjeto(sessoes: Sessao[]): GrupoDeProjeto[] {
   const porProjeto = new Map<string, Sessao[]>()
   for (const s of sessoes) porProjeto.set(s.projeto, [...(porProjeto.get(s.projeto) ?? []), s])
   const grupos: GrupoDeProjeto[] = []
   for (const [projeto, lista] of porProjeto) {
     const recentes = [...lista].sort((a, b) => b.atualizadaEm - a.atualizadaEm)
-    const orquestradores = recentes.filter((s) => s.vinculo?.papel === 'orquestrador')
     const usadas = new Set<string>()
-    const itens: ItemDaLista[] = []
-    for (const orq of orquestradores) {
-      itens.push({ sessao: orq, recuado: false })
+    const nos: NoDaLista[] = []
+    for (const orq of recentes.filter((s) => s.vinculo?.papel === 'orquestrador')) {
       usadas.add(orq.id)
-      for (const w of recentes) {
-        if (usadas.has(w.id) || !ligadoAoOrquestrador(orq, w)) continue
-        itens.push({ sessao: w, recuado: true })
-        usadas.add(w.id)
-      }
+      const workers = recentes.filter((w) => !usadas.has(w.id) && ligadoAoOrquestrador(orq, w))
+      for (const w of workers) usadas.add(w.id)
+      nos.push({ sessao: orq, workers })
     }
-    for (const s of recentes) if (!usadas.has(s.id)) itens.push({ sessao: s, recuado: false })
-    grupos.push({ projeto, itens, atividade: recentes[0]?.atualizadaEm ?? 0 })
+    for (const s of recentes) if (!usadas.has(s.id)) nos.push({ sessao: s, workers: [] })
+    grupos.push({ projeto, nos, total: recentes.length, atividade: recentes[0]?.atualizadaEm ?? 0 })
   }
   return grupos.sort((a, b) => b.atividade - a.atividade)
 }
 
-/**
- * Tira dos grupos o que o filtro esconde e descarta o grupo que ficou vazio; o tamanho de `itens` é o contador.
- * `sessoes` é a lista inteira (sem a busca), para o orquestrador enxergar os workers dele.
- */
-export function filtrarGrupos(grupos: GrupoDeProjeto[], sessoes: Sessao[], filtro: FiltroDaLista): GrupoDeProjeto[] {
-  if (filtro === 'todas') return grupos
-  return grupos
-    .map((g) => ({ ...g, itens: g.itens.filter((i) => visivelNoFiltro(i.sessao, sessoes, filtro)) }))
-    .filter((g) => g.itens.length > 0)
+const URGENCIA: Record<string, number> = { waiting: 0, blocked: 0, working: 1 }
+
+/** A lâmpada do cabeçalho de um projeto recolhido: o estado mais urgente entre as sessões dele. */
+export function estadoDoGrupo(grupo: GrupoDeProjeto, exibicao: (s: Sessao) => Exibicao): string {
+  let melhor = 'done'
+  for (const no of grupo.nos) {
+    for (const s of [no.sessao, ...no.workers]) {
+      const estado = exibicao(s).estado
+      if ((URGENCIA[estado] ?? 9) < (URGENCIA[melhor] ?? 9)) melhor = estado
+    }
+  }
+  return melhor
 }
 
-/**
- * Quantas sessões o filtro tirou da vista. A que tem marca não conta: ela segue no grupo "Precisa de você",
- * que não obedece ao filtro.
- */
-export function contarEscondidas(sessoes: Sessao[], todas: Sessao[], filtro: FiltroDaLista): number {
-  if (filtro === 'todas') return 0
-  return sessoes.filter((s) => !s.marca && !visivelNoFiltro(s, todas, filtro)).length
-}
+/** Liga ou desliga um nome numa lista de recolhidos, sem repetir. */
+export const alternarRecolhido = (recolhidos: string[], projeto: string): string[] =>
+  recolhidos.includes(projeto) ? recolhidos.filter((p) => p !== projeto) : [...recolhidos, projeto]
 
 export function filtrarSessoes(sessoes: Sessao[], busca: string): Sessao[] {
   const termo = busca.trim().toLowerCase()
