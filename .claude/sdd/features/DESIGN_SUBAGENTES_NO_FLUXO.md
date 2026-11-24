@@ -12,7 +12,7 @@
 | **DEFINE** | [DEFINE_SUBAGENTES_NO_FLUXO.md](./DEFINE_SUBAGENTES_NO_FLUXO.md) (v1.0, com Q1 a Q4 ao Marcus) |
 | **Etapa anterior** | [DESIGN_MODELO_POR_WORKER.md](./DESIGN_MODELO_POR_WORKER.md). As Decisões 13 a 41 continuam valendo; as deste documento começam na 42 |
 | **Repositório / Camada** | `orquestrador` / `app/` (gancho, estado por gancho, sessões do app, protocolo, Fluxo). Skill `orq` e `orq.mjs` não mudam |
-| **Status** | Pronto para o build depois das respostas de Q1 a Q4 (abaixo, a recomendação de cada uma já desenhada) |
+| **Status** | Construído (Q1 a Q4 respondidas pela recomendação em D-015). A revisão 1.1 registra os desvios do build ([relatório](../reports/BUILD_REPORT_SUBAGENTES_NO_FLUXO.md)) |
 | **Quem faz o build** | `/workflow:build` no modelo `claude-opus-5-5`, em `feat/orquestrador-app`, com typecheck e o passo a passo no app |
 
 As quatro perguntas do DEFINE (Q1 a Q4) não ganham marcador novo aqui: este documento desenha a recomendação de cada uma, e a resposta do Marcus muda só constantes e um ramo de `app/src/shared/fluxo.ts` (ver Decisão 48).
@@ -89,7 +89,7 @@ Fontes: documentação atual do Claude Code pelo Context7 (`/websites/code_claud
 | M2, M4 | `app/src/shared/subagentes.ts` | `aplicarAosSubagentes(estado, evento, agora)`: `SubagentStart` cria item por `agent_id`; `PreToolUse` com `tool_name` `Agent` (ou `Task`, nome antigo) guarda chamada pendente; o início toma a chamada pendente mais antiga do mesmo tipo |
 | M2 (descrição certa) | `app/src/main/terminais/subagentes.ts` | `pastaDosSubagentes(transcricao, claudeSessionId)`, `lerMeta(pasta, agentId)` |
 | M2 (descrição certa) | `app/src/shared/subagentes.ts` | `mesclarMeta(item, meta)`: `description` e `parentAgentId` do `.meta.json` vencem o pareamento |
-| M2 | `app/src/main/terminais/sessoesDoApp.ts` | `aplicarGancho`: chama o redutor; no `SubagentStart` agenda `completarPelaTranscricao(id, agentId)` (até 5 tentativas, 300 ms de intervalo) |
+| M2 | `app/src/main/terminais/sessoesDoApp.ts` | `aplicarGancho`: chama o redutor; no `SubagentStart` agenda `completarPelaTranscricao(id, agentId)` (até 8 tentativas, 300 ms de intervalo; eram 5 antes do build, ver revisão 1.1) |
 | M3 | `app/src/shared/subagentes.ts` | Redutor: `SubagentStop` com `agent_id` conhecido → `terminou`, `fim = agora` |
 | M5 | `app/src/shared/subagentes.ts` | `pai`: `agent_id` do `PreToolUse` do `Agent` que o disparou (F4) ou `parentAgentId` do `.meta.json` (F7) |
 | M5 | `app/src/shared/fluxo.ts` | `montarFluxo`: seta do node da sessão, ou do node do subagente pai quando ele está no mapa |
@@ -126,7 +126,7 @@ Fontes: documentação atual do Claude Code pelo Context7 (`/websites/code_claud
 
 **Contexto.** O `SubagentStart` não traz descrição (F2); o `PreToolUse` do `Agent` traz a descrição e o `tool_use_id`, mas não o `agent_id`. Só o `.meta.json` tem os três juntos (F7).
 
-**Escolha.** Duas fontes, na ordem: (1) no `SubagentStart`, o item pega na hora a descrição da chamada pendente mais antiga do mesmo tipo (`tool_input.subagent_type`, ou `general-purpose` sem ele) na mesma sessão; (2) logo depois, o processo de fundo lê `agent-<agent_id>.meta.json` e troca descrição e pai pelos de lá. Sem `.meta.json` em 1,5 s, fica a do pareamento; sem chamada pendente nem `.meta.json`, `descricao: null` e o node mostra só o tipo.
+**Escolha.** Duas fontes, na ordem: (1) no `SubagentStart`, o item pega na hora a descrição da chamada pendente mais antiga do mesmo tipo (`tool_input.subagent_type`, ou `general-purpose` sem ele) na mesma sessão; (2) logo depois, o processo de fundo lê `agent-<agent_id>.meta.json` e troca descrição e pai pelos de lá. Sem `.meta.json` em 2,4 s (8 tentativas de 300 ms; eram 1,5 s antes do build, ver revisão 1.1), fica a do pareamento; sem chamada pendente nem `.meta.json`, `descricao: null` e o node mostra só o tipo.
 
 **Alternativas rejeitadas.** Só o pareamento: com três `general-purpose` disparados na mesma resposta, a ordem dos `SubagentStart` não é garantida e as descrições podem trocar (AT-S02). Só o `.meta.json`: formato interno, não documentado; se mudar, todo node fica sem descrição. Ler o `.meta.json` no `gancho.cjs`: o gancho tem 300 ms e não deve tocar disco.
 
@@ -181,6 +181,18 @@ Fontes: documentação atual do Claude Code pelo Context7 (`/websites/code_claud
 ### Decisão 49: Sem mudança para as sessões do Orca
 
 **Escolha.** `orca/sessoes.ts` devolve `subagentes: []`. Ler a pasta `subagents/` das sessões do Orca seria possível (a transcrição é a mesma), mas o brainstorm deixou de fora e não há "trabalhando" confiável sem ganchos (DEFINE, C2).
+
+### Revisão 1.1: desvios do build
+
+O build (relatório em [BUILD_REPORT_SUBAGENTES_NO_FLUXO.md](../reports/BUILD_REPORT_SUBAGENTES_NO_FLUXO.md), passo 0 no Claude Code 2.1.331) mudou cinco pontos deste desenho. As Decisões 42 a 49 continuam valendo com estes complementos.
+
+1. **Tipo `workflow` (Q4 a).** O passo 0 mostrou que os agentes de `Workflow` disparam `SubagentStart`/`SubagentStop` com `agent_type` `workflow-subagent`, e que o `.meta.json` deles fica em `subagents/workflows/wf_<run>/` sem `finished` (o fim está no `journal.jsonl` do run). Então a Q4 (a) foi feita: `SubagenteDaSessao` ganhou `workflow: { id, nome } | null` (o run vem do `PostToolUse(Workflow)` e é confirmado pela pasta do `.meta.json`), o `TipoDeNode` ganhou `workflow` e o Fluxo desenha um node por workflow, com os agentes dele na dica. `lerMeta` e `atualizarSubagentes` olham também a pasta do workflow, e a reserva do fim (M11) usa o `journal.jsonl` no lugar do `finished`.
+2. **Pareamento também pelo `PostToolUse(Agent)`.** No segundo plano, o resultado da ferramenta `Agent` (`async_launched`) traz o `agentId` e chega no mesmo milissegundo ou antes do `SubagentStart`. O redutor guarda a chamada com o `agentId` e, quando o início chega, a pega pelo id exato antes de cair no "mais antiga do mesmo tipo" da Decisão 43. Se o item já existe, o resultado corrige descrição e pai. O `.meta.json` continua vencendo.
+3. **Oito tentativas de 300 ms para o `.meta.json`**, em vez de cinco: na rodada 1 do passo 0 ele apareceu entre 0,2 e 1,7 s depois do `SubagentStart`, e 5 × 300 ms (1,5 s) não cobriam. As 8 cobrem 2,4 s (`TENTATIVAS_DO_META` em `sessoesDoApp.ts`).
+4. **Início e fim lidos do `agent-<id>.jsonl`.** Nas sessões do app, o Claude Code regrava o `.meta.json` quando o subagente termina, e a data de criação dele virava o fim (a dica mostrava "durou 0 s" depois de reabrir). Na leitura da transcrição (M6), início e fim vêm do `agent-<id>.jsonl` do subagente (criado no início, escrito até o fim), com os instantes do `.meta.json` só de reserva. A dica do "interrompido" sem fim conhecido diz só "interrompido", sem "começou há".
+5. **`esperaDoSubagente` (complemento da Decisão 44).** O `PermissionRequest` (ou diálogo) de um subagente põe a sessão-pai em `waiting`, mas, pela Decisão 44, as ferramentas dele não mudam o estado: depois da resposta do Marcus a sessão ficava "esperando você", segurando os avisos fixos, até o próximo gancho dela mesma (num subagente em segundo plano depois do `Stop`, só no fim dele). `esperaDoSubagente` em `estadoPorGancho.ts` guarda quem pediu e o estado de antes; a próxima ferramenta desse subagente, ou o `SubagentStop` dele, devolve a sessão a esse estado (`mudarEstado(..., voltaDeSubagente)`, sem um segundo aviso de "worker parou"); um gancho da própria sessão que muda o estado encerra a espera. Limite que fica: comando aprovado e longo só dá `PostToolUse` no fim, e até lá a sessão segue "esperando você" (a reserva pela tela pode corrigir antes). O Claude Code não tem gancho de "pedido respondido".
+
+Fora destes cinco, o build seguiu o manifesto. Também do build, sem mudar decisão: depois de reabrir, a task não tem terminal vivo ligado, e os subagentes do orquestrador vêm do último terminal do app aberto como orquestrador da conversa da task (`sessaoDoOrquestrador` em `fluxo.ts`).
 
 ---
 
@@ -372,7 +384,8 @@ Unidade (Vitest, `npm run check`): redutor, estado com `agent_id`, leitura de me
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial: Passo 0 com F1 a F9, Decisões 42 a 49, manifesto de 16 passos |
+| 1.1 | 24/11/2026 | Claude (worker) | Desvios do build registrados (revisão 1.1): tipo `workflow`, pareamento também pelo `PostToolUse(Agent)`, 8 tentativas do `.meta.json`, instantes lidos do `.jsonl`, `esperaDoSubagente`; status passou a construído |
 
 ## Próximo passo
 
-Respostas do Marcus a Q1 a Q4 do DEFINE; com elas, `/workflow:build .claude/sdd/features/DESIGN_SUBAGENTES_NO_FLUXO.md`, começando pelo passo 0.
+Build feito e aprovado na avaliação independente (ver o relatório). Antes do build, o próximo passo era: respostas do Marcus a Q1 a Q4 do DEFINE e, com elas, `/workflow:build .claude/sdd/features/DESIGN_SUBAGENTES_NO_FLUXO.md`, começando pelo passo 0.
