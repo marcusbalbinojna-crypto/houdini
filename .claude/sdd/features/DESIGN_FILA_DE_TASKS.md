@@ -29,7 +29,7 @@ Lido em 24/11/2026, na branch `feat/orquestrador-app`.
 | F3 | `proporTask` cria a task `proposta` e a decisão `confirmar-task`; `task confirmar` é recusado enquanto essa decisão não tem resposta | `registro.mjs:224-258`, `orq.mjs:145-154` |
 | F4 | `acrescentarEvento` recusa tipo fora de `TIPOS_EVENTO`; `lerEventos` não valida tipo | `registro.mjs:30-50`, `:150-172` |
 | F5 | O app lê o registro pelo mesmo `registro.mjs` do repositório; o orquestrador usa o instalado em `~/.claude/skills/orq`. O app grava no registro por funções do módulo (`definirEstrategia` com ator `marcus` na troca de estratégia) | `app/src/main/registro/projetos.ts:4-13`, `decisoes.ts:127-140` |
-| F6 | O motor relê o registro quando o vigia da pasta `.claude/orq` dispara (`watch` recursivo → `registroSujo`), num tique de 250 ms | `app/src/main/estado.ts:73`, `:346-371` |
+| F6 | O motor relê o registro quando o vigia da pasta `.claude/orq` dispara (`watch` recursivo → `registroSujo`), num tique de 250 ms. **Achado no build:** o vigia só era ligado quando o Orca respondia o `repo list` ou a lista de projetos mudava; com o Orca fechado desde a abertura, a releitura vinha só da revarredura de 10 s. O build liga o vigia no `iniciar()` do motor | `app/src/main/estado.ts:73`, `:346-371` |
 | F7 | `andamentoDe` põe `concluida` e `cancelada` em "Concluída", `proposta` em "A confirmar", e o resto pelo estado do orquestrador e dos workers. `ROTULO_DO_ANDAMENTO` é `Record<Andamento, string>`: um andamento novo obriga o rótulo | `app/src/shared/andamento.ts`, `app/src/renderer/src/util.ts:15` |
 | F8 | O painel mostra uma task por vez, com abas cortadas em 18 caracteres; as tasks vêm de `tasksDaSessao` (o `vinculo.tasks` da sessão) | `PainelDaTask.tsx:389-458`, `util.ts:253-257` |
 | F9 | A sessão do orquestrador tem `vinculo = { papel: 'orquestrador', conversa, tasks }` com todas as tasks da conversa | `projetos.ts:312-322`, `:371-373` |
@@ -98,7 +98,7 @@ O registro é a verdade. O script recusa o que quebraria a ordem (iniciar uma pe
 | M1 | `SKILL.md` | Seção "1. Entender o pedido e criar a task": o que vira task e o que não vira (lista fechada do M1); ajuste da task em andamento é `evento --tipo nota` |
 | M1, M2 | `registro.mjs` | `criarTask(projeto, { titulo, pedido, criterios, sdd, conversa, trecho, modo, motivo, rapida, resposta })`: estado `confirmada`, sem pasta `decisoes`, sem decisão; `fila.origem = 'marcus'`, `fila.trecho` (até 300 caracteres); evento `task-criada` |
 | M1, M2 | `orq.mjs` | `task criar --conversa C --titulo T --pedido P --trecho "<palavras do Marcus>" [--criterio C]... [--sdd F] [--modo fila\|paralelo --motivo M] [--rapida --resposta R]` |
-| M2 (cartão) | `registro.mjs` | `proporTask`: igual a hoje, mais `fila = { ordem, origem: 'orquestrador', modo: null, motivo: null, iniciadaEm: null, ... }` |
+| M2 (cartão) | `registro.mjs` | `proporTask`: igual a hoje, mais `fila = { ordem, origem: 'orquestrador', modo: null, motivo: null, ... }`, **sem a chave `iniciadaEm`** (ajuste do build, Decisão 63) |
 | M3, M13 | `registro.mjs` | `filaDe(task)` (normaliza; nunca grava) e `situacaoNaFila(task)`: Decisão 63 |
 | M4 | `registro.mjs` | `criarTask`/`confirmarTask`: regra de início da Decisão 65; `modo` e `motivo` obrigatórios quando a conversa tem outra task em andamento ou pendente |
 | M4 (compat.) | `registro.mjs` | `confirmarTask(projeto, id, { modo, motivo } = {})`: sem `modo`, começa já, com `modo: 'paralelo'` e motivo "confirmada sem modo" (AT-F19 b) |
@@ -187,7 +187,7 @@ O registro é a verdade. O script recusa o que quebraria a ordem (iniciar uma pe
 | `concluida` | qualquer | `concluida` |
 | `cancelada` | qualquer | `cancelada` |
 
-`filaDe(task)` devolve o objeto completo: para task sem `fila`, `ordem = Date.parse(criadaEm) || 0`, `origem`, `trecho`, `modo`, `motivo` e `cancelamento` nulos, `rapida: false`, `iniciadaEm = criadaEm` quando `confirmada`. `validarTask` passa a conferir `fila` quando existe: objeto; `ordem` número finito; `origem` em `marcus|orquestrador|null`; `modo` em `fila|paralelo|null`; `iniciadaEm` texto ou nulo; `rapida` booleano. O app (`projetos.ts`) e o script (`orq.mjs listar`, `fila`) chamam as mesmas duas funções.
+`filaDe(task)` devolve o objeto completo: para task sem `fila`, `ordem = Date.parse(criadaEm) || 0`, `origem`, `trecho`, `modo`, `motivo` e `cancelamento` nulos, `rapida: false`, `iniciadaEm = criadaEm` quando `confirmada`. **Ajuste do build:** vale o mesmo para `fila` sem a chave `iniciadaEm` (a proposta grava assim); só `iniciadaEm: null` gravado pelo código novo faz uma pendente. Sem isso, uma proposta gravada pelo script novo e confirmada pelo script de antes (que só troca o estado e mantém o resto) ficaria pendente; rodando o `orq.mjs` instalado numa pasta temporária, o build viu exatamente isso. `validarTask` passa a conferir `fila` quando existe: objeto; `ordem` número finito; `origem` em `marcus|orquestrador|null`; `modo` em `fila|paralelo|null`; `iniciadaEm` texto ou nulo; `rapida` booleano. O app (`projetos.ts`) e o script (`orq.mjs listar`, `fila`) chamam as mesmas duas funções.
 
 **Por quê:** uma só regra para o app, o script e os testes; nenhuma task antiga vira pendente (só `iniciadaEm: null` explícito faz uma pendente, e só o código novo grava isso).
 
@@ -238,11 +238,11 @@ Se a média der igual a um dos lados (o intervalo se esgotou depois de umas 40 t
 | `task criar` sem `--modo` | Começa já; `modo: 'fila'`, `motivo: 'nada na frente na conversa'` | **Recusa:** "a conversa C tem X em andamento (e Y pendente); diga --modo fila ou paralelo e --motivo" |
 | `task criar --modo paralelo --motivo M` | Começa já | Começa já |
 | `task criar --modo fila --motivo M` | Começa já | Fica pendente, no fim |
-| `task confirmar` sem `--modo` (texto antigo) | Começa já; `modo: 'paralelo'`, `motivo: 'confirmada sem modo'` | Igual: começa já, como hoje |
+| `task confirmar` sem `--modo` (texto antigo) | Começa já; `modo: 'paralelo'`, `motivo: 'confirmada sem modo'`; os mesmos eventos de antes (sem `task-iniciada` à parte) | Igual: começa já, como hoje |
 | `task confirmar --modo fila\|paralelo --motivo M` | Como `task criar` com o mesmo modo | Como `task criar` com o mesmo modo |
 | `task iniciar --task X [--motivo M]` | Recusa se X não é pendente; recusa se X não é a primeira pendente da conversa e não há `--motivo` | Igual (começar com outra em andamento é decisão do orquestrador; o motivo só é exigido para furar a ordem) |
 
-`--modo` sem `--motivo` é recusado. "Começa já" grava `fila.iniciadaEm` e o evento `task-iniciada`; a task pendente que começa por `task iniciar` grava o mesmo evento, com o motivo quando furou a ordem.
+`--modo` sem `--motivo` é recusado. "Começa já" grava `fila.iniciadaEm` e o evento `task-iniciada`, menos no `task confirmar` sem `--modo`, que grava os mesmos eventos de antes da fila (ajuste do build: um teste do app anterior à branch confere a lista exata de eventos de uma task confirmada, e o caminho sem modo é o "como hoje"); a task pendente que começa por `task iniciar` grava o mesmo evento, com o motivo quando furou a ordem.
 
 **Por quê:** o script força o motivo exatamente quando existe escolha, e o orquestrador aberto com o texto antigo da skill (que confirma sem modo) segue como hoje.
 
@@ -639,6 +639,7 @@ Sem banco. Formato em arquivo:
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial, a partir do DEFINE v1.1, assumindo as recomendações de Q1 a Q3 |
 | 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-020), todas pela recomendação: Decisões 68, 70 e 71 aceitas, sem as variantes não escolhidas; alternativas rejeitadas escritas por extenso; status aprovado |
+| 1.2 | 24/11/2026 | Claude (worker do build, continuação) | Ajustes do build, detalhados no [BUILD_REPORT_FILA_DE_TASKS](../reports/BUILD_REPORT_FILA_DE_TASKS.md): proposta sem a chave `iniciadaEm` (Decisão 63); `task confirmar` sem `--modo` com os eventos de antes (Decisão 65); vigia do registro ligado ao iniciar o motor (F6); `TaskCartao.situacao` e `fila` opcionais no protocolo, como `subagentes` |
 
 ---
 
