@@ -433,6 +433,41 @@ describe('sessões do app', () => {
     expect(entregue.processos[0].escritas).toHaveLength(2)
   })
 
+  it('worker mover: mesmo terminal e processo, task trocada e gravada no catálogo, worker-movido nas duas tasks', async () => {
+    let orq = ''
+    const vinculos = new Map<string, VinculoDoOrquestrador>()
+    const m = await montar((t, k) => (t === orq ? (vinculos.get(k) ?? null) : null), undefined, () => orq)
+    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    for (const task of ['importar', 'dividida']) vinculos.set(task, { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task, confirmada: true, concluida: false, pasta: m.projeto.caminho })
+    mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
+    writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
+    const env = m.app.ambienteDoTerminal(orq)!
+    const comando = (mensagem: Record<string, unknown>) => enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: orq, ficha: env.ORQ_APP_FICHA, ...mensagem })
+    const aberto = await comando({ comando: 'abrir', task: 'importar', papel: 'Eco', brief: 'briefs/b.md', modelo: 'claude-opus-5-5', effort: 'high' })
+    expect(aberto.ok, aberto.motivo).toBe(true)
+    const w = (aberto.resultado as { id: string }).id
+    const processos = m.processos.length
+    const ambiente = m.app.ambienteDoTerminal(w)
+
+    const movido = await comando({ comando: 'mover', worker: w, de: 'importar', para: 'dividida' })
+    expect(movido.ok, movido.motivo).toBe(true)
+    expect(m.processos).toHaveLength(processos)
+    expect(m.app.ambienteDoTerminal(w)).toEqual(ambiente)
+    expect(m.eventos.filter(([, e]) => e.tipo === 'worker-movido').map(([task, e]) => [task, e.de ?? null, e.para ?? null])).toEqual([
+      ['dividida', 'importar', null],
+      ['importar', null, 'dividida']
+    ])
+    const gravado = JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes.find((s: { id: string }) => s.id === w)
+    expect(gravado).toMatchObject({ task: 'dividida', titulo: 'Eco', modelo: 'claude-opus-5-5', effort: 'high', orquestrador: orq })
+    expect(criarCatalogo(join(m.projeto.caminho, 'dados', 'sessoes.json')).obter(w)?.task).toBe('dividida')
+    const listar = async (task: string) => ((await comando({ comando: 'listar', task })).resultado as { id: string }[]).map((x) => x.id)
+    expect(await listar('dividida')).toEqual([w])
+    expect(await listar('importar')).toEqual([])
+
+    const recusa = await comando({ comando: 'mover', worker: w, de: 'importar', para: 'dividida' })
+    expect(recusa).toMatchObject({ ok: false, motivo: `o worker ${w} não está na task importar` })
+  })
+
   it('processo que sai: sessão encerrada; retomar abre com --resume a mesma sessão do Claude Code', async () => {
     const m = await montar()
     const { sessao } = m.app.novaConversa(m.projeto, 'x')

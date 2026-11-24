@@ -65,6 +65,10 @@ export type DepsDosWorkers = {
   telaComPedido(id: string): Promise<boolean>
   encerrar(id: string): Promise<void>
   registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void
+  /** Eventos gravados na task, do mais antigo ao mais novo. */
+  eventosDaTask(projetoCaminho: string, task: string): Record<string, unknown>[]
+  /** Troca a task do worker no catálogo, gravando já: o terminal e o processo seguem os mesmos. */
+  mudarTask(id: string, task: string): void
   criarWorktree(pasta: string, task: string, nome: string): Promise<WorktreeDoWorker>
   removerWorktree(worktree: WorktreeDoWorker): Promise<void>
   limitePorTask: number
@@ -287,6 +291,82 @@ export function criarWorkers(deps: DepsDosWorkers) {
     return { encerrado: true, worktreeRemovida, motivo }
   }
 
+  /** Como o worker entrou na task de origem (aberto nela ou movido para ela): de lá vem o motivo do modelo. */
+  function entradaNaTask(vinculo: VinculoDoOrquestrador, id: string): Record<string, string> {
+    let entrada: Record<string, unknown> = {}
+    try {
+      for (const e of deps.eventosDaTask(vinculo.projetoCaminho, vinculo.task)) {
+        if (e.workerApp === id && (e.tipo === 'worker-iniciado' || (e.tipo === 'worker-movido' && typeof e.de === 'string'))) entrada = e
+      }
+    } catch {
+      // sem os eventos, o worker segue sem o motivo; o resto vem do catálogo
+    }
+    return Object.fromEntries(Object.entries(entrada).filter((par): par is [string, string] => typeof par[1] === 'string' && par[1] !== ''))
+  }
+
+  /**
+   * Passa o worker para outra task do mesmo orquestrador (uma task dividida em duas). Muda só a task: o terminal, o
+   * processo, o modelo, o effort, o papel e a worktree seguem os mesmos. O registro ganha `worker-movido` nas duas
+   * tasks, e o quadro mostra o worker só na de destino.
+   */
+  function mover(terminal: string, m: MensagemDoCanal) {
+    if (typeof m.worker !== 'string' || !ID_DE_WORKER.test(m.worker)) throw new RecusaDeWorker('falta --worker')
+    if (typeof m.de !== 'string' || !TASK.test(m.de)) throw new RecusaDeWorker('falta --de')
+    if (typeof m.para !== 'string' || !TASK.test(m.para)) throw new RecusaDeWorker('falta --para')
+    if (m.de === m.para) throw new RecusaDeWorker('--de e --para são a mesma task')
+    const origem = exigirOrquestrador(terminal, m.de, true)
+    const worker = deps.worker(m.worker)
+    if (!worker || worker.task !== origem.task || worker.projetoId !== origem.projetoId) {
+      throw new RecusaDeWorker(`o worker ${m.worker} não está na task ${origem.task}`)
+    }
+    const destino = deps.vinculoDoTerminal(terminal, m.para)
+    if (!destino || !destino.confirmada || destino.projetoId !== origem.projetoId) {
+      throw new RecusaDeWorker(`a task ${m.para} não existe neste projeto, não está confirmada ou não é sua`)
+    }
+    if (!worker.encerrada) {
+      const chave = `${destino.projetoId}/${destino.task}`
+      const vivos = deps.workersDaTask(destino.projetoId, destino.task).filter((w) => !w.encerrada).length + (abrindo.get(chave) ?? 0)
+      if (vivos >= deps.limitePorTask) throw new RecusaDeWorker(`a task ${destino.task} já tem ${vivos} workers abertos; o limite é ${deps.limitePorTask}`)
+    }
+
+    const entrada = entradaNaTask(origem, worker.id)
+    const papel = entrada.papel || entrada.resumo || worker.titulo
+    deps.mudarTask(worker.id, destino.task)
+    try {
+      deps.registrarEvento(destino.projetoCaminho, destino.task, {
+        tipo: 'worker-movido',
+        ator: 'orquestrador',
+        workerApp: worker.id,
+        de: origem.task,
+        resumo: `veio da task ${origem.task}: ${papel}`,
+        papel,
+        agente: worker.agente,
+        ...(worker.modelo ? { modelo: worker.modelo } : {}),
+        ...(worker.effort ? { effort: worker.effort } : {}),
+        ...(entrada.motivoModelo ? { motivoModelo: entrada.motivoModelo } : {}),
+        ...(worker.worktree ? { worktree: worker.worktree.caminho, branch: worker.worktree.branch } : {})
+      })
+    } catch (erro) {
+      // Sem o evento na de destino, o quadro não liga o worker a ela: volta tudo como estava.
+      deps.mudarTask(worker.id, origem.task)
+      throw new RecusaDeWorker(`não consegui registrar o worker na task ${destino.task}: ${(erro as Error).message}`)
+    }
+    let aviso: string | null = null
+    try {
+      deps.registrarEvento(origem.projetoCaminho, origem.task, {
+        tipo: 'worker-movido',
+        ator: 'orquestrador',
+        workerApp: worker.id,
+        para: destino.task,
+        resumo: `passou para a task ${destino.task}: ${papel}`
+      })
+    } catch (erro) {
+      // O worker já está na de destino; sem a saída gravada, o quadro mostra ele também na de origem.
+      aviso = `o worker passou para ${destino.task}, mas não consegui gravar a saída em ${origem.task}: ${(erro as Error).message}`
+    }
+    return { movido: true, id: worker.id, de: origem.task, para: destino.task, aviso }
+  }
+
   return {
     async executar(terminal: string, m: MensagemDoCanal, sinal?: AbortSignal): Promise<unknown> {
       switch (m.comando) {
@@ -300,6 +380,8 @@ export function criarWorkers(deps: DepsDosWorkers) {
           return enviar(terminal, m)
         case 'encerrar':
           return encerrar(terminal, m)
+        case 'mover':
+          return mover(terminal, m)
         case 'listar': {
           const vinculo = exigirOrquestrador(terminal, m.task, false)
           return deps.workersDaTask(vinculo.projetoId, vinculo.task).map(leitura)

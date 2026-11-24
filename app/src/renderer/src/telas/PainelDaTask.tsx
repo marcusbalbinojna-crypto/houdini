@@ -17,6 +17,7 @@ const TIPO_DO_EVENTO: Record<string, string> = {
   'worker-iniciado': 'worker iniciado',
   'worker-entrega': 'worker entregou',
   'worker-terminou': 'worker parou',
+  'worker-movido': 'worker movido',
   'pergunta-respondida': 'pergunta respondida',
   'decisao-criada': 'decisão criada',
   'decisao-respondida': 'você respondeu',

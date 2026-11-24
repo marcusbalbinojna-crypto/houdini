@@ -37,6 +37,8 @@ export const TIPOS_EVENTO = [
   'worker-entrega',
   // Gravado pelo app quando um worker aberto nele para e o orquestrador não estava esperando por ele.
   'worker-terminou',
+  // Gravado pelo app no `worker mover`, nas duas tasks: com `para` na de origem e com `de` na de destino.
+  'worker-movido',
   'pergunta-respondida',
   'decisao-criada',
   'decisao-respondida',

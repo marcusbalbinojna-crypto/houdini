@@ -10,14 +10,19 @@ afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
+function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Partial<VinculoDoOrquestrador> | null } = {}) {
   const projeto = mkdtempSync(join(tmpdir(), 'orq-workers-'))
   pastas.push(projeto)
   mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'importar'), { recursive: true })
   const brief = join(projeto, '.claude', 'orq', 'tasks', 'importar', 'brief-mapa.md')
   writeFileSync(brief, '# Brief')
   const orquestrador: VinculoDoOrquestrador = { projetoId: 'r1', projetoCaminho: projeto, task: 'importar', confirmada: opcoes.confirmada ?? true, concluida: false, pasta: projeto }
+  // Segunda task do mesmo orquestrador (a que nasce de dividir `importar`), para o `worker mover`.
+  const destino: VinculoDoOrquestrador | null = opcoes.destino === null ? null : { ...orquestrador, task: 'dividida', confirmada: true, ...opcoes.destino }
   const workers = new Map<string, WorkerDoApp>()
+  const porTask = new Map<string, Record<string, string>[]>()
+  const mudancasDeTask: [string, string][] = []
+  let falharEventoEm: string | null = null
   const abertos: PedidoDeWorker[] = []
   const eventos: Record<string, string>[] = []
   const digitados: [string, string][] = []
@@ -26,7 +31,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
   let proximo = 1
   let telaComPedido = false
   const w = criarWorkers({
-    vinculoDoTerminal: (t, task) => (t === 'T-0000000a' && task === 'importar' ? orquestrador : null),
+    vinculoDoTerminal: (t, task) => (t !== 'T-0000000a' ? null : task === 'importar' ? orquestrador : task === 'dividida' ? destino : null),
     abrirTerminal: async (p) => {
       abertos.push(p)
       const id = `T-${String(proximo++).padStart(8, '0')}`
@@ -44,7 +49,17 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
       const x = workers.get(id)
       if (x) x.encerrada = true
     },
-    registrarEvento: (_, __, e) => eventos.push(e),
+    registrarEvento: (_, task, e) => {
+      if (task === falharEventoEm) throw new Error('disco cheio')
+      eventos.push(e)
+      porTask.set(task, [...(porTask.get(task) ?? []), e])
+    },
+    eventosDaTask: (_, task) => porTask.get(task) ?? [],
+    mudarTask: (id, task) => {
+      mudancasDeTask.push([id, task])
+      const x = workers.get(id)
+      if (x) x.task = task
+    },
     criarWorktree: async (_, task, nome) => {
       const wt = { caminho: join(projeto, '.claude', 'worktrees', `${task}-${nome}`), branch: `orq/${task}/${nome}`, repo: projeto }
       worktrees.push(wt)
@@ -61,7 +76,23 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number } = {}) {
     orquestrador.confirmada = false
     orquestrador.concluida = true
   }
-  return { w, pedir, workers, abertos, eventos, digitados, encerrados, worktrees, brief, projeto, concluir, comPedido: (v: boolean) => (telaComPedido = v) }
+  return {
+    w,
+    pedir,
+    workers,
+    abertos,
+    eventos,
+    porTask,
+    mudancasDeTask,
+    digitados,
+    encerrados,
+    worktrees,
+    brief,
+    projeto,
+    concluir,
+    comPedido: (v: boolean) => (telaComPedido = v),
+    falharEvento: (task: string | null) => (falharEventoEm = task)
+  }
 }
 
 describe('comandos de worker', () => {
@@ -294,5 +325,110 @@ describe('modelo e effort do worker (U1)', () => {
     expect(await c.pedir('ler', { id: a.id })).toMatchObject({ modelo: 'claude-haiku-5-5', effort: 'low' })
     c.workers.get(b.id)!.estado = 'done'
     expect(await c.pedir('esperar', { id: b.id, limite: 1 })).toMatchObject({ modelo: null, effort: null, esgotou: false })
+  })
+})
+
+describe('worker mover', () => {
+  async function abrirComEscolha(c: ReturnType<typeof cenario>) {
+    return (await c.pedir('abrir', {
+      task: 'importar',
+      papel: 'Corrigir o aviso',
+      brief: c.brief,
+      worktree: 'aviso',
+      modelo: 'claude-opus-5-5',
+      effort: 'high',
+      motivoModelo: 'bug com causa desconhecida'
+    })) as { id: string }
+  }
+
+  it('troca só a task: mesmo terminal, modelo, effort, papel e worktree; worker-movido nas duas tasks com o motivo', async () => {
+    const c = cenario()
+    const { id } = await abrirComEscolha(c)
+    const antes = { ...c.workers.get(id)! }
+    const r = await c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })
+    expect(r).toEqual({ movido: true, id, de: 'importar', para: 'dividida', aviso: null })
+    expect(c.mudancasDeTask).toEqual([[id, 'dividida']])
+    expect(c.workers.get(id)).toEqual({ ...antes, task: 'dividida' })
+    expect(c.encerrados).toEqual([])
+    expect(c.abertos).toHaveLength(1)
+    expect(c.porTask.get('dividida')).toEqual([
+      {
+        tipo: 'worker-movido',
+        ator: 'orquestrador',
+        workerApp: id,
+        de: 'importar',
+        resumo: 'veio da task importar: Corrigir o aviso',
+        papel: 'Corrigir o aviso',
+        agente: 'claude',
+        modelo: 'claude-opus-5-5',
+        effort: 'high',
+        motivoModelo: 'bug com causa desconhecida',
+        worktree: antes.worktree!.caminho,
+        branch: 'orq/importar/aviso'
+      }
+    ])
+    expect(c.porTask.get('importar')?.at(-1)).toEqual({ tipo: 'worker-movido', ator: 'orquestrador', workerApp: id, para: 'dividida', resumo: 'passou para a task dividida: Corrigir o aviso' })
+    // Depois de movido, a lista e os comandos seguem pela task nova.
+    expect(((await c.pedir('listar', { task: 'dividida' })) as { id: string }[]).map((x) => x.id)).toEqual([id])
+    expect(await c.pedir('listar', { task: 'importar' })).toEqual([])
+    expect(await c.pedir('ler', { id })).toMatchObject({ id, modelo: 'claude-opus-5-5', effort: 'high' })
+  })
+
+  it('worker encerrado também passa (o app reaberto não tem o processo)', async () => {
+    const c = cenario()
+    const { id } = await abrirComEscolha(c)
+    c.workers.get(id)!.encerrada = true
+    expect(await c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).toMatchObject({ movido: true })
+  })
+
+  it('recusa: worker fora da task --de, --de igual a --para, destino inexistente, não confirmado ou de outro projeto', async () => {
+    const c = cenario()
+    const { id } = await abrirComEscolha(c)
+    await expect(c.pedir('mover', { worker: 'T-0000ffff', de: 'importar', para: 'dividida' })).rejects.toThrow(/não está na task importar/)
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'importar' })).rejects.toThrow(/mesma task/)
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'outra' })).rejects.toThrow(/não existe neste projeto, não está confirmada ou não é sua/)
+    await expect(c.pedir('mover', { worker: id, de: 'importar' })).rejects.toThrow(/falta --para/)
+    await expect(c.pedir('mover', { de: 'importar', para: 'dividida' })).rejects.toThrow(/falta --worker/)
+    c.workers.get(id)!.task = 'dividida'
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).rejects.toThrow(/não está na task importar/)
+
+    const proposta = cenario({ destino: { confirmada: false } })
+    const a = await abrirComEscolha(proposta)
+    await expect(proposta.pedir('mover', { worker: a.id, de: 'importar', para: 'dividida' })).rejects.toThrow(/não está confirmada/)
+    const outroProjeto = cenario({ destino: { projetoId: 'r2' } })
+    const b = await abrirComEscolha(outroProjeto)
+    await expect(outroProjeto.pedir('mover', { worker: b.id, de: 'importar', para: 'dividida' })).rejects.toThrow(/não existe neste projeto/)
+    for (const x of [c, proposta, outroProjeto]) expect(x.mudancasDeTask).toEqual([])
+  })
+
+  it('recusa quem não é orquestrador das duas tasks, e --de que não está confirmada', async () => {
+    const c = cenario()
+    const { id } = await abrirComEscolha(c)
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' }, 'T-0000000b')).rejects.toThrow(/só o orquestrador/)
+    const semDestino = cenario({ destino: null })
+    const a = await abrirComEscolha(semDestino)
+    await expect(semDestino.pedir('mover', { worker: a.id, de: 'importar', para: 'dividida' })).rejects.toThrow(/não é sua/)
+    c.concluir()
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).rejects.toThrow(/só o orquestrador/)
+    expect(c.mudancasDeTask).toEqual([])
+  })
+
+  it('respeita o limite de workers vivos da task de destino', async () => {
+    const c = cenario({ limite: 1 })
+    const { id } = await abrirComEscolha(c)
+    c.workers.set('T-0000abcd', { ...c.workers.get(id)!, id: 'T-0000abcd', task: 'dividida' })
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).rejects.toThrow(/limite é 1/)
+  })
+
+  it('sem conseguir gravar na task de destino, o worker volta para a de origem', async () => {
+    const c = cenario()
+    const { id } = await abrirComEscolha(c)
+    c.falharEvento('dividida')
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).rejects.toThrow(/não consegui registrar o worker na task dividida/)
+    expect(c.workers.get(id)!.task).toBe('importar')
+    expect(c.mudancasDeTask).toEqual([
+      [id, 'dividida'],
+      [id, 'importar']
+    ])
   })
 })

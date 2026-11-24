@@ -172,6 +172,39 @@ describe('workersDaTask (Decisão 8)', () => {
     expect(workers).toHaveLength(1)
     expect(workers[0].sessao).toBe('w')
   })
+
+  it('worker-movido: com para, o worker do app sai desta task (nem a etiqueta o traz de volta); com de, entra com modelo e motivo', () => {
+    const app = sessao('T-00000001', { origem: 'app', papelNoApp: 'worker', estado: 'working', titulo: '[orq:antiga] Corrigir' })
+    const naAntiga = [
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' }, 'Corrigir'),
+      evento('worker-iniciado', { agente: 'codex', workerApp: 'T-00000002' }, 'Testar'),
+      evento('worker-movido', { workerApp: 'T-00000001', para: 'nova' }, 'passou para a task nova: Corrigir'),
+      evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'feito')
+    ]
+    expect(workersDaTask('antiga', naAntiga, [app], 'r1', semDispatch).map((w) => w.dispatch)).toEqual(['T-00000002'])
+
+    const naNova = [
+      evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'corrigido'),
+      evento(
+        'worker-movido',
+        { workerApp: 'T-00000001', de: 'antiga', papel: 'Corrigir', agente: 'claude', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' },
+        'veio da task antiga: Corrigir'
+      )
+    ]
+    const [w] = workersDaTask('nova', naNova, [app], 'r1', semDispatch)
+    expect(w).toMatchObject({ chave: 'T-00000001', agente: 'claude', resumo: 'Corrigir', dispatch: 'T-00000001', sessao: 'T-00000001', estado: 'working' })
+    expect(w.modelo).toEqual({ id: 'claude-opus-5-5', effort: 'high', motivo: 'bug' })
+    expect(w.entrega).toMatchObject({ status: 'DONE', resumo: 'corrigido' })
+  })
+
+  it('worker que vai e volta aparece uma vez só, sem chave repetida', () => {
+    const eventos = [
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001' }, 'a'),
+      evento('worker-movido', { workerApp: 'T-00000001', para: 'nova' }),
+      evento('worker-movido', { workerApp: 'T-00000001', de: 'nova', papel: 'a', agente: 'claude' })
+    ]
+    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => [w.chave, w.resumo])).toEqual([['T-00000001', 'a']])
+  })
 })
 
 describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
@@ -201,6 +234,26 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     expect(vinculos.get('orq')).toMatchObject({ papel: 'orquestrador', conversa: 'C-9879cc', tasks: [{ id: task.id }] })
     expect(vinculos.get('w1')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
     expect(orquestradores.get('r1/C-9879cc')).toBe('orq')
+  })
+
+  it('worker movido aparece só na task nova, no cartão e no vínculo da sessão (worker mover)', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-b09190', { agente: 'claude', sessionId: 'id', terminalId: 'term_orq' })
+    const antiga = proporTask(projeto.caminho, { titulo: 'Reorganizar a lista', pedido: 'p', criterios: [], conversa: 'C-b09190' }).task
+    const nova = proporTask(projeto.caminho, { titulo: 'Aviso pendente', pedido: 'p', criterios: [], conversa: 'C-b09190' }).task
+    const pastaAntiga = pastaTask(projeto.caminho, antiga.id)
+    const pastaNova = pastaTask(projeto.caminho, nova.id)
+    acrescentarEvento(pastaAntiga, { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', resumo: 'Corrigir o aviso', workerApp: 'T-1b50ef1f', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' })
+    acrescentarEvento(pastaNova, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', de: antiga.id, resumo: `veio da task ${antiga.id}: Corrigir o aviso`, papel: 'Corrigir o aviso', agente: 'claude', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' })
+    acrescentarEvento(pastaAntiga, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', para: nova.id, resumo: `passou para a task ${nova.id}: Corrigir o aviso` })
+
+    const worker = sessao('T-1b50ef1f', { origem: 'app', papelNoApp: 'worker', estado: 'done', titulo: 'Corrigir o aviso' })
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [worker], semDispatch)
+    const porId = new Map(tasks.map((t) => [t.id, t]))
+    expect(porId.get(antiga.id)?.workers).toEqual([])
+    expect(porId.get(nova.id)?.workers.map((w) => [w.sessao, w.resumo, w.modelo?.motivo])).toEqual([['T-1b50ef1f', 'Corrigir o aviso', 'bug']])
+    expect(vinculos.get('T-1b50ef1f')).toMatchObject({ papel: 'worker', tasks: [{ id: nova.id }] })
+    expect(porId.get(antiga.id)?.eventos.at(-1)).toMatchObject({ tipo: 'worker-movido', texto: `passou para a task ${nova.id}: Corrigir o aviso` })
   })
 
   it('conversa sem task aparece só enquanto a sessão está aberta (AT-008)', () => {

@@ -51,13 +51,15 @@ Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestra
   worker enviar   --id W --texto T
   worker encerrar --id W [--remover-worktree]
   worker listar   --task ID
+  worker mover    --worker W --de TASK --para TASK
+                  (mesmo terminal, modelo, effort e worktree; as duas tasks são suas e estão confirmadas)
 
 Toda chamada aceita --projeto <caminho da raiz do projeto>; sem ela, usa a pasta atual.
 Tipos de evento: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`
 
 const REPETIVEIS = new Set(['criterio', 'opcao'])
 const SEM_VALOR = new Set(['remover-worktree'])
-const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar'])
+const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar', 'mover'])
 
 /** Comando de worker: vai ao app pelo canal local. O esperar segura a conexão até o limite. */
 function worker(acao, opcoes) {
@@ -75,7 +77,10 @@ function worker(acao, opcoes) {
     ['limite', 'limite'],
     ['modelo', 'modelo'],
     ['effort', 'effort'],
-    ['motivo-modelo', 'motivoModelo']
+    ['motivo-modelo', 'motivoModelo'],
+    ['worker', 'worker'],
+    ['de', 'de'],
+    ['para', 'para']
   ]) {
     if (opcoes[chave] !== undefined) dados[campo] = opcoes[chave]
   }

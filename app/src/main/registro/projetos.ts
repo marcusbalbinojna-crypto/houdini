@@ -155,15 +155,19 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
 export const etiquetaDe = (titulo: string): string | null => /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/.exec(titulo)?.[1] ?? null
 
 /**
- * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8). A sessão de cada um vem do terminal gravado
- * no evento, do terminal do dispatch do Orca, ou da etiqueta `[orq:<task>]` no título.
+ * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8), na ordem em que foram gravados. Um
+ * `worker-movido` com `para` tira o worker do app desta task; com `de`, põe aqui o que veio de outra (`worker mover`).
+ * A sessão de cada um vem do terminal gravado no evento, do terminal do dispatch do Orca, ou da etiqueta
+ * `[orq:<task>]` no título.
  */
-/** Modelo, effort e motivo gravados no `worker-iniciado`; campo ausente é o padrão (M9, M16). */
+/** Modelo, effort e motivo gravados no `worker-iniciado` (ou no `worker-movido` de chegada); campo ausente é o padrão (M9, M16). */
 const modeloDoEvento = (e: EventoTask): NonNullable<WorkerDaTask['modelo']> => ({
   id: e.dados.modelo || null,
   effort: e.dados.effort || null,
   motivo: e.dados.motivoModelo || null
 })
+
+const ID_DO_APP = /^T-[0-9a-f]{8}$/
 
 export function workersDaTask(
   taskId: string,
@@ -174,53 +178,75 @@ export function workersDaTask(
 ): WorkerDaTask[] {
   const porTerminal = new Map(sessoes.filter((s) => s.terminal).map((s) => [s.terminal as string, s]))
   const doApp = new Map(sessoes.filter((s) => s.origem === 'app').map((s) => [s.id, s]))
-  const usadas = new Set<string>()
   const chaves = new Set<string>()
-  const workers: WorkerDaTask[] = eventos
-    .filter((e) => e.tipo === 'worker-iniciado')
-    .map((e, i) => {
-      const dispatch = e.dados.dispatch || null
-      // Worker aberto pelo app: o id do terminal dele vem no evento e é a ligação inteira.
-      const workerApp = /^T-[0-9a-f]{8}$/.test(e.dados.workerApp ?? '') ? e.dados.workerApp : null
-      // O mesmo dispatch registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
-      let chave = workerApp ?? dispatch ?? `evento-${i + 1}`
-      if (chaves.has(chave)) chave = `${chave}-${i + 1}`
-      chaves.add(chave)
-      if (workerApp) {
-        const sessao = doApp.get(workerApp)
-        if (sessao) usadas.add(sessao.id)
-        return {
-          chave,
-          agente: e.dados.agente || 'worker',
-          resumo: e.texto,
-          iniciadoEm: e.em,
-          dispatch: workerApp,
-          sessao: sessao?.id ?? null,
-          estado: (sessao && !sessao.encerrada ? sessao.estado : 'fechada') as EstadoDoWorker,
-          entrega: null,
-          // Worker do app: o app sempre sabe; sem o campo, abriu no padrão.
-          modelo: modeloDoEvento(e)
-        }
-      }
-      const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
-      const sessao = terminal ? porTerminal.get(terminal) : undefined
-      if (sessao) usadas.add(sessao.id)
-      return {
-        chave,
-        agente: e.dados.agente || 'worker',
-        resumo: e.texto,
-        iniciadoEm: e.em,
-        dispatch,
-        sessao: sessao?.id ?? null,
-        estado: (sessao?.estado ?? (terminal ? 'fechada' : 'desconhecido')) as EstadoDoWorker,
-        entrega: null,
-        // Worker do Orca: o app não sabe em que modelo nem em que effort ele abriu, a não ser que o evento diga.
-        modelo: e.dados.modelo || e.dados.effort ? modeloDoEvento(e) : null
-      }
-    })
+  /** Workers do app que saíram desta task: a etiqueta no título não os traz de volta. */
+  const saidos = new Set<string>()
+  let workers: WorkerDaTask[] = []
 
+  const doAppPeloEvento = (e: EventoTask, workerApp: string, chave: string, resumo: string): WorkerDaTask => {
+    const sessao = doApp.get(workerApp)
+    return {
+      chave,
+      agente: e.dados.agente || 'worker',
+      resumo,
+      iniciadoEm: e.em,
+      dispatch: workerApp,
+      sessao: sessao?.id ?? null,
+      estado: (sessao && !sessao.encerrada ? sessao.estado : 'fechada') as EstadoDoWorker,
+      entrega: null,
+      // Worker do app: o app sempre sabe; sem o campo, abriu no padrão.
+      modelo: modeloDoEvento(e)
+    }
+  }
+
+  eventos.forEach((e, i) => {
+    // Worker aberto pelo app: o id do terminal dele vem no evento e é a ligação inteira.
+    const workerApp = ID_DO_APP.test(e.dados.workerApp ?? '') ? e.dados.workerApp : null
+    if (e.tipo === 'worker-movido' && workerApp) {
+      if (e.dados.para) {
+        const fica = workers.filter((w) => w.dispatch !== workerApp)
+        for (const w of workers) if (w.dispatch === workerApp) chaves.delete(w.chave)
+        workers = fica
+        saidos.add(workerApp)
+      } else if (e.dados.de) {
+        let chave = workerApp
+        if (chaves.has(chave)) chave = `${chave}-${i + 1}`
+        chaves.add(chave)
+        saidos.delete(workerApp)
+        workers.push(doAppPeloEvento(e, workerApp, chave, e.dados.papel || e.texto))
+      }
+      return
+    }
+    if (e.tipo !== 'worker-iniciado') return
+    const dispatch = e.dados.dispatch || null
+    // O mesmo dispatch registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
+    let chave = workerApp ?? dispatch ?? `evento-${i + 1}`
+    if (chaves.has(chave)) chave = `${chave}-${i + 1}`
+    chaves.add(chave)
+    if (workerApp) {
+      saidos.delete(workerApp)
+      workers.push(doAppPeloEvento(e, workerApp, chave, e.texto))
+      return
+    }
+    const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
+    const sessao = terminal ? porTerminal.get(terminal) : undefined
+    workers.push({
+      chave,
+      agente: e.dados.agente || 'worker',
+      resumo: e.texto,
+      iniciadoEm: e.em,
+      dispatch,
+      sessao: sessao?.id ?? null,
+      estado: (sessao?.estado ?? (terminal ? 'fechada' : 'desconhecido')) as EstadoDoWorker,
+      entrega: null,
+      // Worker do Orca: o app não sabe em que modelo nem em que effort ele abriu, a não ser que o evento diga.
+      modelo: e.dados.modelo || e.dados.effort ? modeloDoEvento(e) : null
+    })
+  })
+
+  const usadas = new Set(workers.map((w) => w.sessao).filter((s): s is string => s !== null))
   for (const s of sessoes) {
-    if (usadas.has(s.id) || s.projetoId !== projetoId || etiquetaDe(s.titulo) !== taskId) continue
+    if (usadas.has(s.id) || saidos.has(s.id) || s.projetoId !== projetoId || etiquetaDe(s.titulo) !== taskId) continue
     const livre = workers.find((w) => !w.sessao && w.agente === s.agente)
     if (livre) {
       livre.sessao = s.id
