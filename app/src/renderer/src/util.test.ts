@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import type { Sessao } from '@shared/protocolo'
-import { agruparPorProjeto, alternarRecolhido, estaInativa, estadoDoGrupo, exibicaoDaSessao, papelDaSessao, separarAtivas, vaiParaInativas } from './util'
+import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
+import {
+  LIMITE_DE_TRAVADA_MS,
+  agruparPorProjeto,
+  alternarRecolhido,
+  duracao,
+  estaInativa,
+  estaTravada,
+  estadoDoGrupo,
+  estadoMaisUrgente,
+  exibicaoDaSessao,
+  indiceAoNavegar,
+  papelDaSessao,
+  progressoDaSessao,
+  resumoDosWorkers,
+  rotuloComTempo,
+  rotuloNaLista,
+  separarAtivas,
+  separarFixadas,
+  vaiParaInativas
+} from './util'
 
 let relogio = 1000
 function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
@@ -209,5 +228,144 @@ describe('papel na lista', () => {
     expect(papelDaSessao(sessao('t', { papelNoApp: 'orquestrador' }))).toBe('orquestrador')
     expect(papelDaSessao(sessao('t', { papelNoApp: 'conversa' }))).toBe('conversa')
     expect(papelDaSessao(sessao('orca', { origem: 'orca' }))).toBe('conversa')
+  })
+})
+
+describe('ideia 1: navegação por teclado', () => {
+  it('setas andam uma linha e param nas pontas; Home e End vão às pontas', () => {
+    expect(indiceAoNavegar('ArrowDown', 0, 3)).toBe(1)
+    expect(indiceAoNavegar('ArrowDown', 2, 3)).toBe(2)
+    expect(indiceAoNavegar('ArrowUp', 1, 3)).toBe(0)
+    expect(indiceAoNavegar('ArrowUp', 0, 3)).toBe(0)
+    expect(indiceAoNavegar('Home', 2, 3)).toBe(0)
+    expect(indiceAoNavegar('End', 0, 3)).toBe(2)
+  })
+
+  it('sem foco na lista, seta para baixo vai à primeira e para cima à última; outra tecla ou lista vazia, nulo', () => {
+    expect(indiceAoNavegar('ArrowDown', -1, 3)).toBe(0)
+    expect(indiceAoNavegar('ArrowUp', -1, 3)).toBe(2)
+    expect(indiceAoNavegar('Enter', 1, 3)).toBeNull()
+    expect(indiceAoNavegar('ArrowDown', 0, 0)).toBeNull()
+  })
+})
+
+describe('ideia 2: recolher os workers do orquestrador', () => {
+  const exibicao = (s: Sessao) => exibicaoDaSessao(s, [])
+  it('resume quantos são e quantos trabalham ou esperam, com a lâmpada mais urgente', () => {
+    const workers = [worker('a', { estado: 'working' }), worker('b', { estado: 'working' }), worker('c', { estado: 'waiting' }), worker('d'), worker('e', { encerrada: true })]
+    expect(resumoDosWorkers(workers, exibicao)).toEqual({ texto: '5 workers, 2 trabalhando, 1 esperando você', estado: 'waiting' })
+    expect(resumoDosWorkers([worker('a')], exibicao)).toEqual({ texto: '1 worker', estado: 'done' })
+  })
+
+  it('o estado mais urgente põe esperando antes de trabalhando', () => {
+    expect(estadoMaisUrgente(['done', 'working', 'blocked'])).toBe('blocked')
+    expect(estadoMaisUrgente(['done', 'encerrada'])).toBe('done')
+    expect(estadoMaisUrgente([])).toBe('done')
+  })
+
+  it('o id do orquestrador entra e sai da lista de recolhidos', () => {
+    expect(alternarRecolhido(['T-1'], 'T-2')).toEqual(['T-1', 'T-2'])
+    expect(alternarRecolhido(['T-1', 'T-2'], 'T-1')).toEqual(['T-2'])
+  })
+})
+
+describe('ideia 3: progresso da task na linha do orquestrador', () => {
+  const w = (chave: string, entregue: boolean): WorkerDaTask => ({
+    chave,
+    agente: 'claude',
+    resumo: '',
+    iniciadoEm: '',
+    dispatch: null,
+    sessao: null,
+    estado: 'done',
+    entrega: entregue ? { status: 'DONE', resumo: '', em: '' } : null,
+    modelo: null
+  })
+  const task = (id: string, estado: TaskCartao['estado'], workers: WorkerDaTask[]) =>
+    ({ chave: `p1/${id}`, projetoId: 'p1', id, estado, workers }) as unknown as TaskCartao
+
+  it('conta os workers entregues da task em curso', () => {
+    const tasks = [task('t1', 'confirmada', [w('a', true), w('b', true), w('c', false)]), task('t9', 'confirmada', [w('z', true)])]
+    expect(progressoDaSessao(orq('o'), tasks)).toEqual({ entregues: 2, total: 3 })
+  })
+
+  it('ignora a task concluída quando há outra em curso; com todas concluídas, conta todas', () => {
+    const o = sessao('o', { vinculo: vinculo('orquestrador', 't1', 't2') })
+    const antiga = task('t1', 'concluida', [w('a', true)])
+    expect(progressoDaSessao(o, [antiga, task('t2', 'confirmada', [w('b', false), w('c', true)])])).toEqual({ entregues: 1, total: 2 })
+    expect(progressoDaSessao(o, [antiga, task('t2', 'concluida', [w('b', true)])])).toEqual({ entregues: 2, total: 2 })
+  })
+
+  it('sem worker aberto, ou sessão que não é orquestrador, não mostra progresso', () => {
+    expect(progressoDaSessao(orq('o'), [task('t1', 'confirmada', [])])).toBeNull()
+    expect(progressoDaSessao(worker('w'), [task('t1', 'confirmada', [w('a', true)])])).toBeNull()
+    expect(progressoDaSessao(sessao('avulsa'), [])).toBeNull()
+  })
+})
+
+describe('ideia 6: fixar sessões no topo', () => {
+  const nos = (r: ReturnType<typeof separarFixadas>) => r.nos.map((n) => [n.sessao.id, n.workers.map((x) => x.id)])
+
+  it('as fixadas saem dos projetos e ficam na ordem em que foram fixadas', () => {
+    const r = separarFixadas([sessao('a'), sessao('b'), sessao('c')], ['c', 'a'])
+    expect(nos(r)).toEqual([
+      ['c', []],
+      ['a', []]
+    ])
+    expect(ids(r.resto)).toEqual(['b'])
+  })
+
+  it('o orquestrador fixado leva os workers dele; o worker fixado também aparece embaixo dele', () => {
+    const o = orq('o')
+    const w1 = worker('w1')
+    const w2 = worker('w2')
+    const r = separarFixadas([o, w1, w2, sessao('solta')], ['w2', 'o'])
+    expect(nos(r)).toEqual([['o', ['w1', 'w2']]])
+    expect(ids(r.resto)).toEqual(['solta'])
+  })
+
+  it('worker fixado sem o orquestrador fica sozinho; id que não existe mais é ignorado', () => {
+    const r = separarFixadas([orq('o'), worker('w1')], ['w1', 'sumiu'])
+    expect(nos(r)).toEqual([['w1', []]])
+    expect(ids(r.resto)).toEqual(['o'])
+    expect(separarFixadas([sessao('a')], []).resto).toHaveLength(1)
+  })
+})
+
+describe('ideia 8: tempo no estado e alerta de travada', () => {
+  const agora = 10 * 60 * 60_000
+  it('escreve a duração curta', () => {
+    expect(duracao(20_000)).toBe('menos de 1 min')
+    expect(duracao(12 * 60_000)).toBe('12 min')
+    expect(duracao(3 * 60 * 60_000 + 59 * 60_000)).toBe('3 h')
+    expect(duracao(50 * 60 * 60_000)).toBe('2 d')
+    expect(rotuloComTempo('trabalhando', agora - 12 * 60_000, agora)).toBe('trabalhando há 12 min')
+    expect(rotuloComTempo('parada', 0, agora)).toBe('parada')
+  })
+
+  it('a linha mostra o tempo no estado próprio, não no derivado dos workers nem no de encerrada', () => {
+    const desde = agora - 40 * 60_000
+    const trabalhando = sessao('a', { estado: 'working', desde })
+    expect(rotuloNaLista(trabalhando, exibicaoDaSessao(trabalhando, []), agora)).toBe('trabalhando há 40 min')
+    const encerrada = sessao('b', { estado: 'done', encerrada: true, desde })
+    expect(rotuloNaLista(encerrada, exibicaoDaSessao(encerrada, []), agora)).toBe('encerrada')
+    const o = orq('o', { desde })
+    const todas = [o, worker('w', { estado: 'working' })]
+    expect(rotuloNaLista(o, exibicaoDaSessao(o, todas), agora)).toBe('worker trabalhando')
+  })
+
+  it('trabalhando sem atualização há 30 min ou mais fica travada', () => {
+    const trabalhando = (ultimo: number) => sessao('a', { estado: 'working', atualizadaEm: ultimo, desde: 1 })
+    expect(LIMITE_DE_TRAVADA_MS).toBe(30 * 60_000)
+    expect(estaTravada(trabalhando(agora - LIMITE_DE_TRAVADA_MS), agora)).toBe(true)
+    expect(estaTravada(trabalhando(agora - LIMITE_DE_TRAVADA_MS + 1000), agora)).toBe(false)
+  })
+
+  it('parada, esperando, encerrada ou sem hora conhecida nunca fica travada', () => {
+    const velha = agora - 2 * LIMITE_DE_TRAVADA_MS
+    expect(estaTravada(sessao('a', { estado: 'done', atualizadaEm: velha }), agora)).toBe(false)
+    expect(estaTravada(sessao('a', { estado: 'waiting', atualizadaEm: velha }), agora)).toBe(false)
+    expect(estaTravada(sessao('a', { estado: 'working', encerrada: true, atualizadaEm: velha }), agora)).toBe(false)
+    expect(estaTravada(sessao('a', { estado: 'working', atualizadaEm: 0, desde: 0 }), agora)).toBe(false)
   })
 })

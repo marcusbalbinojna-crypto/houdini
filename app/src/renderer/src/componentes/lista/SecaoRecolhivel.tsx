@@ -25,7 +25,7 @@ export function SecaoRecolhivel({ titulo, contador, aberta, aoAlternar, tom, ico
   return (
     <section className="grupo" data-tom={tom} aria-label={titulo}>
       <h2 className="grupo-cabeca">
-        <button type="button" className="grupo-alternar" aria-expanded={aberta} aria-controls={corpo} aria-label={nome} onClick={aoAlternar} title={dica}>
+        <button type="button" className="grupo-alternar" data-nav="" aria-expanded={aberta} aria-controls={corpo} aria-label={nome} onClick={aoAlternar} title={dica}>
           <ChevronRight className="grupo-seta" size={13} aria-hidden />
           {icone}
           <span className="rotulo">{titulo}</span>

@@ -1,15 +1,37 @@
-// Lista de todas as sessões (M1): no topo o que espera o Marcus (nunca some); depois cada projeto, recolhível,
-// com os orquestradores e os workers aninhados embaixo; por último a seção "Inativas" (encerradas, fechadas e
-// adormecidas), recolhida por padrão. O que fica aberto ou recolhido é guardado nas preferências.
-import { Archive, Folders, Search } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+// Lista de todas as sessões (M1): no topo o que espera o Marcus (nunca some) e as sessões fixadas; depois cada
+// projeto, recolhível, com os orquestradores e os workers aninhados embaixo; por último a seção "Inativas"
+// (encerradas, fechadas e adormecidas), recolhida por padrão. O que fica aberto, recolhido ou fixado é guardado
+// nas preferências.
+//
+// Teclado: a lista é uma parada só no Tab (foco itinerante). Dentro dela, setas andam linha a linha, Home e End
+// vão às pontas, Enter abre a sessão, seta para a direita e para a esquerda abrem e recolhem um grupo, e F fixa
+// ou desafixa a sessão no topo. Da busca, seta para baixo entra na lista.
+import { Archive, Folders, Pin, Search } from 'lucide-react'
+import { type FocusEvent, type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { ArvoreDeSessoes, type LinhasDaLista } from '../componentes/lista/ArvoreDeSessoes'
 import { SecaoRecolhivel } from '../componentes/lista/SecaoRecolhivel'
 import { useAgora, useOrq } from '../estado'
-import { agruparPorProjeto, alternarRecolhido, estadoDoGrupo, exibicaoDaSessao, filtrarSessoes, separarAtivas, tempoDesde } from '../util'
+import {
+  agruparPorProjeto,
+  alternarRecolhido,
+  estaTravada,
+  estadoDoGrupo,
+  exibicaoDaSessao,
+  filtrarSessoes,
+  indiceAoNavegar,
+  progressoDaSessao,
+  rotuloNaLista,
+  separarAtivas,
+  separarFixadas,
+  tempoDesde
+} from '../util'
 
 const ACESA = new Set(['working', 'waiting', 'blocked'])
+
+/** Linhas e cabeçalhos que as setas percorrem, na ordem da tela; as de dentro de um grupo recolhido ficam de fora. */
+const navegaveis = (raiz: HTMLElement | null): HTMLElement[] =>
+  raiz ? [...raiz.querySelectorAll<HTMLElement>('[data-nav]')].filter((el) => !el.closest('[hidden]')) : []
 
 export function ListaDeSessoes() {
   const { estado, nav, irPara, lista, mudarLista, abrirProjetos } = useOrq()
@@ -18,22 +40,119 @@ export function ListaDeSessoes() {
   const todas = useMemo(() => estado?.sessoes ?? [], [estado?.sessoes])
   const sessoes = useMemo(() => filtrarSessoes(todas, busca), [todas, busca])
   const precisam = useMemo(() => sessoes.filter((s) => s.marca), [sessoes])
-  const { ativas, inativas } = useMemo(() => separarAtivas(sessoes, todas), [sessoes, todas])
+  const fixadas = useMemo(() => separarFixadas(sessoes, lista.fixadas), [sessoes, lista.fixadas])
+  const { ativas, inativas } = useMemo(() => separarAtivas(fixadas.resto, todas), [fixadas.resto, todas])
   const gruposAtivos = useMemo(() => agruparPorProjeto(ativas), [ativas])
   const gruposInativos = useMemo(() => agruparPorProjeto(inativas), [inativas])
   const recolhidos = useMemo(() => new Set(lista.projetosRecolhidos), [lista.projetosRecolhidos])
+  const totalFixadas = fixadas.nos.reduce((n, no) => n + 1 + no.workers.length, 0)
 
   const exibicoes = useMemo(() => new Map(todas.map((s) => [s.id, exibicaoDaSessao(s, todas)])), [todas])
   const exibicao = useCallback((s: Sessao) => exibicoes.get(s.id) ?? exibicaoDaSessao(s, todas), [exibicoes, todas])
-  const tempo = useCallback((s: Sessao) => tempoDesde(s.atualizadaEm || s.desde, agora), [agora])
-  const aoEscolher = useCallback((id: string) => irPara({ sessao: id }), [irPara])
-  const linhas: LinhasDaLista = useMemo(() => ({ exibicao, tempo, atual: nav.sessao, aoEscolher }), [exibicao, tempo, nav.sessao, aoEscolher])
+  const progressos = useMemo(() => {
+    const tasks = estado?.tasks ?? []
+    return new Map(todas.filter((s) => s.vinculo?.papel === 'orquestrador').map((s) => [s.id, progressoDaSessao(s, tasks)]))
+  }, [todas, estado?.tasks])
 
   const alternarProjeto = useCallback(
     (projeto: string) => mudarLista((l) => ({ ...l, projetosRecolhidos: alternarRecolhido(l.projetosRecolhidos, projeto) })),
     [mudarLista]
   )
   const alternarInativas = useCallback(() => mudarLista((l) => ({ ...l, inativasAbertas: !l.inativasAbertas })), [mudarLista])
+  const alternarWorkers = useCallback(
+    (id: string) => mudarLista((l) => ({ ...l, orquestradoresRecolhidos: alternarRecolhido(l.orquestradoresRecolhidos, id) })),
+    [mudarLista]
+  )
+  // A linha fixada (ou desafixada) muda de grupo e é montada de novo: o foco vai atrás dela.
+  const focarSessao = useRef<string | null>(null)
+  const alternarFixada = useCallback(
+    (id: string) => {
+      focarSessao.current = id
+      mudarLista((l) => ({ ...l, fixadas: alternarRecolhido(l.fixadas, id) }))
+    },
+    [mudarLista]
+  )
+
+  const aoEscolher = useCallback((id: string) => irPara({ sessao: id }), [irPara])
+  const linhas: LinhasDaLista = useMemo(
+    () => ({
+      exibicao,
+      rotulo: (s) => rotuloNaLista(s, exibicao(s), agora),
+      tempo: (s) => tempoDesde(s.atualizadaEm || s.desde, agora),
+      travada: (s) => estaTravada(s, agora),
+      progresso: (s) => progressos.get(s.id) ?? null,
+      atual: nav.sessao,
+      fixadas: new Set(lista.fixadas),
+      recolhidos: new Set(lista.orquestradoresRecolhidos),
+      aoEscolher,
+      aoFixar: alternarFixada,
+      aoAlternarWorkers: alternarWorkers
+    }),
+    [exibicao, agora, progressos, nav.sessao, lista.fixadas, lista.orquestradoresRecolhidos, aoEscolher, alternarFixada, alternarWorkers]
+  )
+
+  // Foco itinerante: só um item da lista fica no Tab (o último focado, senão a sessão aberta, senão o primeiro).
+  const rolagem = useRef<HTMLDivElement>(null)
+  const foco = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const itens = navegaveis(rolagem.current)
+    if (focarSessao.current) {
+      const id = focarSessao.current
+      focarSessao.current = null
+      // A mesma sessão pode estar também em "Precisa de você", acima: a do grupo novo é a última.
+      const nova = itens.filter((el) => el.dataset.sessao === id).at(-1)
+      if (nova && document.activeElement !== nova && rolagem.current?.contains(document.activeElement ?? null) !== true) {
+        foco.current = nova
+        nova.focus()
+      }
+    }
+    const ativo = (foco.current && itens.includes(foco.current) ? foco.current : null) ?? itens.find((el) => el.getAttribute('aria-current') === 'true') ?? itens[0]
+    // Também os de dentro de um grupo recolhido: ao abrir, não ganham uma parada no Tab cada um.
+    for (const el of rolagem.current?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) el.tabIndex = el === ativo ? 0 : -1
+  })
+
+  const aoFocar = useCallback((e: FocusEvent<HTMLDivElement>) => {
+    const alvo = e.target
+    if (!alvo.hasAttribute('data-nav')) return
+    if (foco.current && foco.current !== alvo) foco.current.tabIndex = -1
+    foco.current = alvo
+    alvo.tabIndex = 0
+  }, [])
+
+  const aoTeclar = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      const alvo = e.target as HTMLElement
+      if (!alvo.hasAttribute('data-nav') || e.ctrlKey || e.metaKey || e.altKey) return
+      const itens = navegaveis(rolagem.current)
+      const proximo = indiceAoNavegar(e.key, itens.indexOf(alvo), itens.length)
+      if (proximo !== null) {
+        e.preventDefault()
+        itens[proximo]?.focus()
+        itens[proximo]?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      const expandido = alvo.getAttribute('aria-expanded')
+      if ((e.key === 'ArrowRight' && expandido === 'false') || (e.key === 'ArrowLeft' && expandido === 'true')) {
+        e.preventDefault()
+        alvo.click()
+        return
+      }
+      if ((e.key === 'f' || e.key === 'F') && alvo.dataset.sessao) {
+        e.preventDefault()
+        alternarFixada(alvo.dataset.sessao)
+      }
+    },
+    [alternarFixada]
+  )
+
+  const daBuscaParaLista = useCallback((e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'ArrowDown') return
+    const primeiro = navegaveis(rolagem.current)[0]
+    if (!primeiro) return
+    e.preventDefault()
+    primeiro.focus()
+  }, [])
+
   const semResultado = Boolean(busca.trim()) && todas.length > 0 && sessoes.length === 0
 
   return (
@@ -42,14 +161,21 @@ export function ListaDeSessoes() {
         <label className="busca">
           <Search size={14} aria-hidden />
           <span className="sr">Buscar sessão</span>
-          <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar título, projeto ou task" />
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            onKeyDown={daBuscaParaLista}
+            placeholder="Buscar título, projeto ou task"
+          />
         </label>
         <button type="button" className="botao pequeno" onClick={() => abrirProjetos(true)} title="Projetos do app: adicionar pasta, renomear, remover">
           <Folders size={13} aria-hidden />
           Projetos
         </button>
       </div>
-      <div className="rolagem">
+      {/* Os itens (botões) é que recebem o foco; aqui só se ouvem as teclas e o foco que sobe deles. */}
+      <div className="rolagem" ref={rolagem} onKeyDown={aoTeclar} onFocus={aoFocar}>
         {!estado && <div className="vazio">Carregando…</div>}
         {estado && !estado.sessoes.length && (
           <div className="vazio">
@@ -66,6 +192,19 @@ export function ListaDeSessoes() {
               <span className="contador">{precisam.length}</span>
             </h2>
             <ArvoreDeSessoes nos={precisam.map((s) => ({ sessao: s, workers: [] }))} linhas={linhas} />
+          </section>
+        )}
+
+        {fixadas.nos.length > 0 && (
+          <section className="grupo" data-tom="fixadas" aria-labelledby="titulo-fixadas">
+            <h2 className="grupo-cabeca grupo-fixo" id="titulo-fixadas">
+              <span className="rotulo">
+                <Pin size={11} aria-hidden />
+                Fixadas
+              </span>
+              <span className="contador">{totalFixadas}</span>
+            </h2>
+            <ArvoreDeSessoes nos={fixadas.nos} linhas={linhas} />
           </section>
         )}
 
