@@ -16,7 +16,7 @@ import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
 import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
-import { apagarPastaVaziaAoEncerrar, camposDoRegistro, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
+import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -915,8 +915,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
     if (r.agente !== 'claude' || !r.claudeSessionId) return 'o app não retoma sessões do Codex'
     if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+    // Antes da pasta: a pasta do orquestrador é a worktree, e "removida" diz mais do que "não existe". Nenhum dos dois
+    // chama o git; quem recria a worktree é só o Retomar (`mudancaParaReabrir`).
+    const pastaDoProjeto = deps.projeto(r.projetoId)?.caminho
+    if (pastaDoProjeto && worktreeDaConversaSumiu(r, pastaDoProjeto)) {
+      // Conversa sem task aberta (tudo concluído, worktree removida no fim): não há o que retomar, e a faixa não
+      // convida ao Retomar, que recriaria a worktree.
+      return conversaTemTaskAberta(pastaDoProjeto, r.conversa)
+        ? 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch'
+        : `a conversa ${r.conversa} não tem task aberta e a worktree dela foi removida`
+    }
     if (!existsSync(r.pasta)) return `a pasta ${r.pasta} não existe mais`
-    if (worktreeDaConversaSumiu(r, deps.projeto(r.projetoId)?.caminho)) return 'a worktree da conversa foi removida; "Retomar" a recria a partir da branch'
     if (r.papel === 'worker' && r.task) {
       const limite = deps.limiteDeWorkers()
       const abertos = catalogo.lista().filter((x) => x.papel === 'worker' && x.projetoId === r.projetoId && x.task === r.task && gerente.vivo(x.id)).length
@@ -1119,8 +1128,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * D-003: ao abrir o app, retoma sozinho o que estava vivo quando ele saiu (`viviaAoSair`), um por vez:
      * orquestradores e conversas primeiro, depois os workers, respeitando o limite de workers por task e conferindo o
      * segundo plano de cada um. Não retoma: Codex, conversa já aberta em outro terminal, pasta que sumiu, worktree de
-     * conversa removida (não recria sozinho). Worker interrompido no meio do trabalho, ou que não voltou, gera aviso
-     * guardado ao orquestrador da task (D-004); o app não digita "continue" no worker.
+     * conversa removida (não recria sozinho; conversa sem task aberta nem convida ao Retomar). Worker interrompido no
+     * meio do trabalho, ou que não voltou, gera aviso guardado ao orquestrador da task (D-004); o app não digita
+     * "continue" no worker.
      */
     async retomarOQueEstavaAberto(): Promise<{ retomadas: string[]; naoRetomadas: { id: string; motivo: string }[] }> {
       const marcados = catalogo

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { lerConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerConversa, listarTasks } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { mesmaPasta, raizDasLeituras } from '../canal/worktrees'
 import type { RegistroDeSessao, WorktreeDoWorker } from './catalogo'
 
@@ -202,6 +202,22 @@ export function worktreeDaConversaSumiu(r: Pick<RegistroDeSessao, 'papel' | 'wor
   if (r.papel !== 'orquestrador' || !pastaDoProjeto) return false
   const alvo = worktreeConhecida(pastaDoProjeto, r.conversa, r.worktree)
   return Boolean(alvo && !ehWorktree(alvo.caminho))
+}
+
+/**
+ * A conversa tem alguma task aberta (nem concluída nem cancelada) no quadro do projeto? Só lê os `task.json`, sem git.
+ * Conversa desconhecida conta como aberta (fica a mensagem de sempre); task com arquivo ilegível não tem conversa
+ * conhecida e não conta.
+ */
+export function conversaTemTaskAberta(pastaDoProjeto: string, conversa: string | null): boolean {
+  if (!conversa) return true
+  try {
+    return (listarTasks(pastaDoProjeto) as { conversa?: unknown; estado?: unknown }[]).some(
+      (t) => t.conversa === conversa && t.estado !== 'concluida' && t.estado !== 'cancelada'
+    )
+  } catch {
+    return true
+  }
 }
 
 /**
