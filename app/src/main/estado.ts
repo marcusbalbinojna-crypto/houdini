@@ -10,6 +10,7 @@ import { precisaDoMarcus } from '@shared/andamento'
 import { menuAberto } from '@shared/menu'
 import type {
   AlvoDeDecisao,
+  CancelamentoNaFila,
   Conversa,
   ConversaSemTask,
   Entrega,
@@ -21,6 +22,7 @@ import type {
   ProjetoNaTela,
   Recibo,
   RespostaDePedido,
+  Resultado,
   ResultadoDeProjeto,
   Sessao,
   TaskCartao
@@ -57,6 +59,7 @@ import {
   removerProjeto as tirarDaLista
 } from './projetos/lista'
 import { criarDecisoes } from './registro/decisoes'
+import { RecusaDaFila, criarFila } from './registro/fila'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
@@ -665,6 +668,22 @@ export function criarMotor(deps: DepsDoMotor) {
     agora
   })
 
+  /** Ações do Marcus na fila da conversa (frente 5): leem e gravam o registro na hora, pelo registro.mjs. */
+  const fila = criarFila({ projeto: (id) => projetos.find((p) => p.id === id), decisoes })
+
+  /** Erro do registro vira recusa com a mensagem para a tela; o resto sobe como está. */
+  async function naFila<T>(acao: () => T | Promise<T>): Promise<T> {
+    try {
+      return await acao()
+    } catch (erro) {
+      if (erro instanceof RecusaDaFila) throw new envio.Recusa(erro.message)
+      throw erro
+    } finally {
+      registroSujo = true
+      apressar()
+    }
+  }
+
   function exigirApp(): SessoesDoApp {
     const app = deps.app?.()
     if (!app) throw new envio.Recusa('os terminais do app não estão disponíveis')
@@ -773,6 +792,23 @@ export function criarMotor(deps: DepsDoMotor) {
       registroSujo = true
       apressar()
       return entrega
+    },
+
+    // ---- fila da conversa (frente 5): subir, descer, cancelar e "Seguir a fila", pelo painel ----
+
+    moverNaFila(projetoId: string, task: string, direcao: 'subir' | 'descer'): Promise<Resultado> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.mover(projetoId, task, direcao))
+    },
+
+    cancelarNaFila(projetoId: string, task: string): Promise<CancelamentoNaFila> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.cancelar(projetoId, task))
+    },
+
+    seguirFila(projetoId: string, conversa: string): Promise<Entrega> {
+      projetoPorId(projetoId)
+      return naFila(() => fila.seguir(projetoId, conversa))
     },
 
     async novaConversa(projetoId: string, pedido: string, anexos: string[] = []): Promise<{ conversa: string; sessao?: string }> {
@@ -958,8 +994,10 @@ export function criarMotor(deps: DepsDoMotor) {
         projetoId: t.projetoId,
         projetoCaminho: projeto.caminho,
         task,
-        confirmada: t.estado === 'confirmada',
+        // Pendente na fila (M15): confirmada, mas ainda esperando a vez; abrir worker só depois de `task iniciar`.
+        confirmada: t.estado === 'confirmada' && t.situacao !== 'pendente',
         concluida: t.estado === 'concluida' || t.estado === 'cancelada',
+        pendente: t.situacao === 'pendente',
         pasta: sessao.worktreeId.split('::').slice(1).join('::')
       }
     },

@@ -1,11 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   acrescentarEvento,
+  cancelarTask,
+  concluirTask,
   confirmarTask,
   criarDecisao,
+  criarTask,
   definirAgora,
   definirEstrategia,
   pastaTask,
@@ -14,7 +18,7 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
-import { type ConversaLida, etiquetaDe, lerProjeto, montarTasks, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
+import { type ConversaLida, etiquetaDe, filaDoCartao, lerProjeto, montarTasks, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -344,5 +348,116 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
       ['ra/mesma', 'a'],
       ['rb/mesma', 'b']
     ])
+  })
+})
+
+describe('fila da conversa no cartão (frente 5)', () => {
+  /** Uma conversa com uma em andamento, uma pendente, uma concluída e uma cancelada, pelo registro de verdade. */
+  function conversaComAsQuatro(caminho: string, conversa: string) {
+    const pedido = (titulo: string, mudanca: Record<string, unknown> = {}) =>
+      criarTask(caminho, { titulo: `${titulo} ${conversa}`, pedido: titulo, conversa, trecho: `faz ${titulo}`, ...mudanca }).task as { id: string }
+    const feita = pedido('feita')
+    concluirTask(caminho, feita.id)
+    const andando = pedido('andando', { modo: 'paralelo', motivo: 'independente da que acabou' })
+    const desistida = pedido('desistida', { modo: 'fila', motivo: 'mexe no mesmo arquivo' })
+    cancelarTask(caminho, desistida.id, { ator: 'marcus', motivo: 'cancelada pelo Marcus no painel' })
+    const esperando = pedido('esperando', { modo: 'fila', motivo: 'depende da andando' })
+    return { feita: feita.id, andando: andando.id, desistida: desistida.id, esperando: esperando.id }
+  }
+
+  it('AT-F13: duas conversas, 8 cartões; pendentes em "Na fila", em andamento pelo orquestrador, concluída e cancelada em "Concluída"', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-aaaaaa', { agente: 'claude' })
+    registrarConversa(projeto.caminho, 'C-bbbbbb', { agente: 'claude' })
+    const a = conversaComAsQuatro(projeto.caminho, 'C-aaaaaa')
+    const b = conversaComAsQuatro(projeto.caminho, 'C-bbbbbb')
+    // O orquestrador de C-aaaaaa trabalha; o de C-bbbbbb está parado.
+    const sessoes = [
+      sessao('orq-a', { terminal: 'term_a', estado: 'working', titulo: 'Conversa C-aaaaaa' }),
+      sessao('orq-b', { terminal: 'term_b', estado: 'done', titulo: 'Conversa C-bbbbbb' })
+    ]
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    expect(tasks).toHaveLength(8)
+    const de = (id: string) => tasks.find((t) => t.id === id)
+    expect([a.andando, a.esperando, a.feita, a.desistida].map((id) => [de(id)?.situacao, de(id)?.andamento])).toEqual([
+      ['em-andamento', 'em-andamento'],
+      ['pendente', 'na-fila'],
+      ['concluida', 'concluida'],
+      ['cancelada', 'concluida']
+    ])
+    expect([b.andando, b.esperando, b.feita, b.desistida].map((id) => [de(id)?.situacao, de(id)?.andamento])).toEqual([
+      ['em-andamento', 'parada'],
+      ['pendente', 'na-fila'],
+      ['concluida', 'concluida'],
+      ['cancelada', 'concluida']
+    ])
+    expect(de(a.esperando)?.fila).toMatchObject({ origem: 'marcus', trecho: 'faz esperando', modo: 'fila', motivo: 'depende da andando', iniciadaEm: null })
+    expect(de(a.desistida)?.fila?.cancelamento).toMatchObject({ por: 'marcus', motivo: 'cancelada pelo Marcus no painel' })
+    // O vínculo do orquestrador tem as 4 tasks da conversa dele, inclusive a pendente.
+    expect(vinculos.get('orq-a')?.tasks.map((t) => t.id).sort()).toEqual(Object.values(a).sort())
+  })
+
+  it('AT-F11 / M13: task antiga sem fila nunca é pendente, entra na ordem da criação e o arquivo não é regravado', () => {
+    const projeto = projetoTemporario()
+    const antigas = [
+      { id: 'velha-confirmada', estado: 'confirmada', criadaEm: '2026-11-20T10:00:00.000Z' },
+      { id: 'velha-proposta', estado: 'proposta', criadaEm: '2026-11-21T10:00:00.000Z' },
+      { id: 'velha-concluida', estado: 'concluida', criadaEm: '2026-11-19T10:00:00.000Z' }
+    ]
+    for (const t of antigas) {
+      const pasta = join(projeto.caminho, '.claude', 'orq', 'tasks', t.id)
+      mkdirSync(pasta, { recursive: true })
+      // Como o registro de antes da fila gravava: sem o campo `fila`.
+      const json = { v: 1, id: t.id, titulo: t.id, pedido: 'p', criterios: [], estado: t.estado, estrategia: null, sdd: null, fase: null, conversa: 'C-aaaaaa', criadaEm: t.criadaEm }
+      writeFileSync(join(pasta, 'task.json'), `${JSON.stringify(json, null, 2)}\n`)
+    }
+    const pastaDasTasks = join(projeto.caminho, '.claude', 'orq', 'tasks')
+    const hash = () =>
+      Object.fromEntries(readdirSync(pastaDasTasks).map((id) => [id, createHash('sha256').update(readFileSync(join(pastaDasTasks, id, 'task.json'))).digest('hex')]))
+    const antes = hash()
+    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    expect(hash()).toEqual(antes)
+    const de = (id: string) => tasks.find((t) => t.id === id)
+    expect(de('velha-confirmada')).toMatchObject({ situacao: 'em-andamento', andamento: 'parada' })
+    expect(de('velha-confirmada')?.fila).toEqual({
+      ordem: Date.parse('2026-11-20T10:00:00.000Z'),
+      origem: null,
+      trecho: null,
+      modo: null,
+      motivo: null,
+      iniciadaEm: '2026-11-20T10:00:00.000Z',
+      rapida: false,
+      cancelamento: null
+    })
+    expect(de('velha-proposta')).toMatchObject({ situacao: 'a-confirmar', andamento: 'a-confirmar' })
+    expect(de('velha-concluida')).toMatchObject({ situacao: 'concluida', andamento: 'concluida' })
+    expect(tasks.some((t) => t.situacao === 'pendente' || t.andamento === 'na-fila')).toBe(false)
+  })
+
+  it('task rápida chega ao cartão como concluída e rápida; pendente com decisão aberta vai para "Esperando você"', () => {
+    const projeto = projetoTemporario()
+    const criar = (dados: Record<string, unknown>) => criarTask(projeto.caminho, { conversa: 'C-aaaaaa', ...dados } as Parameters<typeof criarTask>[1]).task as { id: string }
+    const rapida = criar({ titulo: 'Quantas tasks?', pedido: 'contar', trecho: 'quantas tasks tem?', rapida: true, resposta: 'Três.' })
+    const andando = criar({ titulo: 'Andando', pedido: 'a', trecho: 'faz a' })
+    const pendente = criar({ titulo: 'Pendente', pedido: 'b', trecho: 'faz b', modo: 'fila', motivo: 'depois da a' })
+    criarDecisao(projeto.caminho, pendente.id, { categoria: 'escopo', pergunta: 'Inclui o rodapé?', opcoes: ['Sim', 'Não'] })
+    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const de = (id: string) => tasks.find((t) => t.id === id)
+    expect(de(rapida.id)).toMatchObject({ estado: 'concluida', situacao: 'concluida', andamento: 'concluida' })
+    expect(de(rapida.id)?.fila?.rapida).toBe(true)
+    expect(de(andando.id)?.situacao).toBe('em-andamento')
+    expect(de(pendente.id)).toMatchObject({ situacao: 'pendente', andamento: 'esperando' })
+  })
+
+  it('filaDoCartao corta textos longos e ignora cancelamento mexido à mão', () => {
+    const lida = filaDoCartao({
+      estado: 'cancelada',
+      criadaEm: '2026-11-24T10:00:00.000Z',
+      fila: { ordem: 5, origem: 'marcus', trecho: 'x'.repeat(900), modo: 'fila', motivo: 'm', iniciadaEm: null, rapida: false, cancelamento: { por: 'marcus', em: 'agora', motivo: 'y'.repeat(900) } }
+    })
+    expect(lida.situacao).toBe('cancelada')
+    expect(lida.fila.trecho).toHaveLength(300)
+    expect(lida.fila.cancelamento?.motivo).toHaveLength(300)
+    expect(filaDoCartao({ estado: 'confirmada', criadaEm: 'x', fila: { ordem: 1, cancelamento: 'texto' } }).fila.cancelamento).toBeNull()
   })
 })

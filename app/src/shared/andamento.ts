@@ -1,10 +1,12 @@
 // A coluna do quadro de cada task, vista pelo que precisa da atenção do Marcus primeiro. Portado do plugin.
-import type { Andamento, DecisaoCartao, EstadoDoWorker, EstadoSessao, TaskCartao } from './protocolo'
+import type { Andamento, DecisaoCartao, EstadoDoWorker, EstadoSessao, SituacaoNaFila, TaskCartao } from './protocolo'
 
 export const COLUNAS: { andamento: Andamento; titulo: string }[] = [
   { andamento: 'a-confirmar', titulo: 'A confirmar' },
   { andamento: 'esperando', titulo: 'Esperando você' },
   { andamento: 'em-andamento', titulo: 'Em andamento' },
+  // Pendente na fila da conversa (frente 5): aceita, esperando a vez. Antes ela cairia em "Parada".
+  { andamento: 'na-fila', titulo: 'Na fila' },
   { andamento: 'parada', titulo: 'Parada' },
   { andamento: 'concluida', titulo: 'Concluída' }
 ]
@@ -14,6 +16,8 @@ export const precisaDoMarcus = (estado: EstadoSessao | EstadoDoWorker | null | u
 
 export type BaseDoAndamento = {
   estado: TaskCartao['estado']
+  /** Situação na fila; ausente vale como antes da fila (a task confirmada está em andamento). */
+  situacao?: SituacaoNaFila
   decisoes: Pick<DecisaoCartao, 'resposta' | 'avisadaEm' | 'erro'>[]
   orquestradorEstado: EstadoSessao | null
   workers: { estado: EstadoDoWorker }[]
@@ -24,6 +28,8 @@ export function andamentoDe(task: BaseDoAndamento): Andamento {
   if (task.estado === 'proposta') return 'a-confirmar'
   const validas = task.decisoes.filter((d) => !d.erro)
   const pendente = validas.some((d) => !d.resposta)
+  // Pendente na fila: o orquestrador e os workers da conversa cuidam de outra task; o estado deles não é desta.
+  if (task.situacao === 'pendente') return pendente ? 'esperando' : 'na-fila'
   // Aviso na fila de um orquestrador que está trabalhando sai sozinho quando ele parar: não depende do Marcus.
   const avisoPreso = task.orquestradorEstado !== 'working' && validas.some((d) => d.resposta && !d.avisadaEm)
   if (pendente || avisoPreso || precisaDoMarcus(task.orquestradorEstado) || task.workers.some((w) => precisaDoMarcus(w.estado))) {

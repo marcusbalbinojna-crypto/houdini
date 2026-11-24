@@ -432,3 +432,53 @@ describe('worker mover', () => {
     ])
   })
 })
+
+describe('task pendente na fila (M15, AT-F10)', () => {
+  // A task `dividida` do cenário faz o papel da B pendente: aceita, esperando a vez na fila da conversa.
+  const pendente = { confirmada: false, pendente: true }
+  const RECUSA = 'a task dividida está pendente na fila; inicie-a antes (orq.mjs task iniciar --task dividida)'
+
+  it('abrir numa task pendente recusa com a mensagem exata, sem terminal, worktree nem evento', async () => {
+    const c = cenario({ destino: pendente })
+    await expect(c.pedir('abrir', { task: 'dividida', papel: 'a', brief: c.brief, worktree: 'b' })).rejects.toThrow(RECUSA)
+    expect(c.abertos).toEqual([])
+    expect(c.worktrees).toEqual([])
+    expect(c.eventos).toEqual([])
+  })
+
+  it('enviar a um worker da task pendente e mover para ela também recusam; o worker fica onde estava', async () => {
+    const c = cenario({ destino: pendente })
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    c.workers.get(id)!.estado = 'done'
+    await expect(c.pedir('mover', { worker: id, de: 'importar', para: 'dividida' })).rejects.toThrow(RECUSA)
+    expect(c.workers.get(id)!.task).toBe('importar')
+    expect(c.mudancasDeTask).toEqual([])
+    // Um worker que já está ligado à task pendente (ela voltou a esperar a vez): escrever nele também espera.
+    c.workers.get(id)!.task = 'dividida'
+    await expect(c.pedir('enviar', { id, texto: 'oi' })).rejects.toThrow(RECUSA)
+    expect(c.digitados).toEqual([])
+  })
+
+  it('ler, esperar, listar e encerrar continuam valendo na task pendente', async () => {
+    const c = cenario({ destino: pendente })
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    c.workers.get(id)!.task = 'dividida'
+    c.workers.get(id)!.estado = 'done'
+    expect(await c.pedir('ler', { id })).toMatchObject({ id })
+    expect(await c.pedir('esperar', { id, limite: 1 })).toMatchObject({ id, esgotou: false })
+    expect(((await c.pedir('listar', { task: 'dividida' })) as { id: string }[]).map((w) => w.id)).toEqual([id])
+    expect(await c.pedir('encerrar', { id })).toMatchObject({ encerrado: true })
+  })
+
+  it('depois de iniciada (confirmada e não mais pendente), abre normalmente', async () => {
+    const c = cenario({ destino: { confirmada: true, pendente: false } })
+    const r = (await c.pedir('abrir', { task: 'dividida', papel: 'a', brief: c.brief })) as { id: string }
+    expect(c.abertos.map((p) => p.task)).toEqual(['dividida'])
+    expect(c.eventos.at(-1)).toMatchObject({ tipo: 'worker-iniciado', workerApp: r.id })
+  })
+
+  it('a mensagem de task pendente não vaza para quem não é o orquestrador dela', async () => {
+    const c = cenario({ destino: pendente })
+    await expect(c.pedir('abrir', { task: 'dividida', papel: 'a', brief: c.brief }, 'T-0000000b')).rejects.toThrow(/só o orquestrador/)
+  })
+})

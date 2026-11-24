@@ -13,6 +13,7 @@ const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
 const ID_DE_TASK = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ID_DE_DECISAO = /^D-\d{3,}$/
 const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
+const ID_DE_CONVERSA = /^C-[a-z0-9]{4,12}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LIMITE_DO_NOME = 80
 
@@ -95,6 +96,34 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
       exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
       exigir(typeof dados?.nome === 'string' && ESTRATEGIA.test(dados.nome), 'estratégia inválida')
       return motor.trocarEstrategia(dados.projetoId as string, dados.task as string, dados.nome as string)
+    })
+  )
+
+  // ---- fila da conversa (frente 5): o main lê a vizinha e a situação no registro; a tela só diz qual e para onde ----
+
+  const taskDaFila = (dados: { projetoId?: unknown; task?: unknown } | undefined): [string, string] => {
+    exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+    exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
+    return [dados.projetoId as string, dados.task as string]
+  }
+  ipcMain.handle(
+    'fila.mover',
+    tratar((dados: { projetoId?: unknown; task?: unknown; direcao?: unknown }) => {
+      const [projetoId, task] = taskDaFila(dados)
+      exigir(dados.direcao === 'subir' || dados.direcao === 'descer', 'direção inválida')
+      return motor.moverNaFila(projetoId, task, dados.direcao as 'subir' | 'descer')
+    })
+  )
+  ipcMain.handle(
+    'fila.cancelar',
+    tratar((dados: { projetoId?: unknown; task?: unknown }) => motor.cancelarNaFila(...taskDaFila(dados)))
+  )
+  ipcMain.handle(
+    'fila.seguir',
+    tratar((dados: { projetoId?: unknown; conversa?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.conversa === 'string' && ID_DE_CONVERSA.test(dados.conversa), 'conversa inválida')
+      return motor.seguirFila(dados.projetoId as string, dados.conversa as string)
     })
   )
 

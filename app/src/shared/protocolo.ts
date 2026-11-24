@@ -168,7 +168,29 @@ export type WorkerDaTask = {
   modelo: { id: string | null; effort: string | null; motivo: string | null } | null
 }
 
-export type Andamento = 'a-confirmar' | 'esperando' | 'em-andamento' | 'parada' | 'concluida'
+export type Andamento = 'a-confirmar' | 'esperando' | 'em-andamento' | 'na-fila' | 'parada' | 'concluida'
+
+/** Situação da task na fila da conversa (frente 5), derivada pelo registro (`situacaoNaFila`). */
+export type SituacaoNaFila = 'a-confirmar' | 'pendente' | 'em-andamento' | 'concluida' | 'cancelada'
+
+/**
+ * Lugar da task na fila da conversa, já normalizado pelo registro (`filaDe`): task antiga, sem o campo, vem com a
+ * ordem da criação e o resto nulo. `trecho`: as palavras do Marcus que pediram a task (origem `marcus`).
+ */
+export type FilaDaTask = {
+  ordem: number
+  origem: 'marcus' | 'orquestrador' | null
+  trecho: string | null
+  modo: 'fila' | 'paralelo' | null
+  motivo: string | null
+  iniciadaEm: string | null
+  /** Pergunta ou consulta respondida no mesmo turno (Q1): fica só na linha recolhida e não notifica. */
+  rapida: boolean
+  cancelamento: { por: string; em: string; motivo: string } | null
+}
+
+/** Resultado do cancelamento no painel. `aviso`: a resposta ao cartão da task a confirmar (Decisão 68); nulo na pendente. */
+export type CancelamentoNaFila = { cancelada: boolean; aviso: Entrega | null }
 
 export type TaskCartao = {
   /** `${projetoId}/${id}`: único entre projetos. */
@@ -180,6 +202,12 @@ export type TaskCartao = {
   pedido: string
   criterios: string[]
   estado: 'proposta' | 'confirmada' | 'concluida' | 'cancelada'
+  /**
+   * Situação e lugar na fila da conversa (frente 5), sempre preenchidos pelo motor. Opcionais como `subagentes`: um
+   * retrato de formato antigo, sem os campos, vale como antes da fila (`situacaoDe` e `filaDaTask` em `shared/fila`).
+   */
+  situacao?: SituacaoNaFila
+  fila?: FilaDaTask
   andamento: Andamento
   /** Fase do SDD, quando a task usa SDD. Só uma etiqueta. */
   fase: string | null
@@ -318,6 +346,12 @@ export type PonteOrq = {
   responderDecisao(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega>
   reavisarDecisao(alvo: AlvoDeDecisao): Promise<Entrega>
   trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
+  /** Sobe ou desce uma pendente uma posição na fila da conversa (M7). Recusa com a mensagem quando não há vizinha. */
+  moverNaFila(projetoId: string, task: string, direcao: 'subir' | 'descer'): Promise<Resultado>
+  /** Cancela uma pendente ou a confirmar (Decisão 68). Em andamento é recusada: pede-se na conversa. */
+  cancelarNaFila(projetoId: string, task: string): Promise<CancelamentoNaFila>
+  /** "Seguir a fila" (Q2): digita a linha fixa no orquestrador parado da conversa. */
+  seguirFila(projetoId: string, conversa: string): Promise<Entrega>
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
   novaConversa(projetoId: string, pedido: string, anexos: string[]): Promise<{ conversa: string; sessao?: string }>

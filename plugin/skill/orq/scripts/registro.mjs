@@ -517,7 +517,8 @@ export function ajustarTask(projeto, id, { titulo, pedido, criterios }) {
 
 /**
  * Confirma a task proposta. Com `modo` e `motivo`, segue a regra da Decisão 65 (fila pode ficar pendente). Sem
- * modo (o texto antigo da skill), começa já, com `modo: 'paralelo'` e o motivo "confirmada sem modo" (AT-F19).
+ * modo (o texto antigo da skill), começa já, com `modo: 'paralelo'` e o motivo "confirmada sem modo" (AT-F19), e
+ * grava os mesmos eventos de antes da fila: a confirmação é o início, sem `task-iniciada` à parte.
  * Uma task já confirmada volta como está; cancelada ou concluída é recusada.
  * @param {string} projeto
  * @param {string} id
@@ -539,7 +540,7 @@ export function confirmarTask(projeto, id, { modo = null, motivo = null } = {}) 
   })
   const pasta = pastaTask(projeto, id)
   acrescentarEvento(pasta, { tipo: 'task-confirmada', ator: 'orquestrador', modo: escolha.modo, motivo: escolha.motivo })
-  if (comeca) acrescentarEvento(pasta, { tipo: 'task-iniciada', ator: 'orquestrador' })
+  if (pedida && comeca) acrescentarEvento(pasta, { tipo: 'task-iniciada', ator: 'orquestrador' })
   return task
 }
 

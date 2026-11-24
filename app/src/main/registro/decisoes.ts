@@ -1,4 +1,4 @@
-// Resposta do Marcus a uma decisão e troca de estratégia: grava no projeto e avisa o orquestrador.
+// Resposta do Marcus a uma decisão, troca de estratégia e "Seguir a fila": grava no projeto e avisa o orquestrador.
 // A resposta é gravada primeiro; o aviso, uma linha fixa apontando para o arquivo, pode ficar pendente
 // e sai sozinho quando a sessão parar. Portado do plugin, com o aviso pelo CLI (sem depender do foco).
 import {
@@ -18,6 +18,10 @@ export const avisoDeEstrategia = (task: string, nome: string): string =>
   (nome === 'direto'
     ? 'Abra um worker só, sem rodadas de revisão, a partir de onde a task está.'
     : `Leia references/estrategias/${nome}.md da skill orq e siga a partir de onde a task está.`)
+
+/** A linha fixa do "Seguir a fila" (Decisão 71, Q2): só sai quando o Marcus clica, nunca a cada mudança da fila. */
+export const avisoDeFila = (conversa: string): string =>
+  `A fila da conversa ${conversa} tem tasks pendentes e nenhuma em andamento. Rode orq.mjs fila --conversa ${conversa} e inicie a primeira.`
 
 /** Entre duas tentativas automáticas do mesmo aviso. */
 export const INTERVALO_DE_REAVISO_MS = 15_000
@@ -135,6 +139,24 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
           return { gravada: true, aviso: 'entregue', motivo: null }
         } catch (erro) {
           return { gravada: true, aviso: 'nao-entregue', motivo: motivoDe(erro) }
+        }
+      })
+    },
+
+    /**
+     * "Seguir a fila" (Decisão 71): digita a linha fixa no orquestrador da conversa, pela mesma fila dos avisos e só
+     * com ele parado. `task` é a primeira pendente: o orquestrador dela é o da conversa. Nada é gravado no registro.
+     */
+    async seguirFila(projetoId: string, conversa: string, task: string): Promise<Entrega> {
+      projetoDe(projetoId)
+      return emFila(async (): Promise<Entrega> => {
+        const sessao = await deps.orquestrador(projetoId, task)
+        if (!sessao) return { gravada: false, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
+        try {
+          await deps.avisar(sessao, avisoDeFila(conversa))
+          return { gravada: false, aviso: 'entregue', motivo: null }
+        } catch (erro) {
+          return { gravada: false, aviso: 'nao-entregue', motivo: motivoDe(erro) }
         }
       })
     }

@@ -1,5 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
-import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -16,8 +16,18 @@ export const ROTULO_DO_ANDAMENTO: Record<Andamento, string> = {
   'a-confirmar': 'A confirmar',
   esperando: 'Esperando você',
   'em-andamento': 'Em andamento',
+  'na-fila': 'Na fila',
   parada: 'Parada',
   concluida: 'Concluída'
+}
+
+/** A situação da task na fila da conversa, como o painel mostra em cada linha (M3). */
+export const ROTULO_DA_SITUACAO: Record<SituacaoNaFila, string> = {
+  'a-confirmar': 'a confirmar',
+  pendente: 'pendente',
+  'em-andamento': 'em andamento',
+  concluida: 'concluída',
+  cancelada: 'cancelada'
 }
 
 export const estadoVisivel = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): EstadoSessao | 'adormecida' | 'fechada' | 'encerrada' =>

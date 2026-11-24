@@ -510,7 +510,9 @@ test('AT-F19 (b): confirmar sem --modo, com outra em andamento, começa já em p
   assert.equal(confirmada.estado, 'confirmada')
   assert.equal(confirmada.situacao, 'em-andamento')
   assert.deepEqual([confirmada.fila.modo, confirmada.fila.motivo], ['paralelo', 'confirmada sem modo'])
-  assert.deepEqual(tiposDe(task.id).slice(-2), ['task-confirmada', 'task-iniciada'])
+  // Os mesmos eventos de antes da fila: a confirmação é o início (o quadro e o Fluxo leem como sempre leram).
+  assert.deepEqual(tiposDe(task.id), ['task-proposta', 'decisao-criada', 'decisao-respondida', 'task-confirmada'])
+  assert.ok(confirmada.fila.iniciadaEm)
 })
 
 test('AT-F19 (a): task confirmada gravada pelo registro antigo (sem fila) é lida em andamento', () => {
