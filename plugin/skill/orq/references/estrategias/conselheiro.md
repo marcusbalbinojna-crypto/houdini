@@ -18,7 +18,7 @@
 
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
-| Executor | Worker, em worktree próprio se edita código | Brief com a lista de tipos de decisão que exigem consulta | O trabalho; termina com `STATUS:` e `SUMMARY:`, dizendo quais conselhos recebeu e o que mudou por causa deles |
+| Executor | Worker, em worktree próprio se edita código; pode abrir num modelo mais barato que o seu, porque as decisões caras passam por você (critério de trabalho mecânico em `references/contrato-worker.md`) | Brief com a lista de tipos de decisão que exigem consulta | O trabalho; termina com `STATUS:` e `SUMMARY:`, dizendo quais conselhos recebeu e o que mudou por causa deles |
 | Conselheiro | Você (pelo canal de perguntas do Orca) | A pergunta do executor, com o contexto dentro dela | Orientação objetiva; ou uma decisão aberta ao Marcus quando cai no filtro |
 
 ## Passo a passo
@@ -46,6 +46,6 @@ O executor entregou `DONE` (ou `DONE_WITH_CONCERNS` lido e aceito), todas as dec
 ## O que não se aplica aqui
 
 - A entrada `{"type": "advisor", ...}` na lista de agentes, a ferramenta `advisor` sem entrada e a thread `anthropic.advisor`: não existem. A consulta é uma pergunta pelo canal do Orca.
-- Conselheiro com modelo mais forte lendo a conversa inteira: você não vê a sessão do worker.
+- Conselheiro lendo a conversa inteira do executor: você não vê a sessão do worker, só a pergunta.
 - Preço por consulta, `usage.list_cost`, `budget` e o conselho redigido (redacted): não há medição nem teto.
 - Só a thread principal consultar e especialistas sem conselheiro próprio: aqui o worker pergunta a você.

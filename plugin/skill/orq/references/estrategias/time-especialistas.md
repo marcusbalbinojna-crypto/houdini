@@ -28,7 +28,7 @@
 1. Liste as áreas da task e, para cada uma, a fonte única de que ela precisa. No notebook, o precificador via só o arquivo de regras e o número de assentos, o escolhedor de casos lia só a biblioteca, e o pesquisador usava a web.
 2. Desenhe a ordem pelas dependências. No notebook, pesquisa e preço rodam em paralelo; a seleção de casos espera a pesquisa, porque precisa das prioridades que ela devolve. Só serialize o que de fato depende de saída anterior.
 3. Escreva um brief por papel: onde a unidade se encaixa, objetivo e definição de pronto como checagens que passam ou falham, caminhos que o papel possui, o que não pode tocar (ou "somente leitura"), decisões anteriores que ele não descobre sozinho, comandos de checagem. Fixe o formato da devolução, por exemplo uma lista de campos, para você montar o resultado sem reinterpretar.
-4. Inicie os workers pela skill de orquestração do Orca e registre: `node ~/.claude/skills/orq/scripts/orq.mjs evento --task <id> --tipo worker-iniciado --resumo "<papel>"`. Quando o papel for o último a depender de outro, inicie-o só depois de receber a saída do anterior e passe essa saída no brief.
+4. Inicie os workers pela skill de orquestração do Orca e registre: `node ~/.claude/skills/orq/scripts/orq.mjs evento --task <id> --tipo worker-iniciado --resumo "<papel>"`. Quando o papel for o último a depender de outro, inicie-o só depois de receber a saída do anterior e passe essa saída no brief. Escolha o modelo e o effort de cada papel pelo trabalho dele (`references/contrato-worker.md`).
 5. A cada entrega, registre `--tipo worker-entrega` e confira o `STATUS:`. `NEEDS_CONTEXT` e `BLOCKED` voltam para você; `DONE_WITH_CONCERNS` exige ler as ressalvas antes de seguir.
 6. Pergunta de worker: aplique o filtro de decisão. Com fonte nos documentos, no CLAUDE.md ou nas memórias, responda e registre `--tipo pergunta-respondida`. Mudança de escopo, ação difícil de desfazer, escolha técnica com perda ou resposta sem fonte: `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
 7. Antes de montar o resultado final, confira você mesmo as escolhas centrais (o notebook pede um conselheiro para checar as escolhas e o enquadramento antes da escrita). Se quiser uma checagem independente, inicie um revisor, que devolve `VERDICT:`.
@@ -50,5 +50,5 @@ Todos os papéis entregaram `DONE` (ou `DONE_WITH_CONCERNS` já lido e aceito), 
 
 - O bloco `multiagent` do tipo `coordinator`, a lista de agentes com `send_to_parent` e o evento de thread: aqui os workers são sessões iniciadas pelo Orca.
 - Uma entrada `advisor` na lista, que consulta um modelo mais forte no meio do turno: não existe. Use um revisor como worker, ou `conselheiro`.
-- Escolher modelo por papel e montar arquivos em `/mnt/user-data`: o worker lê o projeto local.
+- Montar arquivos em `/mnt/user-data`: o worker lê o projeto local.
 - Ler o documento final do registro de eventos da sessão: você lê o que o worker entregou.

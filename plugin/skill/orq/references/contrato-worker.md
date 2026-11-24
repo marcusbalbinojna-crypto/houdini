@@ -39,6 +39,27 @@ Um brief descreve uma unidade, não a história da sessão.
   SUMMARY: <uma linha com o que foi feito, os arquivos alterados e as checagens que rodou>
 ```
 
+## Modelo e effort do worker
+
+No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo`. Não há tabela: escolha pelo trabalho que o brief pede, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
+
+Critério por tipo de trabalho, como ponto de partida:
+
+- **Escrever código de entrega ou rodar `/workflow:build`**: `claude-opus-5-5`, effort `high`. É regra do Marcus; sair dela só com o motivo dizendo por quê. Suba para `xhigh` em unidade de risco ou depois de uma entrega devolvida.
+- **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. `claude-opus-5-5`, effort `high`: o erro aqui só aparece depois que outros já dependem dele.
+- **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. `claude-sonnet-5-5`, effort `medium`. Use `claude-haiku-5-5` com effort `low` quando é volume grande e mecânico (listar, contar, extrair um campo) e a sua conferência pega o erro.
+- **Trabalho mecânico em código com padrão dado e checagem que pega erro**: o mesmo ajuste em vários arquivos, testes num padrão que já existe. `claude-sonnet-5-5`, effort `medium`.
+- **`claude-fable-5-2`, quando for necessário**: o problema já derrubou um worker no Opus 5.5 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco. O motivo diz qual dos dois.
+
+Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais.
+
+O que o modelo do worker não controla:
+
+- `/workflow:build` pode fixar o Opus 5.5 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
+- Se o worker encerrar logo depois de abrir com erro do Claude Code sobre modelo ou effort (combinação não aceita), abra de novo com outro nível ou modelo e grave uma nota com o que falhou.
+
+Não passe nenhum dos três ao Codex (`--agente codex`): o app recusa, e o Codex fica no padrão dele nesta etapa. Fora do app (orquestração do Orca) não há escolha de modelo; se a quebra sugeria um, registre na nota do worker que a sugestão não pôde ser seguida.
+
 ## Ler a entrega
 
 | STATUS | O que fazer |

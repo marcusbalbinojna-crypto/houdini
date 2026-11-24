@@ -10,7 +10,7 @@
 | **Fatia** | 2 (a fatia 1 é a U1: [DEFINE](./DEFINE_MODELO_POR_WORKER.md) e [DESIGN](./DESIGN_MODELO_POR_WORKER.md) v1.1, integrada em `feat/orquestrador-app`, `bb1f6bc`) |
 | **Data** | 2026-11-24 |
 | **Repo / Camada** | orquestrador / `plugin/skill/orq` (só texto: `SKILL.md` e `references/**`; nenhum código, nenhum dado novo) |
-| **Status** | Construindo (aprovado em D-013) |
+| **Status** | Entregue (falta reinstalar a skill e conferir numa task real) |
 
 Herdado do épico (não repetir aqui): usuários, restrições, fora de escopo. Decisões do Marcus que esta fatia aplica: o orquestrador escolhe o modelo na hora, sem tabela fixa, com o Fable 5.2 disponível "se necessário" (ETAPA2, seção 2); o build roda no Opus 5.5 (ETAPA2, 3.3); Codex fica no padrão e workers fora do app ficam sem escolha (D-009, respostas 1 e 3); a skill exige o modelo, o comando não (D-009, resposta 4); o effort também é escolhido por worker e o motivo continua `--motivo-modelo` (D-011; DESIGN, Decisão 40).
 
@@ -75,7 +75,7 @@ No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo
 
 Critério por tipo de trabalho, como ponto de partida:
 
-- **Escrever código de entrega ou rodar `/workflow:build`**: `claude-opus-5-5`. É regra do Marcus; sair dela só com o motivo dizendo por quê. Effort: a definir pela marcação 1 de "Decisões" deste slice (recomendação: `high`, `xhigh` em unidade de risco).
+- **Escrever código de entrega ou rodar `/workflow:build`**: `claude-opus-5-5`. É regra do Marcus; sair dela só com o motivo dizendo por quê. Effort `high`; `xhigh` em unidade de risco ou depois de uma entrega devolvida (D-013, opção A).
 - **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. `claude-opus-5-5`, effort `high`: o erro aqui só aparece depois que outros já dependem dele.
 - **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. `claude-sonnet-5-5`, effort `medium`. Use `claude-haiku-5-5` com effort `low` quando é volume grande e mecânico (listar, contar, extrair um campo) e a sua conferência pega o erro.
 - **Trabalho mecânico em código com padrão dado e checagem que pega erro**: o mesmo ajuste em vários arquivos, testes num padrão que já existe. `claude-sonnet-5-5`, effort `medium`.
@@ -146,20 +146,67 @@ Uma marcação em aberto e duas escolhas de redação sem perda.
 
 | # | Arquivo | Feito por | Desvio do manifesto |
 |---|---------|-----------|---------------------|
-| - | - | - | Ainda não construída |
+| 1 | `references/contrato-worker.md` | worker Claude (Opus 5.5), 24/11/2026 | Effort do build escrito só com a opção (A) de D-013; acrescentada a frase "O motivo explica os dois, não só o modelo" (Decisão 3) |
+| 2 | `SKILL.md` | idem | O parágrafo novo cita "effort `high`" junto do Opus 5.5 do build; ficou indentado dentro do item "Num terminal do app" |
+| 3 | `references/estrategias/executar-por-unidade.md` | idem | nenhum |
+| 4 | `references/estrategias/planejar-grande.md` | idem | nenhum (a frase entrou no fim do passo 4, linha 31) |
+| 5 | `references/estrategias/time-especialistas.md` | idem | nenhum (a frase entrou no fim do passo 4, linha 31) |
+| 6 | `references/estrategias/conselheiro.md` | idem | nenhum |
 
 ## Verificação
 
 ```text
-(a preencher no build: saída do grep de AT-4, da busca por marcador de esclarecimento na skill, do node --test e do diff -r depois de instalar)
+# Antes de construir
+$ git diff --quiet HEAD -- plugin/skill/orq && echo LIMPO      -> LIMPO
+$ diff -r ~/.claude/skills/orq plugin/skill/orq && echo IGUAL  -> IGUAL
+
+# AT-4
+$ grep -rn -i "frente 3\|escolher modelo por papel\|modelo mais forte lendo\|dois modelos (um forte" plugin/skill/orq
+(nenhuma linha, rc=1)
+Menções a modelo que sobram nas estratégias:
+  executar-por-unidade.md:69  custo (frente 6); diz que o --modelo existe
+  planejar-grande.md:28       memória do modelo
+  planejar-grande.md:52       custo (frente 6); diz que os dois modelos existem
+  time-especialistas.md:52    advisor no meio do turno
+
+# Marcador de esclarecimento na skill
+$ grep -rn "NEEDS CLARIFICATION\|a definir pela marcação" plugin/skill/orq
+(nenhuma linha, rc=1)
+
+# git diff --stat
+ plugin/skill/orq/SKILL.md                                 |  6 ++++--
+ plugin/skill/orq/references/contrato-worker.md            | 21 +++++++++++++++++++++
+ plugin/skill/orq/references/estrategias/conselheiro.md    |  4 ++--
+ .../references/estrategias/executar-por-unidade.md        |  4 ++--
+ .../orq/references/estrategias/planejar-grande.md         |  4 ++--
+ .../references/estrategias/time-especialistas.md          |  4 ++--
+ 6 files changed, 33 insertions(+), 10 deletions(-)
+
+# npm run check (raiz, com junctions de node_modules e plugin/.orca, desfeitas no fim)
+typecheck (tsc -p plugin): ok
+validate (orca plugin validate plugin --json): "ok": true, "valid": true, "errors": []
+test:registro + test:plugin: tests 47, pass 47, fail 0
+exit 0. Nenhum .js gerado ficou na worktree (git status limpo fora dos 6 arquivos).
+
+# diff -r depois de instalar: fica para o Marcus (AT-5)
 ```
 
 | Check | Resultado |
 |-------|-----------|
-| Typecheck | não aplicável (só texto) |
+| Typecheck | `tsc -p plugin` ok (dentro do `npm run check`) |
 | Lint | não aplicável |
-| Testes | `node --test plugin/skill/orq/scripts/` só como prova de que o script não mudou |
-| AT-1 a AT-6 | pendentes |
+| Testes | `npm run check`: 47 de 47 (inclui `canal.test.mjs` e `registro.test.mjs` da skill) |
+| AT-4 | passa (grep vazio) |
+| AT-1, AT-2, AT-3, AT-5, AT-6 | ficam para o Marcus, com a skill reinstalada (passo a passo abaixo) |
+
+**Passo a passo do Marcus para os ATs que faltam:**
+
+1. Depois do merge na `feat/orquestrador-app`, abrir o app: deve aparecer "A skill orq instalada é diferente da do repositório". Clicar em **Instalar a skill** e rodar `diff -r ~/.claude/skills/orq plugin/skill/orq` na pasta principal: sem diferença, inclusive em `references/` (AT-5).
+2. AT-6 (leitura): conferir em `SKILL.md`, seção "4. Conduzir", o parágrafo que manda checar `modelo` e `effort` em `worker listar` e gravar nota pedindo "Instalar a skill" se vierem nulos.
+3. Abrir uma conversa nova no app (a que já roda leu o texto antigo) com uma task que tenha pelo menos um leitor e um escritor e, se couber, um worker Codex.
+4. AT-1: no registro da conversa, todo `worker abrir` do Claude traz `--modelo`, `--effort` e `--motivo-modelo`; no Fluxo nenhum node do Claude diz "modelo padrão"; a dica do node e o painel da task mostram motivos diferentes por papel.
+5. AT-2: o node do escritor mostra "Opus 5.5"; na transcrição dele em `~/.claude/projects/`, todo `message.model` é `claude-opus-5-5`.
+6. AT-3: o worker Codex abre sem a recusa "o Codex fica no modelo e no effort padrão nesta etapa".
 
 ---
 
