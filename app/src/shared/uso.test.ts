@@ -6,6 +6,9 @@ import {
   cotaDoCodex,
   cotaNaTela,
   curtoDaJanela,
+  dicaDoFable,
+  fableDoUso,
+  fableNaTela,
   deltaDoCodex,
   formatarTokens,
   hashCurto,
@@ -207,5 +210,61 @@ describe('consumo na tela (S1, AT-U23)', () => {
     expect(formatarTokens(412)).toBe('412')
     expect(formatarTokens(12_345)).toBe('12 mil')
     expect(formatarTokens(4_100_000)).toBe('4,1 mi')
+  })
+})
+
+describe('Fable pelo /api/oauth/usage (D-003)', () => {
+  const AGORA = Date.parse('2026-11-24T15:00:00.000Z')
+  const ZERA = Date.parse('2026-11-28T03:00:00.000Z')
+
+  it('limits[] com weekly_scoped e modelo "fable": usa percent e resets_at em ISO', () => {
+    const r = {
+      five_hour: { utilization: 12, resets_at: '2026-11-24T18:00:00Z' },
+      limits: [
+        { kind: 'weekly_scoped', percent: 90, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: 'Opus' } } },
+        { kind: 'session', percent: 50, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: 'Fable' } } },
+        { kind: 'weekly_scoped', percent: 37, resets_at: '2026-11-28T03:00:00Z', scope: { model: { display_name: '  Fable ' } } }
+      ]
+    }
+    expect(fableDoUso(r, AGORA)).toEqual({ tipo: 'valor', usadoPct: 37, zeraEm: ZERA, lidaEm: AGORA })
+  })
+
+  it('nomes antigos: fable_weekly, fable_seven_day e seven_day_fable, com utilization ou used_percentage e epoch em segundos', () => {
+    const epoch = ZERA / 1000
+    expect(fableDoUso({ fable_weekly: { utilization: 20, resets_at: epoch } }, AGORA)).toMatchObject({ tipo: 'valor', usadoPct: 20, zeraEm: ZERA })
+    expect(fableDoUso({ fable_seven_day: { used_percentage: 21, resets_at: epoch } }, AGORA)).toMatchObject({ usadoPct: 21, zeraEm: ZERA })
+    expect(fableDoUso({ seven_day_fable: { utilization: 22, resets_at: '2026-11-28T03:00:00Z' } }, AGORA)).toMatchObject({ usadoPct: 22, zeraEm: ZERA })
+    // limits[] sem o Fable cai nos nomes antigos
+    expect(fableDoUso({ limits: [{ kind: 'weekly_scoped', percent: 5, scope: { model: { display_name: 'Opus' } } }], fable_weekly: { utilization: 7, resets_at: epoch } }, AGORA)).toMatchObject({ usadoPct: 7 })
+  })
+
+  it('resposta sem o Fable: "a conta não informou", nunca 0%', () => {
+    const l = fableDoUso({ five_hour: { utilization: 10, resets_at: '2026-11-24T18:00:00Z' }, seven_day: { utilization: 30, resets_at: '2026-11-28T03:00:00Z' } }, AGORA)
+    expect(l).toEqual({ tipo: 'naoInformada', lidaEm: AGORA })
+    expect(fableDoUso(null, AGORA).tipo).toBe('naoInformada')
+    expect(fableDoUso({ fable_weekly: { utilization: 'x', resets_at: 1 } }, AGORA).tipo).toBe('naoInformada')
+    const f = { conta: 'claude:~/.claude', semana: l, tentadaEm: AGORA, motivo: null, proximaEm: null }
+    expect(dicaDoFable(f, AGORA)).toContain('a conta não informou')
+  })
+
+  it('valores fora de faixa ficam entre 0 e 100', () => {
+    expect(fableDoUso({ fable_weekly: { utilization: 130, resets_at: ZERA } }, AGORA)).toMatchObject({ usadoPct: 100 })
+    expect(fableDoUso({ limits: [{ kind: 'weekly_scoped', percent: -4, resets_at: ZERA, scope: { model: { display_name: 'fable' } } }] }, AGORA)).toMatchObject({ usadoPct: 0 })
+  })
+
+  it('na tela: credencial vence o valor, limite guarda o último valor, janela vencida "zerou" (regra do Claude)', () => {
+    const semana = { tipo: 'valor' as const, usadoPct: 37, zeraEm: ZERA, lidaEm: AGORA }
+    const base = { conta: 'claude:~/.claude', semana, tentadaEm: AGORA, motivo: null, proximaEm: null }
+    expect(fableNaTela(null, AGORA)).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
+    expect(curtoDaJanela(fableNaTela(base, AGORA), 'claude')).toBe('37%')
+    expect(fableNaTela({ ...base, motivo: 'token-vencido' }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'token-vencido' })
+    expect(fableNaTela({ ...base, motivo: 'sem-login', semana: null }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'sem-login' })
+    expect(fableNaTela({ ...base, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA).tipo).toBe('valor')
+    expect(fableNaTela({ ...base, semana: null, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA)).toEqual({ tipo: 'semDado', motivo: 'limite' })
+    const vencida = fableNaTela(base, ZERA + 1)
+    expect(curtoDaJanela(vencida, 'claude')).toBe('zerou')
+    expect(dicaDoFable({ ...base, motivo: 'token-vencido' }, AGORA)).toContain('token vencido')
+    expect(dicaDoFable({ ...base, semana: null, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA)).toContain('limite de consultas: nova tentativa às')
+    expect(dicaDoFable({ ...base, semana: null, motivo: 'falha' }, AGORA)).toContain('a consulta falhou')
   })
 })

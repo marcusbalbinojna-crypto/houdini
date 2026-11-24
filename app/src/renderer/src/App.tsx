@@ -1,7 +1,7 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
 import { CircleAlert, Plus, PlugZap, TriangleAlert, X } from 'lucide-react'
 import { useEffect } from 'react'
-import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
+import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
@@ -49,6 +49,28 @@ function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
   )
 }
 
+/**
+ * Chip da semana do Fable (D-003): lida de /api/oauth/usage a cada 15 min, só a janela semanal. Janela vencida segue
+ * a regra do Claude ("zerou"); alerta a partir de 80%, como os outros.
+ */
+function ChipDoFable() {
+  const { estado } = useOrq()
+  const agora = useAgora()
+  const uso = estado?.uso
+  if (!uso) return null
+  const semana = fableNaTela(uso.fable, agora)
+  const alerta = semana.tipo === 'valor' && semana.usadoPct >= ALERTA_DE_COTA
+  const dica = dicaDoFable(uso.fable, agora)
+  return (
+    <span className={`chip-cota${alerta ? ' alerta' : ''}`} title={dica} aria-label={dica.replace(/\n/g, '; ')} data-provedor="fable">
+      Fable
+      <span>
+        sem. <b className={semDadoNaTela(semana, 'claude') ? 'sem-dado' : undefined}>{curtoDaJanela(semana, 'claude')}</b>
+      </span>
+    </span>
+  )
+}
+
 function FaixaDeStatus() {
   const { estado } = useOrq()
   if (!estado) return <div className="faixa-status">conectando…</div>
@@ -81,6 +103,7 @@ function Rodape() {
   return (
     <footer className="rodape" aria-label="Cota dos provedores">
       <ChipDeCota provedor="claude" nome="Claude" />
+      <ChipDoFable />
       <ChipDeCota provedor="codex" nome="Codex" />
     </footer>
   )
