@@ -9,7 +9,7 @@
 | **Feature** | MODELO_POR_WORKER |
 | **Date** | 2026-11-23 |
 | **Author** | brainstorm-agent (worker da task `brainstorm-planeja-grande-build-executa-pequeno`, unidade U3) |
-| **Status** | Approaches Identified: premissas a conferir pelo leitor e perguntas em aberto para o Marcus |
+| **Status** | Pronto para o define: premissas conferidas pelo leitor; perguntas em aberto respondidas pelo Marcus em D-009 (24/11/2026), com as quatro recomendações aceitas |
 
 ---
 
@@ -184,6 +184,13 @@ U2 não toca arquivo de U1 e daria para escrever o texto junto, mas só se confe
 2. **Onde aparece o motivo da escolha.** A ETAPA2 pede o motivo em uma linha, mas não diz onde o Marcus o lê. Recomendação: junto do modelo, no painel da task (e no texto do node ao passar o mouse), gravado no mesmo evento de abertura do worker. Se for isso, o motivo vira parte do contrato de U1; se for só no registro da task, fica todo em U2.
 3. **Workers fora do app.** Workers abertos pela orquestração do Orca ficam sem modelo nesta frente (está em YAGNI). Confirma?
 4. **Worker aberto sem `--modelo`.** Recomendação: o comando aceita sem modelo e abre no padrão do Claude Code, com o node mostrando "modelo padrão"; a skill exige que o orquestrador sempre passe o modelo. A alternativa é o comando recusar sem modelo.
+
+Decidido em D-009 (24/11/2026), uma linha por pergunta:
+
+1. Decidido em D-009: o Codex fica no modelo padrão nesta frente; `--modelo` com `--agente codex` é recusado com o motivo; modelo do Codex entra com as contas (frente 7).
+2. Decidido em D-009: o motivo aparece junto do modelo no painel da task e no node do worker no Fluxo, gravado no mesmo evento `worker-iniciado`; o motivo passa a ser parte do contrato de U1.
+3. Decidido em D-009: workers abertos fora do app (orquestração do Orca) ficam sem escolha de modelo.
+4. Decidido em D-009: `worker abrir` sem `--modelo` é aceito e abre no padrão, mostrando "modelo padrão"; quem exige o modelo é a skill (U2).
 
 ---
 
