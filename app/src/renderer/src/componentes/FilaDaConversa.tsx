@@ -57,7 +57,7 @@ function LinhaAberta({ task, abertas, escolhida, aoEscolher }: { task: TaskCarta
     try {
       const { aviso } = await window.orq.cancelarNaFila(task.projetoId, task.id)
       if (!aviso || aviso.aviso === 'entregue') avisar(`Task cancelada: ${task.titulo}`, 'ok')
-      else if (aviso.aviso === 'pendente') avisar('Task cancelada. O orquestrador fica sabendo quando parar.', 'ok')
+      else if (aviso.aviso === 'pendente') avisar(`Task cancelada. O aviso ao orquestrador sai depois: ${aviso.motivo ?? 'ele não está parado'}.`, 'ok')
       else avisar(`Task cancelada, mas o orquestrador não foi avisado: ${aviso.motivo ?? ''}`, 'atencao')
     } catch (erro) {
       avisar(mensagemDeErro(erro), 'erro')

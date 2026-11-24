@@ -73,6 +73,13 @@ describe('filaDaConversa', () => {
     expect(recolhidas.map((t) => t.id)).toEqual(['b'])
   })
 
+  it('recolhidas pela criação, mesmo a pendente que foi levada para a frente antes de ser cancelada', () => {
+    const velha = task('velha', 'concluida', { ordem: 100, criadaEm: '2026-11-24T09:00:00.000Z' })
+    const movida = task('movida', 'cancelada', { ordem: 50, criadaEm: '2026-11-24T11:00:00.000Z' })
+    const meio = task('meio', 'concluida', { ordem: 200, criadaEm: '2026-11-24T10:00:00.000Z' })
+    expect(filaDaConversa([velha, movida, meio], 'r1', 'C-aaaaaa').recolhidas.map((t) => t.id)).toEqual(['movida', 'meio', 'velha'])
+  })
+
   it('AT-F11: conversa só com concluídas tem 0 abertas e todas recolhidas', () => {
     const tasks = [1, 2, 3, 4, 5].map((i) => task(`t${i}`, 'concluida'))
     const { abertas, recolhidas } = filaDaConversa(tasks, 'r1', 'C-aaaaaa')

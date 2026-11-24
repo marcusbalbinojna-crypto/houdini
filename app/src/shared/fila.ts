@@ -39,7 +39,10 @@ export function compararNaFila(a: TaskNaFila, b: TaskNaFila): number {
 export function filaDaConversa<T extends TaskNaFila>(tasks: T[], projetoId: string, conversa: string): { abertas: T[]; recolhidas: T[] } {
   const daConversa = tasks.filter((t) => !t.erro && t.projetoId === projetoId && t.conversa === conversa)
   const abertas = daConversa.filter((t) => SITUACOES_ABERTAS.includes(situacaoDe(t))).sort(compararNaFila)
-  const recolhidas = daConversa.filter((t) => !SITUACOES_ABERTAS.includes(situacaoDe(t))).sort((a, b) => compararNaFila(b, a))
+  // Recolhidas pela criação, não pela ordem da fila: uma pendente movida e depois cancelada não sai do lugar dela.
+  const recolhidas = daConversa
+    .filter((t) => !SITUACOES_ABERTAS.includes(situacaoDe(t)))
+    .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm) || compararNaFila(b, a))
   return { abertas, recolhidas }
 }
 

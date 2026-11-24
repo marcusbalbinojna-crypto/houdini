@@ -515,6 +515,22 @@ test('AT-F19 (b): confirmar sem --modo, com outra em andamento, começa já em p
   assert.ok(confirmada.fila.iniciadaEm)
 })
 
+test('AT-F19: proposta do script novo confirmada pelo script de antes (que só troca o estado) fica em andamento', () => {
+  pedidoDoMarcus('a')
+  const { task } = proporTask(projeto, { titulo: 'b', pedido: 'p', conversa: CONVERSA })
+  assert.equal(Object.hasOwn(task.fila, 'iniciadaEm'), false, 'a proposta não grava iniciadaEm')
+  // O confirmarTask de antes da fila: mudarTask(projeto, id, { estado: 'confirmada' }), que mantém o resto do arquivo.
+  const arquivo = join(pastaTask(projeto, task.id), 'task.json')
+  writeFileSync(arquivo, JSON.stringify({ ...JSON.parse(readFileSync(arquivo, 'utf8')), estado: 'confirmada' }, null, 2))
+  const lida = lerTask(projeto, task.id)
+  assert.equal(situacaoNaFila(lida), 'em-andamento')
+  assert.equal(filaDe(lida).iniciadaEm, lida.criadaEm)
+  // Só o null gravado pelo código novo faz uma pendente.
+  const { task: c } = proporTask(projeto, { titulo: 'c', pedido: 'p', conversa: CONVERSA })
+  responderDecisao(projeto, c.id, 'D-001', 'Confirmar')
+  assert.equal(situacaoNaFila(confirmarTask(projeto, c.id, { modo: 'fila', motivo: 'depois de a' })), 'pendente')
+})
+
 test('AT-F19 (a): task confirmada gravada pelo registro antigo (sem fila) é lida em andamento', () => {
   // Formato exato do confirmarTask antigo: o propor antigo (sem fila) seguido de estado confirmada.
   taskAntiga('importar', 'confirmada', '2026-11-22T08:00:00.000Z', 'C-velha1')

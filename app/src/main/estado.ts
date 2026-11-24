@@ -709,6 +709,9 @@ export function criarMotor(deps: DepsDoMotor) {
   return {
     iniciar(): void {
       if (relogio) return
+      // Vigia já na abertura: com o Orca fechado, o `repo list` não responde e, sem isto, uma mudança do registro
+      // (task criada, fila movida pelo script) só apareceria na revarredura de 10 s (SC2 da fila de tasks).
+      vigiar()
       recalcular()
       relogio = setInterval(() => void tick(), TICK_MS)
       void tick()

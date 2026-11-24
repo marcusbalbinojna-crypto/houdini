@@ -283,8 +283,10 @@ export function filaDe(task) {
     trecho: f?.trecho ?? null,
     modo: f?.modo ?? null,
     motivo: f?.motivo ?? null,
-    // Sem o campo `fila`, uma task confirmada começou quando foi criada: é o comportamento de antes.
-    iniciadaEm: f ? (f.iniciadaEm ?? null) : task.estado === 'confirmada' ? task.criadaEm : null,
+    // Sem `iniciadaEm` gravado (task antiga, sem `fila`, ou proposta confirmada pelo script de antes, que só muda o
+    // estado), uma task confirmada começou quando foi criada: é o comportamento de antes. Só o código novo grava
+    // `iniciadaEm: null`, e só ele faz uma pendente.
+    iniciadaEm: f && Object.hasOwn(f, 'iniciadaEm') ? (f.iniciadaEm ?? null) : task.estado === 'confirmada' ? task.criadaEm : null,
     rapida: f?.rapida === true,
     cancelamento: f?.cancelamento ?? null
   }
@@ -390,7 +392,9 @@ export function proporTask(projeto, { titulo, pedido, criterios = [], sdd = null
     fase: null,
     conversa,
     criadaEm: agora(),
-    fila: { ordem, origem: 'orquestrador', trecho: null, modo: null, motivo: null, iniciadaEm: null, rapida: false, cancelamento: null }
+    // Sem a chave `iniciadaEm`: se um script de antes da fila confirmar esta proposta (ele só troca o estado e mantém
+    // o resto), ela fica em andamento, como sempre ficou. A confirmação pelo script novo grava o início ou o null.
+    fila: { ordem, origem: 'orquestrador', trecho: null, modo: null, motivo: null, rapida: false, cancelamento: null }
   })
   escreverRegistro(pasta, { titulo, pedido, criterios, estrategia: '(definida depois que o Marcus confirmar a task)' })
   acrescentarEvento(pasta, { tipo: 'task-proposta', ator: 'orquestrador', titulo })
