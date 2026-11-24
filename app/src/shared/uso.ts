@@ -263,16 +263,31 @@ const MOTIVOS: Record<MotivoSemDado, string> = {
   'sem-node': 'sem dado (o app não achou o node)'
 }
 
+/**
+ * Janela vencida do Codex: a leitura dele vem do `rate_limits` de cada resposta, então sem leitura depois do reset
+ * quer dizer que nada foi usado desde então: 0%, não falta de dado. O Claude segue "zerou", porque a statusline só
+ * chega com uma sessão aberta e pode estar velha. Só na tela: `uso.json` e `LeituraDeCota` não mudam.
+ */
+const zerouSemUso = (j: JanelaDeCota, provedor: Provedor): boolean => provedor === 'codex' && j.tipo === 'semDado' && j.motivo === 'zerou'
+
+/** A janela aparece como "sem dado" (itálico, apagada) no chip. */
+export const semDadoNaTela = (j: JanelaDeCota, provedor: Provedor): boolean => j.tipo === 'semDado' && !zerouSemUso(j, provedor)
+
 /** Texto completo de uma janela (Decisão 57). */
 export function textoDaJanela(j: JanelaDeCota, agora: number, provedor: Provedor): string {
   if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}% · zera ${quandoZera(j.zeraEm, agora)} · lida ${idade(j.lidaEm, agora)}`
+  if (zerouSemUso(j, provedor)) return `0% · zerou às ${hora(j.zerouEm ?? agora)}, sem uso desde então`
   if (j.motivo === 'zerou') return `zerou às ${hora(j.zerouEm ?? agora)}, sem leitura nova`
   if (j.motivo === 'sem-leitura') return provedor === 'claude' ? 'sem dado (nenhuma sessão do app respondeu ainda)' : 'sem dado (nenhum arquivo de sessão do Codex)'
   return MOTIVOS[j.motivo]
 }
 
-/** Texto curto do chip: "12%", "sem dado", "zerou". */
-export const curtoDaJanela = (j: JanelaDeCota): string => (j.tipo === 'valor' ? `${Math.round(j.usadoPct)}%` : j.motivo === 'zerou' ? 'zerou' : 'sem dado')
+/** Texto curto do chip: "12%", "sem dado", "zerou" (Claude); a janela vencida do Codex dá "0%". */
+export function curtoDaJanela(j: JanelaDeCota, provedor: Provedor): string {
+  if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}%`
+  if (zerouSemUso(j, provedor)) return '0%'
+  return j.motivo === 'zerou' ? 'zerou' : 'sem dado'
+}
 
 export const ALERTA_DE_COTA = 80
 
