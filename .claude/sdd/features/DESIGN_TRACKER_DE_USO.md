@@ -638,12 +638,24 @@ Nenhum campo novo no catálogo, nos eventos ou nas conversas. Desfazer: apagar `
 
 ---
 
+## Desvios do build
+
+Resultado do passo 0 e o que o build mudou neste desenho (detalhe e evidência no [BUILD_REPORT](../reports/BUILD_REPORT_TRACKER_DE_USO.md)):
+
+- **A-U4 confirmada** (a statusline do `--settings` recebe `ORQ_APP_*`); **A-U8 em parte**: no Codex interativo o primeiro pedido vem como `response_item` do usuário, não como `user_message`; `metaDoRollout` aceita as duas formas, e sem pedido vale pasta + hora.
+- Um tipo `Tokens` só para Claude e Codex; a thread fica em `main/uso/thread.ts` (o `?modulePath` não existe nos testes); leitura de até 4 MiB por ida à thread; contexto longo pelo limite de cada modelo na tabela (`|longo` na chave).
+- Cota do Codex sem leitura: os 10 arquivos mais recentes (o mais recente pode não ter `token_count`).
+- "Parcial" só quando nenhuma sessão do worker (ou do orquestrador da conversa) foi achada: o Claude Code só grava a transcrição na primeira mensagem.
+- Faixa do topo: "sem." no chip e, abaixo de 1600 px, saem os itens opcionais e o total de sessões.
+- Worker movido: o consumo vai inteiro para a task atual. Pista 4 sem id: só transcrição que cita a conversa e nenhuma task.
+
 ## Histórico
 
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 24/11/2026 | Claude (worker) | Versão inicial: Passo 0 pela documentação (Context7) e arquivos reais, Decisões 50 a 61, Q1 a Q3 desenhadas pela recomendação |
 | 1.1 | 24/11/2026 | Claude (worker do build) | Q1 a Q3 decididas pelo Marcus (D-018) pela recomendação; marcadores trocados nas Decisões 55, 60 e 61; `precos.ts` deixa de ser condicional |
+| 1.2 | 24/11/2026 | Claude (worker do build) | Passo 0 feito e "Desvios do build" registrados |
 
 ## Próximo passo
 
