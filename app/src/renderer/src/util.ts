@@ -1,5 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
-import type { Andamento, EstadoDoWorker, EstadoSessao, Sessao, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -242,6 +242,9 @@ export function indiceAoNavegar(tecla: string, atual: number, total: number): nu
 /** Liga ou desliga um nome (ou id) numa lista de recolhidos ou de fixadas, sem repetir; o novo vai para o fim. */
 export const alternarRecolhido = (recolhidos: string[], projeto: string): string[] =>
   recolhidos.includes(projeto) ? recolhidos.filter((p) => p !== projeto) : [...recolhidos, projeto]
+
+/** Abre a seção do painel da task que estava recolhida, ou recolhe a que estava aberta; as outras ficam como estão. */
+export const alternarSecaoDoPainel = (painel: PreferenciasDoPainel, secao: SecaoDoPainel): PreferenciasDoPainel => ({ ...painel, [secao]: !painel[secao] })
 
 export function filtrarSessoes(sessoes: Sessao[], busca: string): Sessao[] {
   const termo = busca.trim().toLowerCase()

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
 import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias } from './preferencias'
 
 const pastas: string[] = []
@@ -68,7 +69,52 @@ describe('lista lateral nas preferências', () => {
   it('arquivo gravado pela versão anterior (só com filtroDaLista) abre com a seção das inativas no estado de antes', () => {
     const dados = pasta()
     writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, preferencias: { tela: 'quadro', sessao: null, task: null, filtroDaLista: 'todas' } }))
-    expect(criarGuarda(dados).preferencias()).toEqual({ tela: 'quadro', sessao: null, task: null, lista: { inativasAbertas: true, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] } })
+    expect(criarGuarda(dados).preferencias()).toEqual({
+      tela: 'quadro',
+      sessao: null,
+      task: null,
+      lista: { inativasAbertas: true, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] },
+      painel: PAINEL_PADRAO
+    })
+  })
+})
+
+describe('seções do painel da task nas preferências', () => {
+  it('começa com Agora, Estratégia e Pedido abertas e o resto recolhido', () => {
+    expect(validarPreferencias(undefined).painel).toEqual({
+      agora: true,
+      estrategia: true,
+      pedido: true,
+      consumo: false,
+      workers: false,
+      respondidas: false,
+      eventos: false
+    })
+  })
+
+  it('"Esperando você" não é seção recolhível: não há como guardá-la fechada', () => {
+    expect(SECOES_DO_PAINEL).not.toContain('esperando')
+    expect(validarPreferencias({ painel: { esperando: false } }).painel).toEqual(PAINEL_PADRAO)
+  })
+
+  it('guarda o que o Marcus escolheu e devolve ao padrão a seção que falta ou vem estranha', () => {
+    const painel = validarPreferencias({ painel: { pedido: false, eventos: true, workers: 'sim', consumo: 1, outra: true } }).painel
+    expect(painel).toEqual({ ...PAINEL_PADRAO, pedido: false, eventos: true })
+    expect(painel).not.toHaveProperty('outra')
+    expect(validarPreferencias({ painel: 'aberto' }).painel).toEqual(PAINEL_PADRAO)
+  })
+
+  it('a escolha sobrevive a reabrir o app', () => {
+    const dados = pasta()
+    const painel = { ...PAINEL_PADRAO, agora: false, workers: true, eventos: true }
+    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: 'T-1', lista: {}, painel })
+    expect(criarGuarda(dados).preferencias().painel).toEqual(painel)
+  })
+
+  it('arquivo de antes desta versão (sem painel) abre com o padrão', () => {
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, preferencias: { tela: 'conversas', sessao: null, task: null, lista: {} } }))
+    expect(criarGuarda(dados).preferencias().painel).toEqual(PAINEL_PADRAO)
   })
 })
 

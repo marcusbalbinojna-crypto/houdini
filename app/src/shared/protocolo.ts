@@ -288,7 +288,28 @@ export type PreferenciasDaLista = {
 
 export const LISTA_PADRAO: PreferenciasDaLista = { inativasAbertas: false, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] }
 
-export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; lista: PreferenciasDaLista }
+/**
+ * Seções do painel da task que abrem e recolhem pelo título. "Esperando você" (decisões pendentes) fica de fora de
+ * propósito: decisão pendente nunca some atrás de uma seção fechada.
+ */
+export const SECOES_DO_PAINEL = ['agora', 'estrategia', 'pedido', 'consumo', 'workers', 'respondidas', 'eventos'] as const
+export type SecaoDoPainel = (typeof SECOES_DO_PAINEL)[number]
+
+/** Aberta (true) ou recolhida, por seção e não por task: vale para todas as tasks. */
+export type PreferenciasDoPainel = Record<SecaoDoPainel, boolean>
+
+/** O que importa para decidir fica aberto; o que é histórico ou detalhe começa recolhido. */
+export const PAINEL_PADRAO: PreferenciasDoPainel = {
+  agora: true,
+  estrategia: true,
+  pedido: true,
+  consumo: false,
+  workers: false,
+  respondidas: false,
+  eventos: false
+}
+
+export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; lista: PreferenciasDaLista; painel: PreferenciasDoPainel }
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
 export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }
