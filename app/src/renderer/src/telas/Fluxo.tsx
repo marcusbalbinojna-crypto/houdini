@@ -1,5 +1,5 @@
 // Fluxo (M7): mapa em nodes da task escolhida, ao vivo e só de leitura. Clicar num node abre a conversa ou a decisão.
-import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow } from '@xyflow/react'
+import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow, useReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Bot, Workflow as IconeFluxo, Layers, Network, Sparkle, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -47,6 +47,20 @@ function Etapa({ data }: NodeProps<NoDoMapa>) {
 }
 
 const tiposDeNode = { etapa: Etapa }
+
+const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1.1 }
+
+/**
+ * O `fitView` do ReactFlow só enquadra na montagem. Subagentes entram e saem do mapa ao vivo (frente 4): quando o
+ * conjunto de nodes muda, enquadra de novo, para o orquestrador e os workers não saírem da tela (AT-S09).
+ */
+function Enquadrar({ ids }: { ids: string }) {
+  const { fitView } = useReactFlow()
+  useEffect(() => {
+    void fitView(ENQUADRAMENTO)
+  }, [ids, fitView])
+  return null
+}
 
 export function Fluxo() {
   const { estado, nav, irPara } = useOrq()
@@ -119,7 +133,7 @@ export function Fluxo() {
               edges={edges}
               nodeTypes={tiposDeNode}
               fitView
-              fitViewOptions={{ padding: 0.2, maxZoom: 1.1 }}
+              fitViewOptions={ENQUADRAMENTO}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
@@ -134,6 +148,7 @@ export function Fluxo() {
               }}
             >
               <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2a2e38" />
+              <Enquadrar ids={nodes.map((n) => n.id).join(' ')} />
             </ReactFlow>
             {pendentes.length > 0 && !decisao && (
               <div className="pendentes-fluxo" role="status">

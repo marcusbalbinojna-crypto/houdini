@@ -231,6 +231,9 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
     expect(grupo?.dica).toBe('2 terminados\ngeneral-purpose: descrição t2\nExplore: descrição t1')
     expect(setas.map((s) => s.id)).toContain('orquestrador->grupo:orquestrador:terminados')
     expect(TERMINADOS_VISIVEIS).toBe(3)
+    // Um só recolhido: singular (visto no aceite: "1 terminados").
+    const quatro = montarFluxo(task(), com(terminados.slice(1)), AGORA)
+    expect(quatro.nodes.find((n) => n.tipo === 'grupo-subagentes')?.titulo).toBe('1 terminado')
   })
 
   it('Q3 (a): até 4 trabalhando como node (os mais antigos); do 5º em diante, "+N trabalhando"', () => {

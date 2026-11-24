@@ -193,7 +193,7 @@ function montarSubagentes(
     const maisTrabalhando = trabalhando.slice(TRABALHANDO_VISIVEIS)
     if (maisTrabalhando.length) grupo(paiNode, 'trabalhando', maisTrabalhando, `+${maisTrabalhando.length} trabalhando`, 'trabalhando')
     const maisTerminados = terminados.slice(TERMINADOS_VISIVEIS)
-    if (maisTerminados.length) grupo(paiNode, 'terminados', maisTerminados, `${maisTerminados.length} terminados`, 'feito')
+    if (maisTerminados.length) grupo(paiNode, 'terminados', maisTerminados, `${maisTerminados.length} ${maisTerminados.length === 1 ? 'terminado' : 'terminados'}`, 'feito')
   }
 
   distribuir(nodeDaSessao, null)
