@@ -152,6 +152,26 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
   return null
 }
 
+/**
+ * Só para a lista mostrar o papel: o terminal do app que era o orquestrador da conversa e está encerrado (o app
+ * fechou e abriu, ou o processo saiu). Não liga a task a ele: aviso de decisão e comando de worker continuam
+ * exigindo a sessão viva de `sessaoDaConversa`. Liga pelo mesmo id do Claude Code, então um terminal que passou
+ * por `/clear` (outra sessão) não volta a parecer orquestrador. Havendo mais de um, vale o mais recente.
+ */
+export function orquestradorEncerrado(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
+  if (!conversa.claudeSessionId) return null
+  const candidatos = sessoes.filter(
+    (s) =>
+      s.projetoId === projetoId &&
+      s.origem === 'app' &&
+      s.papelNoApp === 'orquestrador' &&
+      s.encerrada &&
+      !s.fechada &&
+      s.claudeSessionId === conversa.claudeSessionId
+  )
+  return candidatos.sort((a, b) => b.atualizadaEm - a.atualizadaEm)[0] ?? null
+}
+
 export const etiquetaDe = (titulo: string): string | null => /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/.exec(titulo)?.[1] ?? null
 
 /**
@@ -261,13 +281,17 @@ export function montarTasks(
 
   for (const { projeto, tasks: lidas, conversas: conversasLidas } of leituras) {
     const sessaoDe = new Map<string, Sessao | null>()
+    /** Quem a lista mostra como orquestrador da conversa: a sessão viva ou, sem ela, o terminal do app encerrado. */
+    const donoNaLista = new Map<string, Sessao>()
     for (const c of conversasLidas) {
       const s = sessaoDaConversa(c, sessoes, projeto.id)
       sessaoDe.set(c.id, s)
-      if (s) {
-        // A pista do Orca só vale para sessão do Orca: a do app já liga pelo id do Claude Code.
-        if (s.origem !== 'app') orquestradores.set(`${projeto.id}/${c.id}`, s.id)
-        vinculos.set(s.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id })
+      // A pista do Orca só vale para sessão do Orca: a do app já liga pelo id do Claude Code.
+      if (s && s.origem !== 'app') orquestradores.set(`${projeto.id}/${c.id}`, s.id)
+      const dono = s ?? orquestradorEncerrado(c, sessoes, projeto.id)
+      if (dono) {
+        donoNaLista.set(c.id, dono)
+        vinculos.set(dono.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id })
       }
     }
     const conversaPorId = new Map(conversasLidas.map((c) => [c.id, c]))
@@ -319,7 +343,8 @@ export function montarTasks(
         erro: null
       })
       const titulo = { id, titulo: String(t.titulo ?? id) }
-      if (orquestrador) vinculos.get(orquestrador.id)?.tasks.push(titulo)
+      const donoDaTask = conversa ? donoNaLista.get(conversa) : undefined
+      if (donoDaTask) vinculos.get(donoDaTask.id)?.tasks.push(titulo)
       for (const w of workers) {
         if (!w.sessao || !porId.has(w.sessao) || vinculos.get(w.sessao)?.papel === 'orquestrador') continue
         vinculos.set(w.sessao, { papel: 'worker', projetoId: projeto.id, tasks: [titulo], conversa: null })

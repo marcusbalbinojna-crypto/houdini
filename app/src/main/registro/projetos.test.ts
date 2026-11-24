@@ -203,6 +203,34 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     expect(orquestradores.get('r1/C-9879cc')).toBe('orq')
   })
 
+  it('depois de fechar e reabrir o app, o orquestrador encerrado segue orquestrador e o worker segue ligado a ele', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-706d8e', { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId: 'sessao-claude-orq', terminalApp: 'T-0000000a' })
+    const { task } = proporTask(projeto.caminho, { titulo: 'Próximas frentes', pedido: 'p', conversa: 'C-706d8e' })
+    acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000b', resumo: 'build' })
+    // Ao reabrir, nenhum processo do app está vivo: as duas sessões voltam do catálogo como encerradas.
+    const doApp = { origem: 'app' as const, encerrada: true, adormecida: false }
+    const sessoes = [
+      sessao('T-0000000a', { ...doApp, papelNoApp: 'orquestrador', claudeSessionId: 'sessao-claude-orq', conversa: 'C-706d8e', atualizadaEm: 2 }),
+      sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', claudeSessionId: 'sessao-claude-w' })
+    ]
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-706d8e', tasks: [{ id: task.id }] })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
+    // A task não passa a ter orquestrador vivo: aviso de decisão e comando de worker seguem exigindo a sessão viva.
+    expect(tasks[0]).toMatchObject({ orquestrador: null, orquestradorRetomavel: true })
+  })
+
+  it('terminal encerrado que passou por /clear (outra sessão do Claude Code) não volta a parecer orquestrador', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-111111', { origem: 'app', sessionId: null, claudeSessionId: 'original', terminalApp: 'T-0000000a' })
+    const depoisDoClear = sessao('T-0000000a', { origem: 'app', encerrada: true, papelNoApp: 'orquestrador', claudeSessionId: 'outra', conversa: 'C-111111' })
+    expect(montarTasks([lerProjeto(projeto)], [depoisDoClear], semDispatch).vinculos.get('T-0000000a')).toBeUndefined()
+    // Terminal aberto como conversa comum também não vira orquestrador por ter o mesmo id.
+    const conversaComum = sessao('T-0000000c', { origem: 'app', encerrada: true, papelNoApp: 'conversa', claudeSessionId: 'original' })
+    expect(montarTasks([lerProjeto(projeto)], [conversaComum], semDispatch).vinculos.get('T-0000000c')).toBeUndefined()
+  })
+
   it('conversa sem task aparece só enquanto a sessão está aberta (AT-008)', () => {
     const projeto = projetoTemporario()
     registrarConversa(projeto.caminho, 'C-aaaaaa', { paneKey: 'tab:leaf' })
