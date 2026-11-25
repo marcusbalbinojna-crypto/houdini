@@ -282,7 +282,10 @@ export function criarWorkers(deps: DepsDosWorkers) {
   async function esperar(terminal: string, m: MensagemDoCanal, sinal?: AbortSignal) {
     const { worker } = exigirWorker(terminal, m.id, false)
     const limite = Math.min(ESPERA_MAXIMA_S, Math.max(1, Number(m.limite ?? ESPERA_PADRAO_S) || ESPERA_PADRAO_S))
-    const fim = Date.now() + limite * 1000
+    // Pelo canal do serviço (onda 2, Decisão 99), o pedido traz quando chegou: reentregue depois de um reinício do app,
+    // o prazo conta dali e a resposta sai no limite original. Hora no futuro não alonga a espera.
+    const recebidoEm = typeof m.recebidoEm === 'number' && Number.isFinite(m.recebidoEm) ? Math.min(m.recebidoEm, Date.now()) : Date.now()
+    const fim = recebidoEm + limite * 1000
     esperados.set(worker.id, (esperados.get(worker.id) ?? 0) + 1)
     try {
       for (;;) {

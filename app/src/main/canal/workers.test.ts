@@ -194,6 +194,34 @@ describe('comandos de worker', () => {
     expect(await c.pedir('encerrar', { id })).toMatchObject({ encerrado: true })
   })
 
+  it('esperar reentregue depois de um reinício desconta o tempo desde a chegada ao serviço: responde no limite original (AT-S17, SC8)', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    // Chegou ao serviço há 9 s com limite de 10 s: sobra 1 s, não 10.
+    const inicio = Date.now()
+    const r = (await c.pedir('esperar', { id, limite: 10, recebidoEm: inicio - 9_000 })) as { estado: string; esgotou: boolean }
+    expect(r).toMatchObject({ estado: 'working', esgotou: true })
+    const levou = Date.now() - inicio
+    expect(levou).toBeGreaterThanOrEqual(900)
+    expect(levou).toBeLessThan(3_000)
+    // Já passou do limite: responde na hora, com o estado de agora.
+    const antes = Date.now()
+    expect(await c.pedir('esperar', { id, limite: 5, recebidoEm: antes - 60_000 })).toMatchObject({ esgotou: true })
+    expect(Date.now() - antes).toBeLessThan(500)
+    // O worker parou enquanto o app estava fora: responde parado, sem esgotar.
+    c.workers.get(id)!.estado = 'done'
+    expect(await c.pedir('esperar', { id, limite: 5, recebidoEm: antes - 60_000 })).toMatchObject({ estado: 'done', esgotou: false })
+  })
+
+  it('esperar com a hora da chegada no futuro ou inválida conta de agora (não alonga a espera)', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    const inicio = Date.now()
+    expect(await c.pedir('esperar', { id, limite: 1, recebidoEm: inicio + 600_000 })).toMatchObject({ esgotou: true })
+    expect(await c.pedir('esperar', { id, limite: 1, recebidoEm: 'x' })).toMatchObject({ esgotou: true })
+    expect(Date.now() - inicio).toBeLessThan(4_000)
+  })
+
   it('esperar abandonado (conexão fechada) devolve e o worker volta a gerar aviso', async () => {
     const c = cenario()
     const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
