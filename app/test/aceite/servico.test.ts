@@ -87,7 +87,7 @@ function app(conexao: Conexao) {
   const processos = new Map<string, ProcessoDoServico>()
   const canal: EventoDoCanalParaOApp[] = []
   const cliente = criarClienteDoServico({ conexao: async () => conexao })
-  cliente.ouvirCanal((e) => void canal.push(e))
+  cliente.ouvirCanal({ evento: (e) => void canal.push(e), entregando: () => undefined, entregue: () => undefined })
   const gerente = criarGerente({ spawn: cliente.spawn, aoProduzir: (id, d) => saidas.set(id, (saidas.get(id) ?? '') + d), aoEncerrar: (id, c) => saiu.set(id, c) })
   const abrir = (id: string, argumentos: string[] = ['/d'], pasta = tmpdir()) =>
     gerente.abrir({

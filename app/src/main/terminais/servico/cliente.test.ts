@@ -7,7 +7,7 @@ import { type Servidor, criarServidor } from '../../../servico/servidor'
 import { type ProcessoPty, type PtySpawn, criarTerminais } from '../../../servico/terminais'
 import { criarEspelho } from '../espelho'
 import { criarGerente } from '../gerente'
-import { type Conexao, FalhaDeConexao, LIMITE_DO_LISTAR_MS, type ProcessoDoServico, conectar, criarClienteDoServico } from './cliente'
+import { type Conexao, FalhaDeConexao, LIMITE_DO_LISTAR_MS, LinhaSemConfirmacao, type ProcessoDoServico, conectar, criarClienteDoServico } from './cliente'
 
 const limpar: (() => unknown)[] = []
 afterEach(async () => {
@@ -390,7 +390,7 @@ describe('canal e digitação pelo cliente (onda 2, Decisões 98 a 100)', () => 
     const c = await conexao(pipe)
     const cliente = criarClienteDoServico({ conexao: async () => c })
     const recebidos: EventoDoCanalParaOApp[] = []
-    cliente.ouvirCanal((e) => void recebidos.push(e))
+    cliente.ouvirCanal({ evento: (e) => void recebidos.push(e), entregando: () => undefined, entregue: () => undefined })
     await cliente.listar()
     const { ficha, caminho } = await c.pedir<{ canal: { caminho: string; ficha: string } }>('abrir', { id: 'T-00000001', arquivo: 'C:/x.exe', argumentos: [], pasta: 'C:/p', env: {}, cols: 80, rows: 24, canal: true }).then((r) => r.canal)
     expect(await mandarAoCanal(caminho, { tipo: 'gancho', terminal: 'T-00000001', ficha, evento: { hook_event_name: 'Stop' } })).toEqual({ ok: true })
@@ -429,7 +429,7 @@ describe('canal e digitação pelo cliente (onda 2, Decisões 98 a 100)', () => 
     const primeira = await conexao(pipe)
     const cliente = criarClienteDoServico({ conexao: async () => primeira, reconectar: async () => conexao(pipe) })
     const recebidos: EventoDoCanalParaOApp[] = []
-    cliente.ouvirCanal((e) => void recebidos.push(e))
+    cliente.ouvirCanal({ evento: (e) => void recebidos.push(e), entregando: () => undefined, entregue: () => undefined })
     const { g } = gerenteCom(cliente.spawn)
     let processo: ProcessoDoServico | null = null
     g.abrir({ ...pedido('T-00000001'), spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
@@ -443,5 +443,84 @@ describe('canal e digitação pelo cliente (onda 2, Decisões 98 a 100)', () => 
     await ate(() => recebidos.length, 3_000)
     expect(recebidos[0]).toMatchObject({ t: 'canal', terminal: 'T-00000001', corpo: { evento: { hook_event_name: 'Stop' } } })
     expect(canal?.pendentes()).toBe(1)
+  })
+
+  it('cada evento e cada entrega levam a chave do serviço (pid e subida); a ponte sabe quando a entrega começa e quando a resposta chega (achados 1 e 3)', async () => {
+    const { pipe } = await servico(undefined, { canal: true })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const passos: string[] = []
+    cliente.ouvirCanal({
+      evento: (e, s) => void passos.push(`${e.t}:${s}`),
+      entregando: (s) => void passos.push(`entregando:${s}`),
+      entregue: (en, s) => void passos.push(`entregue:${en?.ate ?? 'falhou'}:${s}`)
+    })
+    await cliente.listar()
+    const { ficha, caminho } = await c.pedir<{ canal: { caminho: string; ficha: string } }>('abrir', { id: 'T-00000001', arquivo: 'C:/x.exe', argumentos: [], pasta: 'C:/p', env: {}, cols: 80, rows: 24, canal: true }).then((r) => r.canal)
+    await mandarAoCanal(caminho, { tipo: 'gancho', terminal: 'T-00000001', ficha, evento: { hook_event_name: 'Stop' } })
+    await cliente.entregarCanal()
+    expect(passos).toEqual(['entregando:55:9', 'canal:55:9', 'entregue:1:55:9'])
+  })
+
+  it('digitarLinha que saiu e ficou sem resposta (conexão caiu): LinhaSemConfirmacao; com a conexão já fechada, nada sai e o erro é outro (achado 5)', async () => {
+    const pipe = pipeNovo()
+    let pedidosDeLinha = 0
+    const servidor: Server = createServer((s) => {
+      s.setEncoding('utf8')
+      const separar = criarSeparadorDeLinhas()
+      s.on('error', () => undefined)
+      s.on('data', (p: string) => {
+        for (const l of separar(p) ?? []) {
+          const m = lerLinha(l) ?? {}
+          if (m.t === 'ola') s.write(linha({ t: 'ola', ok: true, protocolo: 1, servico: { pid: 3, iniciadoEm: 1, geracao: 'g', pasta: '' }, capacidades: ['terminais', 'canal', 'digitar-linha'] }))
+          else if (m.t === 'abrir') s.write(linha({ re: m.n, ok: true, pid: 99 }))
+          else if (m.t === 'digitarLinha') {
+            // O serviço recebeu (e, de verdade, terminaria texto e Enter); a conexão cai antes da resposta.
+            pedidosDeLinha += 1
+            s.destroy()
+          }
+        }
+      })
+    })
+    await new Promise<void>((r) => servidor.listen(pipe, r))
+    limpar.push(() => new Promise((r) => servidor.close(r)))
+    const c = await conectar(pipe, 'x')
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const { g } = gerenteCom(cliente.spawn)
+    let processo: ProcessoDoServico | null = null
+    g.abrir({ ...pedido('T-00000001'), spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
+    await ate(() => g.pid('T-00000001'))
+    const p = processo as unknown as ProcessoDoServico
+    const erro = await p.digitarLinha?.('aviso')?.catch((e: unknown) => e)
+    expect(erro).toBeInstanceOf(LinhaSemConfirmacao)
+    expect((erro as { semConfirmacao?: boolean }).semConfirmacao).toBe(true)
+    expect(pedidosDeLinha).toBe(1)
+    // Agora a conexão está fechada: o pedido nem sai, e o erro não é "sem confirmação".
+    const outro = await p.digitarLinha?.('de novo')?.catch((e: unknown) => e)
+    expect(outro).toBeInstanceOf(Error)
+    expect((outro as { semConfirmacao?: boolean }).semConfirmacao).toBeUndefined()
+    expect(pedidosDeLinha).toBe(1)
+  })
+
+  it('confirmação e resposta só vão ao serviço de onde vieram: de outro serviço (seq de outra numeração), nada é mandado (achado 1)', async () => {
+    const { pipe, canal } = await servico(undefined, { canal: true })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const recebidos: EventoDoCanalParaOApp[] = []
+    cliente.ouvirCanal({ evento: (e) => void recebidos.push(e), entregando: () => undefined, entregue: () => undefined })
+    await cliente.listar()
+    const { ficha, caminho } = await c.pedir<{ canal: { caminho: string; ficha: string } }>('abrir', { id: 'T-00000001', arquivo: 'C:/x.exe', argumentos: [], pasta: 'C:/p', env: {}, cols: 80, rows: 24, canal: true }).then((r) => r.canal)
+    await cliente.entregarCanal()
+    await mandarAoCanal(caminho, { tipo: 'gancho', terminal: 'T-00000001', ficha, evento: { hook_event_name: 'Stop' } })
+    const comando = mandarAoCanal(caminho, { tipo: 'worker', comando: 'abrir', task: 'x', terminal: 'T-00000001', ficha })
+    await ate(() => recebidos.length === 2)
+    cliente.canalRecebido(1, '99:1')
+    cliente.comandoResposta(2, { ok: true, resultado: 'de outro serviço' }, '99:1')
+    await pausa(100)
+    expect(canal?.pendentes()).toBe(2)
+    cliente.canalRecebido(1, '55:9')
+    cliente.comandoResposta(2, { ok: true, resultado: 'deste' }, '55:9')
+    expect(await comando).toEqual({ ok: true, resultado: 'deste' })
+    await ate(() => canal?.pendentes() === 0)
   })
 })

@@ -158,8 +158,33 @@ export function conectar(pipe: string, token: string, opcoes: { tempoMs?: number
   })
 }
 
+/**
+ * O `digitarLinha` saiu para o serviço e a resposta não veio (a conexão caiu, ou passou do prazo). O serviço termina
+ * texto e Enter sozinho, com ou sem o app: para quem chama, o aviso saiu. `semConfirmacao` marca o caso sem importar a
+ * classe.
+ */
+export class LinhaSemConfirmacao extends Error {
+  readonly semConfirmacao = true
+}
+
 /** A conexão é de um serviço que declara esta capacidade (e fala o protocolo inteiro). */
 export const temCapacidade = (c: Conexao, capacidade: string): boolean => !c.soNucleo && c.ola.capacidades.includes(capacidade)
+
+/**
+ * Qual serviço é (pid e subida): a numeração do canal (`seq`) é de cada serviço, e um serviço novo recomeça do 1. A
+ * mesma chave numa reconexão é o mesmo serviço, com a mesma numeração.
+ */
+export const chaveDoServico = (c: Conexao): string => `${c.ola.servico.pid}:${c.ola.servico.iniciadoEm}`
+
+/**
+ * Quem recebe o canal do serviço (a ponte das sessões): cada evento com o serviço de onde veio, e o começo e o fim de
+ * cada entrega do que o serviço guardou (`canalEntregar`; `null` quando o pedido falhou).
+ */
+export type OuvinteDoCanal = {
+  evento(evento: EventoDoCanalParaOApp, servico: string): void
+  entregando(servico: string): void
+  entregue(entrega: EntregaDoCanal | null, servico: string): void
+}
 
 /**
  * O processo remoto como as sessões o veem (onda 2): o canal do serviço deste terminal, quando o `abrir` respondeu com
@@ -239,9 +264,18 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
       else encerrarAoAbrir = true
     },
     digitarLinha(texto, depois) {
-      // Sem a capacidade (serviço da onda 1) ou sem conexão: nulo, e quem chama digita pela sequência de sempre.
-      if (terminou || !conexao || !conexao.aberta() || !temCapacidade(conexao, 'digitar-linha')) return null
-      return conexao.pedir('digitarLinha', { id, texto, ...(depois ? { depois } : {}) }, { tempoMs: LIMITE_DE_PEDIDO_MS }).then(() => undefined)
+      // Sem a capacidade (serviço da onda 1): nulo, e quem chama digita pela sequência de sempre.
+      if (terminou || !conexao || !temCapacidade(conexao, 'digitar-linha')) return null
+      // Sem conexão agora (caiu, reconectando): nada sai; quem chama tenta de novo depois.
+      if (!conexao.aberta()) return Promise.reject(new Error('sem conexão com o serviço de terminais; nada foi digitado'))
+      // O pedido sai agora. Se a conexão cai ou o serviço demora a responder depois disso, ele termina a sequência
+      // sozinho (Decisão 100): o aviso saiu, e repeti-lo o digitaria duas vezes (revisão da U2, achado 5).
+      return conexao.pedir('digitarLinha', { id, texto, ...(depois ? { depois } : {}) }, { tempoMs: LIMITE_DE_PEDIDO_MS }).then(
+        () => undefined,
+        (erro) => {
+          throw erro instanceof FalhaDeConexao ? new LinhaSemConfirmacao(erro.message) : erro
+        }
+      )
     },
     receber(e) {
       if (terminou) return
@@ -335,7 +369,35 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
   let fechando = false
   let substituida = false
   /** A ponte do canal (sessões do app). Sem ela, o que chega não é confirmado e o serviço guarda para a próxima entrega. */
-  let ouvinteDoCanal: ((evento: EventoDoCanalParaOApp) => void) | null = null
+  let ouvinteDoCanal: OuvinteDoCanal | null = null
+
+  /**
+   * Pede ao serviço o que ele guardou: o ouvinte sabe quando a entrega começa e quando a resposta chega (no instante em
+   * que ela é lida, antes dos eventos que vêm atrás dela), para atender os comandos só depois da fila.
+   */
+  async function entregarEm(c: Conexao): Promise<EntregaDoCanal | null> {
+    if (!c.aberta() || !temCapacidade(c, 'canal')) return null
+    const servico = chaveDoServico(c)
+    let respondeu = false
+    ouvinteDoCanal?.entregando(servico)
+    try {
+      const r = await c.pedir<Record<string, unknown>>('canalEntregar', {}, {
+        tempoMs: LIMITE_DA_ENTREGA_MS,
+        aoChegar: (m) => {
+          respondeu = true
+          ouvinteDoCanal?.entregue(validarEntrega(m), servico)
+        }
+      })
+      return validarEntrega(r)
+    } catch (erro) {
+      if (!respondeu) ouvinteDoCanal?.entregue(null, servico)
+      throw erro
+    }
+  }
+
+  /** O app fala com este serviço agora? (Respostas e confirmações de outro serviço não vão a este.) */
+  const ehOServicoDeAgora = (servico: string | undefined): Conexao | null =>
+    ligada && temCapacidade(ligada, 'canal') && (servico === undefined || chaveDoServico(ligada) === servico) ? ligada : null
 
   function acompanhar(c: Conexao): void {
     if (c === ligada) return
@@ -348,7 +410,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       }
       if (e.t === 'canal' || e.t === 'comando' || e.t === 'comandoAbandonado') {
         const evento = validarEventoDoCanal(e)
-        if (evento) ouvinteDoCanal?.(evento)
+        if (evento) ouvinteDoCanal?.evento(evento, chaveDoServico(c))
         return
       }
       const p = typeof e.id === 'string' ? processos.get(e.id) : undefined
@@ -399,13 +461,12 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     log(`serviço de terminais: conexão refeita (${motivo}); retrato de ${processos.size} terminal(is)`)
     acompanhar(nova)
     // Onda 2: o que chegou pelo canal enquanto a conexão esteve fora vem antes dos retratos, e assim os ganchos de um
-    // terminal são aplicados antes da saída dele (que o retrato pode trazer).
-    if (temCapacidade(nova, 'canal')) {
-      try {
-        await nova.pedir('canalEntregar', {}, { tempoMs: LIMITE_DA_ENTREGA_MS })
-      } catch (erro) {
-        log(`serviço de terminais: a entrega do canal falhou na reconexão (${(erro as Error).message})`)
-      }
+    // terminal são aplicados antes da saída dele (que o retrato pode trazer); os comandos, depois da fila (a ponte
+    // espera a resposta da entrega para atendê-los).
+    try {
+      await entregarEm(nova)
+    } catch (erro) {
+      log(`serviço de terminais: a entrega do canal falhou na reconexão (${(erro as Error).message})`)
     }
     for (const [id, p] of [...processos]) {
       try {
@@ -507,7 +568,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     // ---- canal (onda 2, Decisões 98 e 99) ----
 
     /** Quem recebe os eventos do canal (a ponte das sessões). Um só. */
-    ouvirCanal(ouvinte: (evento: EventoDoCanalParaOApp) => void): void {
+    ouvirCanal(ouvinte: OuvinteDoCanal): void {
       ouvinteDoCanal = ouvinte
     },
     /**
@@ -517,18 +578,18 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
      */
     async entregarCanal(nova?: Conexao): Promise<EntregaDoCanal | null> {
       if (nova && nova.aberta()) acompanhar(nova)
-      const c = ligada
-      if (!c || !c.aberta() || !temCapacidade(c, 'canal')) return null
-      return validarEntrega(await c.pedir<Record<string, unknown>>('canalEntregar', {}, { tempoMs: LIMITE_DA_ENTREGA_MS }))
+      return ligada ? entregarEm(ligada) : null
     },
-    /** O app aplicou o canal até `ate`: o serviço tira da fila. */
-    canalRecebido(ate: number): void {
-      if (ligada && temCapacidade(ligada, 'canal')) ligada.enviar('canalRecebido', { ate })
+    /**
+     * O app aplicou o canal até `ate`: o serviço tira da fila. Com `servico`, só se o app ainda fala com aquele serviço
+     * (a numeração é de cada serviço: o `ate` de um não vale no outro).
+     */
+    canalRecebido(ate: number, servico?: string): void {
+      ehOServicoDeAgora(servico)?.enviar('canalRecebido', { ate })
     },
-    /** A resposta a um comando de worker: o serviço a escreve ao agente e fecha a conexão dele. */
-    comandoResposta(seq: number, resposta: RespostaDeComando): void {
-      if (!ligada || !temCapacidade(ligada, 'canal')) return
-      ligada.enviar('comandoResposta', resposta.ok ? { seq, ok: true, resultado: resposta.resultado } : { seq, ok: false, motivo: resposta.motivo })
+    /** A resposta a um comando de worker: o serviço a escreve ao agente e fecha a conexão dele. Só ao serviço que o mandou. */
+    comandoResposta(seq: number, resposta: RespostaDeComando, servico?: string): void {
+      ehOServicoDeAgora(servico)?.enviar('comandoResposta', resposta.ok ? { seq, ok: true, resultado: resposta.resultado } : { seq, ok: false, motivo: resposta.motivo })
     },
     /** As três variáveis do canal de um terminal do serviço (reanexado); nulo quando ele não tem o canal do serviço. */
     async ambiente(id: string): Promise<AmbienteDoCanal | null> {

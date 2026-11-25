@@ -607,8 +607,10 @@ app.whenReady().then(async () => {
     canal: {
       ouvir: (ouvinte) => cliente.ouvirCanal(ouvinte),
       entregar: () => cliente.entregarCanal(),
-      confirmar: (ate) => cliente.canalRecebido(ate),
-      responder: (seq, resposta) => cliente.comandoResposta(seq, resposta),
+      // Só ao serviço de onde veio: a numeração é de cada serviço, e um serviço novo (o anterior caiu, Retomar subiu
+      // outro) recomeça do 1. A ponte também recomeça quando a chave do serviço muda (revisão da U2, achado 1).
+      confirmar: (ate, servico) => cliente.canalRecebido(ate, servico),
+      responder: (seq, resposta, servico) => cliente.comandoResposta(seq, resposta, servico),
       ambiente: (id) => cliente.ambiente(id)
     }
   }

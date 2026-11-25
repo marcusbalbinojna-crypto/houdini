@@ -20,8 +20,8 @@ import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
-import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type EventoDoCanalParaOApp, type RespostaDeComando, type TerminalNoServico, ambienteDoCanal } from '../../servico/protocolo'
-import type { ProcessoDoServico } from './servico/cliente'
+import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type RespostaDeComando, type TerminalNoServico, ambienteDoCanal } from '../../servico/protocolo'
+import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
 import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
 import { type PonteDoCanal, criarPonteDoCanal } from './servico/ponteDoCanal'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
@@ -64,12 +64,16 @@ export type ServicoDasSessoes = {
 
 /** O canal do serviço como as sessões o usam (onda 2, Decisões 98 e 99): o cliente, sem o resto da conexão. */
 export type CanalDoServicoNasSessoes = {
-  /** Quem recebe os eventos `canal`, `comando` e `comandoAbandonado` (a ponte). */
-  ouvir(ouvinte: (evento: EventoDoCanalParaOApp) => void): void
+  /**
+   * Quem recebe os eventos `canal`, `comando` e `comandoAbandonado` (a ponte), cada um com o serviço de onde veio, e o
+   * começo e o fim de cada entrega do que o serviço guardou.
+   */
+  ouvir(ouvinte: OuvinteDoCanal): void
   /** `canalEntregar`: o guardado vem antes da resposta. Nulo sem conexão com um serviço que tenha o canal. */
   entregar(): Promise<EntregaDoCanal | null>
-  confirmar(ate: number): void
-  responder(seq: number, resposta: RespostaDeComando): void
+  /** Confirma e responde só ao serviço `servico` (a numeração é de cada serviço). */
+  confirmar(ate: number, servico: string): void
+  responder(seq: number, resposta: RespostaDeComando, servico: string): void
   /** As variáveis do canal de um terminal reanexado; nulo sem o canal do serviço. */
   ambiente(id: string): Promise<AmbienteDoCanal | null>
 }
@@ -367,12 +371,20 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         aoStatusline: aoStatuslineDoTerminal,
         aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
         aoPerder: (terminal) => relerDepoisDaPerda(terminal),
-        confirmar: (ate) => canalDoServico.confirmar(ate),
-        responder: (seq, resposta) => canalDoServico.responder(seq, resposta),
+        // Um Stop mudou a última mensagem (e o estado): vai ao disco antes de o serviço descartar o gancho.
+        antesDeConfirmar: () => catalogo.gravarAgora(),
+        confirmar: (ate, servico) => canalDoServico.confirmar(ate, servico),
+        responder: (seq, resposta, servico) => canalDoServico.responder(seq, resposta, servico),
         log
       })
     : null
-  if (canalDoServico && ponte) canalDoServico.ouvir((evento) => ponte.receber(evento))
+  if (canalDoServico && ponte) {
+    canalDoServico.ouvir({
+      evento: (evento, servico) => ponte.receber(evento, servico),
+      entregando: (servico) => ponte.entregando(servico),
+      entregue: (entrega, servico) => ponte.entregue(entrega, servico)
+    })
+  }
 
   const titulos = deps.executarTitulo ? criarTitulos({ catalogo, executar: deps.executarTitulo, aoMudar: () => deps.aoMudar(), log }) : null
   // Conversas de antes do título curto ganham o delas uma vez, em segundo plano.
@@ -979,8 +991,16 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       }
       mudarEstado(id, 'working')
       const linha = remoto?.digitarLinha?.(texto, rascunho?.texto) ?? null
-      if (linha) await linha
-      else {
+      if (linha) {
+        try {
+          await linha
+        } catch (erro) {
+          // O pedido saiu e a resposta não veio: o serviço termina texto e Enter sozinho. Repetir o aviso o digitaria
+          // duas vezes (revisão da U2, achado 5); só o que não saiu (sem conexão, recusa do serviço) volta a esperar.
+          if (!(erro as { semConfirmacao?: boolean }).semConfirmacao) throw erro
+          log(`terminal ${id}: o aviso foi entregue ao serviço, que termina de digitá-lo sozinho, mas a confirmação não chegou (${semPonto((erro as Error).message)}); conta como entregue`)
+        }
+      } else {
         gerente.escrever(id, texto)
         await new Promise((r) => setTimeout(r, 300))
         gerente.escrever(id, '\r')
@@ -1413,12 +1433,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     subagentes.set(id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(r)), true) })
   }
 
-  /** O canal do serviço entrega o que guardou: aplicado pela ponte antes da resposta, em ordem (Decisão 99). */
+  /**
+   * O canal do serviço entrega o que guardou: aplicado pela ponte antes da resposta, em ordem (Decisão 99). A ponte
+   * sabe do começo e do fim da entrega pelo cliente.
+   */
   async function receberOGuardado(): Promise<void> {
     if (!canalDoServico || !ponte) return
     try {
-      const entrega = await canalDoServico.entregar()
-      if (entrega) ponte.entregue(entrega)
+      await canalDoServico.entregar()
     } catch (erro) {
       log(`canal do serviço: a entrega do que chegou com o app fora falhou (${semPonto((erro as Error).message)})`)
     }

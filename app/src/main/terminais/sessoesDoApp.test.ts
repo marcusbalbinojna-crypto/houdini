@@ -15,7 +15,7 @@ import { criarCatalogo } from './catalogo'
 import { criarEspelho } from './espelho'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import type { EventoDoCanalParaOApp, RespostaDeComando, TerminalNoServico } from '../../servico/protocolo'
-import type { ProcessoDoServico } from './servico/cliente'
+import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
 import {
   type AgenteDoDaemon,
   type Daemon,
@@ -2041,7 +2041,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
    * `canal` (onda 2), abre os terminais com o canal dele e tem a fila do que chegou com o app fora (`guardar`), o que
    * chega ao vivo (`emitir`), as confirmações e as respostas aos comandos. Com `digitarLinha`, o aviso sai por ele.
    */
-  function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean; canal?: boolean; digitarLinha?: boolean } = {}) {
+  function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean; canal?: boolean; digitarLinha?: boolean; falhaDaLinha?: () => Error | null } = {}) {
     const abertos: Controle[] = []
     const reanexados: string[] = []
     const esquecidos: string[] = []
@@ -2084,29 +2084,38 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
         ...(opcoes.digitarLinha
           ? {
               digitarLinha: (texto: string, depois?: string) => {
-                c.linhas.push([texto, depois])
-                return Promise.resolve()
+                const falha = opcoes.falhaDaLinha?.() ?? null
+                if (!falha || (falha as { semConfirmacao?: boolean }).semConfirmacao) c.linhas.push([texto, depois])
+                return falha ? Promise.reject(falha) : Promise.resolve()
               }
             }
           : {})
       }
       return { p, c }
     }
-    let ouvinte: ((e: EventoDoCanalParaOApp) => void) | null = null
+    let ouvinte: OuvinteDoCanal | null = null
+    /** O serviço de agora (pid e subida); `trocar` faz outro subir no lugar, com a numeração do 1. */
+    let chave = 'servico-falso:1'
     const fila: EventoDoCanalParaOApp[] = []
     let perdidos: Record<string, number> = {}
     const confirmados: number[] = []
+    const confirmadosPorServico: [string, number][] = []
     const respostas: [number, RespostaDeComando][] = []
     const canal: CanalDoServicoNasSessoes = {
       ouvir: (o) => void (ouvinte = o),
       async entregar() {
         const ate = Math.max(0, ...fila.map((e) => e.seq))
-        for (const e of fila.splice(0)) ouvinte?.(e)
+        ouvinte?.entregando(chave)
+        for (const e of fila.splice(0)) ouvinte?.evento(e, chave)
         const r = { perdidos, ate }
         perdidos = {}
+        ouvinte?.entregue(r, chave)
         return r
       },
-      confirmar: (ate) => void confirmados.push(ate),
+      confirmar: (ate, servico) => {
+        confirmados.push(ate)
+        confirmadosPorServico.push([servico, ate])
+      },
       responder: (seq, r) => void respostas.push([seq, r]),
       ambiente: async (id) => ({ ORQ_APP_CANAL: CANAL_DO_SERVICO, ORQ_APP_TERMINAL: id, ORQ_APP_FICHA: `ficha-${id}` })
     }
@@ -2138,7 +2147,9 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
       /** Chegou ao serviço com o app fora: vai na próxima entrega. */
       guardar: (e: EventoDoCanalParaOApp) => void fila.push(e),
       /** Chega ao vivo, com o app já recebendo. */
-      emitir: (e: EventoDoCanalParaOApp) => ouvinte?.(e),
+      emitir: (e: EventoDoCanalParaOApp) => ouvinte?.evento(e, chave),
+      trocar: (nova: string) => void (chave = nova),
+      confirmadosPorServico,
       perder: (p: Record<string, number>) => void (perdidos = p),
       confirmados,
       respostas
@@ -2595,5 +2606,61 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     sem.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
     await r.app.digitarAviso('T-0000abcd', 'aviso')
     expect(sem.controles.get('T-0000abcd')?.escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('o serviço cai com o app aberto e o Retomar sobe outro, que numera do 1: os ganchos dele são aplicados e confirmados a ele (revisão da U2, achado 1)', async () => {
+    const s = servicoFalso({ canal: true })
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    s.controles.get(id)?.abrir()
+    // O serviço 1 numerou até 5.
+    for (let i = 1; i <= 5; i += 1) s.emitir({ t: 'canal', seq: i, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'PreToolUse' } } })
+    s.emitir({ t: 'canal', seq: 6, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'Stop', last_assistant_message: 'antes da queda' } } })
+    await volta()
+    expect(m.app.sessoes()[0]).toMatchObject({ estado: 'done', ultimaMensagem: 'antes da queda' })
+    // O serviço caiu (provado) e o Retomar abre num serviço novo.
+    s.controles.get(id)?.sair(-1)
+    m.app.aoCairOServico([id])
+    m.app.retomar(id)
+    s.trocar('servico-falso:2')
+    s.controles.get(id)?.abrir()
+    s.emitir({ t: 'canal', seq: 1, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'UserPromptSubmit' } } })
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    s.emitir({ t: 'canal', seq: 2, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'Stop', last_assistant_message: 'depois da troca' } } })
+    await volta()
+    expect(m.app.sessoes()[0]).toMatchObject({ estado: 'done', ultimaMensagem: 'depois da troca' })
+    expect(s.confirmadosPorServico.at(-1)).toEqual(['servico-falso:2', 2])
+  })
+
+  it('um Stop pelo canal do serviço vai ao disco antes de ser confirmado: o serviço só descarta o que o catálogo já tem (revisão da U2, achado 4)', async () => {
+    const s = servicoFalso({ canal: true })
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    s.controles.get(id)?.abrir()
+    s.emitir({ t: 'canal', seq: 1, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'Stop', last_assistant_message: 'turno concluído' } } })
+    // A gravação comum do catálogo espera 500 ms; a confirmação sai na mesma volta, já com o arquivo gravado.
+    await volta()
+    expect(s.confirmados.at(-1)).toBe(1)
+    expect(gravadas(m).find((r) => r.id === id)).toMatchObject({ ultimaMensagem: 'turno concluído', estado: 'done' })
+  })
+
+  it('o digitarLinha saiu e a confirmação não chegou: o aviso conta como entregue e não é digitado de novo; o que não saiu volta a esperar (revisão da U2, achado 5)', async () => {
+    const logs: string[] = []
+    let falha: Error | null = Object.assign(new Error('a conexão com o serviço de terminais caiu'), { semConfirmacao: true })
+    const s = servicoFalso({ canal: true, digitarLinha: true, falhaDaLinha: () => falha, telas: { 'T-0000abcd': '────────────\r\n❯ \r\n────────────' } })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, log: (l) => void logs.push(l), conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    const c = s.controles.get('T-0000abcd') as Controle
+    // O serviço recebeu e termina a sequência: para o app o aviso saiu (o motor o marca como entregue e não repete).
+    await m.app.digitarAviso('T-0000abcd', 'Worker T-1 parou.')
+    expect(c.linhas).toEqual([['Worker T-1 parou.', undefined]])
+    expect(logs.some((l) => l.includes('conta como entregue'))).toBe(true)
+    // Sem conexão (nada saiu): o aviso volta a esperar, para sair na próxima volta.
+    falha = new Error('sem conexão com o serviço de terminais; nada foi digitado')
+    s.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
+    await expect(m.app.digitarAviso('T-0000abcd', 'Outro aviso.')).rejects.toThrow(/nada foi digitado/)
+    expect(c.linhas).toHaveLength(1)
   })
 })
