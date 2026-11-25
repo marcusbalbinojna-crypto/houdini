@@ -1,5 +1,5 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, PlugZap, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { CircleAlert, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { ChipDeCota, ChipDoFable } from './componentes/Cota'
@@ -93,12 +93,6 @@ function AvisosGlobais() {
   }
   return (
     <div className="avisos-globais">
-      {!estado.orca.aberto && (
-        <div className="faixa erro" role="alert">
-          <PlugZap size={15} aria-hidden />
-          O Orca não está aberto: as sessões dele não aparecem aqui.
-        </div>
-      )}
       {estado.skill.aviso && (
         <div className="faixa atencao" role="status">
           <TriangleAlert size={15} aria-hidden />
