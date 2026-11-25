@@ -187,7 +187,7 @@ U2 (onda 2):
 
 ## Decisões do Marcus ainda abertas
 
-Nenhuma impede este define nem o design. Cada uma está escrita como dependência, com a opção que o brainstorm recomendou, sem decidir.
+**Respondidas pelo Marcus em 25/11/2026** (a tabela fica como registro do que estava aberto): D-006 (a), "Sair" encerra tudo e a bandeja ganha "Reiniciar o Houdini", que reabre mantendo os terminais; D-009 (a), terminais seguem vivos e visíveis, o app avisa e o Marcus escolhe quando encerrar (onda 1 só com o mínimo seguro do AT-S11; o fluxo de escolha é da U4); D-010, U3 em sequência, depois da U2; D-011, aprovadas as três escolhas de "Perguntas abertas".
 
 | Decisão | O que falta | Onde toca | Enquanto não vem |
 |---|---|---|---|
@@ -299,10 +299,10 @@ Novas, a conferir no começo do build (passo 0 de cada onda):
 
 | ID | Premissa | Se for falsa | Situação |
 |---|---|---|---|
-| A-S8 | Em desenvolvimento, a cópia do `electron.exe` de `node_modules` sobe como Node igual à do `Houdini.exe` | Em dev o serviço roda no Node do sistema (só muda quem lança) | [ ] passo 0 da onda 1 |
+| A-S8 | Em desenvolvimento, a cópia do `electron.exe` de `node_modules` sobe como Node igual à do `Houdini.exe` | Em dev o serviço roda no Node do sistema (só muda quem lança) | [x] Verdadeira (passo 0, 25/11/2026): `terminais.exe` copiado do `electron.exe` 45.4.1 com os três arquivos de dados, solto e com `ELECTRON_RUN_AS_NODE=1`, subiu como Node 24.22.3, escutou um pipe e abriu `cmd.exe` pelo `node-pty` |
 | A-S9 | Um pipe com mensagens JSON de uma linha leva a saída de todos os terminais sem atrasar a digitação (SC5) | Enquadramento binário para a saída, como capacidade nova, sem trocar a versão | [ ] medir na onda 1 |
-| A-S10 | Dá para provar que o serviço não está vivo: o pipe recusa e o PID do `vivo.json` não existe ou não é do serviço (`tasklist`) | M5 ficaria sem prova; o app teria de perguntar antes de retomar | [ ] passo 0 da onda 1 |
-| A-S11 | Quando o serviço morre, os agentes dele morrem junto (o dono do ConPTY some) | Agentes órfãos vivos sem dono; o app teria de procurá-los por PID antes de retomar | [ ] inferido no mapa-houdini §1; conferir no passo 0 da onda 1, com `cmd.exe` |
+| A-S10 | Dá para provar que o serviço não está vivo: o pipe recusa e o PID do `vivo.json` não existe ou não é do serviço (`tasklist`) | M5 ficaria sem prova; o app teria de perguntar antes de retomar | [x] Verdadeira (passo 0, 25/11/2026), na cópia do `electron.exe` e no Node do sistema: vivo, o pipe conecta e o `tasklist /FI "PID eq N"` mostra `terminais.exe` ou `node.exe`; morto só pelo PID, o pipe dá `ENOENT` e o `tasklist` não acha o PID. Pipe que nunca existiu: `ENOENT`. Segundo `listen` no mesmo nome: `EADDRINUSE` |
+| A-S11 | Quando o serviço morre, os agentes dele morrem junto (o dono do ConPTY some) | Agentes órfãos vivos sem dono; o app teria de procurá-los por PID antes de retomar | [x] Verdadeira (passo 0, 25/11/2026), nos dois runtimes: matar só o PID do serviço (sem árvore) levou o `cmd.exe` do PTY em menos de 3 s |
 | A-S12 | Um `SubagentStart` de um subagente que já está na lista não o duplica | Os ganchos reaplicados depois do reinício duplicariam nodes no Fluxo | [ ] teste na onda 2 |
 | A-S13 | `app.relaunch()` no app empacotado reabre com os mesmos argumentos | "Reiniciar o Houdini" precisaria de outro jeito de reabrir | [ ] só importa se a D-006 for (a) |
 
