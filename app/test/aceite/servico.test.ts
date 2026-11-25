@@ -1,24 +1,30 @@
-// Integração do serviço de terminais (onda 1, manifesto item 22): o serviço de verdade (`out/servico/servico.cjs`,
+// Integração do serviço de terminais (manifesto itens 22 e 31): o serviço de verdade (`out/servico/servico.cjs`,
 // rodado pelo Node do sistema, solto como o app o solta) numa pasta de dados temporária, com `cmd.exe` no PTY. Não abre
 // o Claude Code e não gasta cota. Nunca toca a pasta de dados real: toda pasta sai de `mkdtempSync(tmpdir())` e o teste
 // recusa rodar fora dela (AT-S09). `afterAll` mata por PID os serviços que ele mesmo subiu e apaga as pastas.
+// Onda 2: `gancho.cjs`, `statusline.cjs` e o `canal.mjs` da skill, reais, falando com o canal do serviço com o cliente
+// fora; o ambiente deles é só o que o serviço deu ao terminal (nunca o canal do app que roda este teste).
 // Rodar: npm run build && npm run aceite -- servico
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { arquivosDoServico, nomeDoPipe } from '../../src/servico/endereco'
-import { PROTOCOLO, type Retrato } from '../../src/servico/protocolo'
+import { type AmbienteDoCanal, type EventoDoCanalParaOApp, MOTIVO_APP_REINICIOU, PROTOCOLO, type Retrato } from '../../src/servico/protocolo'
 import { criarEspelho } from '../../src/main/terminais/espelho'
 import * as pty from 'node-pty'
 import { type Gerente, type Spawn, criarGerente } from '../../src/main/terminais/gerente'
-import { type Conexao, criarClienteDoServico } from '../../src/main/terminais/servico/cliente'
+import { type Conexao, type ProcessoDoServico, criarClienteDoServico } from '../../src/main/terminais/servico/cliente'
 import { lerVivo, situacaoDoServico } from '../../src/main/terminais/servico/lancador'
 
 const APP = resolve(__dirname, '..', '..')
 const SERVICO = join(APP, 'out', 'servico', 'servico.cjs')
 const CLI = join(APP, 'scripts', 'servico.mjs')
+const GANCHO = join(APP, 'scripts', 'gancho.cjs')
+const STATUSLINE = join(APP, 'scripts', 'statusline.cjs')
+const CANAL_MJS = resolve(APP, '..', 'plugin', 'skill', 'orq', 'scripts', 'canal.mjs')
 const CMD = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'
 const servicos: number[] = []
 const pastas: string[] = []
@@ -78,11 +84,59 @@ async function conectarApp(dados: string): Promise<Conexao> {
 function app(conexao: Conexao) {
   const saidas = new Map<string, string>()
   const saiu = new Map<string, number>()
+  const processos = new Map<string, ProcessoDoServico>()
+  const canal: EventoDoCanalParaOApp[] = []
   const cliente = criarClienteDoServico({ conexao: async () => conexao })
+  cliente.ouvirCanal((e) => void canal.push(e))
   const gerente = criarGerente({ spawn: cliente.spawn, aoProduzir: (id, d) => saidas.set(id, (saidas.get(id) ?? '') + d), aoEncerrar: (id, c) => saiu.set(id, c) })
-  const abrir = (id: string, argumentos: string[] = ['/d'], pasta = tmpdir()) => gerente.abrir({ id, comando: CMD, argumentos, pasta, cols: 120, rows: 30, variaveis: {} })
+  const abrir = (id: string, argumentos: string[] = ['/d'], pasta = tmpdir()) =>
+    gerente.abrir({
+      id,
+      comando: CMD,
+      argumentos,
+      pasta,
+      cols: 120,
+      rows: 30,
+      variaveis: {},
+      spawn: (a, b, o) => {
+        const p = cliente.spawn(a, b, o)
+        processos.set(id, p)
+        return p
+      }
+    })
   const saida = (id: string) => saidas.get(id) ?? ''
-  return { conexao, cliente, gerente, saidas, saiu, abrir, saida, fechar: () => cliente.fechar() }
+  return { conexao, cliente, gerente, saidas, saiu, processos, canal, abrir, saida, fechar: () => cliente.fechar() }
+}
+
+/** Roda um script de verdade com o ambiente do canal de um terminal (o do serviço) e espera ele sair. */
+function rodar(argumentos: string[], ambiente: AmbienteDoCanal, entrada?: string): Promise<{ codigo: number | null; saida: string }> {
+  return new Promise((resolver, rejeitar) => {
+    // O ambiente deste teste pode ter o canal do app real (ele roda dentro do Houdini): as três variáveis vêm do serviço.
+    const filho = spawn(process.execPath, argumentos, { env: { ...process.env, ...ambiente }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let saida = ''
+    filho.stdout.setEncoding('utf8')
+    filho.stdout.on('data', (d: string) => (saida += d))
+    filho.stderr.setEncoding('utf8')
+    filho.stderr.on('data', (d: string) => (saida += d))
+    filho.on('error', rejeitar)
+    filho.on('exit', (codigo) => resolver({ codigo, saida }))
+    filho.stdin.end(entrada ?? '')
+  })
+}
+
+/** O `pedir` do canal.mjs da skill, de verdade, num processo à parte. A resposta (ou o erro) volta em JSON. */
+function pedirPeloCanalMjs(ambiente: AmbienteDoCanal, comando: string, dados: Record<string, unknown>, limiteMs = 60_000) {
+  const codigo = `import(${JSON.stringify(pathToFileURL(CANAL_MJS).href)}).then((m) => m.pedir(${JSON.stringify(comando)}, ${JSON.stringify(dados)}, ${limiteMs})).then((r) => console.log(JSON.stringify({ ok: true, resultado: r })), (e) => console.log(JSON.stringify({ ok: false, motivo: e.message })))`
+  const inicio = Date.now()
+  return rodar(['--input-type=module', '-e', codigo], ambiente).then((r) => ({ ...(JSON.parse(r.saida.trim().split(/\r?\n/).at(-1) ?? '{}') as { ok: boolean; resultado?: unknown; motivo?: string }), ms: Date.now() - inicio }))
+}
+
+/** Abre um cmd.exe no serviço com o canal dele e devolve o ambiente que o serviço deu ao terminal. */
+async function terminalComCanal(a: ReturnType<typeof app>, id: string, argumentos?: string[]): Promise<AmbienteDoCanal> {
+  a.abrir(id, argumentos)
+  await ate('o pid', () => a.gerente.pid(id))
+  expect(a.processos.get(id)?.canal, 'o serviço abriu o terminal com o canal dele').toBeTruthy()
+  return (await a.cliente.ambiente(id)) as AmbienteDoCanal
 }
 
 const prompt = (texto: string) => />\s*$/.test(texto.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd())
@@ -303,4 +357,192 @@ describe('serviço de terminais real, com cmd.exe (onda 1)', () => {
       local.encerrarTodos()
     }
   }, 240_000)
+})
+
+describe('canal do serviço com os scripts reais, com o cliente fora (onda 2)', () => {
+  it('pré-requisitos: os scripts dos agentes e o canal.mjs da skill existem', () => {
+    for (const a of [GANCHO, STATUSLINE, CANAL_MJS]) expect(existsSync(a), a).toBe(true)
+  })
+
+  it('gancho.cjs e statusline.cjs com o app fora: a fila chega em ordem, só a última statusline, também de um terminal que já saiu (AT-S19, M16, SC7)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    expect(a.conexao.ola.capacidades).toEqual(['terminais', 'canal', 'digitar-linha'])
+    const vivo = await terminalComCanal(a, 'T-00000001')
+    // Este sai sozinho logo depois: os ganchos dele ficam guardados mesmo assim.
+    const breve = await terminalComCanal(a, 'T-00000002', ['/d', '/c', 'ping -n 3 127.0.0.1 >nul & exit 0'])
+    expect(vivo.ORQ_APP_CANAL).toMatch(/^\\\\\.\\pipe\\houdini-canal-[0-9a-f]{12}-[0-9a-f]{12}$/)
+    expect(vivo.ORQ_APP_FICHA).not.toBe(process.env.ORQ_APP_FICHA)
+    a.fechar()
+
+    const evento = (nome: string, extra: Record<string, unknown> = {}) => JSON.stringify({ hook_event_name: nome, session_id: 's1', ...extra })
+    for (const [amb, e] of [
+      [vivo, evento('UserPromptSubmit')],
+      [breve, evento('PreToolUse', { tool_name: 'Bash' })],
+      [vivo, evento('PreToolUse', { tool_name: 'Read' })],
+      [vivo, evento('Stop', { last_assistant_message: 'pronto' })],
+      [breve, evento('SessionEnd')]
+    ] as const) {
+      expect((await rodar([GANCHO], amb, e)).codigo).toBe(0)
+      await pausa(150)
+    }
+    for (const n of [1, 2]) {
+      const statusline = JSON.stringify({ session_id: 's1', version: '2.1', model: { id: 'claude-x' }, rate_limits: { volta: n }, cwd: 'C:/segredo' })
+      expect((await rodar([STATUSLINE], vivo, statusline)).codigo).toBe(0)
+      await pausa(150)
+    }
+    await ate('o terminal breve sair', async () => {
+      const b = app(await conectarApp(dados))
+      const t = (await b.cliente.listar()).find((x) => x.id === 'T-00000002')
+      b.fechar()
+      return t && !t.vivo
+    })
+
+    const b = app(await conectarApp(dados))
+    const entrega = await b.cliente.entregarCanal(b.conexao)
+    const recebidos = b.canal.filter((e) => e.t === 'canal')
+    const resumo = recebidos.map((e) => (e.t === 'canal' ? `${e.terminal}:${e.tipo}:${(e.corpo.evento as { hook_event_name?: string } | undefined)?.hook_event_name ?? ''}` : ''))
+    expect(resumo).toEqual([
+      'T-00000001:gancho:UserPromptSubmit',
+      'T-00000002:gancho:PreToolUse',
+      'T-00000001:gancho:PreToolUse',
+      'T-00000001:gancho:Stop',
+      'T-00000002:gancho:SessionEnd',
+      'T-00000001:statusline:'
+    ])
+    const seqs = recebidos.map((e) => (e.t === 'canal' ? e.seq : 0))
+    expect([...seqs].sort((x, y) => x - y)).toEqual(seqs)
+    const statusline = recebidos.at(-1)
+    expect(statusline?.t === 'canal' && statusline.corpo.dados).toEqual({ session_id: 's1', version: '2.1', model: 'claude-x', rate_limits: { volta: 2 } })
+    expect(JSON.stringify(recebidos)).not.toContain(vivo.ORQ_APP_FICHA)
+    expect(entrega).toEqual({ perdidos: {}, ate: Math.max(...seqs) })
+    // Confirmado, sai da fila: outro app não recebe de novo.
+    b.cliente.canalRecebido(entrega?.ate ?? 0)
+    await pausa(200)
+    b.fechar()
+    const c = app(await conectarApp(dados))
+    await c.cliente.entregarCanal(c.conexao)
+    expect(c.canal).toEqual([])
+    await c.cliente.encerrarTodos()
+    c.fechar()
+  }, 90_000)
+
+  it('canal.mjs com o app fora: o comando espera e é respondido quando o app volta, com a hora da chegada (AT-S20, M17)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    const amb = await terminalComCanal(a, 'T-00000001')
+    a.fechar()
+    const pedido = pedirPeloCanalMjs(amb, 'listar', { task: 'importar' })
+    await pausa(3_000)
+    const b = app(await conectarApp(dados))
+    await b.cliente.entregarCanal(b.conexao)
+    const comando = await ate('o comando chegar ao app que voltou', () => b.canal.find((e) => e.t === 'comando'))
+    expect(comando).toMatchObject({ t: 'comando', terminal: 'T-00000001', corpo: { tipo: 'worker', comando: 'listar', task: 'importar', terminal: 'T-00000001' } })
+    expect(Date.now() - (comando as { recebidoEm: number }).recebidoEm).toBeGreaterThanOrEqual(2_500)
+    expect(JSON.stringify(comando)).not.toContain(amb.ORQ_APP_FICHA)
+    b.cliente.comandoResposta((comando as { seq: number }).seq, { ok: true, resultado: [{ id: 'T-0000beef', estado: 'done' }] })
+    const r = await pedido
+    expect(r).toMatchObject({ ok: true, resultado: [{ id: 'T-0000beef', estado: 'done' }] })
+    expect(r.ms).toBeGreaterThanOrEqual(3_000)
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
+
+  it('canal.mjs sem o app voltar: a resposta diz que o Houdini não voltou e que o comando não foi executado (AT-S21, M19; relógio encurtado)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados, ['--espera-comum-ms', '2000'])
+    const a = app(await conectarApp(dados))
+    const amb = await terminalComCanal(a, 'T-00000001')
+    a.fechar()
+    const r = await pedirPeloCanalMjs(amb, 'listar', { task: 'importar' })
+    expect(r).toMatchObject({ ok: false, motivo: 'o Houdini não voltou em 2 s; o comando não foi executado' })
+    expect(r.ms).toBeGreaterThanOrEqual(1_800)
+    expect(r.ms).toBeLessThan(10_000)
+    // Um app que vier depois não recebe o comando que já foi respondido.
+    const b = app(await conectarApp(dados))
+    await b.cliente.entregarCanal(b.conexao)
+    expect(b.canal.filter((e) => e.t === 'comando')).toEqual([])
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
+
+  it('canal.mjs com esperar: o app A recebe e some; o app B recebe o mesmo seq com a hora original e responde (AT-S17, SC8)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    const amb = await terminalComCanal(a, 'T-00000001')
+    await a.cliente.entregarCanal(a.conexao)
+    const pedido = pedirPeloCanalMjs(amb, 'esperar', { id: 'T-0000beef', limite: 30 }, 60_000)
+    const noA = await ate('o esperar chegar ao app A', () => a.canal.find((e) => e.t === 'comando'))
+    a.fechar()
+    await pausa(1_000)
+    const b = app(await conectarApp(dados))
+    await b.cliente.entregarCanal(b.conexao)
+    const noB = await ate('o esperar chegar ao app B', () => b.canal.find((e) => e.t === 'comando'))
+    expect(noB).toEqual(noA)
+    b.cliente.comandoResposta((noB as { seq: number }).seq, { ok: true, resultado: { id: 'T-0000beef', estado: 'done', esgotou: false } })
+    expect(await pedido).toMatchObject({ ok: true, resultado: { estado: 'done', esgotou: false } })
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
+
+  it('comando com efeito que o app recebeu e não respondeu: "o app reiniciou"; o app seguinte não o recebe (AT-S22, M18, SC9)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    const amb = await terminalComCanal(a, 'T-00000001')
+    await a.cliente.entregarCanal(a.conexao)
+    const pedido = pedirPeloCanalMjs(amb, 'abrir', { task: 'importar', papel: 'Eco', brief: 'b.md' })
+    await ate('o abrir chegar ao app A', () => a.canal.find((e) => e.t === 'comando'))
+    a.fechar()
+    expect(await pedido).toMatchObject({ ok: false, motivo: MOTIVO_APP_REINICIOU })
+    const b = app(await conectarApp(dados))
+    await b.cliente.entregarCanal(b.conexao)
+    await pausa(300)
+    expect(b.canal.filter((e) => e.t === 'comando')).toEqual([])
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
+
+  it('ficha de outro terminal ou errada: "ficha desconhecida", e nada chega ao app (AT-S23, M20)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    const um = await terminalComCanal(a, 'T-00000001')
+    const outro = await terminalComCanal(a, 'T-00000002')
+    a.fechar()
+    expect(await pedirPeloCanalMjs({ ...um, ORQ_APP_FICHA: outro.ORQ_APP_FICHA }, 'listar', { task: 'x' })).toMatchObject({ ok: false, motivo: 'ficha desconhecida' })
+    expect(await pedirPeloCanalMjs({ ...um, ORQ_APP_FICHA: 'f'.repeat(48) }, 'listar', { task: 'x' })).toMatchObject({ ok: false, motivo: 'ficha desconhecida' })
+    expect((await rodar([GANCHO], { ...um, ORQ_APP_FICHA: 'errada' }, JSON.stringify({ hook_event_name: 'Stop' }))).codigo).toBe(0)
+    await pausa(200)
+    const b = app(await conectarApp(dados))
+    expect(await b.cliente.entregarCanal(b.conexao)).toEqual({ perdidos: {}, ate: 0 })
+    expect(b.canal).toEqual([])
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
+
+  it('aviso digitado pelo serviço: com o cliente fechado logo depois do pedido, o texto e o Enter saem inteiros (AT-S24, M21)', async () => {
+    const dados = novaPasta()
+    await subirServico(dados)
+    const a = app(await conectarApp(dados))
+    await terminalComCanal(a, 'T-00000001')
+    await ate('o prompt do cmd', () => prompt(a.saida('T-00000001')))
+    const linha = a.processos.get('T-00000001')?.digitarLinha?.('echo aviso-inteiro-%USERDOMAIN:~0,0%ok')
+    expect(linha).toBeInstanceOf(Promise)
+    void linha?.catch(() => undefined)
+    // O app morre logo depois de pedir: entre o texto e o Enter há 300 ms, e é o serviço quem os escreve.
+    await pausa(50)
+    a.fechar()
+    await pausa(1_500)
+    const b = app(await conectarApp(dados))
+    b.gerente.reanexar(await b.cliente.reanexar('T-00000001'))
+    // O eco do comando e a linha que ele escreveu: o Enter chegou.
+    const linhas = (await b.gerente.espelho('T-00000001')?.linhas()) ?? []
+    expect(linhas.some((l) => l.trim() === 'aviso-inteiro-ok')).toBe(true)
+    await b.cliente.encerrarTodos()
+    b.fechar()
+  }, 60_000)
 })
