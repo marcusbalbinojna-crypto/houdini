@@ -405,6 +405,15 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     },
     /** Terminais deste app que rodam no serviço agora. */
     vivos: (): number => [...processos.values()].filter((p) => !p.saiu()).length,
+    /**
+     * Fecha a conexão de agora de propósito, sem reconectar e sem tocar nos processos (um serviço de outra versão cujos
+     * terminais foram encerrados: sem cliente, ele sai sozinho). A próxima operação pede uma conexão nova.
+     */
+    soltar(): void {
+      const c = ligada
+      ligada = null
+      c?.fechar()
+    },
     /** O app está saindo: a conexão fecha sem os processos saírem. */
     fechar(): void {
       fechando = true

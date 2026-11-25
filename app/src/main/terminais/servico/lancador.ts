@@ -3,7 +3,7 @@
 // Recebe por parâmetro o que vem do Electron (o executável, as pastas): não importa o Electron (Decisão 101).
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import { fimDoDiario } from '../../../servico/diario'
@@ -160,8 +160,11 @@ export async function materializar(opcoes: { base: string; geracao: string; font
   }
 }
 
-/** Poda (S3): ao subir um serviço novo, apaga as outras gerações e as sobras; o que falhar fica para a próxima. */
-export function podar(base: string, manter: string): void {
+/**
+ * Poda (S3): ao subir um serviço novo, apaga as outras gerações e as sobras; o que falhar fica para a próxima.
+ * Assíncrona: apagar uma geração (cerca de 260 MB) não pode travar o processo principal.
+ */
+export async function podar(base: string, manter: string): Promise<void> {
   let itens: string[] = []
   try {
     itens = readdirSync(base)
@@ -171,7 +174,7 @@ export function podar(base: string, manter: string): void {
   for (const nome of itens) {
     if (nome === manter || nome === 'origem.json') continue
     try {
-      if (statSync(join(base, nome)).isDirectory()) rmSync(join(base, nome), { recursive: true, force: true })
+      if (statSync(join(base, nome)).isDirectory()) await rm(join(base, nome), { recursive: true, force: true })
     } catch {
       // em uso (um serviço vivo daquela geração): fica para a próxima
     }
@@ -179,7 +182,7 @@ export function podar(base: string, manter: string): void {
 }
 
 /** Bases cuja pasta de dados não existe mais (testes) são apagadas; a do app atual fica. */
-export function podarBasesOrfas(raiz: string, baseAtual: string): void {
+export async function podarBasesOrfas(raiz: string, baseAtual: string): Promise<void> {
   let bases: string[] = []
   try {
     bases = readdirSync(raiz)
@@ -191,9 +194,9 @@ export function podarBasesOrfas(raiz: string, baseAtual: string): void {
     if (base.toLowerCase() === baseAtual.toLowerCase()) continue
     try {
       const { dados } = JSON.parse(readFileSync(join(base, 'origem.json'), 'utf8')) as { dados?: unknown }
-      if (typeof dados === 'string' && !existsSync(dados)) rmSync(base, { recursive: true, force: true })
+      if (typeof dados === 'string' && !existsSync(dados)) await rm(base, { recursive: true, force: true })
     } catch {
-      // sem origem.json: não é nossa para decidir
+      // sem origem.json, ou em uso: não é nossa para decidir agora
     }
   }
 }
@@ -311,7 +314,8 @@ export type DepsDaSubida = DepsDaProcura & {
 export async function subir(deps: DepsDaSubida): Promise<{ conexao: Conexao; pasta: string; geracao: string }> {
   const geracao = geracaoDe(deps.fontes)
   const pasta = await (deps.materializar ?? materializar)({ base: deps.base, geracao, fontes: deps.fontes, pastaInstalada: deps.pastaInstalada, dados: deps.dados })
-  podar(deps.base, geracao)
+  // Em segundo plano: o serviço sobe sem esperar a poda.
+  void podar(deps.base, geracao)
   let saiuCom: number | null = null
   const filho = (deps.lancar ?? lancar)(pasta, deps.dados, geracao)
   filho?.on('exit', (codigo) => {

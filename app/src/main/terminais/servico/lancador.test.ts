@@ -176,15 +176,15 @@ describe('montagem da pasta da geração (Decisão 88, M6)', () => {
 })
 
 describe('poda (S3)', () => {
-  it('ao subir, apaga as outras gerações e as sobras; a atual fica', () => {
+  it('ao subir, apaga as outras gerações e as sobras; a atual fica', async () => {
     const base = temp('orq-local-')
     for (const n of ['g1', 'g2', '.lixo-1', '.montando-9-x']) mkdirSync(join(base, n))
     writeFileSync(join(base, 'origem.json'), '{}')
-    podar(base, 'g2')
+    await podar(base, 'g2')
     expect(readdirSync(base).sort()).toEqual(['g2', 'origem.json'])
   })
 
-  it('bases de pastas de dados que não existem mais são apagadas; as outras e a atual ficam', () => {
+  it('bases de pastas de dados que não existem mais são apagadas; as outras e a atual ficam', async () => {
     const raiz = temp('orq-raiz-')
     const dadosVivos = temp('orq-dados-')
     for (const [n, dados] of [
@@ -193,7 +193,7 @@ describe('poda (S3)', () => {
       ['c', join(raiz, 'tambem-nao')]
     ]) escrever(join(raiz, n, 'origem.json'), JSON.stringify({ dados }))
     mkdirSync(join(raiz, 'sem-origem'))
-    podarBasesOrfas(raiz, join(raiz, 'c'))
+    await podarBasesOrfas(raiz, join(raiz, 'c'))
     expect(readdirSync(raiz).sort()).toEqual(['b', 'c', 'sem-origem'])
   })
 })

@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { criarSaida } from './saida'
+
+function montar(opcoes: { encerrarTodos?: () => Promise<number>; semTerminais?: boolean; semServico?: boolean } = {}) {
+  const passos: string[] = []
+  const terminais = {
+    prepararSaida: () => passos.push('preparar'),
+    encerrarOsDoApp: () => passos.push('encerrar-os-do-app')
+  }
+  const servico = {
+    encerrarTodos: async () => {
+      passos.push('encerrar-servico')
+      return opcoes.encerrarTodos ? opcoes.encerrarTodos() : 2
+    }
+  }
+  const saida = criarSaida({
+    terminais: () => (opcoes.semTerminais ? null : terminais),
+    servico: () => (opcoes.semServico ? null : servico),
+    sairDoApp: () => passos.push('sair'),
+    relancar: () => passos.push('relancar')
+  })
+  return { saida, passos }
+}
+
+describe('saída do app (Decisão 96, M9)', () => {
+  it('manter: marca e sai; os terminais do serviço seguem (nenhum encerrarTodos)', async () => {
+    const { saida, passos } = montar()
+    await saida.sair('manter')
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'sair'])
+    expect(saida.preparada()).toBe('manter')
+  })
+
+  it('encerrar: marca, encerra no serviço, encerra os de dentro do app e sai', async () => {
+    const { saida, passos } = montar()
+    await saida.sair('encerrar')
+    expect(passos).toEqual(['preparar', 'encerrar-servico', 'encerrar-os-do-app', 'sair'])
+  })
+
+  it('reiniciar: manter e relançar antes de sair (D-006 (a), "Reiniciar o Houdini")', async () => {
+    const { saida, passos } = montar()
+    await saida.sair('manter', 'reabrir')
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'relancar', 'sair'])
+  })
+
+  it('o serviço não confirma o encerramento: sai assim mesmo, com as sessões marcadas', async () => {
+    const { saida, passos } = montar({ encerrarTodos: () => Promise.reject(new Error('o serviço não respondeu')) })
+    await saida.sair('encerrar')
+    expect(passos).toEqual(['preparar', 'encerrar-servico', 'encerrar-os-do-app', 'sair'])
+  })
+
+  it('a primeira preparação vale: o before-quit depois de um "Sair" não muda o modo nem marca de novo', async () => {
+    const { saida, passos } = montar()
+    await saida.sair('encerrar')
+    saida.prepararSaida('manter')
+    expect(saida.preparada()).toBe('encerrar')
+    expect(passos.filter((p) => p === 'preparar')).toHaveLength(1)
+  })
+
+  it('o contrato da U3: preparar sem sair não encerra nada', () => {
+    const { saida, passos } = montar()
+    saida.prepararSaida('manter')
+    expect(passos).toEqual(['preparar'])
+  })
+
+  it('sair duas vezes não faz a saída duas vezes; sem sessões nem serviço, só sai', async () => {
+    const { saida, passos } = montar({ semTerminais: true, semServico: true })
+    await Promise.all([saida.sair('encerrar'), saida.sair('encerrar')])
+    expect(passos).toEqual(['sair'])
+  })
+})

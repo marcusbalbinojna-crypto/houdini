@@ -308,6 +308,20 @@ button:disabled {
 .faixa-status .alerta b {
   color: var(--esperando);
 }
+/* Onde os terminais rodam (S1): chip só de leitura; em alerta quando o serviço não responde, é de outra versão ou
+   não subiu. A dica traz o motivo e a contagem. */
+.faixa-status .chip-servico {
+  padding: 2px 7px;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  color: var(--texto-2);
+  cursor: default;
+}
+.faixa-status .chip-servico.alerta {
+  border-color: var(--esperando-borda);
+  background: var(--esperando-fundo);
+  color: var(--esperando);
+}
 
 /* Rodapé (status bar, como no Orca): linha fina em todas as telas, chips de cota à direita. Ocupa a última linha
    do grid da casca, então a tela aberta encolhe para caber e nada fica por baixo. */

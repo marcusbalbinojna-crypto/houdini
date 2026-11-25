@@ -1,31 +1,49 @@
-// Janela, ciclo de vida e ligação entre motor, ponte e notificações.
+// Janela, ciclo de vida e ligação entre motor, ponte e notificações. Sobe ou adota o serviço de terminais (Decisões
+// 87 a 102): os agentes rodam nele e sobrevivem ao app; a saída passa por `saida.ts`.
 import { writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { BrowserWindow, Notification, app, dialog, shell } from 'electron'
 import * as pty from 'node-pty'
-import type { Navegacao } from '@shared/protocolo'
+import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
+import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
+import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
-import { gravarSettings, localizarNode } from './terminais/ganchos'
+import { gravarSettings, gravarSettingsDaGeracao, localizarNode, settingsDaGeracao } from './terminais/ganchos'
 import { type Spawn, localizarAgente } from './terminais/gerente'
 import { criarCatalogoDeModelos } from './terminais/modelosDosAgentes'
 import { criarDaemon } from './terminais/segundoPlano'
-import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
+import { type ConferenciaDoServico, type ServicoDasSessoes, type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
+import { type ClienteDoServico, type Conexao, criarClienteDoServico } from './terminais/servico/cliente'
+import { type Fontes, apagarVivo, encerrarAForca, geracaoDe, podarBasesOrfas, situacaoDoServico, subir } from './terminais/servico/lancador'
 import { executarProcesso } from './terminais/titulos'
 import { comandoCurto } from './comandoCurto'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
-import { criarGuarda } from './preferencias'
+import { type OndeRodam, criarGuarda } from './preferencias'
+import { criarSaida } from './saida'
 import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
 import { criarThreadDeLeitura } from './uso/thread'
 
 // Instalado, a skill orq vai em resources/plugin/skill/orq (extraResources do electron-builder.yml).
 const raizDoRepo = process.env.ORQ_REPO || (app.isPackaged ? process.resourcesPath : resolve(app.getAppPath(), '..'))
+/** Instalado, o que roda fora do Electron fica em app.asar.unpacked; em desenvolvimento, é a pasta `app/`. */
+const pastaDesempacotada = app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked')
 /** Os scripts de gancho rodam no node do sistema, que não lê o asar: instalado, eles ficam em app.asar.unpacked. */
-const pastaDosScripts = join(app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked'), 'scripts')
+const pastaDosScripts = join(pastaDesempacotada, 'scripts')
+
+/** De onde a pasta da geração é montada (Decisão 88): o executável do app e o que vai fora do asar. */
+const fontesDoServico = (): Fontes => ({
+  executavel: process.execPath,
+  servico: join(pastaDesempacotada, 'out', 'servico', 'servico.cjs'),
+  nodePty: join(pastaDesempacotada, 'node_modules', 'node-pty'),
+  scripts: pastaDosScripts,
+  versaoDoElectron: process.versions.electron
+})
 
 /**
  * Segunda instância (outro clique no atalho, ou o Houdini com o `npm run dev` aberto: os dois usam a mesma pasta de
@@ -157,16 +175,23 @@ async function escolherPasta(): Promise<string | null> {
 /** Modelos do Codex e do agy instalados, lidos ao abrir um worker deles e guardados por 10 min. */
 const modelosDosAgentes = criarCatalogoDeModelos({ comando: comandoCurto, localizar: localizarAgente })
 
-async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso) {
+/** O serviço de terminais como as sessões o recebem: o cliente, onde rodam os terminais novos e a conferência. */
+type ServicoParaAsSessoes = { servico: ServicoDasSessoes; ondeRodam: () => OndeRodam; conferencia: ConferenciaDoServico }
+
+async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso, servico: ServicoParaAsSessoes) {
   const dados = app.getPath('userData')
   const gancho = join(pastaDosScripts, 'gancho.cjs')
   const statusline = join(pastaDosScripts, 'statusline.cjs')
+  // Só para os terminais dentro do app (modo "app"); os do serviço usam o --settings da geração (Decisão 97).
   const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho, statusline) : null
   if (!node) console.log('[orquestrador] node não encontrado no PATH: o estado das sessões do app virá da tela')
   return criarSessoesDoApp({
     spawn: pty.spawn as unknown as Spawn,
     catalogo,
     settings,
+    servico: servico.servico,
+    ondeRodam: servico.ondeRodam,
+    conferencia: servico.conferencia,
     aoStatusline: (terminal, _claudeSessionId, conta, dadosDaStatusline) => uso.lerStatusline(conta, dadosDaStatusline, terminal),
     aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
@@ -190,6 +215,25 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
   })
 }
 
+/** Caixa nativa presa à janela (Decisão 102): as situações que param o app e pedem escolha. Devolve o botão. */
+async function perguntar(opcoes: { tipo: 'warning' | 'error' | 'question'; mensagem: string; detalhe: string; botoes: string[] }): Promise<number> {
+  const o: Electron.MessageBoxOptions = { type: opcoes.tipo, title: 'Houdini', message: opcoes.mensagem, detail: opcoes.detalhe.slice(0, 2_000), buttons: opcoes.botoes, defaultId: 0, cancelId: 0, noLink: true }
+  const { response } = janela && !janela.isDestroyed() ? await dialog.showMessageBox(janela, o) : await dialog.showMessageBox(o)
+  return response
+}
+
+const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** O processo existe? (sinal 0: só confere). */
+function pidVivo(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (erro) {
+    return (erro as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 app.whenReady().then(async () => {
   if (!primeiraInstancia) return
   app.setAppUserModelId(app.isPackaged ? 'com.marcus.houdini' : process.execPath)
@@ -199,6 +243,280 @@ app.whenReady().then(async () => {
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
   const node = localizarNode()
   const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
+
+  // ---- serviço de terminais (Decisões 87 a 102) ----
+  const dados = app.getPath('userData')
+  const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+  const base = pastaBaseDoServico(localAppData, dados)
+  const fontes = fontesDoServico()
+  let geracaoDoApp: string | null = null
+  try {
+    geracaoDoApp = geracaoDe(fontes)
+  } catch (erro) {
+    log(`serviço de terminais: sem a geração deste build (${(erro as Error).message}); o serviço não foi construído?`)
+  }
+  /** "Usar os terminais dentro do app nesta execução" (caixa da Decisão 102): vale até o app fechar, sem mudar a preferência. */
+  let nestaExecucao: OndeRodam | null = null
+  const ondeRodam = (): OndeRodam => nestaExecucao ?? guarda.terminal().ondeRodam
+  const servico: Omit<EstadoDoServico, 'modo' | 'vivos' | 'orfaos'> = { situacao: 'ausente', motivo: null, geracao: null, geracaoDoApp, anterior: false }
+  /** A pasta da geração do serviço vivo (onde ficam os scripts e o --settings dos terminais dele). */
+  let pastaDoServico: string | null = null
+  let identidade: { pid: number; iniciadoEm: number } | null = null
+  let conexaoAtual: Promise<Conexao> | null = null
+  let vivoInalcancavel: VivoJson | null = null
+  let avisandoIndisponivel = false
+
+  function mudarServico(mudanca: Partial<typeof servico>): void {
+    Object.assign(servico, mudanca)
+    motorCriado?.marcarApp()
+  }
+
+  /** O app passa a falar com este serviço (de qualquer geração, Decisão 90). */
+  function adotar(c: Conexao): void {
+    identidade = { pid: c.ola.servico.pid, iniciadoEm: c.ola.servico.iniciadoEm }
+    pastaDoServico = c.ola.servico.pasta || (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
+    // O --settings dos terminais novos existe antes de o primeiro `abrir` sair (Decisão 97).
+    if (!c.soNucleo && node && pastaDoServico) {
+      try {
+        gravarSettingsDaGeracao(pastaDoServico, node)
+      } catch (erro) {
+        log(`serviço de terminais: não gravei o --settings da geração (${(erro as Error).message})`)
+      }
+    }
+    mudarServico({
+      situacao: c.soNucleo ? 'outra-versao' : 'ligado',
+      motivo: c.soNucleo ? `o serviço vivo é do protocolo ${c.ola.protocolo}: o app só consegue listar e encerrar os terminais dele` : null,
+      geracao: c.ola.servico.geracao,
+      anterior: Boolean(geracaoDoApp) && c.ola.servico.geracao !== geracaoDoApp
+    })
+  }
+
+  /** Guarda a conexão de agora; se ela falhar, a próxima operação tenta de novo. */
+  function usarConexao(p: Promise<Conexao>): Promise<Conexao> {
+    conexaoAtual = p
+    p.catch(() => {
+      if (conexaoAtual === p) conexaoAtual = null
+    })
+    return p
+  }
+
+  /** Sobe um serviço da geração do app: só com o serviço comprovadamente ausente (Decisão 94). */
+  async function subirServico(): Promise<Conexao> {
+    if (!geracaoDoApp) throw new Error('o serviço de terminais não foi construído com o app (out/servico/servico.cjs); rode "npm run build"')
+    mudarServico({ situacao: 'subindo', motivo: null })
+    void podarBasesOrfas(join(localAppData, 'Houdini', 'servico'), base)
+    try {
+      const r = await subir({ dados, base, fontes, pastaInstalada: dirname(process.execPath), log })
+      adotar(r.conexao)
+      log(`serviço de terminais: no ar (pid ${r.conexao.ola.servico.pid}, geração ${r.geracao})`)
+      return r.conexao
+    } catch (erro) {
+      mudarServico({ situacao: 'indisponivel', motivo: (erro as Error).message })
+      if (!avisandoIndisponivel && !process.env.ORQ_CAPTURA) void caixaDeIndisponivel()
+      throw erro
+    }
+  }
+
+  /**
+   * A conexão que o cliente usa: a de agora; sem nenhuma, sobe um serviço. Nunca sobe por cima de um serviço vivo com
+   * o qual o app não fala: aí a abertura do terminal falha com o motivo (Decisão 102).
+   */
+  function conexao(): Promise<Conexao> {
+    if (conexaoAtual) return conexaoAtual
+    if (servico.situacao === 'inalcancavel') return Promise.reject(new Error(servico.motivo ?? 'há um serviço de terminais vivo com o qual o app não consegue falar'))
+    return usarConexao(subirServico())
+  }
+
+  /** A conexão caiu: o mesmo serviço (mesmo PID e mesma subida) responde de novo? */
+  async function reconectarAoMesmo(motivo: 'caiu' | 'substituido'): Promise<Conexao | null> {
+    if (motivo === 'substituido') await pausa(1_000)
+    for (let i = 0; i < 10; i += 1) {
+      const p = await situacaoDoServico(dados)
+      if (p.situacao === 'ligado' || p.situacao === 'nucleo') {
+        const s = p.conexao.ola.servico
+        if (p.situacao === 'ligado' && identidade && s.pid === identidade.pid && s.iniciadoEm === identidade.iniciadoEm) return p.conexao
+        // Outro serviço: os processos deste app se foram com o antigo.
+        p.conexao.fechar()
+        return null
+      }
+      if (p.situacao === 'ausente') return null
+      await pausa(300)
+    }
+    return null
+  }
+
+  const cliente: ClienteDoServico = criarClienteDoServico({
+    conexao,
+    reconectar: (motivo) => {
+      const tentativa = reconectarAoMesmo(motivo)
+      usarConexao(
+        tentativa.then((c) => {
+          if (!c) throw new Error('o serviço de terminais caiu')
+          return c
+        })
+      )
+      return tentativa
+    },
+    // O serviço caiu com o app aberto: as sessões dele ficam encerradas com o motivo; o Retomar sobe um novo.
+    aoCair: (ids) => {
+      identidade = null
+      pastaDoServico = null
+      mudarServico({ situacao: 'ausente', motivo: 'o serviço de terminais caiu', geracao: null, anterior: false })
+      terminais?.aoCairOServico(ids)
+    },
+    log
+  })
+
+  async function caixaDeIndisponivel(): Promise<void> {
+    avisandoIndisponivel = true
+    const r = await perguntar({
+      tipo: 'error',
+      mensagem: 'O serviço de terminais não subiu.',
+      detalhe: `${servico.motivo ?? ''}\n\nEnquanto isso, os terminais novos não abrem. Nada passa a rodar dentro do app sem você escolher.`,
+      botoes: ['Tentar de novo', 'Usar os terminais dentro do app nesta execução']
+    })
+    avisandoIndisponivel = false
+    if (r === 1) {
+      nestaExecucao = 'app'
+      mudarServico({})
+    } else void conexao().catch(() => undefined)
+  }
+
+  /** Volta a procurar o serviço e refaz a conferência ("Tentar de novo", depois de encerrar um serviço). */
+  async function procurarDeNovo(): Promise<void> {
+    const p = await situacaoDoServico(dados)
+    if (p.situacao === 'ligado' || p.situacao === 'nucleo') {
+      adotar(p.conexao)
+      usarConexao(Promise.resolve(p.conexao))
+      await terminais?.conferirServico({ situacao: p.situacao, lista: await cliente.listar() })
+    } else if (p.situacao === 'ausente') {
+      mudarServico({ situacao: 'ausente', motivo: null, geracao: null, anterior: false })
+      await terminais?.conferirServico({ situacao: 'ausente', lista: [] })
+      if (ondeRodam() === 'servico') void conexao().catch(() => undefined)
+    } else {
+      vivoInalcancavel = p.vivo
+      mudarServico({ situacao: 'inalcancavel', motivo: p.motivo })
+      await terminais?.conferirServico({ situacao: 'inalcancavel', lista: [] })
+    }
+    void terminais?.retomarOQueEstavaAberto().catch((erro) => log(`retomada: ${(erro as Error).message}`))
+    await caixasDoServico()
+  }
+
+  async function caixaDeInalcancavel(recusou: string | null = null): Promise<void> {
+    const r = await perguntar({
+      tipo: 'warning',
+      mensagem: 'Há um serviço de terminais vivo com o qual o app não consegue falar; as sessões dele não foram retomadas.',
+      detalhe: [servico.motivo, recusou].filter(Boolean).join('\n\n'),
+      botoes: ['Tentar de novo', 'Encerrar o serviço à força e retomar']
+    })
+    if (r === 0 || !vivoInalcancavel) return procurarDeNovo()
+    const vivo = vivoInalcancavel
+    if (!(await encerrarAForca(dados, vivo))) {
+      if (pidVivo(vivo.pid)) return caixaDeInalcancavel(`O PID ${vivo.pid} do vivo.json não é o serviço de terminais desta pasta de dados; nada foi encerrado.`)
+    }
+    // Os terminais dele fecham junto (A-S11); sem o processo, o serviço está ausente.
+    for (let i = 0; i < 50 && pidVivo(vivo.pid); i += 1) await pausa(200)
+    await apagarVivo(dados)
+    return procurarDeNovo()
+  }
+
+  async function caixaDeOutraVersao(): Promise<void> {
+    const r = await perguntar({
+      tipo: 'warning',
+      mensagem: 'O serviço de terminais vivo é de outra versão do Houdini.',
+      detalhe:
+        'O app só consegue listar e encerrar os terminais dele. As sessões que rodam lá seguem vivas, não foram reanexadas nem retomadas, e os terminais novos não abrem no serviço enquanto ele estiver vivo. Encerrar fecha os terminais dele; depois as sessões voltam por --resume.',
+      botoes: ['Encerrar os terminais do serviço antigo', 'Deixar']
+    })
+    if (r !== 0) return
+    const antigo = identidade
+    try {
+      await cliente.encerrarTodos()
+    } catch (erro) {
+      log(`serviço antigo: encerrarTodos falhou (${(erro as Error).message})`)
+    }
+    // Sem cliente, o serviço antigo sai sozinho em até 60 s; só então este sobe o dele (um vivo por vez).
+    cliente.soltar()
+    conexaoAtual = null
+    mudarServico({ motivo: 'terminais do serviço antigo encerrados; esperando ele sair (até 60 s)' })
+    for (let i = 0; i < 90 && antigo && pidVivo(antigo.pid); i += 1) await pausa(1_000)
+    return procurarDeNovo()
+  }
+
+  async function caixaDeOrfaos(ids: string[]): Promise<void> {
+    const r = await perguntar({
+      tipo: 'question',
+      mensagem: `${ids.length} ${ids.length === 1 ? 'terminal vivo' : 'terminais vivos'} no serviço sem sessão no catálogo.`,
+      detalhe: 'Eles seguem rodando (e gastando cota), mas o app não tem como mostrá-los: o catálogo de sessões não os conhece. Encerrar fecha esses processos.',
+      botoes: ['Encerrar', 'Deixar']
+    })
+    if (r !== 0) return
+    for (const id of ids) {
+      try {
+        await cliente.encerrar(id)
+        for (let i = 0; i < 15; i += 1) {
+          const t = (await cliente.listar()).find((x) => x.id === id)
+          if (!t) break
+          if (!t.vivo) {
+            await cliente.esquecer(id)
+            break
+          }
+          await pausa(200)
+        }
+      } catch (erro) {
+        log(`órfão ${id}: ${(erro as Error).message}`)
+      }
+    }
+    await terminais?.conferirServico({ situacao: 'ligado', lista: await cliente.listar().catch((): TerminalNoServico[] => []) })
+  }
+
+  /** As caixas da Decisão 102 que dependem do que a conferência achou. */
+  async function caixasDoServico(): Promise<void> {
+    if (process.env.ORQ_CAPTURA) return
+    if (servico.situacao === 'inalcancavel') return caixaDeInalcancavel()
+    if (servico.situacao === 'outra-versao') return caixaDeOutraVersao()
+    const orfaos = terminais?.plano()?.orfaos ?? []
+    if (orfaos.length && servico.situacao === 'ligado') return caixaDeOrfaos(orfaos)
+  }
+
+  // Ao abrir: procura o serviço desta pasta de dados (mesmo com a preferência "app"), antes das sessões e de qualquer
+  // retomada. Vivo, é adotado; ausente (provado), sobe em segundo plano se a preferência é o serviço.
+  let conferencia: ConferenciaDoServico = { situacao: 'ausente', lista: [] }
+  try {
+    const p = await situacaoDoServico(dados)
+    if (p.situacao === 'ligado' || p.situacao === 'nucleo') {
+      adotar(p.conexao)
+      usarConexao(Promise.resolve(p.conexao))
+      conferencia = { situacao: p.situacao, lista: await cliente.listar() }
+      log(`serviço de terminais: adotado (pid ${p.conexao.ola.servico.pid}, geração ${p.conexao.ola.servico.geracao}${servico.anterior ? ', anterior a este build' : ''}), ${conferencia.lista.length} terminal(is)`)
+    } else if (p.situacao === 'inalcancavel') {
+      vivoInalcancavel = p.vivo
+      mudarServico({ situacao: 'inalcancavel', motivo: p.motivo })
+      conferencia = { situacao: 'inalcancavel', lista: [] }
+    } else if (ondeRodam() === 'servico') void conexao().catch(() => undefined)
+  } catch (erro) {
+    // Na dúvida, nada é retomado.
+    mudarServico({ situacao: 'inalcancavel', motivo: `não consegui conferir o serviço de terminais: ${(erro as Error).message}` })
+    conferencia = { situacao: 'inalcancavel', lista: [] }
+  }
+  const servicoDasSessoes: ServicoDasSessoes = {
+    spawn: cliente.spawn,
+    // O --settings da geração do serviço vivo; subindo, o da geração deste build (gravado antes do primeiro `abrir`).
+    settings: () => {
+      const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
+      return node && pasta ? settingsDaGeracao(pasta, node).arquivo : null
+    },
+    reanexar: (id) => cliente.reanexar(id),
+    esquecer: (id) => cliente.esquecer(id)
+  }
+  const saida = criarSaida({
+    terminais: () => terminais,
+    // Só com um serviço conectado: sair nunca sobe um serviço para encerrá-lo.
+    servico: () => (conexaoAtual && (servico.situacao === 'ligado' || servico.situacao === 'outra-versao') ? cliente : null),
+    sairDoApp: () => app.quit(),
+    relancar: () => app.relaunch(),
+    log
+  })
   // Tracker de uso (frente 6): lê transcrições e arquivos de sessão do Codex numa thread; nada de rede (M14), salvo a
   // semana do Fable em /api/oauth/usage a cada 15 min (D-003) e a cota do agy pelo próprio CLI.
   const thread = criarThreadDeLeitura(log)
@@ -234,11 +552,14 @@ app.whenReady().then(async () => {
     removidosGuardados: { ler: guarda.removidos, gravar: guarda.salvarRemovidos },
     trazidasGuardadas: { ler: guarda.trazidas, gravar: guarda.salvarTrazidas },
     escolherPasta,
+    // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
+    servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
   motorCriado = motor
   try {
-    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso)
+    // A conferência com o serviço roda aqui dentro: reanexa o que está vivo antes do primeiro retrato (Decisão 94).
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia })
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
@@ -250,26 +571,40 @@ app.whenReady().then(async () => {
   const bandeja = criarBandeja({
     janela: () => janela,
     trabalhando: () => motor.trabalhandoNoApp(),
-    encerrar: () => terminais?.encerrarTodos(),
-    abrir: () => navegar({ tela: 'conversas', sessao: null, task: null })
+    sair: (modo, depois) => saida.sair(modo, depois),
+    abrir: () => navegar({ tela: 'conversas', sessao: null, task: null }),
+    ondeRodam: () => guarda.terminal().ondeRodam,
+    trocarOndeRodam: (valor) => {
+      guarda.salvarOndeRodam(valor)
+      nestaExecucao = null
+      // Ligado de volta com o serviço ausente: sobe agora, sem esperar o primeiro terminal.
+      if (valor === 'servico' && !conexaoAtual && servico.situacao !== 'inalcancavel' && servico.situacao !== 'outra-versao') void conexao().catch(() => undefined)
+      motor.marcarApp()
+    }
   })
-  // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" (ou o fim do processo) encerra.
+  // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" encerra; "Reiniciar o Houdini" mantém.
   janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
-  // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura, como o "Sair" (D-003).
-  janela.on('session-end', () => terminais?.encerrarTodos())
+  // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura (D-003). O Windows leva o
+  // serviço junto; na volta, as sessões retomam por --resume.
+  janela.on('session-end', () => saida.prepararSaida('manter'))
   motor.iniciar()
-  // D-003: o que estava aberto quando o app saiu volta sozinho, um por vez, orquestradores primeiro.
+  // D-003: o que estava aberto quando o app saiu volta sozinho, um por vez, orquestradores primeiro. Só o que não está
+  // vivo no serviço, e só com o serviço ligado ou comprovadamente ausente (Decisão 94).
   if (terminais && !process.env.ORQ_CAPTURA) {
     void terminais.retomarOQueEstavaAberto().catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
   }
+  void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
   if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
   app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
   app.on('before-quit', () => {
     bandeja.marcarSaida()
+    // Quem não pediu para encerrar não encerra (instalador, captura de teste, o app fechando por outro caminho).
+    saida.prepararSaida('manter')
     motor.parar()
-    terminais?.encerrarTodos()
+    terminais?.encerrarOsDoApp()
     terminais?.fechar()
+    cliente.fechar()
     uso.fechar()
     thread.fechar()
   })

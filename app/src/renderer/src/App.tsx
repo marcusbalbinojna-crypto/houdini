@@ -1,6 +1,7 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import type { EstadoDoServico } from '@shared/protocolo'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
@@ -11,12 +12,40 @@ import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Quadro } from './telas/Quadro'
 
+/**
+ * Onde os terminais rodam e como está o serviço deles (S1, Decisão 102): só leitura. `alerta` quando o Marcus precisa
+ * saber (o serviço não responde, é de outra versão, não subiu).
+ */
+export function textoDoServico(s: EstadoDoServico): { texto: string; alerta: boolean; dica: string } {
+  const detalhes = [s.motivo, s.vivos ? `${s.vivos} ${s.vivos === 1 ? 'terminal' : 'terminais'} no serviço` : null, s.orfaos ? `${s.orfaos} sem sessão no catálogo` : null]
+  const dica = detalhes.filter(Boolean).join('\n')
+  if (s.situacao === 'inalcancavel') return { texto: 'serviço de terminais sem resposta', alerta: true, dica }
+  if (s.situacao === 'outra-versao') return { texto: 'serviço de terminais de outra versão', alerta: true, dica }
+  if (s.modo === 'app') return { texto: 'terminais no app', alerta: false, dica: dica || 'Os terminais novos rodam dentro do app e morrem com ele.' }
+  if (s.situacao === 'indisponivel') return { texto: 'serviço de terminais indisponível', alerta: true, dica }
+  if (s.situacao === 'subindo') return { texto: 'serviço de terminais subindo…', alerta: false, dica }
+  if (s.anterior) return { texto: 'serviço de terminais de uma versão anterior', alerta: false, dica: dica || 'Os terminais seguem no serviço que já estava vivo; o deste build sobe quando ele ficar sem terminais.' }
+  return { texto: 'terminais no serviço', alerta: false, dica: dica || 'Os terminais sobrevivem a reiniciar o app.' }
+}
+
+function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefined }) {
+  if (!servico) return null
+  const { texto, alerta, dica } = textoDoServico(servico)
+  return (
+    <span className={`chip-servico opcional-media${alerta ? ' alerta' : ''}`} title={dica || undefined}>
+      <Server size={11} aria-hidden />
+      {texto}
+    </span>
+  )
+}
+
 function FaixaDeStatus() {
   const { estado } = useOrq()
   if (!estado) return <div className="faixa-status">conectando…</div>
   const { trabalhando, esperando, tasksAbertas } = resumoDaFrota(estado)
   return (
     <div className="faixa-status" aria-live="polite">
+      <ChipDoServico servico={estado.servico} />
       <span className="opcional">
         ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
       </span>
