@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import type { Agente } from '@shared/modelos'
 import { type Espelho, criarEspelho } from './espelho'
 
 export type ProcessoDeTerminal = {
@@ -50,7 +51,7 @@ export function ambienteLimpo(base: NodeJS.ProcessEnv, extra: Record<string, str
 }
 
 /** O executável do agente: ~/.local/bin (instalação nativa do Claude Code) ou o PATH. */
-export function localizarAgente(agente: 'claude' | 'codex'): string | null {
+export function localizarAgente(agente: Agente): string | null {
   if (agente === 'claude') {
     const nativo = join(homedir(), '.local', 'bin', 'claude.exe')
     if (existsSync(nativo)) return nativo
@@ -61,6 +62,27 @@ export function localizarAgente(agente: 'claude' | 'codex'): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Linha do Codex ou do agy num terminal interativo, com o pedido inicial. Modelo e effort já conferidos contra o
+ * catálogo do agente (`@shared/modelos`), só letras, dígitos, ponto e hífen; nulos ficam fora (o padrão do agente).
+ * Codex: `codex -m <modelo> -c model_reasoning_effort=<nível> <pedido>` (o `-c` é TOML do `config.toml`).
+ * agy: `agy --model <modelo> --effort <nível> -i <pedido>` (`-i` abre interativo já com o pedido; sem ele, o
+ * `-p` seria uma rodada só, sem terminal).
+ */
+export function argumentosDoAgenteExterno(agente: Exclude<Agente, 'claude'>, pedido: string, escolha: { modelo: string | null; effort: string | null }): string[] {
+  const args: string[] = []
+  if (agente === 'codex') {
+    if (escolha.modelo) args.push('-m', escolha.modelo)
+    if (escolha.effort) args.push('-c', `model_reasoning_effort=${escolha.effort}`)
+    args.push(pedido)
+  } else {
+    if (escolha.modelo) args.push('--model', escolha.modelo)
+    if (escolha.effort) args.push('--effort', escolha.effort)
+    args.push('-i', pedido)
+  }
+  return args
 }
 
 /** .cmd e .bat não rodam direto no ConPTY: passam pelo cmd.exe, com os argumentos em lista. */

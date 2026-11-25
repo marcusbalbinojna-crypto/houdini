@@ -3,14 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
-import { type PedidoDeWorker, RECUSA_DO_CODEX_COM_MODELO, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
+import type { CatalogoDoAgente } from '@shared/modelos'
+import { type PedidoDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
 
 const pastas: string[] = []
 afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Partial<VinculoDoOrquestrador> | null } = {}) {
+function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Partial<VinculoDoOrquestrador> | null; catalogos?: Partial<Record<'codex' | 'agy', CatalogoDoAgente>> } = {}) {
   const projeto = mkdtempSync(join(tmpdir(), 'orq-workers-'))
   pastas.push(projeto)
   mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'importar'), { recursive: true })
@@ -69,7 +70,8 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Part
       worktrees.splice(worktrees.indexOf(wt), 1)
     },
     limitePorTask: opcoes.limite ?? 8,
-    pausa: () => new Promise((r) => setImmediate(r))
+    pausa: () => new Promise((r) => setImmediate(r)),
+    ...(opcoes.catalogos ? { catalogoDe: async (agente: 'codex' | 'agy') => opcoes.catalogos?.[agente] ?? { agente, modelos: [], fonte: 'fixo' as const } } : {})
   })
   const pedir = (comando: string, dados: Record<string, unknown> = {}, terminal = 'T-0000000a') => w.executar(terminal, { tipo: 'worker', comando, ...dados })
   const concluir = () => {
@@ -118,7 +120,7 @@ describe('comandos de worker', () => {
     const d = cenario()
     await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: 'C:/Windows/win.ini' })).rejects.toThrow(/dentro do projeto/)
     await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: 'nao-existe.md' })).rejects.toThrow(/não encontrado/)
-    await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, agente: 'gpt' })).rejects.toThrow(/claude ou codex/)
+    await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, agente: 'gpt' })).rejects.toThrow('agente aceita claude, codex ou agy')
   })
 
   it('worktree: o worker roda nela; encerrar com remoção remove a pasta (AT-T11)', async () => {
@@ -290,16 +292,56 @@ describe('modelo e effort do worker (U1)', () => {
     }
   })
 
-  it('Codex com modelo, effort ou motivo é recusado com o motivo (AT-M05, AT-M17)', async () => {
-    expect(RECUSA_DO_CODEX_COM_MODELO).toBe('o Codex fica no modelo e no effort padrão nesta etapa; escolher os dois no Codex entra com as contas de provedor')
-    for (const dados of [{ modelo: 'claude-haiku-5-5' }, { motivoModelo: 'x' }, { effort: 'high' }]) {
+  it('Codex abre com modelo e effort do catálogo e grava os dois e o motivo no evento', async () => {
+    const c = cenario()
+    await abrir(c, { agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'ultra', motivoModelo: 'mecânico com teste que pega erro' })
+    expect(c.abertos[0]).toMatchObject({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'ultra' })
+    expect(c.eventos[0]).toMatchObject({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'ultra', motivoModelo: 'mecânico com teste que pega erro' })
+    const d = cenario()
+    await abrir(d, { agente: 'codex' })
+    expect(d.abertos[0]).toMatchObject({ agente: 'codex', modelo: null, effort: null })
+  })
+
+  it('Codex: recusa modelo fora do catálogo, effort que o modelo não aceita e id do Claude, antes de qualquer efeito', async () => {
+    for (const [dados, recusa] of [
+      [{ modelo: 'claude-haiku-5-5' }, '--modelo do Codex aceita gpt-6.2-sol, '],
+      [{ modelo: '' }, '--modelo do Codex aceita'],
+      [{ modelo: 'gpt-6-luna', effort: 'ultra' }, '--effort do gpt-6-luna aceita low, medium, high, xhigh, max'],
+      [{ effort: 'ultracode' }, '--effort do Codex aceita low, medium, high, xhigh, max, ultra'],
+      [{ motivoModelo: 'x' }, '--motivo-modelo vai junto de --modelo ou de --effort']
+    ] as const) {
       const c = cenario()
-      await expect(abrir(c, { agente: 'codex', worktree: 'w', ...dados })).rejects.toThrow(RECUSA_DO_CODEX_COM_MODELO)
+      await expect(abrir(c, { agente: 'codex', worktree: 'w', ...dados })).rejects.toThrow(recusa)
       nadaCriado(c)
     }
+  })
+
+  it('Codex: vale o catálogo lido do agente instalado, não a lista fixa', async () => {
+    const lido: CatalogoDoAgente = { agente: 'codex', fonte: 'lido', modelos: [{ id: 'gpt-7-nova', rotulo: 'GPT-7-Nova', efforts: ['low', 'high'] }] }
+    const c = cenario({ catalogos: { codex: lido } })
+    await abrir(c, { agente: 'codex', modelo: 'gpt-7-nova', effort: 'high' })
+    expect(c.abertos[0]).toMatchObject({ modelo: 'gpt-7-nova', effort: 'high' })
+    await expect(abrir(c, { agente: 'codex', modelo: 'gpt-6.2-sol' })).rejects.toThrow('--modelo do Codex aceita gpt-7-nova')
+  })
+
+  it('agy: abre com o id do catálogo; id com nível embutido recusa --effort; sem nível embutido aceita', async () => {
     const c = cenario()
-    await abrir(c, { agente: 'codex' })
-    expect(c.abertos[0]).toMatchObject({ agente: 'codex', modelo: null, effort: null })
+    await abrir(c, { agente: 'agy', modelo: 'gemini-3.8-flash-medium', motivoModelo: 'fatos com contexto longo' })
+    expect(c.abertos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null })
+    expect(c.eventos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-3.8-flash-medium', motivoModelo: 'fatos com contexto longo' })
+    await abrir(c, { agente: 'agy', modelo: 'gemini-pro-orchestrator', effort: 'high' })
+    expect(c.abertos[1]).toMatchObject({ modelo: 'gemini-pro-orchestrator', effort: 'high' })
+    const d = cenario()
+    await expect(abrir(d, { agente: 'agy', modelo: 'gemini-4-neon-high', effort: 'low', worktree: 'w' })).rejects.toThrow('o modelo gemini-4-neon-high do Antigravity já traz o nível no id; não passe --effort')
+    await expect(abrir(d, { agente: 'agy', modelo: 'claude-opus-5-5', worktree: 'w' })).rejects.toThrow('--modelo do Antigravity aceita')
+    await expect(abrir(d, { agente: 'agy', effort: 'ultra', worktree: 'w' })).rejects.toThrow('--effort do Antigravity aceita low, medium, high, xhigh, max')
+    nadaCriado(d)
+  })
+
+  it('agente fora dos três é recusado', async () => {
+    const c = cenario()
+    await expect(abrir(c, { agente: 'gemini' })).rejects.toThrow('agente aceita claude, codex ou agy')
+    nadaCriado(c)
   })
 
   it('motivo sem modelo nem effort, com quebra de linha, vazio ou com 301 caracteres é recusado (AT-M07)', async () => {

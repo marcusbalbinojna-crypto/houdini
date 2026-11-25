@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Gasto } from '@shared/gasto'
+import type { Agente } from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
 
 export type PapelNoApp = 'conversa' | 'orquestrador' | 'worker'
@@ -11,7 +12,7 @@ export type WorktreeDoWorker = { caminho: string; branch: string; repo: string }
 
 export type RegistroDeSessao = {
   id: string
-  agente: 'claude' | 'codex'
+  agente: Agente
   papel: PapelNoApp
   projetoId: string
   projeto: string
@@ -28,7 +29,7 @@ export type RegistroDeSessao = {
   orquestrador: string | null
   worktree: WorktreeDoWorker | null
   /**
-   * O modelo com que o processo atual abriu (um id de `@shared/modelos`). Worker: o pedido na abertura, repassado como
+   * O modelo com que o processo atual abriu (um id do catálogo do agente, `@shared/modelos`). Worker: o pedido na abertura, repassado como
    * `--model` ao retomar. Orquestrador: o do perfil do modo de gasto (Decisão 75), só para mostrar no node; a retomada
    * recalcula pelo modo atual da conversa. Ausente ou nulo: o padrão do Claude Code (sessões gravadas antes não têm).
    */

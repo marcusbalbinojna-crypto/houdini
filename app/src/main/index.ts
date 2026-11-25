@@ -10,9 +10,11 @@ import { type Motor, criarMotor } from './estado'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import { gravarSettings, localizarNode } from './terminais/ganchos'
 import { type Spawn, localizarAgente } from './terminais/gerente'
+import { criarCatalogoDeModelos } from './terminais/modelosDosAgentes'
 import { criarDaemon } from './terminais/segundoPlano'
 import { type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { executarProcesso } from './terminais/titulos'
+import { comandoCurto } from './comandoCurto'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
@@ -146,6 +148,9 @@ async function escolherPasta(): Promise<string | null> {
  * Terminais do app: canal, ganchos, statusline, catálogo. Sem node para rodar o gancho, o estado vem da tela e as
  * sessões ficam sem statusline (a cota do Claude diz "o app não achou o node").
  */
+/** Modelos do Codex e do agy instalados, lidos ao abrir um worker deles e guardados por 10 min. */
+const modelosDosAgentes = criarCatalogoDeModelos({ comando: comandoCurto, localizar: localizarAgente })
+
 async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso) {
   const dados = app.getPath('userData')
   const gancho = join(pastaDosScripts, 'gancho.cjs')
@@ -172,6 +177,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     argumentosExtras: () => guarda.terminal().argumentosDoAgente,
     limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,
     executarTitulo: executarProcesso,
+    catalogoDeModelos: (agente) => modelosDosAgentes.de(agente),
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
 }
