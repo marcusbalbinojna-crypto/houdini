@@ -20,7 +20,7 @@ export const avisoDeDecisao = (task: string, id: string): string =>
 export const avisoDeEstrategia = (task: string, nome: string): string =>
   `O Marcus trocou a estratégia da task ${task} para ${nome}. ` +
   (nome === 'direto'
-    ? 'Abra um worker só, sem rodadas de revisão, a partir de onde a task está.'
+    ? 'Execute você mesmo, sem worker nem rodadas de revisão, a partir de onde a task está.'
     : `Leia references/estrategias/${nome}.md da skill orq e siga a partir de onde a task está.`)
 
 /** A linha fixa do "Seguir a fila" (Decisão 71, Q2): só sai quando o Marcus clica, nunca a cada mudança da fila. */

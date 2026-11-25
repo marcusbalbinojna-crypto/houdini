@@ -167,8 +167,7 @@ describe('criarDecisoes', () => {
     const entrega = await m.decisoes.trocarEstrategia('r1', m.task, 'direto')
     expect(entrega.aviso).toBe('entregue')
     expect(m.avisos[0]).toContain('trocou a estratégia')
-    expect(m.avisos[0]).toContain('worker só, sem rodadas de revisão')
-    expect(m.avisos[0]).not.toContain('você mesmo')
+    expect(m.avisos[0]).toContain('Execute você mesmo, sem worker nem rodadas de revisão')
     await expect(m.decisoes.trocarEstrategia('r1', m.task, 'inventada')).rejects.toThrow()
   })
 
