@@ -31,6 +31,11 @@ describe('cota do agy: parse do /usage', () => {
     expect(cotaDoAgy(so5h, '', AGORA, null)).toMatchObject({ tipo: 'cota', cota: { cincoHoras: { tipo: 'valor', usadoPct: 0 }, semana: { tipo: 'naoInformada' }, origem: null } })
   })
 
+  it('saída real do agy 1.5.16 (conversation_id vazio, grupo com reset em 1970) vira cota', () => {
+    const r = cotaDoAgy("{\"conversation_id\":\"\",\"status\":\"SUCCESS\",\"response\":\"...\",\"duration_seconds\":0,\"num_turns\":0,\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini Models\",\"buckets\":[{\"id\":\"gemini-weekly\",\"window\":\"weekly\",\"remaining_fraction\":0.989983320236206,\"reset_time\":\"2026-12-02T04:45:16Z\"},{\"id\":\"gemini-5h\",\"window\":\"5h\",\"remaining_fraction\":0.9899333119392395,\"reset_time\":\"2026-11-25T09:45:16Z\"}]},{\"name\":\"Claude and GPT models\",\"buckets\":[{\"id\":\"3p-weekly\",\"window\":\"weekly\",\"remaining_fraction\":1,\"reset_time\":\"1970-01-01T00:00:00Z\"},{\"id\":\"3p-5h\",\"window\":\"5h\",\"remaining_fraction\":1,\"reset_time\":\"1970-01-01T00:00:00Z\"}]}]}}}", '', AGORA, '1.5.16')
+    expect(r).toMatchObject({ tipo: 'cota', cota: { cincoHoras: { tipo: 'valor', usadoPct: 1, zeraEm: Date.parse('2026-11-25T09:45:16Z') }, semana: { tipo: 'valor', usadoPct: 1, zeraEm: Date.parse('2026-12-02T04:45:16Z') } } })
+  })
+
   it('erros: status ERROR, sem login, saída sem JSON, resposta de prompt (num_turns ou conversation_id)', () => {
     expect(cotaDoAgy('{"status":"ERROR","error":"quota service unavailable"}', '', AGORA, null)).toMatchObject({ tipo: 'erro', motivo: 'agy-falhou' })
     expect(cotaDoAgy('{"status":"ERROR","error":"UNAUTHENTICATED: run agy login"}', '', AGORA, null)).toMatchObject({ tipo: 'erro', motivo: 'agy-sem-login' })

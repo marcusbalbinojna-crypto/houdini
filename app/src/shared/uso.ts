@@ -247,6 +247,8 @@ type BaldeDoAgy = { usadoPct: number; minutos: number; zeraEm: number }
  * A resposta do `agy -p /usage --output-format json` (formato que o parser do Orca espera): a primeira linha que
  * começa com `{` e é JSON. `{ status: "SUCCESS", command: { name: "usage", data: { groups: [{ buckets: [{ id,
  * window: "5h" | "weekly", remaining_fraction, reset_time, disabled }] }] } } }`. Usado = (1 - remaining_fraction) * 100;
+ * O /usage real (agy 1.5.16) traz `conversation_id: ""` e `num_turns: 0`: só vira prompt com id preenchido e sem `command`.
+ * Reset em 1970 (grupo nunca usado) conta como sem horário.
  * 5 horas e semana: o balde de cada janela com mais uso (um por grupo de modelos). Resposta com `num_turns` ou
  * `conversation_id` é de um prompt, não do comando: a versão gasta cota com /usage e o app para de perguntar.
  */
@@ -267,7 +269,7 @@ export function cotaDoAgy(saida: string, erro: string, agora: number, versao: st
   }
   const detalhe = (erro || saida).trim().split(/\r?\n/)[0]?.slice(0, 200) ?? ''
   if (!json) return { tipo: 'erro', motivo: SEM_LOGIN_DO_AGY.test(`${saida}\n${erro}`) ? 'agy-sem-login' : 'agy-falhou', detalhe }
-  if ((typeof json.num_turns === 'number' && json.num_turns > 0) || typeof json.conversation_id === 'string') {
+  if ((typeof json.num_turns === 'number' && json.num_turns > 0) || (typeof json.conversation_id === 'string' && json.conversation_id !== '' && !json.command)) {
     return { tipo: 'erro', motivo: 'agy-virou-prompt', detalhe: 'o /usage foi respondido como prompt' }
   }
   if (json.status !== 'SUCCESS') {
@@ -288,7 +290,7 @@ export function cotaDoAgy(saida: string, erro: string, agora: number, versao: st
       if (o.disabled === true || typeof o.id !== 'string' || typeof resta !== 'number' || !Number.isFinite(resta)) continue
       const minutos = o.window === 'weekly' ? 10_080 : o.window === '5h' ? 300 : 0
       const zera = instante(o.reset_time)
-      if (!minutos || zera === null) continue
+      if (!minutos || zera === null || zera <= 0) continue
       baldes.push({ usadoPct: Math.round(Math.min(100, Math.max(0, (1 - resta) * 100))), minutos, zeraEm: zera })
     }
   }
