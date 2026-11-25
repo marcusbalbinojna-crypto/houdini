@@ -145,30 +145,66 @@ export const trabalhandoNaTela = (linhas: string[]): boolean =>
  * Sem TERM (o app aberto fora de um terminal), o Claude Code 2.1 troca o ❯ por > (visto na sonda); um > solto,
  * sem a régua em cima, é texto da conversa (citação, saída de comando) e não conta. Null quando não está na tela.
  */
-function campoDeEntrada(linhas: string[]): string | null {
+function localizarCampo(linhas: string[]): { indice: number; coluna: number } | null {
   for (let i = linhas.length - 1; i >= 0; i -= 1) {
-    const m = /^\s*❯(.*)$/.exec(linhas[i]) ?? (i > 0 && REGUA.test(linhas[i - 1]) ? /^\s*>(.*)$/.exec(linhas[i]) : null)
-    if (m) return m[1].trim()
+    if (/^\s*❯/.test(linhas[i])) return { indice: i, coluna: linhas[i].indexOf('❯') }
+    if (i > 0 && REGUA.test(linhas[i - 1]) && /^\s*>/.test(linhas[i])) return { indice: i, coluna: linhas[i].indexOf('>') }
   }
   return null
 }
 
+/**
+ * O texto do campo de entrada, sem o que o Claude Code desenha em apagado (sugestão do próximo pedido, texto de
+ * exemplo): `semApagado` são as mesmas linhas com o apagado trocado por espaços. Null quando o campo não está na tela.
+ */
+function campoDeEntrada(linhas: string[], semApagado: string[] = linhas): string | null {
+  const campo = localizarCampo(linhas)
+  if (!campo) return null
+  return (semApagado[campo.indice] ?? '').slice(campo.coluna + 1).trim()
+}
+
 /** Texto no campo de entrada: o Marcus está digitando. */
-export const rascunhoNaTela = (linhas: string[]): boolean => Boolean(campoDeEntrada(linhas))
+export const rascunhoNaTela = (linhas: string[], semApagado?: string[]): boolean => Boolean(campoDeEntrada(linhas, semApagado))
+
+export const RASCUNHO_NA_TELA = 'há texto sendo digitado no terminal'
 
 /**
  * Por que o app não pode digitar agora neste terminal, pela tela: pedido aberto, agente trabalhando, rascunho do
  * Marcus, ou campo de entrada ainda não desenhado (o claude.exe abrindo ou carregando a conversa). Nulo: pode.
  * O Codex não usa ❯: sem ganchos, o campo não é exigido.
  */
-export function impedimentoNaTela(linhas: string[], exigeCampo: boolean): string | null {
+export function impedimentoNaTela(linhas: string[], exigeCampo: boolean, semApagado?: string[]): string | null {
   if (menuAberto(linhas)) return 'a tela mostra um pedido aberto'
   if (trabalhandoNaTela(linhas)) return 'a tela mostra o agente trabalhando'
-  const campo = campoDeEntrada(linhas)
-  if (campo) return 'há texto sendo digitado no terminal'
+  const campo = campoDeEntrada(linhas, semApagado)
+  if (campo) return RASCUNHO_NA_TELA
   if (exigeCampo && campo === null) return 'o campo de entrada ainda não apareceu na tela'
   return null
 }
+
+/** Rascunho do Marcus lido com segurança da tela, para devolver ao campo depois do aviso. */
+export type RascunhoLido = { texto: string }
+
+/**
+ * Lê o rascunho do Marcus para guardar enquanto um aviso passa na frente (D-001 da task "aviso de worker parado").
+ * Só aceita o que dá para devolver igual: uma linha só, entre a régua de cima e a de baixo da caixa (texto que
+ * quebrou de linha ou tem várias linhas não fecha a caixa na linha de baixo), sem anexo colado resumido pelo Claude
+ * Code ("[Pasted text #1 +20 lines]", "[Image #1]"), que digitado de volta viraria texto literal.
+ */
+export function lerRascunho(linhas: string[], semApagado: string[] = linhas): RascunhoLido | { motivo: string } {
+  const campo = localizarCampo(linhas)
+  if (!campo) return { motivo: 'o campo de entrada não está na tela' }
+  const texto = (semApagado[campo.indice] ?? '').slice(campo.coluna + 1).trim()
+  if (!texto) return { motivo: 'o campo de entrada está vazio' }
+  if (!REGUA.test(linhas[campo.indice - 1] ?? '') || !REGUA.test(linhas[campo.indice + 1] ?? '')) {
+    return { motivo: 'o rascunho tem mais de uma linha ou não cabe na tela, e não dá para guardar igual' }
+  }
+  if (/\[(Pasted text|Image) #\d+/i.test(texto)) return { motivo: 'o rascunho tem anexo colado, que não dá para digitar de volta' }
+  return { texto }
+}
+
+/** Limpa o campo de entrada do Claude Code: Ctrl+E (fim da linha) e Ctrl+U (apaga até o começo; nas versões novas, a caixa toda). */
+export const LIMPAR_CAMPO = '\x05\x15'
 
 const novoId = (): string => `T-${randomBytes(4).toString('hex')}`
 
@@ -699,9 +735,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     // Pedido aberto, agente trabalhando, rascunho do Marcus, terminal abrindo ou outro texto sendo digitado: o
     // orquestrador não escreve.
     telaComPedido: async (id) => {
-      const linhas = (await gerente.espelho(id)?.linhas()) ?? []
+      const tela = await lerTela(id)
       const vivo = vivos.get(id)
-      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(linhas, vivo.ganchos) !== null
+      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(tela.linhas, vivo.ganchos, tela.semApagado) !== null
     },
     async encerrar(id) {
       if (gerente.vivo(id)) saidasSemAviso.add(id)
@@ -727,19 +763,49 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    */
   const pronto = (vivo: Vivo): boolean => vivo.ganchos || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS
 
+  /** O texto da tela e as mesmas linhas sem o apagado (sugestão e exemplo do Claude Code no campo). */
+  async function lerTela(id: string): Promise<{ linhas: string[]; semApagado: string[] }> {
+    const espelho = gerente.espelho(id)
+    if (!espelho) return { linhas: [], semApagado: [] }
+    const linhas = await espelho.linhas()
+    return { linhas, semApagado: await espelho.linhasSemApagado() }
+  }
+
   /**
    * Digita uma linha e Enter, como o Marcus faria. O Enter vai separado: colado junto, vira parte do texto.
    * Antes da primeira tecla o terminal fica travado e passa a contar como trabalhando: outro aviso, de outro
    * caminho (IPC, tick, canal), não entra antes do UserPromptSubmit (I3).
+   *
+   * Com `rascunho` (D-001): limpa o campo, confere na tela que ficou vazio, digita e envia o texto, e devolve o
+   * rascunho ao campo sem Enter. Campo que não esvaziou: nada é enviado, e o que sobrou fica como está (o
+   * rascunho original vai ao log).
    */
-  async function digitar(id: string, texto: string): Promise<void> {
+  async function digitar(id: string, texto: string, rascunho: RascunhoLido | null = null): Promise<void> {
     if (digitando.has(id)) throw new RecusaDoApp('outro texto está sendo digitado neste terminal')
     digitando.add(id)
     try {
+      if (rascunho) {
+        gerente.escrever(id, LIMPAR_CAMPO)
+        await new Promise((r) => setTimeout(r, 300))
+        const tela = await lerTela(id)
+        const sobra = campoDeEntrada(tela.linhas, tela.semApagado)
+        if (sobra !== '') {
+          // Só devolve o rascunho com o campo vazio: digitado por cima do que sobrou, sairia duplicado.
+          if (sobra === null) log(`terminal ${id}: o campo sumiu ao limpar o rascunho; guardado: ${rascunho.texto}`)
+          else if (sobra !== rascunho.texto) log(`terminal ${id}: o campo não esvaziou ao limpar o rascunho; ficou "${sobra}", era "${rascunho.texto}"`)
+          throw new RecusaDoApp('o rascunho do campo de entrada não saiu ao limpar; o aviso sai quando ele parar')
+        }
+      }
       mudarEstado(id, 'working')
       gerente.escrever(id, texto)
       await new Promise((r) => setTimeout(r, 300))
       gerente.escrever(id, '\r')
+      if (rascunho) {
+        // O Enter esvazia o campo; o rascunho volta depois, sem Enter (com o agente trabalhando o Claude Code aceita texto).
+        await new Promise((r) => setTimeout(r, 300))
+        gerente.escrever(id, rascunho.texto)
+        log(`terminal ${id}: aviso entregue com o rascunho guardado e devolvido ao campo`)
+      }
       const vivo = vivos.get(id)
       if (vivo) vivo.ultimaSaida = agora()
     } finally {
@@ -748,8 +814,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   }
 
   /**
-   * Aviso fixo: só com o terminal pronto, parado, sem pedido aberto, sem o agente trabalhando na tela, sem rascunho
-   * do Marcus e com o campo de entrada desenhado. Lança quando não pode; quem chama decide se fica na fila.
+   * Aviso fixo: só com o terminal pronto, parado, sem pedido aberto, sem o agente trabalhando na tela e com o campo
+   * de entrada desenhado. Rascunho do Marcus no campo (D-001): guardado, o aviso passa na frente e ele volta ao campo
+   * sem envio; rascunho que não dá para ler com segurança (várias linhas, cortado, anexo) mantém a espera, com o
+   * motivo. Lança quando não pode; quem chama decide se fica na fila.
    */
   async function digitarAviso(id: string, texto: string): Promise<void> {
     const vivo = vivos.get(id)
@@ -758,12 +826,20 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (classificando.has(id) || emRetomada.has(id)) throw new RecusaDoApp('a sessão deste terminal está mudando (segundo plano); o aviso sai quando ela voltar')
     if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
     if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
-    const linhas = (await gerente.espelho(id)?.linhas()) ?? []
-    const impedimento = impedimentoNaTela(linhas, vivo.ganchos)
-    if (impedimento) throw new RecusaDoApp(`${impedimento}; o aviso sai quando ele parar`)
+    const tela = await lerTela(id)
+    const impedimento = impedimentoNaTela(tela.linhas, vivo.ganchos, tela.semApagado)
+    let rascunho: RascunhoLido | null = null
+    if (impedimento === RASCUNHO_NA_TELA) {
+      const lido = lerRascunho(tela.linhas, tela.semApagado)
+      if ('motivo' in lido) {
+        log(`terminal ${id}: aviso esperando o rascunho do campo (${lido.motivo})`)
+        throw new RecusaDoApp(`${impedimento} e ${lido.motivo}; o aviso sai quando o campo esvaziar`)
+      }
+      rascunho = lido
+    } else if (impedimento) throw new RecusaDoApp(`${impedimento}; o aviso sai quando ele parar`)
     // A leitura da tela esperou: confere de novo, sem pausa até a trava do digitar.
     if (vivos.get(id)?.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
-    await digitar(id, texto)
+    await digitar(id, texto, rascunho)
   }
 
   // ---- segundo plano do Claude Code (D-002) e retomada ----

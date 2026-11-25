@@ -18,6 +18,17 @@ describe('espelho da tela', () => {
     e.descartar()
   })
 
+  it('sem apagado: o texto em SGR 2 vira espaço, nas mesmas posições das linhas', async () => {
+    const e = criarEspelho(40, 2)
+    e.escrever('❯ meu \x1b[2msugestão\x1b[22m fim\r\n漢字 \x1b[2mx\x1b[0m y')
+    const linhas = (await e.linhas()).map((l) => l.trimEnd())
+    const sem = await e.linhasSemApagado()
+    expect(linhas).toEqual(['❯ meu sugestão fim', '漢字 x y'])
+    expect(sem).toEqual(['❯ meu          fim', '漢字   y'])
+    expect(sem[0].indexOf('❯')).toBe(linhas[0].indexOf('❯'))
+    e.descartar()
+  })
+
   it('guarda a rolagem: o retrato tem as linhas que saíram da tela', async () => {
     const e = criarEspelho(30, 2)
     for (let i = 1; i <= 50; i += 1) e.escrever(`linha ${i}\r\n`)

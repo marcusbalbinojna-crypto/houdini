@@ -46,13 +46,29 @@ export function assinaturaDe(pergunta: string, opcoes: Pick<OpcaoDeMenu, 'tecla'
 /** Assinatura da tela crua, para quando o menu não foi reconhecido: muda com qualquer linha. */
 export const assinaturaDaTela = (linhas: string[]): string => resumo(linhas.map((l) => l.trimEnd()).join('\n'))
 
+/** A seta de seleção do Claude Code numa opção numerada ("❯ 1. Yes"); sem TERM ela vira ">" ou "›". */
+const CURSOR_NA_OPCAO = /^\s*[❯›>]\s*\d+\.\s+\S/
+/** Linha que começa com o marcador do campo de entrada (ou da seta), com ou sem texto. */
+const MARCADOR = /^\s*[❯›>]/
+
 /**
  * Há um pedido aberto na tela? O Claude Code desenha o rodapé "Enter to select · Esc to cancel" embaixo de
- * menus e pedidos de permissão. Com ele na tela, um Enter vindo de uma mensagem confirmaria a opção destacada.
+ * menus e pedidos de permissão, com a seta de seleção numa das opções acima dele. Com isso na tela, um Enter vindo
+ * de uma mensagem confirmaria a opção destacada. Só o rodapé não basta: uma resposta que cita esse texto, ou uma
+ * lista numerada "1. ... 2. ..." da conversa, não é pedido. Campo de entrada desenhado depois do rodapé também não.
  */
 export function menuAberto(linhas: string[]): boolean {
-  const finais = linhas.filter((l) => l.trim()).slice(-5)
-  return finais.some((l) => RODAPE.test(l))
+  const finais = linhas.filter((l) => l.trim()).slice(-15)
+  let rodape = -1
+  for (let i = finais.length - 1; i >= Math.max(0, finais.length - 5); i -= 1) {
+    if (RODAPE.test(finais[i])) {
+      rodape = i
+      break
+    }
+  }
+  if (rodape < 0) return false
+  if (finais.slice(rodape + 1).some((l) => MARCADOR.test(l) && !CURSOR_NA_OPCAO.test(l))) return false
+  return finais.slice(0, rodape).some((l) => CURSOR_NA_OPCAO.test(l))
 }
 
 function resumo(texto: string): string {

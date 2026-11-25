@@ -28,7 +28,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
+import { type DepsDasSessoesDoApp, LIMPAR_CAMPO, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -37,7 +37,15 @@ afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-type Falso = { args: string[]; env: Record<string, string>; escritas: string[]; produzir(d: string): void; sair(c: number): void }
+type Falso = {
+  args: string[]
+  env: Record<string, string>
+  escritas: string[]
+  produzir(d: string): void
+  sair(c: number): void
+  /** O agente reagindo a uma tecla (limpar o campo, por exemplo). */
+  aoEscrever?: (d: string) => void
+}
 
 /**
  * `orquestradorDaTask`: quem o motor diria que é o orquestrador da task na hora da entrega dos avisos (`entregar`).
@@ -63,7 +71,10 @@ async function montar(
     let aoSair: (s: { exitCode: number }) => void = () => undefined
     const f: Falso = { args, env: opcoesDoSpawn.env, escritas: [], produzir: (d) => aoDado(d), sair: (c) => aoSair({ exitCode: c }) }
     processos.push(f)
-    const p: ProcessoDeTerminal = { onData: (o) => (aoDado = o), onExit: (o) => (aoSair = o), write: (d) => f.escritas.push(d), resize: () => undefined, kill: () => f.sair(1) }
+    const p: ProcessoDeTerminal = { onData: (o) => (aoDado = o), onExit: (o) => (aoSair = o), write: (d) => {
+        f.escritas.push(d)
+        f.aoEscrever?.(d)
+      }, resize: () => undefined, kill: () => f.sair(1) }
     return p
   }
   const eventos: [string, Record<string, string>][] = []
@@ -304,8 +315,8 @@ describe('sessões do app', () => {
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('Qual cor?\r\n❯ 1. Azul\r\n  2. Verde\r\nEnter to select · Esc to cancel')
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/pedido aberto/)
-    m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ meu rascunho\r\n────')
-    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado/)
+    m.processos[0].produzir('\x1b[2J\x1b[H────────────\r\n❯ meu rascunho\r\n  segunda linha\r\n────────────')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado.*mais de uma linha/)
     m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \r\n────\r\n  esc to interrupt')
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/trabalhando/)
     m.processos[0].produzir('\x1b[2J\x1b[Hcarregando a conversa')
@@ -321,13 +332,64 @@ describe('sessões do app', () => {
     const m = await montar()
     const { sessao } = m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
-    m.processos[0].produzir(telaSemTerm('> meu rascunho'))
-    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado/)
+    m.processos[0].produzir(telaSemTerm('> [Pasted text #1 +20 lines]'))
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado.*anexo colado/)
     m.processos[0].produzir('\x1b[2J\x1b[H● Resumo do arquivo:\r\n\r\n> citação no meio da resposta\r\n')
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/campo de entrada/)
     m.processos[0].produzir(telaSemTerm('> '))
     await m.app.digitarAviso(sessao, 'aviso')
     expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('rascunho do Marcus no campo (D-001): guarda, limpa, entrega o aviso e devolve o rascunho sem Enter', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('\x1b[2J\x1b[H────────────\r\n❯ meu rascunho\r\n────────────')
+    m.processos[0].aoEscrever = (d) => {
+      if (d === LIMPAR_CAMPO) m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \r\n────')
+    }
+    await m.app.digitarAviso(sessao, 'aviso')
+    expect(m.processos[0].escritas).toEqual([LIMPAR_CAMPO, 'aviso', '\r', 'meu rascunho'])
+    expect(m.app.sessoes()[0].estado).toBe('working')
+  })
+
+  it('rascunho que não sai ao limpar: nada é enviado e o orquestrador continua parado', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir(telaSemTerm('> meu rascunho'))
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/não saiu ao limpar/)
+    expect(m.processos[0].escritas).toEqual([LIMPAR_CAMPO])
+    expect(m.app.sessoes()[0].estado).toBe('done')
+  })
+
+  it('sugestão apagada do Claude Code no campo não é rascunho: o aviso sai direto, sem limpar nada', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'Stop' })
+    m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \x1b[2mvai com a opção 1\x1b[22m\r\n────')
+    await m.app.digitarAviso(sessao, 'aviso')
+    expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('worker parado com lista numerada na resposta (e o rodapé de menu citado) aceita o enviar: não é pedido aberto', async () => {
+    const m = await comWorker()
+    await gancho(m.app, m.w, { hook_event_name: 'Stop' })
+    m.processos[1].produzir(
+      [
+        '\x1b[2J\x1b[H● Duas saídas:',
+        '  1. Entregar com rascunho',
+        '  2. Esperar a caixa vazia',
+        '  O menu do Claude Code mostra "Enter to select · Esc to cancel".',
+        '────',
+        '❯ \x1b[2m1\x1b[22m',
+        '────'
+      ].join('\r\n')
+    )
+    const r = await m.comando({ comando: 'enviar', id: m.w, texto: 'continue' })
+    expect(r.ok, r.motivo).toBe(true)
+    expect(m.processos[1].escritas.slice(-2)).toEqual(['continue', '\r'])
   })
 
   it('responder uma decisão com o orquestrador parado no campo ">" entrega o aviso e marca a decisão como avisada', async () => {

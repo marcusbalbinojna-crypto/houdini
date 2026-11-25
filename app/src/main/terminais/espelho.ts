@@ -19,6 +19,11 @@ export type Espelho = {
   recebidos(): number
   /** Texto das linhas visíveis, depois de processada a saída pendente. */
   linhas(): Promise<string[]>
+  /**
+   * As mesmas linhas, com o texto apagado (SGR 2, "dim") trocado por espaços, nas mesmas posições. O Claude Code
+   * desenha em apagado a sugestão do próximo pedido e o texto de exemplo do campo de entrada: não é rascunho.
+   */
+  linhasSemApagado(): Promise<string[]>
   descartar(): void
 }
 
@@ -53,6 +58,29 @@ export function criarEspelho(cols: number, rows: number): Espelho {
       const tela = terminal.buffer.active
       const linhas: string[] = []
       for (let i = tela.viewportY; i < tela.viewportY + terminal.rows; i += 1) linhas.push(tela.getLine(i)?.translateToString(true) ?? '')
+      return linhas
+    },
+    async linhasSemApagado() {
+      await processado()
+      const tela = terminal.buffer.active
+      const celula = tela.getNullCell()
+      const linhas: string[] = []
+      for (let i = tela.viewportY; i < tela.viewportY + terminal.rows; i += 1) {
+        const linha = tela.getLine(i)
+        if (!linha) {
+          linhas.push('')
+          continue
+        }
+        let texto = ''
+        for (let x = 0; x < linha.length; x += 1) {
+          linha.getCell(x, celula)
+          // Célula de continuação de um caractere largo: o translateToString também não a conta.
+          if (celula.getWidth() === 0) continue
+          const chars = celula.getChars() || ' '
+          texto += celula.isDim() ? ' '.repeat(chars.length) : chars
+        }
+        linhas.push(texto.trimEnd())
+      }
       return linhas
     },
     descartar: () => terminal.dispose()
