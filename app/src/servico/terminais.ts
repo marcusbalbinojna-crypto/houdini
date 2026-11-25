@@ -4,7 +4,7 @@
 // recebe os eventos e decide a quem mandá-los é o servidor. Não importa nada do Electron (Decisão 101).
 import { basename } from 'node:path'
 import { type Espelho, criarEspelho } from '../main/terminais/espelho'
-import { type EventoDoTerminal, type PedidoDeAbrir, type Retrato, type TerminalNoServico, limitarTamanho } from './protocolo'
+import { type EventoDoTerminal, PAUSA_DO_ENTER_MS, type PedidoDeAbrir, type Retrato, type TerminalNoServico, limitarTamanho } from './protocolo'
 
 /** O processo do `node-pty` (só o que o serviço usa). */
 export type ProcessoPty = {
@@ -26,6 +26,10 @@ export type DepsDosTerminais = {
   aoMudar?(): void
   agora?: () => number
   registrar?(evento: string, dados?: Record<string, unknown>): void
+  /** Um terminal foi esquecido (pelo app, ou depois de um `encerrarTodos`): a ficha do canal dele deixa de valer. */
+  aoEsquecer?(id: string): void
+  /** Espera do `digitarLinha` (trocável nos testes). */
+  pausa?: (ms: number) => Promise<void>
 }
 
 type Terminal = {
@@ -45,6 +49,7 @@ type Terminal = {
 export function criarTerminais(deps: DepsDosTerminais) {
   const agora = deps.agora ?? Date.now
   const registrar = deps.registrar ?? (() => undefined)
+  const pausa = deps.pausa ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const terminais = new Map<string, Terminal>()
   /** Quem espera os processos de um `encerrarTodos` saírem. */
   const esperasDeSaida = new Set<() => void>()
@@ -95,6 +100,26 @@ export function criarTerminais(deps: DepsDosTerminais) {
     t.processo.write(dados)
   }
 
+  /**
+   * O aviso inteiro, escrito aqui (Decisão 100, M21): o texto, 300 ms, o Enter e, com `depois`, mais 300 ms e o
+   * rascunho do Marcus de volta ao campo, sem Enter. O Enter vai separado porque, colado junto, vira parte do texto.
+   * Corre no serviço: se o app morre no meio, a sequência termina mesmo assim. Terminal que sai no meio: para ali.
+   */
+  async function digitarLinha(id: string, texto: string, depois?: string): Promise<void> {
+    const t = terminais.get(id)
+    if (!t || !vivo(t)) throw new Error('terminal desconhecido')
+    const escrever = (dados: string): boolean => {
+      if (terminais.get(id) !== t || !vivo(t)) return false
+      t.processo.write(dados)
+      return true
+    }
+    escrever(texto)
+    await pausa(PAUSA_DO_ENTER_MS)
+    if (!escrever('\r') || !depois) return
+    await pausa(PAUSA_DO_ENTER_MS)
+    escrever(depois)
+  }
+
   function redimensionar(id: string, cols: number, rows: number): void {
     const t = terminais.get(id)
     if (!t || !vivo(t)) return
@@ -141,6 +166,7 @@ export function criarTerminais(deps: DepsDosTerminais) {
     if (vivo(t)) return 'vivo'
     t.espelho.descartar()
     terminais.delete(id)
+    deps.aoEsquecer?.(id)
     deps.aoMudar?.()
     return 'ok'
   }
@@ -179,6 +205,7 @@ export function criarTerminais(deps: DepsDosTerminais) {
   return {
     abrir,
     escrever,
+    digitarLinha,
     redimensionar,
     retrato,
     encerrar,

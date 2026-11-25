@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { CAPACIDADES, NUCLEO, PROTOCOLO, criarSeparadorDeLinhas, deveSairSozinho, lerLinha, limitarTamanho, linha, validarAbrir, validarOla, validarTerminais, validarVivo } from './protocolo'
+import {
+  CAPACIDADES,
+  COMANDOS_DE_LEITURA,
+  MOTIVO_APP_REINICIOU,
+  NUCLEO,
+  PROTOCOLO,
+  TETO_DA_FILA,
+  criarSeparadorDeLinhas,
+  deveSairSozinho,
+  ehComandoDeLeitura,
+  lerLinha,
+  limitarTamanho,
+  limiteSemAppMs,
+  linha,
+  motivoSemApp,
+  validarAbrir,
+  validarAmbiente,
+  validarCanalDoTerminal,
+  validarEntrega,
+  validarEventoDoCanal,
+  validarOla,
+  validarTerminais,
+  validarVivo
+} from './protocolo'
 
 describe('protocolo do serviço de terminais (Decisão 91)', () => {
   it('versão 1, núcleo congelado e a capacidade da onda 1', () => {
@@ -78,5 +101,66 @@ describe('protocolo do serviço de terminais (Decisão 91)', () => {
     const lista = validarTerminais([{ id: 'T-1', pid: 3, vivo: true, cols: 80, rows: 24, abertoEm: 1, saiuEm: null, codigo: null, novo: 'x' }, { id: 'T-2' }, null])
     expect(lista).toEqual([{ id: 'T-1', pid: 3, vivo: true, cols: 80, rows: 24, abertoEm: 1, saiuEm: null, codigo: null }])
     expect(validarTerminais('x')).toEqual([])
+  })
+})
+
+describe('canal e digitação (onda 2, Decisões 98 a 100)', () => {
+  it('a onda 2 entra como capacidades, sem versão nova e sem tocar no núcleo', () => {
+    expect(PROTOCOLO).toBe(1)
+    expect([...CAPACIDADES]).toEqual(['terminais', 'canal', 'digitar-linha'])
+    expect([...NUCLEO]).toEqual(['ola', 'listar', 'encerrar', 'encerrarTodos'])
+  })
+
+  it('comandos de leitura fazem parte do contrato; qualquer outro, inclusive desconhecido, tem efeito', () => {
+    expect([...COMANDOS_DE_LEITURA]).toEqual(['esperar', 'ler', 'listar'])
+    for (const c of ['esperar', 'ler', 'listar']) expect(ehComandoDeLeitura(c)).toBe(true)
+    for (const c of ['abrir', 'enviar', 'encerrar', 'mover', 'novo', undefined]) expect(ehComandoDeLeitura(c)).toBe(false)
+  })
+
+  it('limites sem o app (M19): 50 s nos comuns; no esperar, o limite pedido (540 sem ele, até 3.600) mais 20 s', () => {
+    expect(limiteSemAppMs({ comando: 'listar' })).toBe(50_000)
+    expect(limiteSemAppMs({ comando: 'abrir', limite: 900 })).toBe(50_000)
+    expect(limiteSemAppMs({ comando: 'esperar' })).toBe(560_000)
+    expect(limiteSemAppMs({ comando: 'esperar', limite: '300' })).toBe(320_000)
+    expect(limiteSemAppMs({ comando: 'esperar', limite: 99_999 })).toBe(3_620_000)
+    expect(limiteSemAppMs({ comando: 'esperar', limite: 'x' })).toBe(560_000)
+    expect(limiteSemAppMs({ comando: 'ler' }, 2_000)).toBe(2_000)
+    // Abaixo de quando o canal.mjs desiste sozinho (60 s; limite + 30 s): a mensagem clara chega antes da genérica.
+    expect(limiteSemAppMs({ comando: 'listar' })).toBeLessThan(60_000)
+    expect(limiteSemAppMs({ comando: 'esperar', limite: 300 })).toBeLessThan(300_000 + 30_000)
+    expect(TETO_DA_FILA).toEqual({ itens: 20_000, bytes: 64 * 1024 * 1024 })
+  })
+
+  it('as duas respostas que o serviço escreve ao agente por conta própria', () => {
+    expect(MOTIVO_APP_REINICIOU).toBe('o app reiniciou enquanto atendia este comando; confira com "orq.mjs worker listar" antes de repetir')
+    expect(motivoSemApp(50_000)).toBe('o Houdini não voltou em 50 s; o comando não foi executado')
+  })
+
+  it('abrir e listar levam o canal só quando ele existe; o formato da onda 1 não muda', () => {
+    const bom = { id: 'T-0000abcd', arquivo: 'C:/x.exe', argumentos: [], pasta: 'C:/p', env: {}, cols: 80, rows: 24 }
+    expect(validarAbrir({ ...bom, canal: true })).toMatchObject({ canal: true })
+    expect(validarAbrir({ ...bom, canal: 'sim' })).not.toHaveProperty('canal')
+    expect(validarTerminais([{ id: 'T-1', pid: 3, vivo: true, canal: true }])[0]).toMatchObject({ canal: true })
+    expect(validarTerminais([{ id: 'T-1', pid: 3, vivo: true, canal: 1 }])[0]).not.toHaveProperty('canal')
+  })
+
+  it('eventos do canal para o app: gancho e statusline numerados, comando com a hora da chegada, abandono', () => {
+    expect(validarEventoDoCanal({ t: 'canal', seq: 3, terminal: 'T-1', tipo: 'gancho', corpo: { tipo: 'gancho', evento: {} } })).toEqual({ t: 'canal', seq: 3, terminal: 'T-1', tipo: 'gancho', corpo: { tipo: 'gancho', evento: {} } })
+    expect(validarEventoDoCanal({ t: 'canal', seq: 3, terminal: 'T-1', tipo: 'statusline', corpo: {}, perdidos: 2 })).toMatchObject({ perdidos: 2 })
+    expect(validarEventoDoCanal({ t: 'canal', seq: 3, terminal: 'T-1', tipo: 'worker', corpo: {} })).toBeNull()
+    expect(validarEventoDoCanal({ t: 'canal', terminal: 'T-1', tipo: 'gancho', corpo: {} })).toBeNull()
+    expect(validarEventoDoCanal({ t: 'comando', seq: 4, terminal: 'T-1', corpo: { comando: 'listar' }, recebidoEm: 10 })).toEqual({ t: 'comando', seq: 4, terminal: 'T-1', corpo: { comando: 'listar' }, recebidoEm: 10 })
+    expect(validarEventoDoCanal({ t: 'comandoAbandonado', seq: 4 })).toEqual({ t: 'comandoAbandonado', seq: 4 })
+    expect(validarEventoDoCanal({ t: 'saida', id: 'T-1' })).toBeNull()
+  })
+
+  it('respostas de canalEntregar, ambiente e o canal do abrir', () => {
+    expect(validarEntrega({ perdidos: { 'T-1': 3, 'T-2': 0, 'T-3': 'x' }, ate: 9 })).toEqual({ perdidos: { 'T-1': 3 }, ate: 9 })
+    expect(validarEntrega({})).toEqual({ perdidos: {}, ate: 0 })
+    expect(validarAmbiente({ ORQ_APP_CANAL: 'p', ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'f' })).toEqual({ ORQ_APP_CANAL: 'p', ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'f' })
+    expect(validarAmbiente({ ORQ_APP_CANAL: 'p' })).toBeNull()
+    expect(validarCanalDoTerminal({ caminho: 'p', ficha: 'f' })).toEqual({ caminho: 'p', ficha: 'f' })
+    expect(validarCanalDoTerminal({ caminho: '', ficha: 'f' })).toBeNull()
+    expect(validarCanalDoTerminal(undefined)).toBeNull()
   })
 })

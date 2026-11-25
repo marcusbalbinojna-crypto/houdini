@@ -149,6 +149,57 @@ describe('terminais do serviço (Decisões 87 e 92)', () => {
     expect(t.vivos()).toBe(1)
   })
 
+  it('digitarLinha: texto, pausa, Enter e o rascunho de volta, escritos aqui; sem ninguém esperando, completa (Decisão 100, AT-S24)', async () => {
+    const pausas: number[] = []
+    let soltar: () => void = () => undefined
+    const pty = ptyFalso()
+    const t = criarTerminais({
+      spawn: pty.spawn,
+      aoEvento: () => undefined,
+      pausa: (ms) => {
+        pausas.push(ms)
+        return new Promise<void>((r) => (soltar = r))
+      }
+    })
+    t.abrir(pedido())
+    // Quem pediu não espera a resposta (o app morreu logo depois do pedido): a sequência segue no serviço.
+    void t.digitarLinha('T-00000001', 'Worker T-1 parou.', 'rascunho do Marcus')
+    expect(pty.controles[0].escritas).toEqual(['Worker T-1 parou.'])
+    soltar()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pty.controles[0].escritas).toEqual(['Worker T-1 parou.', '\r'])
+    soltar()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(pty.controles[0].escritas).toEqual(['Worker T-1 parou.', '\r', 'rascunho do Marcus'])
+    expect(pausas).toEqual([300, 300])
+  })
+
+  it('digitarLinha sem rascunho termina no Enter; terminal que sai no meio não recebe o resto; terminal desconhecido recusa', async () => {
+    const { t, pty } = montar()
+    t.abrir(pedido())
+    await t.digitarLinha('T-00000001', 'aviso')
+    expect(pty.controles[0].escritas).toEqual(['aviso', '\r'])
+    t.abrir(pedido('T-00000002'))
+    const pela = t.digitarLinha('T-00000002', 'meio')
+    pty.controles[1].sair(0)
+    await pela
+    expect(pty.controles[1].escritas).toEqual(['meio'])
+    await expect(t.digitarLinha('T-00000002', 'x')).rejects.toThrow(/desconhecido/)
+    await expect(t.digitarLinha('T-nada', 'x')).rejects.toThrow(/desconhecido/)
+  })
+
+  it('esquecer avisa quem guarda a ficha do canal, também depois de um encerrarTodos', async () => {
+    const esquecidos: string[] = []
+    const pty = ptyFalso()
+    const t = criarTerminais({ spawn: pty.spawn, aoEvento: () => undefined, aoEsquecer: (id) => void esquecidos.push(id) })
+    t.abrir(pedido('T-00000001'))
+    t.abrir(pedido('T-00000002'))
+    pty.controles[0].sair(0)
+    t.esquecer('T-00000001')
+    await t.encerrarTodos(1_000)
+    expect(esquecidos).toEqual(['T-00000001', 'T-00000002'])
+  })
+
   it('o diário não leva a linha de comando nem a saída', () => {
     const { t, pty, diario } = montar()
     t.abrir({ ...pedido(), argumentos: ['pedido secreto do Marcus'] })

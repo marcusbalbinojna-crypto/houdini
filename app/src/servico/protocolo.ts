@@ -12,8 +12,11 @@ export const PROTOCOLO = 1
 /** Operações que um serviço de qualquer versão atende (núcleo congelado). */
 export const NUCLEO = ['ola', 'listar', 'encerrar', 'encerrarTodos'] as const
 
-/** Capacidades que este serviço declara no aperto de mão. A onda 2 acrescenta `canal` e `digitar-linha`. */
-export const CAPACIDADES = ['terminais'] as const
+/**
+ * Capacidades que este serviço declara no aperto de mão: `terminais` (onda 1); `canal` e `digitar-linha` (onda 2,
+ * Decisões 98 a 100). Um app que não conhece uma capacidade a ignora; um serviço sem ela é tratado como da onda 1.
+ */
+export const CAPACIDADES = ['terminais', 'canal', 'digitar-linha'] as const
 
 /** Uma linha pode levar o retrato inteiro de um terminal (5.000 linhas com cores). */
 export const LIMITE_DA_LINHA = 64 * 1024 * 1024
@@ -53,7 +56,10 @@ export type VivoJson = { pid: number; protocolo: number; pipe: string; token: st
 /** Quem é o serviço, no aperto de mão. `pasta` é a pasta da geração (onde estão `servico.cjs` e os scripts). */
 export type IdentidadeDoServico = { pid: number; iniciadoEm: number; geracao: string; pasta: string }
 
-/** Um terminal na resposta de `listar` (núcleo). `saiuEm` e `codigo` só depois que o processo saiu. */
+/**
+ * Um terminal na resposta de `listar` (núcleo). `saiuEm` e `codigo` só depois que o processo saiu. `canal` (onda 2):
+ * o canal do agente é o do serviço, e sobrevive ao app; ausente, era o canal de um app (ligação perdida ao reanexar).
+ */
 export type TerminalNoServico = {
   id: string
   pid: number
@@ -63,14 +69,18 @@ export type TerminalNoServico = {
   abertoEm: number
   saiuEm: number | null
   codigo: number | null
+  canal?: boolean
 }
 
 export type OlaDoCliente = { t: 'ola'; protocolo: number; token: string }
 export type OlaAceito = { t: 'ola'; ok: true; protocolo: number; servico: IdentidadeDoServico; capacidades: string[] }
 export type OlaRecusado = { t: 'ola'; ok: false; motivo: string }
 
-/** Pedido de abrir um terminal: o ambiente vai inteiro, o serviço não soma o dele (Decisão 93). */
-export type PedidoDeAbrir = { id: string; arquivo: string; argumentos: string[]; pasta: string; env: Record<string, string>; cols: number; rows: number }
+/**
+ * Pedido de abrir um terminal: o ambiente vai inteiro, o serviço não soma o dele (Decisão 93). Com `canal` (onda 2),
+ * o serviço gera a ficha e põe ORQ_APP_CANAL, ORQ_APP_TERMINAL e ORQ_APP_FICHA no ambiente, por cima do que veio.
+ */
+export type PedidoDeAbrir = { id: string; arquivo: string; argumentos: string[]; pasta: string; env: Record<string, string>; cols: number; rows: number; canal?: boolean }
 
 /** Resposta de `retrato`: a tela, até onde ela vai na saída (unidades UTF-16 desde a abertura) e o tamanho do espelho. */
 export type Retrato = { texto: string; ate: number; cols: number; rows: number; vivo: boolean; codigo: number | null; saiuEm: number | null }
@@ -109,7 +119,7 @@ export function validarAbrir(m: Record<string, unknown>): PedidoDeAbrir | { moti
   const env: Record<string, string> = {}
   for (const [chave, valor] of Object.entries(m.env as Record<string, unknown>)) if (texto(valor)) env[chave] = valor
   const { cols, rows } = limitarTamanho(numero(m.cols) ? m.cols : 120, numero(m.rows) ? m.rows : 32)
-  return { id: m.id, arquivo: m.arquivo, argumentos: m.argumentos as string[], pasta: m.pasta, env, cols, rows }
+  return { id: m.id, arquivo: m.arquivo, argumentos: m.argumentos as string[], pasta: m.pasta, env, cols, rows, ...(m.canal === true ? { canal: true } : {}) }
 }
 
 /** Confere o conteúdo de um `vivo.json`; nulo quando falta algo (arquivo de outra coisa, gravação pela metade). */
@@ -143,8 +153,104 @@ export function validarTerminais(valor: unknown): TerminalNoServico[] {
       rows: numero(t.rows) ? t.rows : 0,
       abertoEm: numero(t.abertoEm) ? t.abertoEm : 0,
       saiuEm: numero(t.saiuEm) ? t.saiuEm : null,
-      codigo: numero(t.codigo) ? t.codigo : null
+      codigo: numero(t.codigo) ? t.codigo : null,
+      ...(t.canal === true ? { canal: true } : {})
     }))
+}
+
+// ---- Canal e digitação (onda 2, capacidades `canal` e `digitar-linha`, Decisões 98 a 100) ----
+//
+// O pipe do canal é o que vai no ambiente do agente; o formato para o agente é o de hoje (`app/src/main/canal/
+// servidor.ts`): uma mensagem JSON por conexão, resposta JSON e fim. Do corpo o serviço lê só `tipo`, `terminal`,
+// `ficha` e, em `tipo: "worker"`, `comando` e `limite`. O resto passa sem ser interpretado: quem autoriza é o app.
+
+/** Uma mensagem por conexão do agente, como no canal do app: até 256 KB, com a linha inteira em até 10 s. */
+export const LIMITE_DA_MENSAGEM_DO_CANAL = 256 * 1024
+export const PRAZO_DA_MENSAGEM_DO_CANAL_MS = 10_000
+
+/**
+ * Comandos de leitura (contrato da capacidade `canal`, Decisão 99): se o app sai no meio, são reentregues ao app que
+ * volta. Qualquer outro comando, inclusive um que o serviço não conheça, tem efeito: entregue uma vez só.
+ */
+export const COMANDOS_DE_LEITURA = ['esperar', 'ler', 'listar'] as const
+export const ehComandoDeLeitura = (comando: unknown): boolean => (COMANDOS_DE_LEITURA as readonly unknown[]).includes(comando)
+
+/** Sem o app, um comando comum espera até isto, contado da chegada (M19). Fica abaixo dos 60 s do `canal.mjs`. */
+export const ESPERA_SEM_APP_S = 50
+/** O `esperar` espera o limite pedido (540 s sem ele, até 3.600) mais isto; o `canal.mjs` desiste no limite + 30 s. */
+export const FOLGA_DO_ESPERAR_S = 20
+export const ESPERA_PADRAO_DO_ESPERAR_S = 540
+export const ESPERA_MAXIMA_DO_ESPERAR_S = 3_600
+
+/** Quanto um comando espera o app, contado da chegada. `comumMs` troca os 50 s (só o teste de integração encurta). */
+export function limiteSemAppMs(corpo: { comando?: unknown; limite?: unknown }, comumMs = ESPERA_SEM_APP_S * 1_000): number {
+  if (corpo.comando !== 'esperar') return comumMs
+  const pedido = Number(corpo.limite ?? ESPERA_PADRAO_DO_ESPERAR_S) || ESPERA_PADRAO_DO_ESPERAR_S
+  return (Math.min(ESPERA_MAXIMA_DO_ESPERAR_S, Math.max(1, pedido)) + FOLGA_DO_ESPERAR_S) * 1_000
+}
+
+/** Teto da fila do que chegou sem o app: estourou, sai o mais antigo e o terminal dele fica marcado com `perdidos`. */
+export const TETO_DA_FILA = { itens: 20_000, bytes: 64 * 1024 * 1024 }
+
+/** `digitarLinha`: a pausa entre o texto e o Enter, e entre o Enter e o rascunho devolvido (`sessoesDoApp.digitar`). */
+export const PAUSA_DO_ENTER_MS = 300
+
+export const MOTIVO_APP_REINICIOU = 'o app reiniciou enquanto atendia este comando; confira com "orq.mjs worker listar" antes de repetir'
+export const motivoSemApp = (ms: number): string => `o Houdini não voltou em ${Math.round(ms / 1_000)} s; o comando não foi executado`
+
+/** O canal de um terminal: o pipe do serviço e a ficha dele (resposta de `abrir` com `canal: true`). */
+export type CanalDoTerminal = { caminho: string; ficha: string }
+/** As três variáveis que o agente recebe (resposta de `ambiente`). */
+export type AmbienteDoCanal = { ORQ_APP_CANAL: string; ORQ_APP_TERMINAL: string; ORQ_APP_FICHA: string }
+export const ambienteDoCanal = (caminho: string, terminal: string, ficha: string): AmbienteDoCanal => ({ ORQ_APP_CANAL: caminho, ORQ_APP_TERMINAL: terminal, ORQ_APP_FICHA: ficha })
+
+/** Gancho ou statusline guardado e entregue em ordem. `corpo` é a mensagem do agente sem a ficha. */
+export type EventoDoCanal = { t: 'canal'; seq: number; terminal: string; tipo: 'gancho' | 'statusline'; corpo: Record<string, unknown>; perdidos?: number }
+/** Um comando de worker esperando a resposta do app. `recebidoEm`: quando chegou ao serviço (o `esperar` desconta). */
+export type EventoDeComando = { t: 'comando'; seq: number; terminal: string; corpo: Record<string, unknown>; recebidoEm: number }
+/** Quem pediu desistiu (a conexão do agente fechou): o app aborta o que fazia. */
+export type EventoComandoAbandonado = { t: 'comandoAbandonado'; seq: number }
+export type EventoDoCanalParaOApp = EventoDoCanal | EventoDeComando | EventoComandoAbandonado
+
+/** A resposta do app a um comando, escrita pelo serviço ao agente antes de fechar a conexão dele. */
+export type RespostaDeComando = { ok: true; resultado?: unknown } | { ok: false; motivo: string }
+
+/**
+ * Resposta de `canalEntregar`: os terminais com eventos perdidos (a fila estourou) e o último número dado até ali.
+ * O app confirma `ate` depois de aplicar o que veio antes da resposta.
+ */
+export type EntregaDoCanal = { perdidos: Record<string, number>; ate: number }
+
+const objeto = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+
+/** Confere um evento do canal que chega ao app; nulo quando não é um deles ou vem sem o que precisa. */
+export function validarEventoDoCanal(m: Record<string, unknown>): EventoDoCanalParaOApp | null {
+  if (m.t === 'comandoAbandonado') return numero(m.seq) ? { t: 'comandoAbandonado', seq: m.seq } : null
+  if (!numero(m.seq) || !texto(m.terminal) || !m.terminal || !objeto(m.corpo)) return null
+  if (m.t === 'canal') {
+    if (m.tipo !== 'gancho' && m.tipo !== 'statusline') return null
+    return { t: 'canal', seq: m.seq, terminal: m.terminal, tipo: m.tipo, corpo: m.corpo, ...(numero(m.perdidos) && m.perdidos > 0 ? { perdidos: m.perdidos } : {}) }
+  }
+  if (m.t === 'comando') return { t: 'comando', seq: m.seq, terminal: m.terminal, corpo: m.corpo, recebidoEm: numero(m.recebidoEm) ? m.recebidoEm : Date.now() }
+  return null
+}
+
+/** Confere a resposta de `canalEntregar`. */
+export function validarEntrega(m: Record<string, unknown>): EntregaDoCanal {
+  const perdidos: Record<string, number> = {}
+  if (objeto(m.perdidos)) for (const [t, n] of Object.entries(m.perdidos)) if (numero(n) && n > 0) perdidos[t] = n
+  return { perdidos, ate: numero(m.ate) ? m.ate : 0 }
+}
+
+/** Confere a resposta de `ambiente`; nulo sem as três variáveis. */
+export function validarAmbiente(m: Record<string, unknown>): AmbienteDoCanal | null {
+  if (!texto(m.ORQ_APP_CANAL) || !texto(m.ORQ_APP_TERMINAL) || !texto(m.ORQ_APP_FICHA)) return null
+  return ambienteDoCanal(m.ORQ_APP_CANAL, m.ORQ_APP_TERMINAL, m.ORQ_APP_FICHA)
+}
+
+/** Confere o `canal` da resposta de `abrir`; nulo quando o serviço não abriu o terminal com o canal dele. */
+export function validarCanalDoTerminal(v: unknown): CanalDoTerminal | null {
+  return objeto(v) && texto(v.caminho) && v.caminho && texto(v.ficha) && v.ficha ? { caminho: v.caminho, ficha: v.ficha } : null
 }
 
 /**
