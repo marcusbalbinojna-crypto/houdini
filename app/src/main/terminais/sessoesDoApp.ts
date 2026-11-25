@@ -292,6 +292,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const vivosFora = new Map<string, string>()
   /** A retomada por --resume só com o serviço ligado ou comprovadamente ausente (Decisão 94). Sem serviço, sempre. */
   let podeRetomar = true
+  /** Sessões cuja retomada a conferência suspendeu (serviço vivo e mudo): a situação delas sai na próxima conferência. */
+  const suspensas = new Set<string>()
   let plano: Plano | null = null
   /** Os terminais novos vão para o serviço (preferência em "servico" e serviço presente). */
   const usaServico = (): boolean => Boolean(deps.servico) && (deps.ondeRodam?.() ?? 'servico') === 'servico'
@@ -1281,7 +1283,20 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     plano = p
     podeRetomar = p.podeRetomar
     vivosFora.clear()
-    for (const [id, s] of [...situacoes]) if (s.tipo === 'em-outro-servico') situacoes.delete(id)
+    for (const [id, s] of [...situacoes]) if (s.tipo === 'em-outro-servico' || suspensas.delete(id)) situacoes.delete(id)
+    // Serviço vivo e mudo: as sessões que estavam vivas podem seguir vivas nele; cada uma diz por que não voltou (M5).
+    if (!p.podeRetomar) {
+      for (const r of catalogo.lista()) {
+        if (!r.viviaAoSair || gerente.vivo(r.id) || p.emOutroServico.includes(r.id)) continue
+        suspensas.add(r.id)
+        situacoes.set(r.id, {
+          tipo: 'nao-retomada',
+          texto: 'Estava aberta quando o app saiu e pode seguir viva num serviço de terminais com o qual o app não consegue falar; não foi retomada para não abrir a mesma conversa duas vezes.',
+          saida: null,
+          desde: agora()
+        })
+      }
+    }
     for (const id of p.emOutroServico) {
       vivosFora.set(id, 'esta sessão segue viva num serviço de terminais de outra versão; encerre os terminais dele para retomá-la aqui')
       situacoes.set(id, {

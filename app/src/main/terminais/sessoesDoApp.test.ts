@@ -2178,11 +2178,13 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta)], deps: { servico: s.servico, conferencia: { situacao: 'inalcancavel', lista: [] } } })
     expect(m.app.podeRetomar()).toBe(false)
+    expect(m.app.sessoes()[0].retomada).toMatchObject({ tipo: 'nao-retomada', texto: expect.stringMatching(/não consegue falar/) })
     expect(await m.app.retomarOQueEstavaAberto()).toEqual({ retomadas: [], naoRetomadas: [] })
     expect(() => m.app.retomar('T-0000abcd')).toThrow(/não consegue falar/)
     expect([...m.processos, ...s.abertos]).toEqual([])
     // Tentar de novo: o serviço responde e não tem a sessão; a retomada volta a valer.
     await m.app.conferirServico({ situacao: 'ligado', lista: [] })
+    expect(m.app.sessoes()[0].retomada ?? null).toBeNull()
     expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-0000abcd'])
     expect(s.abertos[0].args.slice(0, 2)).toEqual(['--resume', '11111111-2222-4333-8444-555555555555'])
   })

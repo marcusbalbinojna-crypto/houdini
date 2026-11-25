@@ -32,7 +32,7 @@ function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefine
   if (!servico) return null
   const { texto, alerta, dica } = textoDoServico(servico)
   return (
-    <span className={`chip-servico opcional-media${alerta ? ' alerta' : ''}`} title={dica || undefined}>
+    <span className={`chip-servico${alerta ? ' alerta' : ''}`} title={dica || undefined}>
       <Server size={11} aria-hidden />
       {texto}
     </span>
