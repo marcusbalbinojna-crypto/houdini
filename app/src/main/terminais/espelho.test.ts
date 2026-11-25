@@ -38,6 +38,59 @@ describe('espelho da tela', () => {
     e.descartar()
   })
 
+  it('retrato num segundo espelho do mesmo tamanho dá as mesmas linhas, e os dois seguem iguais com a mesma saída (P7)', async () => {
+    const servico = criarEspelho(40, 6)
+    for (let i = 1; i <= 30; i += 1) servico.escrever(`\x1b[3${i % 8}mlinha ${i}\x1b[0m \x1b[2mapagado\x1b[22m\r\n`)
+    servico.escrever('❯ rascunho\x1b[1;5H')
+    const r = await servico.retratoComPosicao()
+    expect(r).toMatchObject({ cols: 40, rows: 6, ate: servico.recebidos() })
+    const app = criarEspelho(r.cols, r.rows, { texto: r.texto, ate: r.ate })
+    expect(app.recebidos()).toBe(r.ate)
+    expect(await app.linhas()).toEqual(await servico.linhas())
+    expect(await app.linhasSemApagado()).toEqual(await servico.linhasSemApagado())
+    // A saída que vem depois do retrato vai aos dois, inclusive com o cursor onde o retrato o deixou.
+    for (const pedaco of ['X', '\r\nmais uma\r\n', '\x1b[2J\x1b[Hlimpou']) {
+      servico.escrever(pedaco)
+      app.escrever(pedaco)
+    }
+    expect(await app.linhas()).toEqual(await servico.linhas())
+    expect(app.recebidos()).toBe(servico.recebidos())
+    expect(await app.retrato()).toBe(await servico.retrato())
+    servico.descartar()
+    app.descartar()
+  })
+
+  it('o retrato com posição corta no instante do pedido: o que chega depois fica de fora e começa em `ate`', async () => {
+    const e = criarEspelho(30, 4)
+    e.escrever('antes\r\n')
+    const pedido = e.retratoComPosicao()
+    e.escrever('depois')
+    const r = await pedido
+    expect(r.ate).toBe('antes\r\n'.length)
+    expect(r.texto).toContain('antes')
+    expect(r.texto).not.toContain('depois')
+    expect(await e.retrato()).toContain('depois')
+    e.descartar()
+  })
+
+  it('redimensionar vale no ponto da saída em que foi pedido, nos dois espelhos (Decisão 92)', async () => {
+    const servico = criarEspelho(40, 4)
+    const app = criarEspelho(40, 4)
+    const texto = 'uma linha comprida que reflui quando a tela estreita'
+    for (const e of [servico, app]) e.escrever(`${texto}\r\n`)
+    // O serviço redimensiona na hora do pedido; o app recebe o evento depois de já ter mais saída na fila.
+    servico.redimensionar(20, 6)
+    servico.escrever('depois do tamanho novo')
+    app.redimensionar(20, 6)
+    app.escrever('depois do tamanho novo')
+    expect(app.tamanho()).toEqual({ cols: 20, rows: 6 })
+    expect(await app.linhas()).toEqual(await servico.linhas())
+    const r = await servico.retratoComPosicao()
+    expect([r.cols, r.rows]).toEqual([20, 6])
+    servico.descartar()
+    app.descartar()
+  })
+
   it('redimensionar não quebra com tamanhos mínimos', async () => {
     const e = criarEspelho(10, 2)
     e.redimensionar(0, 0)

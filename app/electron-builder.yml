@@ -17,9 +17,11 @@ files:
 # Os prebuilds do node-pty são N-API e servem ao Electron sem recompilar (e a máquina não tem Visual Studio).
 npmRebuild: false
 # node-pty carrega o .node e sobe o conpty fora do asar; os scripts de gancho rodam no node do sistema, que não lê asar.
+# O serviço de terminais (out/servico) é copiado dali para a pasta da geração, com o node-pty e os scripts (Decisão 88).
 asarUnpack:
   - node_modules/node-pty/**
   - scripts/**
+  - out/servico/**
 # A skill orq vai junto: no app instalado a raiz do repositório é a pasta resources.
 extraResources:
   - from: ../plugin/skill/orq
