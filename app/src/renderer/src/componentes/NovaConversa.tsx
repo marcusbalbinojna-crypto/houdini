@@ -113,6 +113,7 @@ export function NovaConversa() {
                   <span className="cota-da-janela">
                     <ChipDeCota provedor="claude" nome="Claude" />
                     <ChipDeCota provedor="codex" nome="Codex" />
+                    <ChipDeCota provedor="agy" nome="Antigravity" />
                   </span>
                 </div>
                 <ResumoDoPerfil gasto={gasto} />
