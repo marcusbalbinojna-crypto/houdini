@@ -184,6 +184,8 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     limiteDeWorkers: () => guarda.terminal().limiteDeWorkers,
     executarTitulo: executarProcesso,
     catalogoDeModelos: (agente) => modelosDosAgentes.de(agente),
+    // Log de cada agy aberto pelo app: dele sai o id da conversa para retomar depois de reiniciar.
+    logsDoAgy: join(dados, 'agy'),
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
 }

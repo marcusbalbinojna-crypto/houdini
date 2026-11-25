@@ -55,6 +55,10 @@ describe('linha do Codex e do agy', () => {
   it('agy: --model, --effort e -i com o pedido (interativo, não -p)', () => {
     expect(argumentosDoAgenteExterno('agy', 'faça', { modelo: 'gemini-pro-orchestrator', effort: 'low' })).toEqual(['--model', 'gemini-pro-orchestrator', '--effort', 'low', '-i', 'faça'])
     expect(argumentosDoAgenteExterno('agy', 'faça', { modelo: 'gemini-4-neon-high', effort: null })).toEqual(['--model', 'gemini-4-neon-high', '-i', 'faça'])
+    // O log de onde o app lê o id da conversa, antes do -i (que leva o pedido).
+    expect(argumentosDoAgenteExterno('agy', 'faça', { modelo: null, effort: null }, 'C:/dados/agy/T-1.log')).toEqual(['--log-file', 'C:/dados/agy/T-1.log', '-i', 'faça'])
+    // O Codex não tem log: ignorado.
+    expect(argumentosDoAgenteExterno('codex', 'faça', { modelo: null, effort: null }, 'C:/x.log')).toEqual(['faça'])
   })
 })
 

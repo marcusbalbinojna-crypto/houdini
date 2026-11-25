@@ -84,6 +84,9 @@ async function montar(
     limiteDeWorkers: () => 8,
     agora,
     pausa: async () => undefined,
+    // Nunca o ~/.codex de verdade: a sessão do Codex e o log do agy ficam na pasta do teste.
+    casaDoCodex: join(caminho, 'codex'),
+    logsDoAgy: join(caminho, 'dados', 'agy'),
     ...opcoes.deps
   })
   abertos.push(app)
@@ -1530,6 +1533,62 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-interrompido', texto: avisoDeWorkerInterrompido(m.w, 'importar') })])
   })
 
+  it('Codex e agy abertos quando o app saiu voltam na mesma sessão do CLI (codex resume, agy --conversation), com o modelo gravado', async () => {
+    const m = await comWorker()
+    const abrir = async (papel: string, extra: Record<string, unknown>) => {
+      const r = await m.comando({ comando: 'abrir', task: 'importar', papel, brief: 'briefs/b.md', ...extra })
+      expect(r.ok, r.motivo).toBe(true)
+      return (r.resultado as { id: string }).id
+    }
+    const codex = await abrir('Codex', { agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'ultra', motivoModelo: 'mecânico com teste que pega erro' })
+    const agy = await abrir('Agy', { agente: 'agy' })
+    const arquivoDoCatalogo = join(m.projeto.caminho, 'dados', 'sessoes.json')
+    const logDoAgy = join(m.projeto.caminho, 'dados', 'agy', `${agy}.log`)
+    // O agy abre com o --log-file do terminal, antes do -i com o pedido.
+    const linhaDoAgy = m.processos[m.processos.length - 1].args
+    expect(linhaDoAgy.slice(linhaDoAgy.indexOf('--log-file'), linhaDoAgy.indexOf('--log-file') + 3)).toEqual(['--log-file', logDoAgy, '-i'])
+
+    // O que os CLIs deixam no disco: o arquivo de sessão do Codex e o log do agy.
+    const CODEX_ID = '019a0b1c-2d3e-7f40-8a5b-6c7d8e9f0a1b'
+    const AGY_ID = '9ef80dcb-50b7-4b9f-8d91-ce693b6455be'
+    const registroCodex = criarCatalogo(arquivoDoCatalogo).obter(codex)!
+    const ts = registroCodex.criadaEm
+    const dia = new Date(ts)
+    const pastaDoDia = join(m.projeto.caminho, 'codex', 'sessions', String(dia.getFullYear()), String(dia.getMonth() + 1).padStart(2, '0'), String(dia.getDate()).padStart(2, '0'))
+    mkdirSync(pastaDoDia, { recursive: true })
+    const linhas = [
+      { timestamp: ts, type: 'session_meta', payload: { id: CODEX_ID, cwd: registroCodex.pasta, timestamp: ts } },
+      { timestamp: ts, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Você é um worker da task importar (Codex). Leia o brief.' }] } }
+    ]
+    writeFileSync(join(pastaDoDia, `rollout-x-${CODEX_ID}.jsonl`), `${linhas.map((l) => JSON.stringify(l)).join('\n')}\n`)
+    mkdirSync(join(m.projeto.caminho, 'dados', 'agy'), { recursive: true })
+    writeFileSync(logDoAgy, `I1125 server.go:1269] Created conversation ${AGY_ID} (backend=BACKEND_TYPE_UNSPECIFIED)\n`)
+
+    // O app morre sem o "Sair" e reabre na mesma pasta.
+    const reaberto = await montar(undefined, undefined, () => m.orq, { caminho: m.projeto.caminho })
+    const resumo = await reaberto.app.retomarOQueEstavaAberto()
+    expect(resumo.naoRetomadas).toEqual([])
+    expect(resumo.retomadas).toEqual([m.orq, m.w, codex, agy])
+    const linha = (terminal: string) => reaberto.processos.find((p) => p.env.ORQ_APP_TERMINAL === terminal)!.args
+    const doCodex = linha(codex)
+    expect(doCodex.slice(doCodex.indexOf('resume'))).toEqual(['resume', '-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=ultra', CODEX_ID])
+    const doAgy = linha(agy)
+    expect(doAgy.slice(doAgy.indexOf('--conversation'))).toEqual(['--conversation', AGY_ID, '--log-file', logDoAgy])
+    // O id descoberto fica no registro: a próxima retomada não procura de novo.
+    const gravado = criarCatalogo(arquivoDoCatalogo)
+    expect(gravado.obter(codex)?.sessaoDoAgente).toBe(CODEX_ID)
+    expect(gravado.obter(agy)?.sessaoDoAgente).toBe(AGY_ID)
+    // Trabalhavam quando o app saiu: o orquestrador recebe o aviso de interrompido, não o de "não foi retomado".
+    expect(guardados(m.projeto).map((a) => a.texto)).toEqual([avisoDeWorkerInterrompido(m.w, 'importar'), avisoDeWorkerInterrompido(codex, 'importar'), avisoDeWorkerInterrompido(agy, 'importar')])
+
+    // Saiu de novo e o Retomar do Marcus: o id gravado, mesmo com o arquivo do Codex apagado.
+    rmSync(join(pastaDoDia, `rollout-x-${CODEX_ID}.jsonl`))
+    reaberto.processos.find((p) => p.env.ORQ_APP_TERMINAL === codex)!.sair(0)
+    reaberto.app.retomar(codex)
+    const deNovo = reaberto.processos[reaberto.processos.length - 1].args
+    expect(deNovo.slice(deNovo.indexOf('resume'))).toEqual(['resume', '-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=ultra', CODEX_ID])
+  })
+
   it('retomada ao abrir: Codex, pasta removida, mesma conversa em dois terminais, limite de workers e segundo plano conferido antes de cada uma', async () => {
     const d = daemonFalso()
     const base = (caminho: string, id: string, mudanca: Record<string, unknown>) => ({
@@ -1575,18 +1634,18 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect(resumo.retomadas).toEqual(['T-0000000f', 'T-0000000a'])
     expect(Object.fromEntries(resumo.naoRetomadas.map((n) => [n.id, n.motivo]))).toEqual({
       'T-00000010': 'a mesma conversa já está aberta em outro terminal do app',
-      'T-0000000b': 'o app não retoma sessões do Codex',
+      'T-0000000b': 'não achei a sessão do Codex deste terminal para retomar',
       'T-0000000c': `a pasta ${join(m.projeto.caminho, 'worktree-removida')} não existe mais`,
       'T-0000000d': 'a task importar já tem 1 workers abertos; o limite é 1'
     })
     // O orquestrador rodava em segundo plano: parado antes de abrir.
     expect(d.paradas).toEqual(['0000000f'])
     expect(m.processos.map((p) => p.env.ORQ_APP_TERMINAL)).toEqual(['T-0000000f', 'T-0000000a'])
-    expect(m.app.sessoes().find((s) => s.id === 'T-0000000b')?.retomada).toMatchObject({ tipo: 'nao-retomada', texto: 'Estava aberta quando o app saiu e não foi retomada ao abrir: o app não retoma sessões do Codex.' })
+    expect(m.app.sessoes().find((s) => s.id === 'T-0000000b')?.retomada).toMatchObject({ tipo: 'nao-retomada', texto: 'Estava aberta quando o app saiu e não foi retomada ao abrir: não achei a sessão do Codex deste terminal para retomar.' })
     // Avisos ao orquestrador: o interrompido retomado e os que não voltaram (inclusive o que estava parado).
     expect(guardados(m.projeto).map((a) => a.texto)).toEqual([
       avisoDeWorkerInterrompido('T-0000000a', 'importar'),
-      avisoDeWorkerNaoRetomado('T-0000000b', 'importar', 'o app não retoma sessões do Codex'),
+      avisoDeWorkerNaoRetomado('T-0000000b', 'importar', 'não achei a sessão do Codex deste terminal para retomar'),
       avisoDeWorkerNaoRetomado('T-0000000c', 'importar', `a pasta ${join(m.projeto.caminho, 'worktree-removida')} não existe mais`),
       avisoDeWorkerNaoRetomado('T-0000000d', 'importar', 'a task importar já tem 1 workers abertos; o limite é 1')
     ])

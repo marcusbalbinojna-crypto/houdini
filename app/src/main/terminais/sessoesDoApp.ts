@@ -3,7 +3,7 @@
 // pasta da task (o motor os entrega). Traz de volta a sessão que foi para o segundo plano do Claude Code (D-002) e,
 // ao abrir o app, retoma o que estava aberto quando ele saiu (D-003). O motor junta estas sessões às do Orca.
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
@@ -20,6 +20,7 @@ import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
+import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
 import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
@@ -81,6 +82,10 @@ export type DepsDasSessoesDoApp = {
   log?: (mensagem: string) => void
   /** Modelos que o Codex ou o agy instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
   catalogoDeModelos?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
+  /** Pasta do Codex (`sessions/` com os arquivos de sessão), para achar a sessão de um worker ao retomar. Ausente: CODEX_HOME ou ~/.codex. */
+  casaDoCodex?: string
+  /** Pasta dos logs do agy (`--log-file`), de onde sai o id da conversa para retomar. Ausente: o agy abre sem log e não é retomado. */
+  logsDoAgy?: string
 }
 
 type Vivo = {
@@ -606,6 +611,29 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     effort: string | null
   }
 
+  /** O `--log-file` do agy deste terminal (a pasta é criada aqui); nulo para os outros agentes ou sem a pasta. */
+  function logDoAgyDe(r: RegistroDeSessao): string | null {
+    if (r.agente !== 'agy' || !deps.logsDoAgy) return null
+    try {
+      mkdirSync(deps.logsDoAgy, { recursive: true })
+    } catch {
+      return null
+    }
+    return logDoAgy(deps.logsDoAgy, r.id)
+  }
+
+  /** Codex e agy: o id da sessão do CLI, o gravado ou descoberto agora (e então gravado no registro). */
+  function sessaoExterna(r: RegistroDeSessao): string | null {
+    const id = idDaSessaoExterna(r, { casaDoCodex: deps.casaDoCodex ?? casaPadraoDoCodex(), logsDoAgy: deps.logsDoAgy ?? null })
+    if (id && id !== r.sessaoDoAgente) {
+      catalogo.mudar(r.id, { sessaoDoAgente: id }, true)
+      log(`terminal ${r.id}: sessão do ${r.agente} ${id}`)
+    }
+    return id
+  }
+
+  const semSessaoExterna = (r: RegistroDeSessao): string => `não achei a sessão do ${nomeDoAgente(r.agente as Exclude<Agente, 'claude'>)} deste terminal para retomar`
+
   function abrirNovo(novo: NovoTerminal): RegistroDeSessao {
     const id = novoId()
     const claudeSessionId = novo.agente === 'claude' ? randomUUID() : null
@@ -627,7 +655,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha)
+      novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro))
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -885,7 +913,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   async function abrirRetomando(id: string): Promise<void> {
     const r = exigirRegistro(id)
     if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
-    if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
+    // Codex e agy não têm segundo plano: direto.
+    if (r.agente !== 'claude') return retomarDireto(id)
+    if (!r.claudeSessionId) throw new RecusaDoApp('esta sessão não tem o id do Claude Code para retomar')
     await pararSegundoPlano(seguirContinuacao(r) ?? r.claudeSessionId)
     retomarDireto(id)
   }
@@ -944,8 +974,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /** Por que a retomada automática não abre esta sessão; nulo: pode. */
   function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
-    if (r.agente !== 'claude' || !r.claudeSessionId) return r.agente === 'agy' ? 'o app não retoma sessões do Antigravity' : 'o app não retoma sessões do Codex'
-    if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+    if (r.agente !== 'claude') {
+      const externa = sessaoExterna(r)
+      if (!externa) return semSessaoExterna(r)
+      if (catalogo.lista().some((x) => x.id !== r.id && x.sessaoDoAgente === externa && gerente.vivo(x.id))) return 'a mesma sessão já está aberta em outro terminal do app'
+    } else {
+      if (!r.claudeSessionId) return 'esta sessão não tem o id do Claude Code para retomar'
+      if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+    }
     // Antes da pasta: a pasta do orquestrador é a worktree, e "removida" diz mais do que "não existe". Nenhum dos dois
     // chama o git; quem recria a worktree é só o Retomar (`mudancaParaReabrir`).
     const pastaDoProjeto = deps.projeto(r.projetoId)?.caminho
@@ -983,7 +1019,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function retomarDireto(id: string): void {
     const r = exigirRegistro(id)
     if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
-    if (r.agente !== 'claude' || !r.claudeSessionId) throw new RecusaDoApp('só sessões do Claude Code podem ser retomadas')
+    if (r.agente !== 'claude') {
+      // Codex e agy: a sessão do CLI, com o modelo e o effort gravados; abre parado, sem pedido.
+      const externa = sessaoExterna(r)
+      if (!externa) throw new RecusaDoApp(semSessaoExterna(r))
+      const registro = catalogo.obter(id) as RegistroDeSessao
+      iniciarProcesso(registro, argumentosDeRetomadaExterna(r.agente, externa, { modelo: r.modelo ?? null, effort: r.effort ?? null }, logDoAgyDe(registro)), false, true)
+      return
+    }
+    if (!r.claudeSessionId) throw new RecusaDoApp('esta sessão não tem o id do Claude Code para retomar')
     const caminho = deps.projeto(r.projetoId)?.caminho
     const volta = mudancaParaReabrir(r, caminho, log)
     if (volta) catalogo.mudar(id, volta, true)
@@ -1182,7 +1226,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     /**
      * D-003: ao abrir o app, retoma sozinho o que estava vivo quando ele saiu (`viviaAoSair`), um por vez:
      * orquestradores e conversas primeiro, depois os workers, respeitando o limite de workers por task e conferindo o
-     * segundo plano de cada um. Não retoma: Codex, conversa já aberta em outro terminal, pasta que sumiu, worktree de
+     * segundo plano de cada um (Codex e agy retomam pela sessão do CLI, `sessaoExterna.ts`). Não retoma: sessão do CLI não achada, conversa já aberta em outro terminal, pasta que sumiu, worktree de
      * conversa removida (não recria sozinho; conversa sem task aberta nem convida ao Retomar). Worker interrompido no
      * meio do trabalho, ou que não voltou, gera aviso guardado ao orquestrador da task (D-004); o app não digita
      * "continue" no worker.

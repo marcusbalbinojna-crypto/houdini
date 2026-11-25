@@ -21,6 +21,11 @@ export type RegistroDeSessao = {
   /** Sessão do Claude Code em curso. Muda com `/clear`; as anteriores ficam em `sessoesAnteriores`. */
   claudeSessionId: string | null
   sessoesAnteriores: string[]
+  /**
+   * Codex e agy: o id da sessão do próprio CLI (`codex resume <id>`, `agy --conversation <id>`), descoberto depois de
+   * abrir (`sessaoExterna.ts`) e gravado na primeira retomada. Ausente ou nulo: ainda não descoberto.
+   */
+  sessaoDoAgente?: string | null
   transcricao: string | null
   titulo: string
   task: string | null

@@ -69,9 +69,9 @@ export function localizarAgente(agente: Agente): string | null {
  * catálogo do agente (`@shared/modelos`), só letras, dígitos, ponto e hífen; nulos ficam fora (o padrão do agente).
  * Codex: `codex -m <modelo> -c model_reasoning_effort=<nível> <pedido>` (o `-c` é TOML do `config.toml`).
  * agy: `agy --model <modelo> --effort <nível> -i <pedido>` (`-i` abre interativo já com o pedido; sem ele, o
- * `-p` seria uma rodada só, sem terminal).
+ * `-p` seria uma rodada só, sem terminal). `log`: o `--log-file` do agy, de onde o app lê o id da conversa para retomar.
  */
-export function argumentosDoAgenteExterno(agente: Exclude<Agente, 'claude'>, pedido: string, escolha: { modelo: string | null; effort: string | null }): string[] {
+export function argumentosDoAgenteExterno(agente: Exclude<Agente, 'claude'>, pedido: string, escolha: { modelo: string | null; effort: string | null }, log: string | null = null): string[] {
   const args: string[] = []
   if (agente === 'codex') {
     if (escolha.modelo) args.push('-m', escolha.modelo)
@@ -80,6 +80,7 @@ export function argumentosDoAgenteExterno(agente: Exclude<Agente, 'claude'>, ped
   } else {
     if (escolha.modelo) args.push('--model', escolha.modelo)
     if (escolha.effort) args.push('--effort', escolha.effort)
+    if (log) args.push('--log-file', log)
     args.push('-i', pedido)
   }
   return args
