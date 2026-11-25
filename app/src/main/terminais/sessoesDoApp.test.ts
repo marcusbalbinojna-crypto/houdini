@@ -1504,6 +1504,32 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
   })
 
+  it('o app morre sem o "Sair" (kill do instalador, Gerenciador de Tarefas): ao abrir, os orquestradores vivos voltam; o encerrado com o app aberto, não (D-003)', async () => {
+    const m = await montar()
+    const a = m.app.novaConversa(m.projeto, 'a', [], 'padrao').sessao
+    const b = m.app.novaConversa(m.projeto, 'b', [], 'padrao').sessao
+    const c = m.app.novaConversa(m.projeto, 'c', [], 'padrao').sessao
+    // O Marcus encerrou o terceiro com o app aberto (/exit): não é para voltar.
+    m.processos[2].sair(0)
+    // Sem encerrarTodos: o processo do app some sem before-quit. O que está no disco é o que a próxima abertura vê.
+    const gravadas = JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as { id: string }[]
+    expect(gravadas.find((s) => s.id === a)).toMatchObject({ viviaAoSair: true })
+    expect(gravadas.find((s) => s.id === b)).toMatchObject({ viviaAoSair: true })
+    expect(gravadas.find((s) => s.id === c)).toMatchObject({ viviaAoSair: false })
+    const reaberto = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho })
+    const resumo = await reaberto.app.retomarOQueEstavaAberto()
+    expect([...resumo.retomadas].sort()).toEqual([a, b].sort())
+    expect(resumo.naoRetomadas).toEqual([])
+    expect(reaberto.processos.map((p) => p.args[0])).toEqual(['--resume', '--resume'])
+  })
+
+  it('o app morre sem o "Sair" com o worker trabalhando: volta parado e o orquestrador recebe o aviso de interrompido (D-004)', async () => {
+    const m = await comWorker()
+    const reaberto = await montar(undefined, undefined, () => m.orq, { caminho: m.projeto.caminho })
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([m.orq, m.w])
+    expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-interrompido', texto: avisoDeWorkerInterrompido(m.w, 'importar') })])
+  })
+
   it('retomada ao abrir: Codex, pasta removida, mesma conversa em dois terminais, limite de workers e segundo plano conferido antes de cada uma', async () => {
     const d = daemonFalso()
     const base = (caminho: string, id: string, mudanca: Record<string, unknown>) => ({
