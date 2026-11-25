@@ -51,7 +51,7 @@ describe('modos de gasto', () => {
         build: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'low' },
         julgamento: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' },
         fatos: { agente: 'claude', modelo: 'claude-haiku-5-5', effort: 'low' },
-        mecanico: { agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: 'cota do Codex no fim' } }
+        mecanico: { agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null, quando: 'cota do Codex no fim' } }
       },
       fable: 'nunca'
     })
@@ -80,8 +80,8 @@ describe('modos de gasto', () => {
   })
 
   it('manda o mecânico dos dois econômicos para o Codex com modelo e effort (agy quando a cota do Codex acaba), e o build fica no Opus em todos (AT-G24)', () => {
-    expect(PERFIS['ultra-economico'].workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: 'cota do Codex no fim' } })
-    expect(PERFIS.economico.workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-high', effort: null, quando: 'cota do Codex no fim' } })
+    expect(PERFIS['ultra-economico'].workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null, quando: 'cota do Codex no fim' } })
+    expect(PERFIS.economico.workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-high', effort: null, quando: 'cota do Codex no fim' } })
     expect(PERFIS.padrao.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' })
     expect(PERFIS.maximo.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })
     expect(PERFIS['all-in'].workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })

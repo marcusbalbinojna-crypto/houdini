@@ -87,7 +87,7 @@ describe('modelos por agente (Codex e agy)', () => {
     expect(AGENTES).toEqual(['claude', 'codex', 'agy'])
     expect(CATALOGO_FIXO.claude.modelos.map((m) => m.id)).toEqual(Object.keys(MODELOS_DO_CLAUDE))
     expect(CATALOGO_FIXO.codex.modelos.find((m) => m.id === 'gpt-6-luna')?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-    expect(CATALOGO_FIXO.agy.modelos.find((m) => m.id === 'gemini-3.8-flash-medium')?.efforts).toEqual([])
+    expect(CATALOGO_FIXO.agy.modelos.find((m) => m.id === 'gemini-4-hydrogen-medium')?.efforts).toEqual([])
     for (const a of AGENTES) expect(ehAgente(a)).toBe(true)
     for (const v of ['gemini', 'Claude', '', null]) expect(ehAgente(v)).toBe(false)
   })

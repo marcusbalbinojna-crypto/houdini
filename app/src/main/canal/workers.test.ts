@@ -326,9 +326,9 @@ describe('modelo e effort do worker (U1)', () => {
 
   it('agy: abre com o id do catálogo; id com nível embutido recusa --effort; sem nível embutido aceita', async () => {
     const c = cenario()
-    await abrir(c, { agente: 'agy', modelo: 'gemini-3.8-flash-medium', motivoModelo: 'fatos com contexto longo' })
-    expect(c.abertos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null })
-    expect(c.eventos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-3.8-flash-medium', motivoModelo: 'fatos com contexto longo' })
+    await abrir(c, { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', motivoModelo: 'fatos com contexto longo' })
+    expect(c.abertos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null })
+    expect(c.eventos[0]).toMatchObject({ agente: 'agy', modelo: 'gemini-4-hydrogen-medium', motivoModelo: 'fatos com contexto longo' })
     await abrir(c, { agente: 'agy', modelo: 'gemini-pro-orchestrator', effort: 'high' })
     expect(c.abertos[1]).toMatchObject({ modelo: 'gemini-pro-orchestrator', effort: 'high' })
     const d = cenario()

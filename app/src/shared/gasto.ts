@@ -63,7 +63,7 @@ const externo = (agente: 'codex' | 'agy', modelo: string, effort: string | null,
   effort,
   ...(alternativa ? { alternativa } : {})
 })
-/** Quando a cota do Codex acaba (o rodapé mostra as duas), o mecânico passa ao agy, num Gemini 3.8 Flash. */
+/** Quando a cota do Codex acaba (o rodapé mostra as duas), o mecânico passa ao agy, num Gemini 4 Hydrogen. */
 const QUANDO_O_CODEX_ACABA = 'cota do Codex no fim'
 
 const opus: ModeloDoClaude = 'claude-opus-5-5'
@@ -79,7 +79,7 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
       build: claude(opus, 'low'),
       julgamento: claude(sonnet, 'medium'),
       fatos: claude(haiku, 'low'),
-      mecanico: externo('codex', 'gpt-6-luna', 'medium', { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: QUANDO_O_CODEX_ACABA })
+      mecanico: externo('codex', 'gpt-6-luna', 'medium', { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null, quando: QUANDO_O_CODEX_ACABA })
     },
     fable: 'nunca'
   },
@@ -89,7 +89,7 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
       build: claude(opus, 'medium'),
       julgamento: claude(sonnet, 'high'),
       fatos: claude(haiku, 'low'),
-      mecanico: externo('codex', 'gpt-6.2-sol', 'medium', { agente: 'agy', modelo: 'gemini-3.8-flash-high', effort: null, quando: QUANDO_O_CODEX_ACABA })
+      mecanico: externo('codex', 'gpt-6.2-sol', 'medium', { agente: 'agy', modelo: 'gemini-4-hydrogen-high', effort: null, quando: QUANDO_O_CODEX_ACABA })
     },
     fable: 'nunca'
   },

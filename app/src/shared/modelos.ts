@@ -99,12 +99,10 @@ export const CATALOGO_FIXO_DO_AGY: CatalogoDoAgente = {
   modelos: [
     ...comNiveis('gemini-4-neon', 'Gemini 4 Neon', ['high', 'xhigh', 'medium', 'low']),
     ...comNiveis('gemini-4-carbon', 'Gemini 4 Carbon', ['medium', 'high', 'low']),
-    ...comNiveis('gemini-4-argon', 'Gemini 4 Argon', ['medium', 'high', 'low']),
     ...comNiveis('gemini-4-hydrogen', 'Gemini 4 Hydrogen', ['high', 'xhigh', 'medium', 'low']),
     doAgy('gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'),
     doAgy('gemini-pro-orchestrator', 'Orchestrator (Carbon)'),
     doAgy('gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'),
-    ...comNiveis('gemini-3.8-flash', 'Gemini 3.8 Flash', ['high', 'medium', 'low']),
     ...comNiveis('claude-opus-5-5', 'Claude Opus 5.5', ['low', 'medium', 'high']),
     ...comNiveis('claude-sonnet-5-5', 'Claude Sonnet 5.5', ['low', 'medium', 'high']),
     doAgy('gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)')
