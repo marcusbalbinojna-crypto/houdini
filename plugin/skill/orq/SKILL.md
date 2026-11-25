@@ -17,11 +17,13 @@ node ~/.claude/skills/orq/scripts/orq.mjs <comando> --projeto "<caminho do proje
 
 No PowerShell, troque `~` por `$HOME`. O caminho do projeto vem na mensagem que abriu a conversa ("Projeto em ..."). Passe `--projeto` em toda chamada: workers rodam em worktrees, mas o registro mora na pasta principal do projeto. `orq.mjs ajuda` lista os comandos; `orq.mjs listar --projeto ...` mostra as tasks, as decisões e os últimos eventos, e `orq.mjs fila --conversa C-xxxxxx` mostra as tasks da conversa na ordem, com a situação de cada uma: é por esses dois que você se situa ao retomar uma conversa.
 
-## Você coordena, não executa
+## Você coordena; só executa a task simples
 
-O trabalho da task é feito por workers. Você não edita código nem documentos de entrega, não escreve nem roda testes como execução e não investiga a fundo: tudo isso vai num brief para um worker, e você fica livre para cuidar das outras frentes enquanto ele trabalha.
+Task simples, a da estratégia `direto` (um ou dois arquivos, sem decisão de comportamento, trabalho curto), você mesmo executa, sem abrir worker: edita, roda o typecheck e os testes, confere o próprio diff como conferiria o de um worker e registra igual (eventos, `agora` e `registro.md`). Se no meio ela crescer (mais arquivos, uma decisão de comportamento, investigação longa), pare, troque a estratégia com o motivo e passe o resto a um worker.
 
-O seu papel é: entender o pedido e criar ou propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, não.
+O resto da task é feito por workers. Fora do `direto` você não edita código nem documentos de entrega, não escreve nem roda testes como execução e não investiga a fundo: tudo isso vai num brief para um worker, e você fica livre para cuidar das outras frentes enquanto ele trabalha.
+
+O seu papel é: entender o pedido e criar ou propor a task, escrever briefs, abrir workers, conferir a entrega (ler o diff, rodar o typecheck e os testes sobre ela), integrar o que foi aprovado dentro dos Limites, registrar e subir decisões. Conferir é seu; executar a entrega, só no `direto`.
 
 Exceções nomeadas: o próprio registro (`registro.md`, briefs, rubricas, notas) é escrito por você. Documentos SDD de entrega (brainstorm, define, design) também vão para worker, salvo o ajuste de uma linha que o Marcus pediu numa decisão. A regra vale igual dentro e fora do app.
 
@@ -101,7 +103,7 @@ orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma f
 
 | Nome | Escolha quando |
 |---|---|
-| `direto` | Task pequena: um ou dois arquivos, sem decisão de comportamento. Um worker só, sem rodadas de revisão |
+| `direto` | Task simples: um ou dois arquivos, sem decisão de comportamento, trabalho curto. Você mesmo executa, sem worker nem rodadas de revisão |
 | `explorar-antes` | O código ou a área é desconhecida; é preciso mapear antes de mexer |
 | `corrigir-ate-passar` | Há teste falhando ou erro reproduzível: fazer, observar, corrigir |
 | `planejar-grande` | Muito para ler ou muito trabalho mecânico independente em paralelo |
@@ -111,7 +113,7 @@ orq.mjs estrategia --task <task> --nome <nome> --motivo "<por que esta, em uma f
 | `pedido-a-entrega` | Pedido fechado que vai até PR, checagens e revisão |
 | `executar-por-unidade` | Task SDD cujo BRAINSTORM tem "Quebra em unidades" e cujo DESIGN tem Unidade e Onda no manifesto: uma unidade por worker |
 
-Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task por ele. `direto` não tem arquivo: escreva um brief, abra um worker, confira a entrega e, se falhar, devolva a ele com a saída literal, sem avaliador nem revisor. Diga ao Marcus, em uma linha, qual escolheu e por quê. Se no meio do caminho outra estratégia servir melhor, troque com o mesmo comando e o motivo. Se o plugin avisar que o Marcus trocou a estratégia, leia a referência nova e continue de onde a task está, sem refazer o que já foi entregue.
+Depois de registrar, leia `references/estrategias/<nome>.md` e conduza a task por ele. `direto` não tem arquivo: faça você mesmo a mudança, rode o typecheck e os testes, leia o próprio diff e, se algo falhar, corrija até passar, sem worker, avaliador nem revisor. Grave a entrega com `orq.mjs evento --tipo nota --resumo "<o que você entregou, com arquivos e checagens>"`, atualize o `agora` e o `registro.md` e faça o commit na branch da conversa. Diga ao Marcus, em uma linha, qual escolheu e por quê. Se no meio do caminho outra estratégia servir melhor, troque com o mesmo comando e o motivo. Se o plugin avisar que o Marcus trocou a estratégia, leia a referência nova e continue de onde a task está, sem refazer o que já foi entregue.
 
 ### 4. Conduzir
 

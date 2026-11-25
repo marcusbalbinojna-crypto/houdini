@@ -13,7 +13,7 @@
 - As partes são todas do mesmo tipo e independentes: use `planejar-grande`.
 - Uma tarefa longa de um papel só, com poucos pontos difíceis: use `conselheiro`.
 - Um pedido fechado que vai até PR: use `pedido-a-entrega`.
-- Tudo cabe a um agente só: use `direto` (um worker só, sem rodadas de revisão).
+- Tudo cabe a um agente só: use `direto` se a task for simples (você mesmo executa), ou um worker só sem rodadas de revisão.
 
 ## Papéis
 

@@ -10,7 +10,7 @@
 
 ## Quando não usar (e qual estratégia usar no lugar)
 
-- Você já conhece o código e a task é pontual: use `direto` (um worker só, sem rodadas de revisão).
+- Você já conhece o código e a task é pontual: use `direto` (você mesmo executa, sem worker nem rodadas de revisão).
 - Há um teste ou erro que aponta o lugar: use `corrigir-ate-passar`.
 - Muito para ler, em partes independentes e de mesmo formato: use `planejar-grande`.
 - O mapa já está pronto e agora é executar até o PR: use `pedido-a-entrega`. Explorar costuma ser a fase 1 de outra estratégia; neste caso, registre a troca.
@@ -30,7 +30,7 @@
 4. Inicie o worker pela skill de orquestração do Orca e registre: `node ~/.claude/skills/orq/scripts/orq.mjs evento --task <id> --tipo worker-iniciado --resumo "explorar <área>"`.
 5. Se surgir algo que o explorador precise ler e não está no alcance dele (um arquivo de configuração, um histórico de mudanças, um esquema externo), ele pergunta. Responda pelo filtro de decisão: com fonte nos documentos, no CLAUDE.md ou nas memórias, responda e registre `--tipo pergunta-respondida` apontando o arquivo; sem fonte, suba com `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
 6. Ao receber o mapa, registre `--tipo worker-entrega`. Confira se ele diz onde a documentação diverge do código. Entrega que repete a documentação sem dizer que conferiu o código não serve; devolva.
-7. Decida o próximo passo com o mapa na mão: ou a task é pequena e vai para `direto` (um worker só), ou escolhe outra estratégia de execução (registre a troca com `orq.mjs estrategia --nome <estratégia> --motivo "<por quê>"`) e leia o arquivo dela.
+7. Decida o próximo passo com o mapa na mão: ou a task é simples e vai para `direto` (você mesmo executa), ou escolhe outra estratégia de execução (registre a troca com `orq.mjs estrategia --nome <estratégia> --motivo "<por quê>"`) e leia o arquivo dela.
 8. Registre `--tipo nota` com o resumo do mapa e entregue o que for pedido ao Marcus.
 
 ## Critério de parada
