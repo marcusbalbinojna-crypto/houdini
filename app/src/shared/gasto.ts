@@ -2,7 +2,7 @@
 // D-002 a D-004). O nome do campo é `gasto`, nunca `modo` (reservado pela fila de tasks, frente 5). O app aplica só a
 // linha do orquestrador; as linhas dos workers são o contrato que a skill `orq` segue (U3) e o resumo que a janela Nova
 // conversa mostra.
-import { MODELOS_DO_CLAUDE, type ModeloDoClaude, type NivelDeEffort } from './modelos'
+import { MODELOS_DO_CLAUDE, type ModeloDoClaude, type NivelDeEffort, ROTULO_DO_AGENTE } from './modelos'
 
 /** Do mais barato ao mais caro; é a ordem do seletor, das colunas das tabelas e da mensagem de recusa. */
 export const GASTOS = ['ultra-economico', 'economico', 'padrao', 'maximo', 'all-in'] as const
@@ -29,10 +29,18 @@ export type Escolha = { modelo: ModeloDoClaude; effort: NivelDeEffort }
 export type TrabalhoDoWorker = 'build' | 'julgamento' | 'fatos' | 'mecanico'
 
 /**
- * Para onde vai um tipo de trabalho do worker (Decisão 85). Claude com modelo e effort; Codex sem os dois, porque o app
- * recusa modelo e effort no Codex até a frente 7 (D-009). `alternativa` é a variação que a skill já conhece.
+ * Codex ou Antigravity (agy) com modelo e effort (task codex-e-antigravity-modelos-uso-e-reset). Os ids são do catálogo
+ * fixo de `@shared/modelos`; o app confere contra o catálogo lido na hora. `effort` nulo: o nível vem no id (agy).
  */
-export type DestinoDoTrabalho = ({ agente: 'claude' } & Escolha & { alternativa?: Escolha & { quando: string } }) | { agente: 'codex' }
+export type EscolhaExterna = { agente: 'codex' | 'agy'; modelo: string; effort: string | null }
+
+/**
+ * Para onde vai um tipo de trabalho do worker (Decisão 85). Claude com modelo e effort; Codex e agy também, com os ids
+ * deles. `alternativa` é a variação que a skill já conhece; a de um destino externo pode ser outro agente.
+ */
+export type DestinoDoTrabalho =
+  | ({ agente: 'claude' } & Escolha & { alternativa?: Escolha & { quando: string } })
+  | (EscolhaExterna & { alternativa?: EscolhaExterna & { quando: string } })
 
 export type RegraDoFable = 'nunca' | 'excecao' | 'liberado'
 
@@ -49,7 +57,14 @@ const claude = (modelo: ModeloDoClaude, effort: NivelDeEffort, alternativa?: Esc
   effort,
   ...(alternativa ? { alternativa } : {})
 })
-const CODEX: DestinoDoTrabalho = { agente: 'codex' }
+const externo = (agente: 'codex' | 'agy', modelo: string, effort: string | null, alternativa?: EscolhaExterna & { quando: string }): DestinoDoTrabalho => ({
+  agente,
+  modelo,
+  effort,
+  ...(alternativa ? { alternativa } : {})
+})
+/** Quando a cota do Codex acaba (o rodapé mostra as duas), o mecânico passa ao agy, num Gemini 3.8 Flash. */
+const QUANDO_O_CODEX_ACABA = 'cota do Codex no fim'
 
 const opus: ModeloDoClaude = 'claude-opus-5-5'
 const sonnet: ModeloDoClaude = 'claude-sonnet-5-5'
@@ -64,7 +79,7 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
       build: claude(opus, 'low'),
       julgamento: claude(sonnet, 'medium'),
       fatos: claude(haiku, 'low'),
-      mecanico: CODEX
+      mecanico: externo('codex', 'gpt-6-luna', 'medium', { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: QUANDO_O_CODEX_ACABA })
     },
     fable: 'nunca'
   },
@@ -74,7 +89,7 @@ export const PERFIS: Record<Gasto, PerfilDeGasto> = {
       build: claude(opus, 'medium'),
       julgamento: claude(sonnet, 'high'),
       fatos: claude(haiku, 'low'),
-      mecanico: CODEX // D-009: `worker abrir --agente codex`, sem modelo nem effort
+      mecanico: externo('codex', 'gpt-6.2-sol', 'medium', { agente: 'agy', modelo: 'gemini-3.8-flash-high', effort: null, quando: QUANDO_O_CODEX_ACABA })
     },
     fable: 'nunca'
   },
@@ -120,11 +135,12 @@ const ROTULO_DO_TRABALHO: Record<TrabalhoDoWorker, string> = { build: 'build', j
 const ROTULO_DO_FABLE: Record<RegraDoFable, string> = { nunca: 'Fable nunca', excecao: 'Fable só em exceção', liberado: 'Fable liberado' }
 
 const textoDaEscolha = (e: Escolha): string => `${MODELOS_DO_CLAUDE[e.modelo]} ${e.effort}`
-const textoDoDestino = (d: DestinoDoTrabalho): string => (d.agente === 'codex' ? 'Codex' : textoDaEscolha(d))
+const textoDoDestino = (d: DestinoDoTrabalho): string =>
+  d.agente === 'claude' ? textoDaEscolha(d) : [ROTULO_DO_AGENTE[d.agente], d.modelo, d.effort].filter(Boolean).join(' ')
 
 /**
  * Uma linha com o perfil do modo (S1), nos rótulos curtos do node do worker:
- * "orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex · Fable nunca".
+ * "orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca".
  */
 export function resumoDoPerfil(g: Gasto): string {
   const perfil = PERFIS[g]

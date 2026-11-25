@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type DestinoDoTrabalho, GASTOS, GASTO_INICIAL, MENSAGEM_DO_GASTO, PERFIS, ROTULO_DO_GASTO, ehGasto, escolhaDoGasto, fraseDoGasto, resumoDoPerfil } from './gasto'
-import { ehModeloDoClaude, ehNivelDeEffort } from './modelos'
+import { CATALOGO_FIXO, conferirEscolha, ehModeloDoClaude, ehNivelDeEffort } from './modelos'
 
 const SEGURO_NA_LINHA_DE_COMANDO = /^[^"%^&|<>!\x00-\x1f]*$/
 
@@ -51,7 +51,7 @@ describe('modos de gasto', () => {
         build: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'low' },
         julgamento: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' },
         fatos: { agente: 'claude', modelo: 'claude-haiku-5-5', effort: 'low' },
-        mecanico: { agente: 'codex' }
+        mecanico: { agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: 'cota do Codex no fim' } }
       },
       fable: 'nunca'
     })
@@ -67,18 +67,21 @@ describe('modos de gasto', () => {
     })
   })
 
-  it('só usa modelos e níveis das listas fixas', () => {
+  it('só usa modelos e níveis das listas fixas (Claude) e dos catálogos fixos (Codex e agy)', () => {
     const destinos: DestinoDoTrabalho[] = GASTOS.flatMap((g) => Object.values(PERFIS[g].workers))
     for (const d of destinos) {
-      if (d.agente === 'codex') continue
+      if (d.agente !== 'claude') {
+        for (const e of [d, ...(d.alternativa ? [d.alternativa] : [])]) expect(conferirEscolha(CATALOGO_FIXO[e.agente], e.modelo, e.effort)).toEqual({ modelo: e.modelo, effort: e.effort })
+        continue
+      }
       expect(ehModeloDoClaude(d.modelo) && ehNivelDeEffort(d.effort)).toBe(true)
       if (d.alternativa) expect(ehModeloDoClaude(d.alternativa.modelo) && ehNivelDeEffort(d.alternativa.effort)).toBe(true)
     }
   })
 
-  it('manda o mecânico dos dois econômicos para o Codex, sem modelo nem effort, e o build fica no Opus em todos (AT-G24)', () => {
-    expect(PERFIS['ultra-economico'].workers.mecanico).toEqual({ agente: 'codex' })
-    expect(PERFIS.economico.workers.mecanico).toEqual({ agente: 'codex' })
+  it('manda o mecânico dos dois econômicos para o Codex com modelo e effort (agy quando a cota do Codex acaba), e o build fica no Opus em todos (AT-G24)', () => {
+    expect(PERFIS['ultra-economico'].workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-medium', effort: null, quando: 'cota do Codex no fim' } })
+    expect(PERFIS.economico.workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-3.8-flash-high', effort: null, quando: 'cota do Codex no fim' } })
     expect(PERFIS.padrao.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' })
     expect(PERFIS.maximo.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })
     expect(PERFIS['all-in'].workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })
@@ -89,17 +92,17 @@ describe('modos de gasto', () => {
     for (const g of GASTOS.filter((x) => PERFIS[x].fable === 'nunca')) {
       for (const d of Object.values(PERFIS[g].workers)) if (d.agente === 'claude') expect([d.modelo, d.alternativa?.modelo]).not.toContain('claude-fable-5-2')
     }
-    // @ts-expect-error o Codex não aceita modelo (o app recusaria até a frente 7)
-    const invalido: DestinoDoTrabalho = { agente: 'codex', modelo: 'claude-opus-5-5' }
+    // @ts-expect-error o Codex leva modelo e effort (nulo só no agy, com o nível no id)
+    const invalido: DestinoDoTrabalho = { agente: 'codex' }
     expect(invalido.agente).toBe('codex')
   })
 
-  it('resume cada perfil numa linha, com "mecânico Codex" nos dois econômicos (AT-G01, AT-G24)', () => {
+  it('resume cada perfil numa linha, com "mecânico Codex <modelo> <effort>" nos dois econômicos (AT-G01, AT-G24)', () => {
     expect(resumoDoPerfil('ultra-economico')).toBe(
-      'orquestrador Sonnet 5.5 medium · build Opus 5.5 low · julgamento Sonnet 5.5 medium · fatos Haiku 5.5 low · mecânico Codex · Fable nunca'
+      'orquestrador Sonnet 5.5 medium · build Opus 5.5 low · julgamento Sonnet 5.5 medium · fatos Haiku 5.5 low · mecânico Codex gpt-6-luna medium · Fable nunca'
     )
     expect(resumoDoPerfil('economico')).toBe(
-      'orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex · Fable nunca'
+      'orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca'
     )
     expect(resumoDoPerfil('economico')).not.toContain('mecânico Sonnet')
     expect(resumoDoPerfil('padrao')).toBe(
