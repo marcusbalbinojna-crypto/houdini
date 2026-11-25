@@ -14,7 +14,8 @@ import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
 import { criarEspelho } from './espelho'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
-import type { TerminalNoServico } from '../../servico/protocolo'
+import type { EventoDoCanalParaOApp, RespostaDeComando, TerminalNoServico } from '../../servico/protocolo'
+import type { ProcessoDoServico } from './servico/cliente'
 import {
   type AgenteDoDaemon,
   type Daemon,
@@ -31,7 +32,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type DepsDasSessoesDoApp, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -2016,35 +2017,98 @@ describe('detector do segundo plano do Claude Code', () => {
 })
 
 describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
-  /** `abrir`: o serviço respondeu ao `abrir` (o processo existe de fato). */
-  type Controle = { id: string; args: string[]; env: Record<string, string>; escritas: string[]; mortos: number; produzir(d: string): void; sair(c: number): void; abrir(): void }
+  /**
+   * `abrir`: o serviço respondeu ao `abrir` (o processo existe de fato). `linhas`: o que foi digitado pelo
+   * `digitarLinha` do serviço. `aoEscrever`: o agente reagindo a uma tecla (limpar o campo).
+   */
+  type Controle = {
+    id: string
+    args: string[]
+    env: Record<string, string>
+    escritas: string[]
+    linhas: [string, string | undefined][]
+    mortos: number
+    produzir(d: string): void
+    sair(c: number): void
+    abrir(): void
+    aoEscrever?: (d: string) => void
+  }
 
-  /** Serviço falso: o Spawn remoto, o --settings da geração e o reanexar com a tela que o "serviço" guardou. */
-  function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean } = {}) {
+  const CANAL_DO_SERVICO = '\\\\.\\pipe\\houdini-canal-falso'
+
+  /**
+   * Serviço falso: o Spawn remoto, o --settings da geração e o reanexar com a tela que o "serviço" guardou. Com
+   * `canal` (onda 2), abre os terminais com o canal dele e tem a fila do que chegou com o app fora (`guardar`), o que
+   * chega ao vivo (`emitir`), as confirmações e as respostas aos comandos. Com `digitarLinha`, o aviso sai por ele.
+   */
+  function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean; canal?: boolean; digitarLinha?: boolean } = {}) {
     const abertos: Controle[] = []
     const reanexados: string[] = []
     const esquecidos: string[] = []
     const controles = new Map<string, Controle>()
-    function processo(id: string, args: string[], env: Record<string, string>): { p: ProcessoDeTerminal; c: Controle } {
+    function processo(id: string, args: string[], env: Record<string, string>): { p: ProcessoDoServico; c: Controle } {
       let aoDado: (d: string) => void = () => undefined
       let aoSair: (s: { exitCode: number }) => void = () => undefined
       let aoAbrir: (pid: number) => void = () => undefined
-      const c: Controle = { id, args, env, escritas: [], mortos: 0, produzir: (d) => aoDado(d), sair: (n) => aoSair({ exitCode: n }), abrir: () => aoAbrir(4242) }
+      const c: Controle = {
+        id,
+        args,
+        env,
+        escritas: [],
+        linhas: [],
+        mortos: 0,
+        produzir: (d) => aoDado(d),
+        sair: (n) => aoSair({ exitCode: n }),
+        abrir: () => {
+          if (opcoes.canal) p.canal = { caminho: CANAL_DO_SERVICO, ficha: `ficha-${id}` }
+          aoAbrir(4242)
+        }
+      }
       controles.set(id, c)
-      const p: ProcessoDeTerminal = {
+      const p: ProcessoDoServico = {
         remoto: true,
+        canal: null,
         onData: (o) => (aoDado = o),
         onExit: (o) => (aoSair = o),
         onResize: () => undefined,
         onSpawn: (o) => (aoAbrir = o),
-        write: (d) => c.escritas.push(d),
+        write: (d) => {
+          c.escritas.push(d)
+          c.aoEscrever?.(d)
+        },
         resize: () => undefined,
         kill: () => {
           c.mortos += 1
           c.sair(1)
-        }
+        },
+        ...(opcoes.digitarLinha
+          ? {
+              digitarLinha: (texto: string, depois?: string) => {
+                c.linhas.push([texto, depois])
+                return Promise.resolve()
+              }
+            }
+          : {})
       }
       return { p, c }
+    }
+    let ouvinte: ((e: EventoDoCanalParaOApp) => void) | null = null
+    const fila: EventoDoCanalParaOApp[] = []
+    let perdidos: Record<string, number> = {}
+    const confirmados: number[] = []
+    const respostas: [number, RespostaDeComando][] = []
+    const canal: CanalDoServicoNasSessoes = {
+      ouvir: (o) => void (ouvinte = o),
+      async entregar() {
+        const ate = Math.max(0, ...fila.map((e) => e.seq))
+        for (const e of fila.splice(0)) ouvinte?.(e)
+        const r = { perdidos, ate }
+        perdidos = {}
+        return r
+      },
+      confirmar: (ate) => void confirmados.push(ate),
+      responder: (seq, r) => void respostas.push([seq, r]),
+      ambiente: async (id) => ({ ORQ_APP_CANAL: CANAL_DO_SERVICO, ORQ_APP_TERMINAL: id, ORQ_APP_FICHA: `ficha-${id}` })
     }
     const servico: ServicoDasSessoes = {
       spawn: (_arquivo, args, o) => {
@@ -2062,9 +2126,23 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
         espelho.descartar()
         return { id, processo: processo(id, [], {}).p, cols: r.cols, rows: r.rows, retrato: { texto: r.texto, ate: r.ate }, vivo: true, codigo: null }
       },
-      esquecer: async (id) => void esquecidos.push(id)
+      esquecer: async (id) => void esquecidos.push(id),
+      ...(opcoes.canal ? { canal } : {})
     }
-    return { servico, abertos, reanexados, esquecidos, controles }
+    return {
+      servico,
+      abertos,
+      reanexados,
+      esquecidos,
+      controles,
+      /** Chegou ao serviço com o app fora: vai na próxima entrega. */
+      guardar: (e: EventoDoCanalParaOApp) => void fila.push(e),
+      /** Chega ao vivo, com o app já recebendo. */
+      emitir: (e: EventoDoCanalParaOApp) => ouvinte?.(e),
+      perder: (p: Record<string, number>) => void (perdidos = p),
+      confirmados,
+      respostas
+    }
   }
 
   const noServico = (id: string, vivo = true, extra: Partial<TerminalNoServico> = {}): TerminalNoServico => ({ id, pid: 900, vivo, cols: 100, rows: 30, abertoEm: 1, saiuEm: vivo ? null : 1_795_000_000_000, codigo: vivo ? null : 0, ...extra })
@@ -2345,5 +2423,177 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     // O Retomar reabre no serviço (um novo, quando o app o subir).
     m.app.retomar(id)
     expect(s.abertos).toHaveLength(2)
+  })
+
+  // ---- onda 2: o canal do serviço (Decisões 98 a 100, AT-S17 a AT-S25) ----
+
+  let seq = 0
+  const doCanal = (terminal: string, evento: Record<string, unknown>): EventoDoCanalParaOApp => ({ t: 'canal', seq: ++seq, terminal, tipo: 'gancho', corpo: { tipo: 'gancho', terminal, evento } })
+  const comandoDoCanal = (terminal: string, corpo: Record<string, unknown>, recebidoEm = Date.now()): EventoDoCanalParaOApp => ({ t: 'comando', seq: ++seq, terminal, corpo: { tipo: 'worker', terminal, ...corpo }, recebidoEm })
+  const volta = () => new Promise((r) => setTimeout(r, 0))
+  const vinculoDe = (m: { projeto: Projeto }): VinculoDoOrquestrador => ({ projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho })
+
+  it('terminal novo com o canal do serviço: ao abrir passa à ligação "servico", com o ambiente do serviço; a ficha do canal do app deixa de valer (Decisão 98, AT-S23)', async () => {
+    const s = servicoFalso({ canal: true })
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const c = s.controles.get(id) as Controle
+    // No pedido vai o canal do app; o serviço com a capacidade põe o dele por cima (cliente.test e servidor.test).
+    const doApp = m.app.ambienteDoTerminal(id) as Record<string, string>
+    expect(c.env).toMatchObject(doApp)
+    c.abrir()
+    expect(m.app.ambienteDoTerminal(id)).toEqual({ ORQ_APP_CANAL: CANAL_DO_SERVICO, ORQ_APP_TERMINAL: id, ORQ_APP_FICHA: `ficha-${id}` })
+    expect(await enviar(doApp.ORQ_APP_CANAL, { tipo: 'gancho', terminal: id, ficha: doApp.ORQ_APP_FICHA, evento: { hook_event_name: 'Stop' } })).toEqual({ ok: false, motivo: 'ficha desconhecida' })
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    // O gancho pelo canal do serviço chega às mesmas funções.
+    await m.app.conferirServico({ situacao: 'ligado', lista: [noServico(id, true, { canal: true })] })
+    s.emitir(doCanal(id, { hook_event_name: 'Stop', last_assistant_message: 'pronto' }))
+    expect(m.app.sessoes()[0]).toMatchObject({ estado: 'done', ultimaMensagem: 'pronto' })
+    await volta()
+    expect(s.confirmados.at(-1)).toBe(seq)
+  })
+
+  it('serviço sem a capacidade (onda 1) adotado pelo app da onda 2: o terminal novo fica com o canal do app (M22, AT-S25)', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    s.controles.get(id)?.abrir()
+    const env = m.app.ambienteDoTerminal(id) as Record<string, string>
+    expect(env.ORQ_APP_CANAL).not.toBe(CANAL_DO_SERVICO)
+    expect(await gancho(m.app, id, { hook_event_name: 'Stop' })).toEqual({ ok: true })
+    expect(m.app.sessoes()[0].estado).toBe('done')
+  })
+
+  it('reanexado com o canal do serviço: sem a faixa "sem ligação", estado pelos ganchos, e um redesenho da tela não vira "trabalhando" (M15, teste da U1)', async () => {
+    const s = servicoFalso({ canal: true, telas: { 'T-0000abcd': '────────────\r\n❯ \r\n────────────' } })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: false, estado: 'done', estadoAproximado: false })
+    expect(m.app.sessoes()[0].retomada ?? null).toBeNull()
+    await volta()
+    expect(m.app.ambienteDoTerminal('T-0000abcd')).toEqual({ ORQ_APP_CANAL: CANAL_DO_SERVICO, ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: 'ficha-T-0000abcd' })
+    // O app redesenha a tela (anexar a janela): saída recente, sem rodapé de trabalho. Com ganchos, parado continua parado.
+    s.controles.get('T-0000abcd')?.produzir('\x1b[2J\x1b[H────────────\r\n❯ \r\n────────────')
+    expect(await m.app.atualizarAproximados()).toBe(false)
+    expect(m.app.sessoes()[0].estado).toBe('done')
+    // Sem o canal (nasceu num serviço da onda 1), o mesmo redesenho vira "trabalhando": é o passageiro que a U1 viu.
+    const sem = servicoFalso({ telas: { 'T-0000abcd': '❯ ' } })
+    const r = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho, deps: { servico: sem.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd')] } } })
+    expect(r.app.sessoes()[0].retomada).toMatchObject({ tipo: 'sem-ligacao' })
+    sem.controles.get('T-0000abcd')?.produzir('\x1b[2J\x1b[H❯ ')
+    await r.app.atualizarAproximados()
+    expect(r.app.sessoes()[0].estado).toBe('working')
+  })
+
+  it('ordem ao voltar: o Stop guardado do worker que saiu com o app fora vale antes da saída, com a última mensagem e um aviso só (AT-S18, AT-S19, SC7)', async () => {
+    const s = servicoFalso({ canal: true })
+    const m = await comWorker(undefined, { servico: s.servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+    const depois = servicoFalso({ canal: true, telas: { [m.orq]: '────────────\r\n❯ \r\n────────────' } })
+    // Com o app fora: o worker terminou o turno (Stop) e o processo dele saiu; o orquestrador começou e terminou um turno.
+    depois.guardar(doCanal(m.w, { hook_event_name: 'Stop', last_assistant_message: 'importação concluída' }))
+    depois.guardar(doCanal(m.orq, { hook_event_name: 'UserPromptSubmit' }))
+    depois.guardar(doCanal(m.w, { hook_event_name: 'SessionEnd' }))
+    depois.guardar(doCanal(m.orq, { hook_event_name: 'Stop', last_assistant_message: 'esperando o worker' }))
+    const ultimo = seq
+    const reaberto = await montar(undefined, undefined, () => m.orq, {
+      caminho: m.projeto.caminho,
+      deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(m.orq, true, { canal: true }), noServico(m.w, false, { codigo: 0, canal: true })] } }
+    })
+    expect(depois.reanexados).toEqual([m.orq])
+    expect(depois.esquecidos).toEqual([m.w])
+    const worker = reaberto.app.sessoes().find((x) => x.id === m.w)
+    expect(worker).toMatchObject({ encerrada: true, ultimaMensagem: 'importação concluída' })
+    expect(gravadas(reaberto).find((r) => r.id === m.w)).toMatchObject({ codigoSaida: 0, viviaAoSair: false })
+    // O aviso de "parou" saiu uma vez (do Stop), não de novo na saída do processo.
+    expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-parou', texto: m.aviso })])
+    expect(reaberto.eventos.filter(([, e]) => e.tipo === 'worker-terminou' && e.workerApp === m.w)).toHaveLength(1)
+    expect(reaberto.app.sessoes().find((x) => x.id === m.orq)).toMatchObject({ encerrada: false, estado: 'done', ultimaMensagem: 'esperando o worker', estadoAproximado: false })
+    expect(reaberto.app.sessoes().find((x) => x.id === m.orq)?.retomada ?? null).toBeNull()
+    await volta()
+    expect(depois.confirmados).toContain(ultimo)
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
+  })
+
+  it('worker esperar segurado com o app fora: o Stop dele não gera aviso; o esperar é atendido depois de liberar, com o estado certo (AT-S17, SC8)', async () => {
+    const s = servicoFalso({ canal: true })
+    const m = await comWorker(undefined, { servico: s.servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+    const depois = servicoFalso({ canal: true, telas: { [m.orq]: '❯ ' } })
+    const esperar = comandoDoCanal(m.orq, { comando: 'esperar', id: m.w, limite: 540 }, Date.now() - 30_000)
+    depois.guardar(esperar)
+    depois.guardar(doCanal(m.w, { hook_event_name: 'Stop', last_assistant_message: 'pronto' }))
+    const reaberto = await montar((t, k) => (t === m.orq && k === 'importar' ? vinculoDe(m) : null), undefined, () => m.orq, {
+      caminho: m.projeto.caminho,
+      deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(m.orq, true, { canal: true }), noServico(m.w, true, { canal: true })] } }
+    })
+    expect(reaberto.app.sessoes().find((x) => x.id === m.w)).toMatchObject({ encerrada: false, estado: 'done' })
+    expect(guardados(m.projeto)).toEqual([])
+    // Antes de liberar (o motor ainda não tem o retrato), nada é respondido.
+    await volta()
+    expect(depois.respostas).toEqual([])
+    reaberto.app.liberarComandos()
+    for (let i = 0; i < 20 && !depois.respostas.length; i += 1) await volta()
+    expect(depois.respostas).toEqual([[esperar.seq, { ok: true, resultado: expect.objectContaining({ id: m.w, estado: 'done', ultimaMensagem: 'pronto', esgotou: false }) }]])
+  })
+
+  it('subagentes do reanexado com o canal: os ganchos guardados não duplicam o que veio da transcrição e fecham o que terminou (A-S12, AT-S19)', async () => {
+    const sid = '11111111-2222-4333-8444-555555555555'
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
+    pastas.push(caminho)
+    const transcricao = join(caminho, 'transcricoes', `${sid}.jsonl`)
+    const subagents = join(caminho, 'transcricoes', sid, 'subagents')
+    mkdirSync(subagents, { recursive: true })
+    writeFileSync(transcricao, '')
+    writeFileSync(join(subagents, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'em segundo plano' }))
+    const s = servicoFalso({ canal: true })
+    s.guardar(doCanal('T-0000abcd', { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' }))
+    s.guardar(doCanal('T-0000abcd', { hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'Explore' }))
+    s.guardar(doCanal('T-0000abcd', { hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'general-purpose' }))
+    const m = await montar(undefined, undefined, undefined, {
+      caminho,
+      sessoesGravadas: (pasta) => [viva(pasta, { transcricao })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    expect((m.app.sessoes()[0].subagentes ?? []).map((x) => [x.id, x.estado])).toEqual([
+      ['a1', 'terminou'],
+      ['a2', 'trabalhando']
+    ])
+  })
+
+  it('a fila do serviço encheu (eventos perdidos): o estado do terminal vem da tela e os subagentes, da transcrição', async () => {
+    const s = servicoFalso({ canal: true, telas: { 'T-0000abcd': 'trabalhando\r\n✻ Imagining… (esc to interrupt)' } })
+    s.perder({ 'T-0000abcd': 12 })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    for (let i = 0; i < 20 && m.app.sessoes()[0].estado !== 'working'; i += 1) await volta()
+    expect(m.app.sessoes()[0].estado).toBe('working')
+  })
+
+  it('aviso pelo serviço: texto e Enter numa operação só (digitarLinha); o rascunho vai ao log antes de limpar e volta pelo serviço (Decisão 100, AT-S24)', async () => {
+    const logs: string[] = []
+    const s = servicoFalso({ canal: true, digitarLinha: true, telas: { 'T-0000abcd': '\x1b[2J\x1b[H────────────\r\n❯ meu rascunho\r\n────────────' } })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, log: (l) => void logs.push(l), conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    const c = s.controles.get('T-0000abcd') as Controle
+    c.aoEscrever = (d) => {
+      if (d === LIMPAR_CAMPO) c.produzir('\x1b[2J\x1b[H────────────\r\n❯ \r\n────────────')
+    }
+    await m.app.digitarAviso('T-0000abcd', 'Worker T-1 parou.')
+    // Só a limpeza do campo sai do app; o aviso e o rascunho vão inteiros pelo serviço.
+    expect(c.escritas).toEqual([LIMPAR_CAMPO])
+    expect(c.linhas).toEqual([['Worker T-1 parou.', 'meu rascunho']])
+    expect(logs.findIndex((l) => l.includes('rascunho do campo guardado antes do aviso: meu rascunho'))).toBeGreaterThanOrEqual(0)
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    // Sem a capacidade, a sequência de sempre, pelo app.
+    const sem = servicoFalso({ canal: true, telas: { 'T-0000abcd': '────────────\r\n❯ \r\n────────────' } })
+    const r = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho, deps: { servico: sem.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } } })
+    sem.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
+    await r.app.digitarAviso('T-0000abcd', 'aviso')
+    expect(sem.controles.get('T-0000abcd')?.escritas).toEqual(['aviso', '\r'])
   })
 })

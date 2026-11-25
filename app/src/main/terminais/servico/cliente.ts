@@ -512,10 +512,11 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     },
     /**
      * O app está pronto para o canal: o serviço manda o que guardou (comandos que esperam e a fila, em ordem) antes da
-     * resposta, e passa a mandar ao vivo. Só com a conexão de agora; sem ela (ou sem a capacidade), nulo: nunca sobe um
-     * serviço para isto.
+     * resposta, e passa a mandar ao vivo. Com a conexão de agora, ou com `nova` (a que o app acabou de adotar ou subir,
+     * que passa a ser a de agora); sem conexão (ou sem a capacidade), nulo: nunca sobe um serviço para isto.
      */
-    async entregarCanal(): Promise<EntregaDoCanal | null> {
+    async entregarCanal(nova?: Conexao): Promise<EntregaDoCanal | null> {
+      if (nova && nova.aberta()) acompanhar(nova)
       const c = ligada
       if (!c || !c.aberta() || !temCapacidade(c, 'canal')) return null
       return validarEntrega(await c.pedir<Record<string, unknown>>('canalEntregar', {}, { tempoMs: LIMITE_DA_ENTREGA_MS }))

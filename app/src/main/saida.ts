@@ -9,9 +9,15 @@
 
 export type ModoDeSaida = 'manter' | 'encerrar'
 
+/** Sair mantendo os terminais espera até isto os comandos com efeito em curso (abrir, enviar, encerrar, mover). */
+export const ESPERA_DOS_COMANDOS_MS = 10_000
+
 export type DepsDaSaida = {
-  /** As sessões do app (nulo antes de abrirem ou se não abriram). */
-  terminais(): { prepararSaida(): void; encerrarOsDoApp(): void } | null
+  /**
+   * As sessões do app (nulo antes de abrirem ou se não abriram). `esperarComandosComEfeito` (onda 2): os comandos do
+   * orquestrador que mexem em alguma coisa terminam antes de o app sair, até o limite, e não voltam "o app reiniciou".
+   */
+  terminais(): { prepararSaida(): void; encerrarOsDoApp(): void; esperarComandosComEfeito?(ms: number): Promise<boolean> } | null
   /** O cliente do serviço de terminais (nulo sem serviço). */
   servico(): { encerrarTodos(): Promise<number> } | null
   /** `app.quit()`. */
@@ -66,6 +72,10 @@ export function criarSaida(deps: DepsDaSaida) {
         if (!seguir) return false
       }
       saindo = true
+      // Sair mantendo (reiniciar): o que o orquestrador pediu e já está sendo feito termina antes (Decisão 99). Sem
+      // terminar no limite, o serviço responde a ele "o app reiniciou enquanto atendia este comando".
+      const esperar = modo === 'manter' ? deps.terminais()?.esperarComandosComEfeito : undefined
+      if (esperar && !(await esperar(ESPERA_DOS_COMANDOS_MS))) deps.log?.('saída: comandos de worker com efeito ainda em curso depois de 10 s; saindo assim mesmo')
       prepararSaida(modo)
       if (servico) {
         try {

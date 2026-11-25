@@ -335,6 +335,8 @@ app.whenReady().then(async () => {
       adotar(r.conexao)
       log(`serviço de terminais: ${r.situacao === 'subiu' ? 'no ar' : 'adotado'} (pid ${r.conexao.ola.servico.pid}, geração ${r.conexao.ola.servico.geracao})`)
       if (r.situacao === 'nucleo') void caixasDoServico()
+      // Onda 2: sem conferência por esta via, o canal do serviço já passa a entregar ao app (Decisão 99).
+      else void cliente.entregarCanal(r.conexao).catch((erro) => log(`canal do serviço: ${(erro as Error).message}`))
       // De outra versão, o cliente recusa abrir terminal nele dizendo por quê; o núcleo segue usável (encerrar).
       return r.conexao
     }
@@ -600,7 +602,15 @@ app.whenReady().then(async () => {
       return node && pasta ? settingsDaGeracao(pasta, node).arquivo : null
     },
     reanexar: (id) => cliente.reanexar(id),
-    esquecer: (id) => cliente.esquecer(id)
+    esquecer: (id) => cliente.esquecer(id),
+    // Onda 2 (Decisões 98 e 99): a ponte das sessões recebe o canal do serviço pelo cliente.
+    canal: {
+      ouvir: (ouvinte) => cliente.ouvirCanal(ouvinte),
+      entregar: () => cliente.entregarCanal(),
+      confirmar: (ate) => cliente.canalRecebido(ate),
+      responder: (seq, resposta) => cliente.comandoResposta(seq, resposta),
+      ambiente: (id) => cliente.ambiente(id)
+    }
   }
   const saida = criarSaida({
     terminais: () => terminais,
@@ -688,6 +698,9 @@ app.whenReady().then(async () => {
   // serviço junto; na volta, as sessões retomam por --resume.
   janela.on('session-end', () => saida.prepararSaida('manter'))
   motor.iniciar()
+  // Onda 2: os comandos de worker que esperavam o app voltar são atendidos agora, depois da fila e das saídas (já
+  // aplicadas na conferência) e com o retrato do motor, que diz quem é orquestrador de qual task; antes da retomada.
+  terminais?.liberarComandos()
   // D-003: o que estava aberto quando o app saiu volta sozinho, um por vez, orquestradores primeiro. Só o que não está
   // vivo no serviço, e só com o serviço ligado ou comprovadamente ausente (Decisão 94).
   if (terminais && !process.env.ORQ_CAPTURA) {

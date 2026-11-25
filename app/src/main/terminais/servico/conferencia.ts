@@ -23,13 +23,18 @@ export type Plano = {
   esquecer: string[]
   /** Vivos num serviço de outro protocolo: situação `em-outro-servico`, sem retomar. */
   emOutroServico: string[]
+  /**
+   * Onda 2: dos que vão ser reanexados ou ter a saída tratada, os que têm o canal do serviço. A ligação deles
+   * sobreviveu ao app (`servico`); os outros nasceram com o canal de um app que não existe mais (`perdida`).
+   */
+  canal: string[]
   /** Só com o serviço ligado ou comprovadamente ausente (Decisão 94). */
   podeRetomar: boolean
 }
 
 export function conferir(catalogo: { id: string }[], lista: TerminalNoServico[], situacao: SituacaoDoServico): Plano {
   const noCatalogo = new Set(catalogo.map((r) => r.id))
-  const plano: Plano = { reanexar: [], saidas: [], orfaos: [], esquecer: [], emOutroServico: [], podeRetomar: situacao === 'ligado' || situacao === 'ausente' }
+  const plano: Plano = { reanexar: [], saidas: [], orfaos: [], esquecer: [], emOutroServico: [], canal: [], podeRetomar: situacao === 'ligado' || situacao === 'ausente' }
   // Sem conversa com o serviço, a lista não vale: o que ele tem não é conhecido.
   if (situacao === 'ausente' || situacao === 'inalcancavel') return plano
   for (const t of lista) {
@@ -42,6 +47,7 @@ export function conferir(catalogo: { id: string }[], lista: TerminalNoServico[],
     if (t.vivo) (conhecido ? plano.reanexar : plano.orfaos).push(t.id)
     else if (conhecido) plano.saidas.push({ id: t.id, codigo: t.codigo ?? -1, em: t.saiuEm ?? 0 })
     else plano.esquecer.push(t.id)
+    if (conhecido && t.canal) plano.canal.push(t.id)
   }
   return plano
 }

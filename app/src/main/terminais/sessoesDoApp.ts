@@ -20,8 +20,10 @@ import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
-import type { TerminalNoServico } from '../../servico/protocolo'
+import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type EventoDoCanalParaOApp, type RespostaDeComando, type TerminalNoServico, ambienteDoCanal } from '../../servico/protocolo'
+import type { ProcessoDoServico } from './servico/cliente'
 import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
+import { type PonteDoCanal, criarPonteDoCanal } from './servico/ponteDoCanal'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -50,11 +52,26 @@ const LINHAS = 32
  * geração do serviço vivo, reanexar um terminal que seguiu vivo e esquecer o registro de um que saiu.
  */
 export type ServicoDasSessoes = {
-  spawn: Spawn
+  /** O processo remoto traz, na onda 2, o canal do serviço do terminal e o `digitarLinha` (Decisões 98 e 100). */
+  spawn: (...args: Parameters<Spawn>) => ProcessoDoServico
   /** --settings na pasta da geração do serviço (Decisão 97). Nulo: sem node para rodar o gancho. */
   settings(): string | null
-  reanexar(id: string): Promise<Reanexo & { vivo: boolean; codigo: number | null }>
+  reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }>
   esquecer(id: string): Promise<void>
+  /** O canal do serviço (onda 2). Ausente: o app não usa o canal do serviço (os terminais ficam com o do app). */
+  canal?: CanalDoServicoNasSessoes
+}
+
+/** O canal do serviço como as sessões o usam (onda 2, Decisões 98 e 99): o cliente, sem o resto da conexão. */
+export type CanalDoServicoNasSessoes = {
+  /** Quem recebe os eventos `canal`, `comando` e `comandoAbandonado` (a ponte). */
+  ouvir(ouvinte: (evento: EventoDoCanalParaOApp) => void): void
+  /** `canalEntregar`: o guardado vem antes da resposta. Nulo sem conexão com um serviço que tenha o canal. */
+  entregar(): Promise<EntregaDoCanal | null>
+  confirmar(ate: number): void
+  responder(seq: number, resposta: RespostaDeComando): void
+  /** As variáveis do canal de um terminal reanexado; nulo sem o canal do serviço. */
+  ambiente(id: string): Promise<AmbienteDoCanal | null>
 }
 
 /** O que o serviço tinha ao abrir o app (ou ao reconectar), para a conferência com o catálogo. */
@@ -120,10 +137,11 @@ type Vivo = {
   desde: number
   ganchos: boolean
   /**
-   * O que liga o agente ao app (Decisão 95): `app`, o canal do app desta execução; `perdida`, terminal reanexado cujo
-   * canal era de um app que não existe mais. Com ligação perdida o estado vem da tela, sem esperar gancho.
+   * O que liga o agente ao app (Decisão 95): `app`, o canal do app desta execução; `servico`, o canal do serviço, que
+   * sobrevive ao app (onda 2); `perdida`, terminal reanexado cujo canal era de um app que não existe mais (nasceu num
+   * serviço sem a capacidade `canal`). Com ligação perdida o estado vem da tela, sem esperar gancho.
    */
-  ligacao: 'app' | 'perdida'
+  ligacao: 'app' | 'servico' | 'perdida'
   /**
    * O processo existe: no app, desde o spawn; no serviço, desde a resposta do `abrir`, que pode esperar o serviço subir
    * (a primeira cópia leva segundos). Antes disso nada é digitado nele e o relógio da abertura não corre.
@@ -303,6 +321,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   /** Terminais do serviço com o qual o app perdeu o contato sem prova de queda: seguem "vivos", sem retomada. */
   const semContato = new Set<string>()
   let plano: Plano | null = null
+  /** Processos remotos deste app, por terminal: o canal do serviço de cada um e o `digitarLinha` (onda 2). */
+  const remotos = new Map<string, ProcessoDoServico>()
+  /** As variáveis do canal do serviço de cada terminal ligado a ele (as fichas do canal do app ficam em `fichas`). */
+  const ambientes = new Map<string, AmbienteDoCanal>()
   /** Os terminais novos vão para o serviço (preferência em "servico" e serviço presente). */
   const usaServico = (): boolean => Boolean(deps.servico) && (deps.ondeRodam?.() ?? 'servico') === 'servico'
   /** O processo da sessão está vivo, no app ou fora dele (no serviço, sem ligação com o app). */
@@ -319,19 +341,38 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }, AGRUPAMENTO_DA_TELA_MS)
   }
 
+  /** Statusline de um terminal vivo, pelo canal do app ou pelo do serviço (tracker de uso, Decisão 55). */
+  function aoStatuslineDoTerminal(terminal: string, conta: string, dados: Record<string, unknown>): void {
+    const registro = catalogo.obter(terminal)
+    if (registro && vivos.has(terminal)) deps.aoStatusline?.(terminal, registro.claudeSessionId, conta, dados)
+  }
+
   const canal = criarCanal(
     {
       aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
       aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
-      aoStatusline: (terminal, conta, dados) => {
-        const registro = catalogo.obter(terminal)
-        if (registro && vivos.has(terminal)) deps.aoStatusline?.(terminal, registro.claudeSessionId, conta, dados)
-      },
+      aoStatusline: aoStatuslineDoTerminal,
       log
     },
     deps.canal
   )
   await canal.iniciar()
+
+  // Onda 2 (Decisões 98 e 99): o canal do serviço chega pela ponte às mesmas funções do canal do app. Os comandos que
+  // esperavam ficam segurados até `liberarComandos` (a fila e as saídas antes, e o motor com o retrato).
+  const canalDoServico = deps.servico?.canal ?? null
+  const ponte: PonteDoCanal | null = canalDoServico
+    ? criarPonteDoCanal({
+        aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
+        aoStatusline: aoStatuslineDoTerminal,
+        aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
+        aoPerder: (terminal) => relerDepoisDaPerda(terminal),
+        confirmar: (ate) => canalDoServico.confirmar(ate),
+        responder: (seq, resposta) => canalDoServico.responder(seq, resposta),
+        log
+      })
+    : null
+  if (canalDoServico && ponte) canalDoServico.ouvir((evento) => ponte.receber(evento))
 
   const titulos = deps.executarTitulo ? criarTitulos({ catalogo, executar: deps.executarTitulo, aoMudar: () => deps.aoMudar(), log }) : null
   // Conversas de antes do título curto ganham o delas uma vez, em segundo plano.
@@ -354,9 +395,39 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (!vivo || vivo.abriu) return
       const tempo = agora()
       Object.assign(vivo, { abriu: true, abertoEm: tempo, ultimaSaida: tempo, desde: tempo })
+      // O serviço abriu o terminal com o canal dele (onda 2): é esse que o agente tem no ambiente.
+      const doServico = remotos.get(id)?.canal
+      if (doServico) ligarAoCanalDoServico(id, doServico)
       deps.aoMudar()
     }
   })
+
+  /**
+   * O terminal fala com o app pelo canal do serviço (Decisão 98): a ligação sobrevive a um reinício do app. A ficha do
+   * canal do app que ia no pedido nunca chegou ao agente (o serviço pôs a dele por cima) e deixa de valer.
+   */
+  function ligarAoCanalDoServico(id: string, doServico: CanalDoTerminal): void {
+    const vivo = vivos.get(id)
+    if (!vivo) return
+    vivo.ligacao = 'servico'
+    ambientes.set(id, ambienteDoCanal(doServico.caminho, id, doServico.ficha))
+    canal.esquecer(id)
+    fichas.delete(id)
+  }
+
+  /**
+   * A fila do serviço encheu com o app fora e eventos deste terminal se perderam (Decisão 99): os subagentes voltam a
+   * partir da transcrição e o estado, da tela.
+   */
+  function relerDepoisDaPerda(id: string): void {
+    const r = catalogo.obter(id)
+    const vivo = vivos.get(id)
+    if (!r || !vivo) return
+    subagentes.set(id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(r)), true) })
+    void estadoDaTela(id, vivo, agora()).then((tela) => {
+      if (vivos.get(id) === vivo) mudarEstado(id, tela)
+    })
+  }
 
   /**
    * O processo de uma sessão saiu (Decisão 94, M4): com o app aberto (`aoEncerrar`), ou com o app fora, achado na
@@ -380,6 +451,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     esperasDeSubagente.delete(id)
     canal.esquecer(id)
     fichas.delete(id)
+    remotos.delete(id)
+    ambientes.delete(id)
     // Encerrou com o app aberto (/exit, Encerrar, crash): não volta sozinha. Com o app saindo, a marca fica.
     const fimDaMarca = saindo ? {} : { viviaAoSair: false, estadoAoSair: null }
     catalogo.mudar(id, { encerradaEm: new Date(quando || agora()).toISOString(), codigoSaida: codigo, estado: 'done', ...fimDaMarca }, true)
@@ -569,7 +642,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    */
   function aoWorkerParar(id: string): void {
     const r = catalogo.obter(id)
-    if (!r?.task || !r.orquestrador || workers.esperado(id)) return
+    // Um `esperar` por ele segurado pela ponte (chegou com o app fora) também conta: ele responde a parada.
+    if (!r?.task || !r.orquestrador || workers.esperado(id) || ponte?.esperando(id)) return
     const projeto = deps.projeto(r.projetoId)
     if (projeto) {
       try {
@@ -684,6 +758,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
     fichas.set(registro.id, ficha)
+    const doServico = usaServico() ? (deps.servico as ServicoDasSessoes).spawn : null
     try {
       gerente.abrir({
         id: registro.id,
@@ -692,13 +767,23 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         pasta: registro.pasta,
         cols: COLUNAS,
         rows: LINHAS,
-        // Onda 1: o canal continua sendo o do app, também para os terminais do serviço.
+        // O canal do app vai no pedido. Um serviço com a capacidade `canal` (onda 2) põe o dele por cima, e o terminal
+        // passa à ligação `servico` quando abre (`aoAbrir`); um serviço da onda 1 o deixa como está (M22).
         variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha },
         // O modo em vigor (Decisão 93): no serviço, o processo sobrevive ao app; falha de abertura chega como saída -1.
-        ...(usaServico() ? { spawn: (deps.servico as ServicoDasSessoes).spawn } : {})
+        ...(doServico
+          ? {
+              spawn: (arquivo: string, args: string[], opcoes: Parameters<Spawn>[2]) => {
+                const processo = doServico(arquivo, args, opcoes)
+                remotos.set(registro.id, processo)
+                return processo
+              }
+            }
+          : {})
       })
     } catch (erro) {
       canal.esquecer(registro.id)
+      if (!gerente.vivo(registro.id)) remotos.delete(registro.id)
       throw erro
     }
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
@@ -869,12 +954,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * Com `rascunho` (D-001): limpa o campo, confere na tela que ficou vazio, digita e envia o texto, e devolve o
    * rascunho ao campo sem Enter. Campo que não esvaziou: nada é enviado, e o que sobrou fica como está (o
    * rascunho original vai ao log).
+   *
+   * No serviço com a capacidade `digitar-linha` (Decisão 100, M21), texto, Enter e rascunho saem numa operação só,
+   * escrita pelo serviço: se o app morre no meio, o aviso sai inteiro. A limpeza e a conferência do campo continuam
+   * aqui, porque leem a tela; o rascunho vai ao log antes de limpar, para não sumir sem rastro se o app morrer ali.
    */
   async function digitar(id: string, texto: string, rascunho: RascunhoLido | null = null): Promise<void> {
     if (digitando.has(id)) throw new RecusaDoApp('outro texto está sendo digitado neste terminal')
     digitando.add(id)
     try {
+      const remoto = remotos.get(id)
       if (rascunho) {
+        if (remoto) log(`terminal ${id}: rascunho do campo guardado antes do aviso: ${rascunho.texto}`)
         gerente.escrever(id, LIMPAR_CAMPO)
         await new Promise((r) => setTimeout(r, 300))
         const tela = await lerTela(id)
@@ -887,15 +978,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         }
       }
       mudarEstado(id, 'working')
-      gerente.escrever(id, texto)
-      await new Promise((r) => setTimeout(r, 300))
-      gerente.escrever(id, '\r')
-      if (rascunho) {
-        // O Enter esvazia o campo; o rascunho volta depois, sem Enter (com o agente trabalhando o Claude Code aceita texto).
+      const linha = remoto?.digitarLinha?.(texto, rascunho?.texto) ?? null
+      if (linha) await linha
+      else {
+        gerente.escrever(id, texto)
         await new Promise((r) => setTimeout(r, 300))
-        gerente.escrever(id, rascunho.texto)
-        log(`terminal ${id}: aviso entregue com o rascunho guardado e devolvido ao campo`)
+        gerente.escrever(id, '\r')
+        if (rascunho) {
+          // O Enter esvazia o campo; o rascunho volta depois, sem Enter (com o agente trabalhando o Claude Code aceita texto).
+          await new Promise((r) => setTimeout(r, 300))
+          gerente.escrever(id, rascunho.texto)
+        }
       }
+      if (rascunho) log(`terminal ${id}: aviso entregue com o rascunho guardado e devolvido ao campo`)
       const vivo = vivos.get(id)
       if (vivo) vivo.ultimaSaida = agora()
     } finally {
@@ -1275,25 +1370,64 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /**
    * Um terminal que seguiu vivo no serviço volta para a sessão do catálogo: mesmo processo, sem --resume. O estado
-   * parte do catálogo e a tela, já carregada, o corrige; os subagentes vêm da transcrição, com o que não terminou
-   * "trabalhando" (P8). Na onda 1 o canal do agente era o do app anterior: a ligação fica perdida (M11).
+   * parte do catálogo; os subagentes vêm da transcrição, com o que não terminou "trabalhando" (P8). Com o canal do
+   * serviço (onda 2), a ligação sobreviveu: os ganchos guardados trazem estado e subagentes até o presente, e daí em
+   * diante vale o gancho, como num terminal aberto agora. Sem ele (nasceu num serviço da onda 1), o canal do agente era
+   * o do app anterior: a ligação fica perdida, o estado vem da tela (M11, M22).
    */
-  function reanexarSessao(r: Reanexo): void {
+  function reanexarSessao(r: Reanexo & { processo: ProcessoDoServico }, comCanal: boolean): void {
     const registro = catalogo.obter(r.id)
     if (!registro) return
     gerente.reanexar(r)
+    remotos.set(r.id, r.processo)
     vivosFora.delete(r.id)
     const tempo = agora()
-    vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: false, ligacao: 'perdida', abriu: true, abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
+    vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: comCanal, ligacao: comCanal ? 'servico' : 'perdida', abriu: true, abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
     subagentes.set(r.id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(registro)), true) })
     // Vale o serviço para "está vivo": a marca de encerrada sai; viviaAoSair segue, estadoAoSair volta a nulo.
     catalogo.mudar(r.id, { encerradaEm: null, codigoSaida: null, viviaAoSair: true, estadoAoSair: null }, true)
-    situacoes.set(r.id, { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO, saida: null, desde: tempo })
+    if (!comCanal) {
+      situacoes.set(r.id, { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO, saida: null, desde: tempo })
+      return
+    }
+    situacoes.delete(r.id)
+    // As variáveis do canal, uma vez, para `ambienteDoTerminal` (que é síncrono).
+    void canalDoServico
+      ?.ambiente(r.id)
+      .then((a) => {
+        if (a && remotos.get(r.id) === r.processo) ambientes.set(r.id, a)
+      })
+      .catch(() => undefined)
+  }
+
+  /**
+   * Saiu com o app fora, com o canal do serviço (onda 2): fica presente o bastante para os ganchos guardados dele
+   * valerem antes da saída (o Stop do worker que parou e depois saiu gera o aviso de "parou", na ordem). Os
+   * subagentes partem da transcrição; a saída, logo depois, interrompe os que não terminaram.
+   */
+  function marcarPresente(id: string): void {
+    const r = catalogo.obter(id)
+    if (!r || vivos.has(id)) return
+    const tempo = agora()
+    vivos.set(id, { estado: r.estado ?? 'done', desde: tempo, ganchos: true, ligacao: 'servico', abriu: true, abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
+    subagentes.set(id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(r)), true) })
+  }
+
+  /** O canal do serviço entrega o que guardou: aplicado pela ponte antes da resposta, em ordem (Decisão 99). */
+  async function receberOGuardado(): Promise<void> {
+    if (!canalDoServico || !ponte) return
+    try {
+      const entrega = await canalDoServico.entregar()
+      if (entrega) ponte.entregue(entrega)
+    } catch (erro) {
+      log(`canal do serviço: a entrega do que chegou com o app fora falhou (${semPonto((erro as Error).message)})`)
+    }
   }
 
   /**
    * A conferência (Decisão 94), na ordem: situação do serviço, reanexar todos os vivos (um por vez, esperando o
-   * retrato de cada um), tratar as saídas guardadas, esquecer. A retomada vem depois, por `retomarOQueEstavaAberto`,
+   * retrato de cada um), (onda 2) aplicar o que o canal guardou com o app fora, tratar as saídas guardadas, esquecer.
+   * Os comandos que esperavam vêm depois (`liberarComandos`), e a retomada por último, por `retomarOQueEstavaAberto`,
    * que já pula quem está vivo, e só se a situação libera.
    */
   async function aplicarConferencia(c: ConferenciaDoServico): Promise<Plano> {
@@ -1332,16 +1466,23 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
     const servico = deps.servico
     if (servico) {
+      const comCanal = new Set(p.canal)
       for (const id of p.reanexar) {
         if (gerente.vivo(id)) continue
         try {
-          reanexarSessao(await servico.reanexar(id))
+          reanexarSessao(await servico.reanexar(id), comCanal.has(id))
         } catch (erro) {
           const motivo = `segue viva no serviço de terminais, mas o app não conseguiu reanexá-la (${semPonto((erro as Error).message)})`
           vivosFora.set(id, `esta sessão ${motivo}`)
           situar(id, 'falhou', `Esta sessão ${motivo}.`)
           log(`terminal ${id}: ${motivo}`)
         }
+      }
+      // Onda 2: o que chegou pelo canal com o app fora, antes das saídas (os ganchos de um terminal vêm antes da saída
+      // dele, SC7). Quem saiu fica presente até a saída ser tratada.
+      if (ponte) {
+        for (const s of p.saidas) if (comCanal.has(s.id) && !gerente.vivo(s.id)) marcarPresente(s.id)
+        await receberOGuardado()
       }
       for (const s of p.saidas) {
         if (gerente.vivo(s.id)) continue
@@ -1685,13 +1826,26 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       gerente.encerrar(id)
     },
     /**
-     * As variáveis do canal que o terminal recebeu. Só para o aceite, no processo de fundo: rodar o orq.mjs como se
-     * fosse de dentro daquele terminal. Nunca passa pela ponte.
+     * As variáveis do canal que o terminal recebeu: as do canal do serviço (onda 2) ou as do canal do app. Só para o
+     * aceite, no processo de fundo: rodar o orq.mjs como se fosse de dentro daquele terminal. Nunca passa pela ponte.
      */
     ambienteDoTerminal(id: string): Record<string, string> | null {
+      if (!gerente.vivo(id)) return null
+      const doServico = ambientes.get(id)
+      if (doServico) return { ...doServico }
       const ficha = fichas.get(id)
-      return ficha && gerente.vivo(id) ? { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: id, ORQ_APP_FICHA: ficha } : null
+      return ficha ? { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: id, ORQ_APP_FICHA: ficha } : null
     },
+    /**
+     * Os comandos de worker que chegaram pelo canal do serviço com o app fora podem ser atendidos (Decisão 99, passo 5
+     * da ordem ao voltar): a fila e as saídas já foram aplicadas, e o motor já tem o retrato que diz quem é orquestrador
+     * de qual task. Daí em diante, os que chegarem são atendidos na hora.
+     */
+    liberarComandos(): void {
+      ponte?.liberarComandos()
+    },
+    /** Saída planejada (`sair('manter')`): espera os comandos com efeito em curso terminarem, até `ms`. */
+    esperarComandosComEfeito: (ms: number): Promise<boolean> => (ponte ? ponte.esperarComandosComEfeito(ms) : Promise.resolve(true)),
     async textoDaTela(id: string): Promise<string[]> {
       return (await gerente.espelho(id)?.linhas()) ?? []
     },

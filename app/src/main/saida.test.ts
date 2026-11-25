@@ -42,6 +42,37 @@ describe('saída do app (Decisão 96, M9)', () => {
     expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'relancar', 'sair'])
   })
 
+  it('manter espera os comandos com efeito em curso antes de preparar e sair (Decisão 99, onda 2); encerrar não espera', async () => {
+    const passos: string[] = []
+    let terminar: (ok: boolean) => void = () => undefined
+    const pedidos: number[] = []
+    const terminais = {
+      prepararSaida: () => passos.push('preparar'),
+      encerrarOsDoApp: () => passos.push('encerrar-os-do-app'),
+      esperarComandosComEfeito: (ms: number) => {
+        pedidos.push(ms)
+        passos.push('esperar-comandos')
+        return new Promise<boolean>((r) => (terminar = r))
+      }
+    }
+    const logs: string[] = []
+    const saida = criarSaida({ terminais: () => terminais, servico: () => null, sairDoApp: () => passos.push('sair'), relancar: () => passos.push('relancar'), log: (m) => logs.push(m) })
+    const saindo = saida.sair('manter', 'reabrir')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(passos).toEqual(['esperar-comandos'])
+    expect(pedidos).toEqual([10_000])
+    terminar(false)
+    await saindo
+    expect(passos).toEqual(['esperar-comandos', 'preparar', 'encerrar-os-do-app', 'relancar', 'sair'])
+    expect(logs.join('\n')).toMatch(/ainda em curso/)
+
+    const outra = { ...terminais, esperarComandosComEfeito: async () => (passos.push('nao-devia'), true) }
+    const encerrando = criarSaida({ terminais: () => outra, servico: () => null, sairDoApp: () => undefined, relancar: () => undefined })
+    passos.length = 0
+    await encerrando.sair('encerrar')
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app'])
+  })
+
   it('o serviço não confirma o encerramento: sai assim mesmo, com as sessões marcadas', async () => {
     const { saida, passos } = montar({ encerrarTodos: () => Promise.reject(new Error('o serviço não respondeu')) })
     await saida.sair('encerrar')

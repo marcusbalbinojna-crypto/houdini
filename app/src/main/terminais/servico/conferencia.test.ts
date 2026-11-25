@@ -14,6 +14,7 @@ describe('conferência entre o catálogo e o serviço (Decisão 94)', () => {
       orfaos: ['T-0000000a'],
       esquecer: ['T-0000000b'],
       emOutroServico: [],
+      canal: [],
       podeRetomar: true
     })
     expect(vivosDoPlano(plano)).toEqual(['T-00000001'])
@@ -34,11 +35,17 @@ describe('conferência entre o catálogo e o serviço (Decisão 94)', () => {
 
   it('outro protocolo: os vivos conhecidos ficam "em outro serviço", sem retomar; saídas não são tratadas pelo núcleo (AT-S11)', () => {
     const plano = conferir(catalogo, [t('T-00000001', true), t('T-00000002', false), t('T-0000000a', true)], 'nucleo')
-    expect(plano).toEqual({ reanexar: [], saidas: [], orfaos: ['T-0000000a'], esquecer: [], emOutroServico: ['T-00000001'], podeRetomar: false })
+    expect(plano).toEqual({ reanexar: [], saidas: [], orfaos: ['T-0000000a'], esquecer: [], emOutroServico: ['T-00000001'], canal: [], podeRetomar: false })
     expect(vivosDoPlano(plano)).toEqual(['T-00000001'])
   })
 
   it('catálogo de antes desta entrega, serviço ligado e vazio: nada muda, a retomada segue como hoje (AT-S14)', () => {
-    expect(conferir(catalogo, [], 'ligado')).toEqual({ reanexar: [], saidas: [], orfaos: [], esquecer: [], emOutroServico: [], podeRetomar: true })
+    expect(conferir(catalogo, [], 'ligado')).toEqual({ reanexar: [], saidas: [], orfaos: [], esquecer: [], emOutroServico: [], canal: [], podeRetomar: true })
+  })
+
+  it('onda 2: diz quais dos conhecidos têm o canal do serviço (ligação que sobreviveu ao app); os da onda 1, não (M22)', () => {
+    const plano = conferir(catalogo, [t('T-00000001', true, { canal: true }), t('T-00000002', false, { canal: true }), t('T-00000003', true), t('T-0000000a', true, { canal: true })], 'ligado')
+    expect(plano).toMatchObject({ reanexar: ['T-00000001', 'T-00000003'], saidas: [{ id: 'T-00000002' }], orfaos: ['T-0000000a'], canal: ['T-00000001', 'T-00000002'] })
+    expect(conferir(catalogo, [t('T-00000001', true, { canal: true })], 'nucleo').canal).toEqual([])
   })
 })
