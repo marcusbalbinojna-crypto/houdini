@@ -20,7 +20,10 @@ import { criarGuarda } from './preferencias'
 import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
 import { criarThreadDeLeitura } from './uso/thread'
 
-const raizDoRepo = process.env.ORQ_REPO || resolve(app.getAppPath(), '..')
+// Instalado, a skill orq vai em resources/plugin/skill/orq (extraResources do electron-builder.yml).
+const raizDoRepo = process.env.ORQ_REPO || (app.isPackaged ? process.resourcesPath : resolve(app.getAppPath(), '..'))
+/** Os scripts de gancho rodam no node do sistema, que não lê o asar: instalado, eles ficam em app.asar.unpacked. */
+const pastaDosScripts = join(app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked'), 'scripts')
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
@@ -38,7 +41,7 @@ function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
     minWidth: 960,
     minHeight: 600,
     show: false,
-    title: 'Orquestrador',
+    title: 'Houdini',
     backgroundColor: '#0f1115',
     autoHideMenuBar: true,
     webPreferences: {
@@ -145,8 +148,8 @@ async function escolherPasta(): Promise<string | null> {
  */
 async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso) {
   const dados = app.getPath('userData')
-  const gancho = join(app.getAppPath(), 'scripts', 'gancho.cjs')
-  const statusline = join(app.getAppPath(), 'scripts', 'statusline.cjs')
+  const gancho = join(pastaDosScripts, 'gancho.cjs')
+  const statusline = join(pastaDosScripts, 'statusline.cjs')
   const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho, statusline) : null
   if (!node) console.log('[orquestrador] node não encontrado no PATH: o estado das sessões do app virá da tela')
   return criarSessoesDoApp({
@@ -174,7 +177,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
 }
 
 app.whenReady().then(async () => {
-  app.setAppUserModelId(app.isPackaged ? 'orquestrador.app' : process.execPath)
+  app.setAppUserModelId(app.isPackaged ? 'com.marcus.houdini' : process.execPath)
   const guarda = criarGuarda(app.getPath('userData'))
   let terminais: SessoesDoApp | null = null
   let motorCriado: Motor | null = null
