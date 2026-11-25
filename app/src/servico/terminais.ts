@@ -146,9 +146,9 @@ export function criarTerminais(deps: DepsDosTerminais) {
   }
 
   /**
-   * Encerra todos os vivos e responde quando todos saíram ou no limite. Os que saíram são esquecidos: quem pediu
-   * recebeu o evento `saiu` de cada um antes da resposta, e um registro que ninguém vai buscar seguraria o serviço
-   * no ar por até 12 h.
+   * Encerra todos os vivos e responde quando todos saíram ou no limite. Os que ele encerrou e saíram são esquecidos:
+   * quem pediu recebeu o evento `saiu` de cada um antes da resposta, e um registro que ninguém vai buscar seguraria o
+   * serviço no ar por até 12 h. Saídas de antes (o app ainda não leu) ficam para quem vier buscá-las (núcleo).
    */
   async function encerrarTodos(limiteMs: number): Promise<number> {
     const alvos = [...terminais.values()].filter(vivo)
@@ -167,7 +167,7 @@ export function criarTerminais(deps: DepsDosTerminais) {
       esperasDeSaida.add(conferir)
       conferir()
     })
-    for (const t of [...terminais.values()]) if (!vivo(t)) esquecer(t.id)
+    for (const t of alvos) if (!vivo(t) && terminais.get(t.id) === t) esquecer(t.id)
     registrar('encerrarTodos', { pedidos: alvos.length, restaram: [...terminais.values()].filter(vivo).length })
     return alvos.length
   }

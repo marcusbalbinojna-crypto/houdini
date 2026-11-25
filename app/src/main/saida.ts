@@ -18,6 +18,15 @@ export type DepsDaSaida = {
   sairDoApp(): void
   /** `app.relaunch()`: o app reabre depois de sair, com os mesmos argumentos. */
   relancar(): void
+  /**
+   * Há um serviço de terminais com o qual o app não fala (inalcançável, ou de outra versão sem conexão): o motivo. Nulo
+   * quando o app fala com o serviço, ou não há serviço. Os agentes de lá não serão encerrados pelo "Sair".
+   */
+  semContato?(): string | null
+  /** Pergunta ao Marcus (caixa nativa): verdadeiro para seguir. */
+  confirmar?(mensagem: string, detalhe: string): Promise<boolean>
+  /** Avisa o Marcus (caixa nativa) e espera ele fechar. */
+  avisar?(mensagem: string, detalhe: string): Promise<void>
   log?(mensagem: string): void
 }
 
@@ -38,25 +47,39 @@ export function criarSaida(deps: DepsDaSaida) {
   return {
     prepararSaida,
     /**
-     * Prepara, encerra os terminais se o modo pede (esperando o serviço confirmar, até 3 s; sem resposta, sai assim
-     * mesmo: as sessões ficam marcadas e, se seguirem vivas, são reanexadas na próxima abertura) e sai. `reabrir`
-     * relança o app depois de sair.
+     * Prepara, encerra os terminais se o modo pede (esperando o serviço confirmar, até 3 s; sem resposta, avisa e sai:
+     * as sessões ficam marcadas e, se seguirem vivas, são reanexadas na próxima abertura) e sai. `reabrir` relança o
+     * app depois de sair. Encerrar com o serviço sem contato pergunta antes: os agentes de lá não serão encerrados.
+     * Devolve falso quando o Marcus desistiu (o app não sai).
      */
-    async sair(modo: ModoDeSaida, depois?: 'reabrir'): Promise<void> {
-      if (saindo) return
+    async sair(modo: ModoDeSaida, depois?: 'reabrir'): Promise<boolean> {
+      if (saindo) return true
+      const servico = modo === 'encerrar' ? deps.servico() : null
+      const semContato = modo === 'encerrar' && !servico ? (deps.semContato?.() ?? null) : null
+      if (semContato) {
+        const seguir = deps.confirmar
+          ? await deps.confirmar(
+              'Os agentes que rodam no serviço de terminais não serão encerrados.',
+              `${semContato}\n\nSaindo agora, eles seguem vivos lá, e o app os reanexa quando voltar a falar com o serviço. Para encerrá-los, resolva o serviço antes (caixa do serviço de terminais).`
+            )
+          : true
+        if (!seguir) return false
+      }
       saindo = true
       prepararSaida(modo)
-      if (modo === 'encerrar') {
+      if (servico) {
         try {
-          const n = await deps.servico()?.encerrarTodos()
-          if (n !== undefined) deps.log?.(`saída: ${n} terminal(is) do serviço encerrado(s)`)
+          const n = await servico.encerrarTodos()
+          deps.log?.(`saída: ${n} terminal(is) do serviço encerrado(s)`)
         } catch (erro) {
           deps.log?.(`saída: o serviço de terminais não confirmou o encerramento (${(erro as Error).message})`)
+          await deps.avisar?.('O serviço de terminais não confirmou o encerramento dos agentes.', `Alguns podem seguir vivos nele; o app os reanexa na próxima abertura. (${(erro as Error).message})`)
         }
       }
       deps.terminais()?.encerrarOsDoApp()
       if (depois === 'reabrir') deps.relancar()
       deps.sairDoApp()
+      return true
     },
     /** O modo com que a saída foi preparada; nulo enquanto ninguém pediu para sair. */
     preparada: (): ModoDeSaida | null => preparada

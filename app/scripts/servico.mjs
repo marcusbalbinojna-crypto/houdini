@@ -4,7 +4,8 @@
 //   npm run servico -- encerrar --dados <pasta de dados>
 // A pasta é obrigatória: sem ela o comando não adivinha (a do Houdini instalado é %APPDATA%\orquestrador-app).
 // Com o app aberto na mesma pasta, o comando assume a conexão por um instante e o app reconecta sozinho.
-// O endereço repete a regra de `src/servico/endereco.ts` (o teste `servicoCli.test.ts` confere que é igual).
+// O endereço repete a regra de `src/servico/endereco.ts` (o teste "a linha de comando chega ao mesmo pipe", em
+// `src/servico/endereco.test.ts`, confere que é igual).
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { connect } from 'node:net'

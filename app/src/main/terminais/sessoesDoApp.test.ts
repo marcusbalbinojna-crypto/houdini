@@ -151,7 +151,11 @@ const gancho = (app: SessoesDoApp, id: string, evento: Record<string, unknown>) 
  * Orquestrador da task "importar" parado com o campo vazio na tela, e um worker aberto por ele já trabalhando.
  * `comando` manda um comando de worker pelo canal como o orq.mjs de dentro do terminal do orquestrador.
  */
-async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoApp>) {
+/**
+ * `naTelaDoOrquestrador`: escreve na tela do processo do orquestrador. Sem ela, o processo é o primeiro aberto dentro
+ * do app (falha alto se não houver nenhum); com o serviço de terminais, quem chama diz onde está o processo.
+ */
+async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoApp>, naTelaDoOrquestrador?: (orq: string, dados: string) => void) {
   let orq = ''
   let vinculo: VinculoDoOrquestrador | null = null
   const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), agora, () => orq, { deps })
@@ -167,7 +171,8 @@ async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoAp
   const w = (aberto.resultado as { id: string }).id
   await gancho(m.app, w, { hook_event_name: 'SessionStart', source: 'startup' })
   await gancho(m.app, orq, { hook_event_name: 'Stop' })
-  m.processos[0]?.produzir('❯ ')
+  if (naTelaDoOrquestrador) naTelaDoOrquestrador(orq, '❯ ')
+  else m.processos[0].produzir('❯ ')
   const terminou = (): number => m.eventos.filter(([, e]) => e.tipo === 'worker-terminou' && e.workerApp === w).length
   const aviso = `Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`
   return { ...m, orq, w, comando, terminou, aviso }
@@ -2011,7 +2016,8 @@ describe('detector do segundo plano do Claude Code', () => {
 })
 
 describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
-  type Controle = { id: string; args: string[]; env: Record<string, string>; escritas: string[]; mortos: number; produzir(d: string): void; sair(c: number): void }
+  /** `abrir`: o serviço respondeu ao `abrir` (o processo existe de fato). */
+  type Controle = { id: string; args: string[]; env: Record<string, string>; escritas: string[]; mortos: number; produzir(d: string): void; sair(c: number): void; abrir(): void }
 
   /** Serviço falso: o Spawn remoto, o --settings da geração e o reanexar com a tela que o "serviço" guardou. */
   function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean } = {}) {
@@ -2022,13 +2028,15 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     function processo(id: string, args: string[], env: Record<string, string>): { p: ProcessoDeTerminal; c: Controle } {
       let aoDado: (d: string) => void = () => undefined
       let aoSair: (s: { exitCode: number }) => void = () => undefined
-      const c: Controle = { id, args, env, escritas: [], mortos: 0, produzir: (d) => aoDado(d), sair: (n) => aoSair({ exitCode: n }) }
+      let aoAbrir: (pid: number) => void = () => undefined
+      const c: Controle = { id, args, env, escritas: [], mortos: 0, produzir: (d) => aoDado(d), sair: (n) => aoSair({ exitCode: n }), abrir: () => aoAbrir(4242) }
       controles.set(id, c)
       const p: ProcessoDeTerminal = {
         remoto: true,
         onData: (o) => (aoDado = o),
         onExit: (o) => (aoSair = o),
         onResize: () => undefined,
+        onSpawn: (o) => (aoAbrir = o),
         write: (d) => c.escritas.push(d),
         resize: () => undefined,
         kill: () => {
@@ -2131,7 +2139,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
 
   it('worker que saiu com o app fora: encerrado com o código, aviso guardado ao orquestrador e o serviço esquece; o orquestrador é reanexado (AT-S07, M4)', async () => {
     const s = servicoFalso()
-    const m = await comWorker(undefined, { servico: s.servico })
+    const m = await comWorker(undefined, { servico: s.servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
     expect(s.abertos.map((c) => c.id)).toEqual([m.orq, m.w])
     const depois = servicoFalso({ telas: { [m.orq]: '❯ ' } })
     const reaberto = await montar(undefined, undefined, () => m.orq, {
@@ -2247,6 +2255,82 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect(s.controles.get(remoto)?.mortos).toBe(0)
     // Com a saída preparada, a marca de quem morreu com o app fica: volta na próxima abertura.
     expect(gravadas(m).find((r) => r.id === local)).toMatchObject({ viviaAoSair: true })
+  })
+
+  it('perder o contato com o serviço sem prova de queda: nada sai nem fica encerrado, e a retomada fica bloqueada nos dois modos (achado 2)', async () => {
+    const s = servicoFalso()
+    let modo: 'servico' | 'app' = 'servico'
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const sid = m.app.sessoes()[0].claudeSessionId as string
+    m.app.aoPerderContatoComOServico([id])
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: false, retomada: { tipo: 'falhou', texto: expect.stringMatching(/perdeu o contato/) } })
+    expect(gravadas(m)[0]).toMatchObject({ viviaAoSair: true, encerradaEm: null })
+    expect(m.app.podeRetomar()).toBe(false)
+    // Nos dois modos: nem o Retomar dela, nem outra sessão com a mesma conversa, nem a retomada ao abrir.
+    for (const agora of ['servico', 'app'] as const) {
+      modo = agora
+      expect(() => m.app.retomar(id)).toThrow(/já está aberta/)
+      expect(m.app.vivoComSessao(sid)).toBe(true)
+      expect(await m.app.retomarOQueEstavaAberto()).toEqual({ retomadas: [], naoRetomadas: [] })
+    }
+    expect(m.processos).toEqual([])
+    expect(s.abertos).toHaveLength(1)
+    // O mesmo serviço volta a responder: a faixa sai e a retomada volta a valer.
+    await m.app.conferirServico({ situacao: 'ligado', lista: [noServico(id)] })
+    expect(m.app.sessoes()[0].retomada ?? null).toBeNull()
+    expect(m.app.podeRetomar()).toBe(true)
+  })
+
+  it('aviso não é digitado antes de o processo abrir de fato no serviço; o relógio da abertura conta dali (achado 10)', async () => {
+    let tempo = 1_000_000
+    const s = servicoFalso()
+    const m = await montar(undefined, () => tempo, undefined, { deps: { servico: s.servico } })
+    const id = m.app.retomarConversa(m.projeto, 'C-aaaaaa', '11111111-2222-4333-8444-555555555555')
+    const c = s.controles.get(id) as Controle
+    // O serviço demora a subir (primeira cópia): muito mais que os 8 s da abertura sem ganchos.
+    tempo += 60_000
+    c.produzir('❯ ')
+    await expect(m.app.digitarAviso(id, 'aviso')).rejects.toThrow(/ainda está abrindo/)
+    expect(m.app.sessoes()[0].estadoAproximado).toBe(false)
+    c.abrir()
+    await expect(m.app.digitarAviso(id, 'aviso')).rejects.toThrow(/ainda está abrindo/)
+    tempo += 9_000
+    c.produzir('')
+    await m.app.digitarAviso(id, 'aviso')
+    expect(c.escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('agentes trabalhando dentro do app contam para a pergunta do "Reiniciar"; os do serviço, não (item 18)', async () => {
+    const s = servicoFalso()
+    let modo: 'servico' | 'app' = 'servico'
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
+    m.app.novaConversa(m.projeto, 'no serviço')
+    expect([m.app.trabalhando(), m.app.trabalhandoDentroDoApp()]).toEqual([1, 0])
+    modo = 'app'
+    m.app.novaConversa(m.projeto, 'dentro do app')
+    expect([m.app.trabalhando(), m.app.trabalhandoDentroDoApp()]).toEqual([2, 1])
+  })
+
+  it('Retomar recusa a conversa que está viva em outro terminal (mesmo claudeSessionId), no app ou no serviço', async () => {
+    const sid = '11111111-2222-4333-8444-555555555555'
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { id: 'T-0000aaaa', viviaAoSair: false, encerradaEm: '2026-11-25T10:00:00.000Z' }), viva(pasta, { id: 'T-0000bbbb', viviaAoSair: false, encerradaEm: '2026-11-25T10:00:00.000Z' })],
+      deps: { servico: s.servico }
+    })
+    m.app.retomar('T-0000aaaa')
+    expect(s.abertos.map((c) => c.args.slice(0, 2))).toEqual([['--resume', sid]])
+    expect(() => m.app.retomar('T-0000bbbb')).toThrow(/a mesma conversa já está aberta em outro terminal/)
+    expect(s.abertos).toHaveLength(1)
+    // Viva no serviço sem estar ligada ao app (reanexo que falhou): também conta.
+    const fora = servicoFalso({ falharReanexo: true })
+    const r = await montar(undefined, undefined, undefined, {
+      caminho: m.projeto.caminho,
+      deps: { servico: fora.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000aaaa')] } }
+    })
+    expect(() => r.app.retomar('T-0000bbbb')).toThrow(/a mesma conversa já está aberta em outro terminal/)
+    expect(fora.abertos).toEqual([])
   })
 
   it('o serviço cai com o app aberto: a sessão fica encerrada com -1 e o motivo, sem retomar sozinha (pergunta 3 do DEFINE)', async () => {

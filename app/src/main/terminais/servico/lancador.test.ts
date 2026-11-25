@@ -11,10 +11,12 @@ import {
   NOME_DO_EXECUTAVEL,
   ServicoIndisponivel,
   confere,
+  ehOServicoDe,
   encerrarAForca,
   entraDoNodePty,
   garantir,
   geracaoDe,
+  identidadeDoPid,
   materializar,
   motivoDasGuardas,
   podar,
@@ -180,8 +182,16 @@ describe('poda (S3)', () => {
     const base = temp('orq-local-')
     for (const n of ['g1', 'g2', '.lixo-1', '.montando-9-x']) mkdirSync(join(base, n))
     writeFileSync(join(base, 'origem.json'), '{}')
-    await podar(base, 'g2')
+    await podar(base, ['g2'])
     expect(readdirSync(base).sort()).toEqual(['g2', 'origem.json'])
+  })
+
+  it('nunca apaga a geração que está na lista de manter, nem parte dela', async () => {
+    const base = temp('orq-local-')
+    for (const n of ['g-nova', 'g-viva', 'g-velha']) escrever(join(base, n, 'scripts', 'gancho.cjs'), '//')
+    await podar(base, ['g-nova', 'g-viva'])
+    expect(readdirSync(base).sort()).toEqual(['g-nova', 'g-viva'])
+    expect(existsSync(join(base, 'g-viva', 'scripts', 'gancho.cjs'))).toBe(true)
   })
 
   it('bases de pastas de dados que não existem mais são apagadas; as outras e a atual ficam', async () => {
@@ -207,16 +217,47 @@ describe('situação do serviço e prova de ausência (Decisão 94, A-S10)', () 
     const dados = temp('orq-dados-')
     const a = arquivosDoServico(dados, PROTOCOLO)
     escrever(a.vivo, JSON.stringify({ pid: 999999, protocolo: 1, pipe: nomeDoPipe(dados, 1), token: a.token, iniciadoEm: 1, geracao: 'g' }))
-    expect(await situacaoDoServico(dados, { quemEhOPid: async () => 'nenhum' })).toEqual({ situacao: 'ausente' })
+    expect(await situacaoDoServico(dados, { identidadeDoPid: async () => 'nenhum' })).toEqual({ situacao: 'ausente' })
     // PID reaproveitado por outro programa também não é o serviço.
-    expect(await situacaoDoServico(dados, { quemEhOPid: async () => 'outro' })).toEqual({ situacao: 'ausente' })
+    expect(await situacaoDoServico(dados, { identidadeDoPid: async () => 'outro' })).toEqual({ situacao: 'ausente' })
+  })
+
+  it('vivo.json velho com o PID reaproveitado por outro node.exe: ausente pela linha de comando, não inalcançável (achado 1)', async () => {
+    const dados = temp('orq-dados-')
+    const a = arquivosDoServico(dados, PROTOCOLO)
+    escrever(a.vivo, JSON.stringify({ pid: 4321, protocolo: 1, pipe: nomeDoPipe(dados, 1), token: a.token, iniciadoEm: 1, geracao: 'g' }))
+    const outroNode = (pid: number, d: string) => identidadeDoPid(pid, d, { imagem: async () => 'node.exe', linhaDeComando: async () => '"C:\\Program Files\\nodejs\\node.exe" C:\\mcp\\servidor.js --stdio' })
+    expect(await situacaoDoServico(dados, { identidadeDoPid: outroNode })).toEqual({ situacao: 'ausente' })
+  })
+
+  it('identidade do PID: serviço só com a linha de comando desta pasta de dados; erro do tasklist ou da linha não prova nada (achados 1 e 11)', async () => {
+    const dados = 'C:\\Users\\X\\AppData\\Roaming\\orquestrador-app'
+    const linhaDoServico = `C:\\L\\Houdini\\servico\\abc\\g\\terminais.exe C:\\L\\Houdini\\servico\\abc\\g\\servico.cjs --dados ${dados} --geracao g`
+    const com = (imagem: string, linha: string) => identidadeDoPid(1, dados, { imagem: async () => imagem, linhaDeComando: async () => linha })
+    expect(await com('terminais.exe', linhaDoServico)).toBe('servico')
+    expect(await com('node.exe', linhaDoServico)).toBe('servico')
+    expect(await com('node.exe', linhaDoServico.replace('orquestrador-app', 'outra-pasta'))).toBe('outro')
+    expect(await com('node.exe', 'node C:\\mcp\\x.js')).toBe('outro')
+    expect(await com('chrome.exe', linhaDoServico)).toBe('outro')
+    expect(await com('nenhum', '')).toBe('nenhum')
+    expect(await com('desconhecido', '')).toBe('desconhecido')
+    expect(await com('node.exe', '')).toBe('desconhecido')
+    expect(ehOServicoDe(linhaDoServico.toUpperCase(), dados)).toBe(true)
+  })
+
+  it('sem conseguir conferir quem é o PID do vivo.json: inalcançável (na dúvida, nada é retomado)', async () => {
+    const dados = temp('orq-dados-')
+    const a = arquivosDoServico(dados, PROTOCOLO)
+    escrever(a.vivo, JSON.stringify({ pid: 4321, protocolo: 1, pipe: nomeDoPipe(dados, 1), token: a.token, iniciadoEm: 1, geracao: 'g' }))
+    const r = await situacaoDoServico(dados, { identidadeDoPid: async () => 'desconhecido' })
+    expect(r).toMatchObject({ situacao: 'inalcancavel', motivo: expect.stringMatching(/não consegui conferir/) })
   })
 
   it('pipe mudo e o PID do vivo.json é de um serviço vivo: inalcançável, sem prova de ausência', async () => {
     const dados = temp('orq-dados-')
     const a = arquivosDoServico(dados, PROTOCOLO)
     escrever(a.vivo, JSON.stringify({ pid: process.pid, protocolo: 1, pipe: nomeDoPipe(dados, 1), token: a.token, iniciadoEm: 1, geracao: 'g' }))
-    const r = await situacaoDoServico(dados, { quemEhOPid: async () => 'servico' })
+    const r = await situacaoDoServico(dados, { identidadeDoPid: async () => 'servico' })
     expect(r).toMatchObject({ situacao: 'inalcancavel', vivo: { pid: process.pid } })
   })
 
@@ -297,20 +338,72 @@ describe('adotar ou subir (Decisão 90)', () => {
     const dados = temp('orq-dados-')
     const f = fontesFalsas()
     const base = temp('orq-local-')
-    const r = await subir({
+    const r = await garantir({
       dados,
       base,
       fontes: f,
       pastaInstalada: f.instalada,
+      podeSubir: true,
       intervaloMs: 20,
       lancar: (_pasta, d, geracao) => {
         void servicoVivo(d, geracao)
         return null
       }
     })
+    expect(r.situacao).toBe('subiu')
+    if (r.situacao !== 'subiu') return
     expect(r.geracao).toBe(geracaoDe(f))
     expect(existsSync(join(base, geracaoDe(f), NOME_DO_EXECUTAVEL))).toBe(true)
     r.conexao.fechar()
+  })
+
+  it('subir refaz a prova na hora: com um serviço vivo e mudo, não monta, não poda e não lança; a pasta da geração dele fica inteira (achado 3)', async () => {
+    const dados = temp('orq-dados-')
+    await servicoVivo(dados, 'g-antiga')
+    writeFileSync(arquivosDoServico(dados, PROTOCOLO).token, 'outro valor')
+    const base = temp('orq-local-')
+    escrever(join(base, 'g-antiga', 'scripts', 'gancho.cjs'), '// usado pelos agentes vivos do serviço antigo')
+    const f = fontesFalsas()
+    let montou = 0
+    let lancou = 0
+    const r = await subir({
+      dados,
+      base,
+      fontes: f,
+      pastaInstalada: f.instalada,
+      materializar: async () => {
+        montou += 1
+        return join(base, 'g-nova')
+      },
+      lancar: () => {
+        lancou += 1
+        return null
+      }
+    })
+    expect(r.situacao).toBe('inalcancavel')
+    expect([montou, lancou]).toEqual([0, 0])
+    await new Promise((res) => setTimeout(res, 50))
+    expect(existsSync(join(base, 'g-antiga', 'scripts', 'gancho.cjs'))).toBe(true)
+  })
+
+  it('subir com um serviço vivo e ligado devolve esse para adotar, sem montar nem lançar', async () => {
+    const dados = temp('orq-dados-')
+    await servicoVivo(dados, 'g-viva')
+    const f = fontesFalsas()
+    let lancou = 0
+    const r = await subir({
+      dados,
+      base: temp('orq-local-'),
+      fontes: f,
+      pastaInstalada: f.instalada,
+      lancar: () => {
+        lancou += 1
+        return null
+      }
+    })
+    expect(r.situacao).toBe('ligado')
+    if (r.situacao === 'ligado') r.conexao.fechar()
+    expect(lancou).toBe(0)
   })
 
   it('o serviço não responde no prazo: indisponível com o motivo (AT-S15)', async () => {

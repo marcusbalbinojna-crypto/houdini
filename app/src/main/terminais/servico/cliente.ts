@@ -165,6 +165,7 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
   const aoSair: ((s: { exitCode: number }) => void)[] = []
   const aoTamanho: ((c: number, r: number) => void)[] = []
   const aoRetrato: ((r: RetratoComPosicao) => void)[] = []
+  const aoAbrir: ((pid: number) => void)[] = []
   // Eventos que chegam antes de o gerente ligar os ouvintes saem na ordem, logo que ele termina de ligar.
   const guardados: (() => void)[] = []
   let entregando = false
@@ -196,6 +197,7 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
     },
     onResize: (o) => void aoTamanho.push(o),
     onRetrato: (o) => void aoRetrato.push(o),
+    onSpawn: (o) => void aoAbrir.push(o),
     write(dados) {
       if (terminou) return
       if (conexao) conexao.enviar('escrever', { id, dados })
@@ -218,7 +220,8 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
         // Sem buraco nem repetição: o serviço corta certo, mas a conta é conferida aqui também.
         if (posicao !== null && e.de < posicao) dados = dados.slice(posicao - e.de)
         else if (posicao !== null && e.de > posicao) log(`terminal ${id}: faltou saída do serviço entre ${posicao} e ${e.de}`)
-        posicao = e.de + e.dados.length
+        // Um pedaço inteiro de antes do corte não faz a posição voltar.
+        posicao = Math.max(posicao ?? 0, e.de + e.dados.length)
         if (dados) emitir(() => aoDado.forEach((o) => o(dados)))
       } else if (e.t === 'redimensionado' && typeof e.cols === 'number' && typeof e.rows === 'number') {
         const { cols, rows } = e
@@ -233,6 +236,7 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
     },
     definirPid(pid) {
       p.pid = pid
+      emitir(() => aoAbrir.forEach((o) => o(pid)))
       if (encerrarAoAbrir && conexao) void conexao.pedir('encerrar', { id }).catch(() => undefined)
     },
     retratoNovo(r) {
@@ -257,18 +261,37 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
   return p
 }
 
+/**
+ * O resultado de tentar falar de novo com o serviço depois de a conexão cair: a conexão com o mesmo serviço (mesma
+ * identidade), a prova de que ele se foi (`caiu`: pipe recusado e PID que não é mais o serviço, ou outro serviço no
+ * lugar), ou a dúvida (`inalcancavel`: vivo e mudo). Só a prova encerra os processos (Decisão 94).
+ */
+export type Reconexao = Conexao | 'caiu' | { inalcancavel: string }
+
+const ehConexao = (r: Reconexao): r is Conexao => typeof r === 'object' && 'ola' in r
+
 export type DepsDoCliente = {
   /**
    * A conexão de agora: pendente enquanto o serviço sobe, rejeitada quando ele está indisponível (o motivo vai à tela
    * do terminal que tentou abrir). Pode ser outra depois de o serviço cair e subir de novo.
    */
   conexao(): Promise<Conexao>
-  /** A conexão caiu: tenta falar de novo com o mesmo serviço (mesma identidade). Nulo: o serviço se foi. */
-  reconectar?(motivo: 'caiu' | 'substituido'): Promise<Conexao | null>
-  /** O serviço se foi com o app aberto: estes terminais saíram com -1. */
+  /** A conexão caiu: tenta falar de novo com o mesmo serviço. Sem esta função, a queda fica sem prova (dúvida). */
+  reconectar?(motivo: 'caiu' | 'substituido'): Promise<Reconexao>
+  /** O serviço se foi (provado) com o app aberto: estes terminais saíram com -1. */
   aoCair?(ids: string[]): void
+  /**
+   * A reconexão não provou nada (serviço vivo e mudo): estes terminais podem seguir vivos lá. Não saem nem são dados
+   * como encerrados; ficam sem contato até `religar` (o mesmo serviço respondeu) ou `cair` (provou-se que ele se foi).
+   */
+  aoPerderContato?(ids: string[], motivo: string): void
   log?(mensagem: string): void
 }
+
+/** Limites dos pedidos que a abertura e a reconexão esperam: um serviço que aceita o aperto de mão e emudece não trava o app. */
+export const LIMITE_DO_LISTAR_MS = 10_000
+export const LIMITE_DO_RETRATO_MS = 15_000
+export const LIMITE_DE_PEDIDO_MS = 5_000
 
 export function criarClienteDoServico(deps: DepsDoCliente) {
   const log = deps.log ?? (() => undefined)
@@ -311,36 +334,52 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     ligada = null
     const motivo = substituida ? 'substituido' : 'caiu'
     substituida = false
-    let nova: Conexao | null = null
+    let r: Reconexao
     try {
-      nova = (await deps.reconectar?.(motivo)) ?? null
+      r = deps.reconectar ? await deps.reconectar(motivo) : { inalcancavel: 'a conexão com o serviço de terminais caiu' }
     } catch (erro) {
-      log(`serviço de terminais: reconexão falhou (${(erro as Error).message})`)
+      // Erro ao conferir não é prova de nada.
+      r = { inalcancavel: `não consegui conferir o serviço de terminais (${(erro as Error).message})` }
     }
     if (fechando) return
-    if (nova) {
-      log(`serviço de terminais: conexão refeita (${motivo}); retrato de ${processos.size} terminal(is)`)
-      acompanhar(nova)
-      for (const [id, p] of [...processos]) {
-        try {
-          const r = await nova.pedir<Retrato>('retrato', { id, acompanhar: true }, { aoChegar: (r) => p.retratoNovo(r) })
-          p.ligar(nova)
-          if (!r.vivo) {
-            p.sair(r.codigo ?? -1)
-            terminar(nova, id)
-          }
-        } catch {
-          p.sair(-1)
-          processos.delete(id)
+    if (r === 'caiu') return cair()
+    if (ehConexao(r)) return religar(r, motivo)
+    const ids = [...processos.keys()]
+    log(`serviço de terminais: sem contato (${r.inalcancavel}); ${ids.length} terminal(is) podem seguir vivos nele`)
+    deps.aoPerderContato?.(ids, r.inalcancavel)
+  }
+
+  /**
+   * O mesmo serviço voltou a responder: refaz o retrato de cada terminal (a tela local recomeça dele) e volta a
+   * acompanhar. Terminal que o serviço não conhece mais saiu.
+   */
+  async function religar(nova: Conexao, motivo = 'caiu'): Promise<void> {
+    log(`serviço de terminais: conexão refeita (${motivo}); retrato de ${processos.size} terminal(is)`)
+    acompanhar(nova)
+    for (const [id, p] of [...processos]) {
+      try {
+        const r = await nova.pedir<Retrato>('retrato', { id, acompanhar: true }, { tempoMs: LIMITE_DO_RETRATO_MS, aoChegar: (r) => p.retratoNovo(r) })
+        p.ligar(nova)
+        if (!r.vivo) {
+          p.sair(r.codigo ?? -1)
+          terminar(nova, id)
         }
+      } catch (erro) {
+        // A conexão caiu de novo (ou emudeceu): a próxima volta decide; o processo não sai sem prova.
+        if (erro instanceof FalhaDeConexao) return
+        p.sair(-1)
+        processos.delete(id)
       }
-      return
     }
+  }
+
+  /** Provado que o serviço se foi: cada processo sai com -1 e o app é avisado de quais. */
+  function cair(): void {
     const ids = [...processos.keys()]
     log(`serviço de terminais: o serviço caiu com ${ids.length} terminal(is) vivo(s)`)
     for (const p of processos.values()) p.sair(-1)
     processos.clear()
-    deps.aoCair?.(ids)
+    if (ids.length) deps.aoCair?.(ids)
   }
 
   /** O Spawn do modo "servico": devolve o processo na hora; o pedido de abrir vai quando a conexão estiver pronta. */
@@ -376,7 +415,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       processos.set(id, p)
       try {
         // A posição é marcada na leitura da resposta: os eventos que vêm logo atrás dela já contam a partir de `ate`.
-        const r = await c.pedir<Retrato>('retrato', { id, acompanhar: true }, { aoChegar: (r) => p.partirDe(r.ate) })
+        const r = await c.pedir<Retrato>('retrato', { id, acompanhar: true }, { tempoMs: LIMITE_DO_RETRATO_MS, aoChegar: (r) => p.partirDe(r.ate) })
         p.ligar(c)
         if (!r.vivo) {
           p.sair(r.codigo ?? -1)
@@ -389,15 +428,19 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       }
     },
     async listar(): Promise<TerminalNoServico[]> {
-      const r = await (await ligadaAgora()).pedir<{ terminais: unknown }>('listar')
+      const r = await (await ligadaAgora()).pedir<{ terminais: unknown }>('listar', {}, { tempoMs: LIMITE_DO_LISTAR_MS })
       return validarTerminais(r.terminais)
     },
     async esquecer(id: string): Promise<void> {
-      await (await ligadaAgora()).pedir('esquecer', { id })
+      await (await ligadaAgora()).pedir('esquecer', { id }, { tempoMs: LIMITE_DE_PEDIDO_MS })
     },
     async encerrar(id: string): Promise<void> {
-      await (await ligadaAgora()).pedir('encerrar', { id })
+      await (await ligadaAgora()).pedir('encerrar', { id }, { tempoMs: LIMITE_DE_PEDIDO_MS })
     },
+    /** O mesmo serviço voltou a responder ("Tentar de novo" depois de perder o contato): refaz o retrato de cada terminal. */
+    religar: (nova: Conexao): Promise<void> => religar(nova, 'tentar de novo'),
+    /** Provou-se que o serviço se foi (ausente, ou outro serviço no lugar): os processos dele saem com -1. */
+    cair,
     /** Encerra todos os terminais do serviço; responde quando saíram ou em 3 s (o pedido desiste em 5 s). */
     async encerrarTodos(): Promise<number> {
       const r = await (await ligadaAgora()).pedir<{ encerrados: number }>('encerrarTodos', {}, { tempoMs: 5_000 })

@@ -5,7 +5,7 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fimDoDiario } from '../../../servico/diario'
 import { arquivosDoServico, pastaDaGeracao, pipesConhecidos } from '../../../servico/endereco'
 import { PROTOCOLO, type VivoJson, validarVivo } from '../../../servico/protocolo'
@@ -161,10 +161,12 @@ export async function materializar(opcoes: { base: string; geracao: string; font
 }
 
 /**
- * Poda (S3): ao subir um serviço novo, apaga as outras gerações e as sobras; o que falhar fica para a próxima.
- * Assíncrona: apagar uma geração (cerca de 260 MB) não pode travar o processo principal.
+ * Poda (S3): ao subir um serviço novo (com o anterior comprovadamente ausente), apaga as outras gerações e as sobras;
+ * o que falhar fica para a próxima. Nunca apaga pela metade a pasta de uma geração em uso: cada uma é primeiro
+ * renomeada para `.lixo-*` (o Windows recusa renomear pasta com executável ou arquivo aberto dentro) e só a renomeada é
+ * apagada. Assíncrona: apagar uma geração (cerca de 260 MB) não pode travar o processo principal.
  */
-export async function podar(base: string, manter: string): Promise<void> {
+export async function podar(base: string, manter: string[]): Promise<void> {
   let itens: string[] = []
   try {
     itens = readdirSync(base)
@@ -172,11 +174,15 @@ export async function podar(base: string, manter: string): Promise<void> {
     return
   }
   for (const nome of itens) {
-    if (nome === manter || nome === 'origem.json') continue
+    if (manter.includes(nome) || nome === 'origem.json') continue
     try {
-      if (statSync(join(base, nome)).isDirectory()) await rm(join(base, nome), { recursive: true, force: true })
+      const pasta = join(base, nome)
+      if (!statSync(pasta).isDirectory()) continue
+      const lixo = nome.startsWith('.lixo-') ? pasta : join(base, `.lixo-${aleatorio()}`)
+      if (lixo !== pasta) await rename(pasta, lixo)
+      await rm(lixo, { recursive: true, force: true })
     } catch {
-      // em uso (um serviço vivo daquela geração): fica para a próxima
+      // em uso (um serviço vivo daquela geração, um agente dela): fica inteira, para a próxima
     }
   }
 }
@@ -216,28 +222,54 @@ export function lancar(pasta: string, dados: string, geracao: string, opcoes: { 
   return filho
 }
 
-/** O processo do PID: o serviço (`terminais.exe`, `electron.exe` ou `node.exe`), outro, ou nenhum (`tasklist`, A-S10). */
-export type QuemEhOPid = 'servico' | 'outro' | 'nenhum'
+/** Imagens que podem ser o serviço: a cópia do executável, o `electron.exe` em desenvolvimento ou o Node do sistema. */
+const IMAGENS_DO_SERVICO = ['terminais.exe', 'electron.exe', 'node.exe']
 
-export function quemEhOPid(pid: number): Promise<QuemEhOPid> {
+/** A imagem do processo do PID pelo `tasklist` (A-S10): o nome, `nenhum` (não existe) ou `desconhecido` (o tasklist falhou). */
+export function imagemDoPid(pid: number): Promise<string | 'nenhum' | 'desconhecido'> {
   return new Promise((resolve) => {
-    execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'latin1', windowsHide: true, timeout: 5_000 }, (erro, saida) => {
-      if (erro) return resolve('outro') // sem prova, não é "nenhum"
+    execFile('tasklist', ['/FI', `PID eq ${Math.floor(pid)}`, '/FO', 'CSV', '/NH'], { encoding: 'latin1', windowsHide: true, timeout: 5_000 }, (erro, saida) => {
+      if (erro) return resolve('desconhecido')
       const linha = String(saida).trim()
       if (!linha.startsWith('"')) return resolve('nenhum')
-      const imagem = linha.split('","')[0].replace(/^"/, '').toLowerCase()
-      resolve(['terminais.exe', 'electron.exe', 'node.exe'].includes(imagem) ? 'servico' : 'outro')
+      resolve(linha.split('","')[0].replace(/^"/, '').toLowerCase())
     })
   })
 }
 
-/** A linha de comando de um PID, para conferir que é o serviço antes de matá-lo. */
+/** A linha de comando de um PID. Vazia quando não deu para ler (sem prova nenhuma). */
 export function linhaDeComando(pid: number): Promise<string> {
   return new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Math.floor(pid)}').CommandLine`], { windowsHide: true, timeout: 15_000 }, (erro, saida) =>
       resolve(erro ? '' : String(saida).trim())
     )
   })
+}
+
+/** A linha de comando é a do serviço desta pasta de dados: `servico.cjs --dados <a pasta>`. */
+export function ehOServicoDe(linha: string, dados: string): boolean {
+  const l = linha.toLowerCase()
+  return l.includes('servico.cjs') && l.includes('--dados') && l.includes(resolve(dados).toLowerCase())
+}
+
+/**
+ * Quem é o PID do `vivo.json` (Decisão 94, A-S10): `servico` só com prova (imagem do serviço e linha de comando com o
+ * `servico.cjs` desta pasta de dados); `nenhum` (não existe) e `outro` (PID reaproveitado por outro programa) provam
+ * que o serviço não está ali; `desconhecido` quando o tasklist ou a linha de comando não puderam ser lidos.
+ */
+export type IdentidadeDoPid = 'servico' | 'outro' | 'nenhum' | 'desconhecido'
+
+export async function identidadeDoPid(
+  pid: number,
+  dados: string,
+  deps: { imagem?: (pid: number) => Promise<string>; linhaDeComando?: (pid: number) => Promise<string> } = {}
+): Promise<IdentidadeDoPid> {
+  const imagem = await (deps.imagem ?? imagemDoPid)(pid)
+  if (imagem === 'nenhum' || imagem === 'desconhecido') return imagem
+  if (!IMAGENS_DO_SERVICO.includes(imagem)) return 'outro'
+  const linha = await (deps.linhaDeComando ?? linhaDeComando)(pid)
+  if (!linha) return 'desconhecido'
+  return ehOServicoDe(linha, dados) ? 'servico' : 'outro'
 }
 
 export type Procura =
@@ -248,7 +280,7 @@ export type Procura =
 
 export type DepsDaProcura = {
   conectar?: (pipe: string, token: string) => Promise<Conexao>
-  quemEhOPid?: (pid: number) => Promise<QuemEhOPid>
+  identidadeDoPid?: (pid: number, dados: string) => Promise<IdentidadeDoPid>
 }
 
 const lerToken = (arquivo: string): string => {
@@ -269,8 +301,9 @@ export function lerVivo(dados: string): VivoJson | null {
 
 /**
  * A situação do serviço da pasta de dados (Decisão 94): o pipe do `vivo.json` primeiro; sem ele, o do protocolo atual
- * e os dos menores. `ausente` só com prova: todos os pipes recusam (ENOENT) e o PID do `vivo.json` não existe ou não é
- * do serviço (A-S10). Na dúvida, `inalcancavel`, que não retoma nada.
+ * e os dos menores. `ausente` só com prova: todos os pipes recusam (ENOENT) e o PID do `vivo.json` não existe ou é de
+ * outro programa, conferido pela linha de comando (A-S10; um `vivo.json` velho com o PID reaproveitado por outro
+ * `node.exe` não segura o app). Na dúvida (não deu para ler quem é o PID), `inalcancavel`, que não retoma nada.
  */
 export async function situacaoDoServico(dados: string, deps: DepsDaProcura = {}): Promise<Procura> {
   const conectar = deps.conectar ?? ((pipe: string, token: string) => conectarDeVerdade(pipe, token))
@@ -288,9 +321,10 @@ export async function situacaoDoServico(dados: string, deps: DepsDaProcura = {})
       return { situacao: 'inalcancavel', motivo: (erro as Error).message, vivo }
     }
   }
-  if (vivo && (await (deps.quemEhOPid ?? quemEhOPid)(vivo.pid)) === 'servico') {
-    return { situacao: 'inalcancavel', motivo: `o processo do serviço (pid ${vivo.pid}) está vivo e o pipe dele não responde`, vivo }
-  }
+  if (!vivo) return { situacao: 'ausente' }
+  const quem = await (deps.identidadeDoPid ?? identidadeDoPid)(vivo.pid, dados)
+  if (quem === 'servico') return { situacao: 'inalcancavel', motivo: `o processo do serviço (pid ${vivo.pid}) está vivo e o pipe dele não responde`, vivo }
+  if (quem === 'desconhecido') return { situacao: 'inalcancavel', motivo: `não consegui conferir se o pid ${vivo.pid} do vivo.json é o serviço de terminais`, vivo }
   return { situacao: 'ausente' }
 }
 
@@ -307,15 +341,21 @@ export type DepsDaSubida = DepsDaProcura & {
   log?: (mensagem: string) => void
 }
 
+export type Garantido = Procura | { situacao: 'subiu'; conexao: Conexao; pasta: string; geracao: string }
+
 /**
- * Sobe um serviço da geração do app (só chame com o serviço comprovadamente ausente): monta a pasta, poda as antigas,
- * lança e espera o pipe responder. Se outro serviço ocupou o pipe nesse meio tempo (código 20), adota esse.
+ * Sobe um serviço da geração do app: refaz a prova de ausência na hora e, só com o serviço comprovadamente ausente,
+ * monta a pasta, poda as antigas, lança e espera o pipe responder. Serviço vivo (de qualquer geração) é devolvido para
+ * ser adotado; vivo e mudo, ou de outro protocolo, também volta como está: nunca leva um segundo serviço nem a poda das
+ * pastas dele (Decisões 90 e 94). Se outro serviço ocupou o pipe enquanto este subia (código 20), adota esse.
  */
-export async function subir(deps: DepsDaSubida): Promise<{ conexao: Conexao; pasta: string; geracao: string }> {
+export async function subir(deps: DepsDaSubida): Promise<Garantido> {
+  const antes = await situacaoDoServico(deps.dados, deps)
+  if (antes.situacao !== 'ausente') return antes
   const geracao = geracaoDe(deps.fontes)
   const pasta = await (deps.materializar ?? materializar)({ base: deps.base, geracao, fontes: deps.fontes, pastaInstalada: deps.pastaInstalada, dados: deps.dados })
   // Em segundo plano: o serviço sobe sem esperar a poda.
-  void podar(deps.base, geracao)
+  void podar(deps.base, [geracao])
   let saiuCom: number | null = null
   const filho = (deps.lancar ?? lancar)(pasta, deps.dados, geracao)
   filho?.on('exit', (codigo) => {
@@ -325,13 +365,14 @@ export async function subir(deps: DepsDaSubida): Promise<{ conexao: Conexao; pas
   const fim = Date.now() + (deps.esperaMs ?? ESPERA_DA_SUBIDA_MS)
   let ultimo = ''
   while (Date.now() < fim) {
-    const achado = await situacaoDoServico(deps.dados, { ...deps, quemEhOPid: async () => 'outro' })
+    // Enquanto sobe, o vivo.json pode ser o velho: o PID dele não importa, só o pipe novo responder.
+    const achado = await situacaoDoServico(deps.dados, { ...deps, identidadeDoPid: async () => 'outro' })
     if (achado.situacao === 'ligado' || achado.situacao === 'nucleo') {
       if (achado.situacao === 'nucleo') {
         achado.conexao.fechar()
         throw new ServicoIndisponivel('outro serviço de terminais, de outra versão, ocupou a pasta de dados enquanto este subia')
       }
-      return { conexao: achado.conexao, pasta: achado.conexao.ola.servico.pasta || pasta, geracao: achado.conexao.ola.servico.geracao }
+      return { situacao: 'subiu', conexao: achado.conexao, pasta: achado.conexao.ola.servico.pasta || pasta, geracao: achado.conexao.ola.servico.geracao }
     }
     if (achado.situacao === 'inalcancavel') ultimo = achado.motivo
     // Saiu sem ser por pipe ocupado: não vai responder.
@@ -344,13 +385,12 @@ export async function subir(deps: DepsDaSubida): Promise<{ conexao: Conexao; pas
 }
 
 /**
- * Adotar ou subir (Decisão 90): o serviço vivo da pasta de dados é adotado, de qualquer geração; só sem serviço vivo
- * (provado) sobe um novo. `podeSubir` falso (preferência "app"): procura, mas não sobe.
+ * Adotar ou subir (Decisão 90), o caminho que o app usa sempre que precisa de um serviço: o vivo da pasta de dados é
+ * adotado, de qualquer geração; só sem serviço vivo (provado na hora, por `subir`) sobe um novo. `podeSubir` falso
+ * (preferência "app"): procura, mas não sobe.
  */
-export async function garantir(deps: DepsDaSubida & { podeSubir: boolean }): Promise<Procura | { situacao: 'subiu'; conexao: Conexao; pasta: string; geracao: string }> {
-  const achado = await situacaoDoServico(deps.dados, deps)
-  if (achado.situacao !== 'ausente' || !deps.podeSubir) return achado
-  return { situacao: 'subiu', ...(await subir(deps)) }
+export async function garantir(deps: DepsDaSubida & { podeSubir: boolean }): Promise<Garantido> {
+  return deps.podeSubir ? subir(deps) : situacaoDoServico(deps.dados, deps)
 }
 
 /**
@@ -359,8 +399,8 @@ export async function garantir(deps: DepsDaSubida & { podeSubir: boolean }): Pro
  * junto (A-S11).
  */
 export async function encerrarAForca(dados: string, vivo: VivoJson, deps: { linhaDeComando?: (pid: number) => Promise<string>; matar?: (pid: number) => void } = {}): Promise<boolean> {
-  const linha = (await (deps.linhaDeComando ?? linhaDeComando)(vivo.pid)).toLowerCase()
-  if (!linha.includes('servico.cjs') || !linha.includes('--dados') || !linha.includes(basename(dados).toLowerCase())) return false
+  const linha = await (deps.linhaDeComando ?? linhaDeComando)(vivo.pid)
+  if (!ehOServicoDe(linha, dados)) return false
   try {
     ;(deps.matar ?? ((pid) => process.kill(pid)))(vivo.pid)
     return true

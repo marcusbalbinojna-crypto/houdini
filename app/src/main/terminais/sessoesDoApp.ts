@@ -124,6 +124,12 @@ type Vivo = {
    * canal era de um app que não existe mais. Com ligação perdida o estado vem da tela, sem esperar gancho.
    */
   ligacao: 'app' | 'perdida'
+  /**
+   * O processo existe: no app, desde o spawn; no serviço, desde a resposta do `abrir`, que pode esperar o serviço subir
+   * (a primeira cópia leva segundos). Antes disso nada é digitado nele e o relógio da abertura não corre.
+   */
+  abriu: boolean
+  /** Quando o processo abriu de fato. */
   abertoEm: number
   ultimaSaida: number
   /** Desde quando a tela contradiz o estado dos ganchos, e mostrando o quê (reserva da Decisão 14). */
@@ -294,6 +300,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   let podeRetomar = true
   /** Sessões cuja retomada a conferência suspendeu (serviço vivo e mudo): a situação delas sai na próxima conferência. */
   const suspensas = new Set<string>()
+  /** Terminais do serviço com o qual o app perdeu o contato sem prova de queda: seguem "vivos", sem retomada. */
+  const semContato = new Set<string>()
   let plano: Plano | null = null
   /** Os terminais novos vão para o serviço (preferência em "servico" e serviço presente). */
   const usaServico = (): boolean => Boolean(deps.servico) && (deps.ondeRodam?.() ?? 'servico') === 'servico'
@@ -340,6 +348,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     },
     aoEncerrar(id, codigo) {
       processarSaida(id, codigo, vivos.get(id)?.estado, agora())
+    },
+    aoAbrir(id) {
+      const vivo = vivos.get(id)
+      if (!vivo || vivo.abriu) return
+      const tempo = agora()
+      Object.assign(vivo, { abriu: true, abertoEm: tempo, ultimaSaida: tempo, desde: tempo })
+      deps.aoMudar()
     }
   })
 
@@ -587,6 +602,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     let mudou = false
     const tempo = agora()
     for (const [id, vivo] of [...vivos]) {
+      // Processo que ainda não abriu no serviço: não há tela para ler.
+      if (!vivo.abriu) continue
       // Reanexado sem ligação: nenhum gancho vai chegar; a tela, já carregada, vale na hora (Decisão 95).
       if (!vivo.ganchos && vivo.ligacao !== 'perdida' && tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
       if (vivo.estado === 'done' && vivo.ganchos) continue
@@ -687,7 +704,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
-    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, ligacao: 'app', abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
+    // No serviço o processo só existe quando o `abrir` responde (`aoAbrir`); dentro do app, já existe.
+    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, ligacao: 'app', abriu: !gerente.remoto(registro.id), abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
     if (retomada) retomadas.set(registro.id, tempo)
     else retomadas.delete(registro.id)
     situacoes.delete(registro.id)
@@ -827,7 +845,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * O agente terminou de abrir: um gancho já chegou, ou passou o tempo de abertura sem nenhum (Codex, ou ganchos que
    * não chegam). Antes disso o texto iria para um agente que ainda desenha a tela e se perderia (I4).
    */
-  const pronto = (vivo: Vivo): boolean => vivo.ganchos || vivo.ligacao === 'perdida' || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS
+  const pronto = (vivo: Vivo): boolean => vivo.abriu && (vivo.ganchos || vivo.ligacao === 'perdida' || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS)
 
   /**
    * O campo de entrada (❯) é exigido na tela antes de digitar: com ganchos (Claude Code), ou no Claude Code reanexado
@@ -1266,7 +1284,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     gerente.reanexar(r)
     vivosFora.delete(r.id)
     const tempo = agora()
-    vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: false, ligacao: 'perdida', abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
+    vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: false, ligacao: 'perdida', abriu: true, abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
     subagentes.set(r.id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(registro)), true) })
     // Vale o serviço para "está vivo": a marca de encerrada sai; viviaAoSair segue, estadoAoSair volta a nulo.
     catalogo.mudar(r.id, { encerradaEm: null, codigoSaida: null, viviaAoSair: true, estadoAoSair: null }, true)
@@ -1284,6 +1302,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     podeRetomar = p.podeRetomar
     vivosFora.clear()
     for (const [id, s] of [...situacoes]) if (s.tipo === 'em-outro-servico' || suspensas.delete(id)) situacoes.delete(id)
+    // O contato com o serviço foi refeito (ou ele se foi): a faixa da perda de contato sai; a da ligação perdida volta.
+    for (const id of semContato) {
+      if (situacoes.get(id)?.tipo === 'falhou') situacoes.delete(id)
+      if (vivos.get(id)?.ligacao === 'perdida') situacoes.set(id, { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO, saida: null, desde: agora() })
+    }
+    semContato.clear()
     // Serviço vivo e mudo: as sessões que estavam vivas podem seguir vivas nele; cada uma diz por que não voltou (M5).
     if (!p.podeRetomar) {
       for (const r of catalogo.lista()) {
@@ -1344,7 +1368,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       papelNoApp: r.papel,
       encerrada: !vivo,
       claudeSessionId: r.claudeSessionId,
-      estadoAproximado: Boolean(vivo && !vivo.ganchos && (vivo.ligacao === 'perdida' || agora() - vivo.abertoEm >= ESPERA_DO_PRIMEIRO_GANCHO_MS)),
+      estadoAproximado: Boolean(vivo && vivo.abriu && !vivo.ganchos && (vivo.ligacao === 'perdida' || agora() - vivo.abertoEm >= ESPERA_DO_PRIMEIRO_GANCHO_MS)),
       agente: r.agente,
       tipo: 'terminal',
       estado,
@@ -1393,6 +1417,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     sessoes: (): Sessao[] => catalogo.lista().map(paraSessao),
     vivo: (id: string): boolean => gerente.vivo(id),
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
+    /** Agentes trabalhando em terminais de dentro do app (modo "app"): morrem se o app reiniciar. */
+    trabalhandoDentroDoApp: (): number => [...vivos].filter(([id, v]) => v.estado === 'working' && !gerente.remoto(id)).length,
     atualizarAproximados,
     atualizarSubagentes,
     digitarAviso,
@@ -1409,6 +1435,25 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * O serviço caiu com o app aberto (Decisão 93): os processos já saíram com -1; cada sessão diz por quê, e o
      * Retomar a reabre num serviço novo. Sem retomada automática (pergunta 3 do DEFINE).
      */
+    /**
+     * O app perdeu o contato com o serviço sem prova de que ele caiu (Decisão 94, "na dúvida vale inalcancavel"): os
+     * processos podem seguir vivos lá. Nada sai nem é dado como encerrado; a retomada fica bloqueada, nos dois modos,
+     * até o contato voltar (nova conferência) ou a queda ser provada (`aoCairOServico`).
+     */
+    aoPerderContatoComOServico(ids: string[]): void {
+      podeRetomar = false
+      for (const id of ids) {
+        if (!catalogo.obter(id)) continue
+        semContato.add(id)
+        situacoes.set(id, {
+          tipo: 'falhou',
+          texto: 'O app perdeu o contato com o serviço de terminais, que pode seguir vivo: esta sessão pode continuar rodando nele. Ela não é retomada nem dada como encerrada até o serviço responder ("Tentar de novo" na caixa do serviço).',
+          saida: null,
+          desde: agora()
+        })
+      }
+      deps.aoMudar()
+    },
     aoCairOServico(ids: string[]): void {
       for (const id of ids) {
         if (gerente.vivo(id) || !catalogo.obter(id)) continue

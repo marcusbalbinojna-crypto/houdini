@@ -23,6 +23,8 @@ export type ProcessoDeTerminal = {
   remoto?: boolean
   onResize?(ouvinte: (cols: number, rows: number) => void): unknown
   onRetrato?(ouvinte: (retrato: RetratoComPosicao) => void): unknown
+  /** O processo remoto abriu de fato no serviço (o pedido de abrir pode esperar o serviço subir). */
+  onSpawn?(ouvinte: (pid: number) => void): unknown
 }
 
 /** `id` é o id do terminal no app: o node-pty ignora, o serviço usa para reanexar. */
@@ -52,6 +54,8 @@ export type DepsDoGerente = {
   spawn: Spawn
   aoProduzir(id: string, dados: string): void
   aoEncerrar(id: string, codigo: number): void
+  /** O processo remoto abriu de fato no serviço; o local abre na hora do spawn e não avisa. */
+  aoAbrir?(id: string): void
   ambiente?: NodeJS.ProcessEnv
 }
 
@@ -135,6 +139,9 @@ export function criarGerente(deps: DepsDoGerente) {
     })
     processo.onResize?.((cols, rows) => {
       if (espelhos.get(id) === atual) atual.redimensionar(cols, rows)
+    })
+    processo.onSpawn?.(() => {
+      if (meu()) deps.aoAbrir?.(id)
     })
     processo.onData((dados) => {
       atual.escrever(dados)

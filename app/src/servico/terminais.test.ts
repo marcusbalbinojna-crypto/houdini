@@ -128,15 +128,15 @@ describe('terminais do serviço (Decisões 87 e 92)', () => {
     expect(t.pendentes()).toBe(0)
   })
 
-  it('encerrarTodos mata os vivos, responde quando saem e esquece os que saíram', async () => {
+  it('encerrarTodos mata os vivos, responde quando saem e esquece só os que ele encerrou; a saída de antes, ainda não lida, fica', async () => {
     const { t, pty } = montar()
     t.abrir(pedido('T-00000001'))
     t.abrir(pedido('T-00000002'))
     t.abrir(pedido('T-00000003'))
-    pty.controles[2].sair(0)
+    pty.controles[2].sair(7)
     expect(await t.encerrarTodos(3_000)).toBe(2)
     expect(pty.controles.map((c) => c.mortos)).toEqual([1, 1, 0])
-    expect(t.listar()).toEqual([])
+    expect(t.listar()).toEqual([expect.objectContaining({ id: 'T-00000003', vivo: false, codigo: 7 })])
   })
 
   it('encerrarTodos responde no limite quando um processo não sai, e não esquece o que segue vivo', async () => {

@@ -6,7 +6,7 @@ import { type Servidor, criarServidor } from '../../../servico/servidor'
 import { type ProcessoPty, type PtySpawn, criarTerminais } from '../../../servico/terminais'
 import { criarEspelho } from '../espelho'
 import { criarGerente } from '../gerente'
-import { type Conexao, FalhaDeConexao, conectar, criarClienteDoServico } from './cliente'
+import { type Conexao, FalhaDeConexao, LIMITE_DO_LISTAR_MS, conectar, criarClienteDoServico } from './cliente'
 
 const limpar: (() => unknown)[] = []
 afterEach(async () => {
@@ -176,7 +176,7 @@ describe('processo remoto (Decisão 93)', () => {
     const { pipe, servidor } = await servico()
     const caidos: string[][] = []
     const c = await conexao(pipe)
-    const cliente = criarClienteDoServico({ conexao: async () => c, reconectar: async () => null, aoCair: (ids) => caidos.push(ids) })
+    const cliente = criarClienteDoServico({ conexao: async () => c, reconectar: async () => 'caiu', aoCair: (ids) => caidos.push(ids) })
     const { g, encerrados } = gerenteCom(cliente.spawn)
     g.abrir({ ...pedido('T-00000001'), spawn: cliente.spawn })
     await ate(() => g.pid('T-00000001'))
@@ -185,6 +185,86 @@ describe('processo remoto (Decisão 93)', () => {
     expect(encerrados).toEqual([['T-00000001', -1]])
     expect(caidos).toEqual([['T-00000001']])
   })
+
+  it('a conexão cai e a reconexão não prova nada (serviço vivo e mudo): ninguém sai com -1; fica sem contato até religar (achado 2)', async () => {
+    const { pipe, servidor, pty } = await servico()
+    const caidos: string[][] = []
+    const semContato: [string[], string][] = []
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({
+      conexao: async () => c,
+      reconectar: async () => ({ inalcancavel: 'o serviço não respondeu ao aperto de mão' }),
+      aoCair: (ids) => caidos.push(ids),
+      aoPerderContato: (ids, motivo) => semContato.push([ids, motivo])
+    })
+    const { g, encerrados, saidas } = gerenteCom(cliente.spawn)
+    g.abrir({ ...pedido('T-00000001'), spawn: cliente.spawn })
+    await ate(() => g.pid('T-00000001'))
+    c.fechar()
+    await ate(() => semContato.length)
+    await pausa(50)
+    expect(semContato).toEqual([[['T-00000001'], 'o serviço não respondeu ao aperto de mão']])
+    expect([encerrados, caidos]).toEqual([[], []])
+    expect(g.vivo('T-00000001')).toBe(true)
+    // "Tentar de novo": o mesmo serviço responde; o retrato volta e a saída continua.
+    pty.controles[0].produzir('enquanto estava sem contato\r\n')
+    await cliente.religar(await conexao(pipe))
+    pty.controles[0].produzir('depois de religar')
+    await ate(() => saidas.join('').includes('depois de religar'))
+    expect((await g.espelho('T-00000001')?.linhas())?.join('\n')).toContain('enquanto estava sem contato')
+    expect(encerrados).toEqual([])
+    await servidor.fechar()
+  })
+
+  it('sem como conferir a queda (sem reconectar) ou com erro ao conferir: dúvida, nunca saída -1', async () => {
+    const { pipe } = await servico()
+    for (const reconectar of [undefined, async (): Promise<never> => Promise.reject(new Error('tasklist falhou'))]) {
+      const semContato: string[] = []
+      const c = await conexao(pipe)
+      const cliente = criarClienteDoServico({ conexao: async () => c, ...(reconectar ? { reconectar } : {}), aoPerderContato: (_ids, motivo) => semContato.push(motivo) })
+      const { g, encerrados } = gerenteCom(cliente.spawn)
+      const id = reconectar ? 'T-00000002' : 'T-00000001'
+      g.abrir({ ...pedido(id), spawn: cliente.spawn })
+      await ate(() => g.pid(id))
+      c.fechar()
+      await ate(() => semContato.length)
+      expect(encerrados).toEqual([])
+    }
+  })
+
+  it('"cair" depois da dúvida (provou-se que o serviço se foi): aí sim cada processo sai com -1', async () => {
+    const { pipe } = await servico()
+    const caidos: string[][] = []
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c, reconectar: async () => ({ inalcancavel: 'mudo' }), aoCair: (ids) => caidos.push(ids) })
+    const { g, encerrados } = gerenteCom(cliente.spawn)
+    g.abrir({ ...pedido('T-00000001'), spawn: cliente.spawn })
+    await ate(() => g.pid('T-00000001'))
+    c.fechar()
+    await pausa(50)
+    expect(encerrados).toEqual([])
+    cliente.cair()
+    await ate(() => encerrados.length)
+    expect(encerrados).toEqual([['T-00000001', -1]])
+    expect(caidos).toEqual([['T-00000001']])
+  })
+
+  it('um serviço que aceita o aperto de mão e para de responder não trava o listar (limite de tempo)', async () => {
+    const pipe = pipeNovo()
+    const mudo: Server = createServer((s) => {
+      s.setEncoding('utf8')
+      s.on('error', () => undefined)
+      s.once('data', () => s.write(linha({ t: 'ola', ok: true, protocolo: 1, servico: { pid: 1, iniciadoEm: 1, geracao: 'g', pasta: '' }, capacidades: ['terminais'] })))
+    })
+    await new Promise<void>((r) => mudo.listen(pipe, r))
+    limpar.push(() => new Promise((r) => mudo.close(r)))
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const inicio = Date.now()
+    const erro = await cliente.listar().catch((e) => e)
+    expect(erro).toBeInstanceOf(FalhaDeConexao)
+    expect(Date.now() - inicio).toBeLessThan(LIMITE_DO_LISTAR_MS + 2_000)
+  }, LIMITE_DO_LISTAR_MS + 5_000)
 
   it('a conexão cai e o mesmo serviço responde: refaz o retrato e a tela continua (Decisão 93, reconexão)', async () => {
     const { pipe, pty } = await servico()

@@ -571,7 +571,7 @@ Não muda em versão nenhuma. É o que um app de qualquer versão consegue fazer
 | `ola` (serviço) | `{ "t": "ola", "ok": true, "protocolo": <do serviço>, "servico": { "pid", "iniciadoEm", "geracao", "pasta" }, "capacidades": [...] }` ou `{ "t": "ola", "ok": false, "motivo": "..." }` (só por token errado), seguido do fim da conexão |
 | `listar` | `{ "t": "listar", "n" }` → `{ "re", "ok": true, "terminais": [{ "id", "pid", "vivo", "cols", "rows", "abertoEm", "saiuEm", "codigo" }] }`. Traz os vivos e os que saíram e ainda não foram esquecidos |
 | `encerrar` | `{ "t": "encerrar", "n", "id" }` → `{ "re", "ok": true }`. Pede o fim do processo; o fim chega depois, em `listar` ou no evento `saiu` |
-| `encerrarTodos` | `{ "t": "encerrarTodos", "n" }` → `{ "re", "ok": true, "encerrados": <quantos> }`, respondido quando todos saíram ou em 3 s |
+| `encerrarTodos` | `{ "t": "encerrarTodos", "n" }` → `{ "re", "ok": true, "encerrados": <quantos> }`, respondido quando todos saíram ou em 3 s. Os terminais que ele encerrou e saíram são esquecidos (somem de `listar`; o `saiu` de cada um foi antes da resposta); saídas anteriores ainda não lidas ficam |
 
 Regras do núcleo: com `protocolo` diferente do dele, o serviço aceita o `ola` e passa a responder só às operações do núcleo ("protocolo diferente: só o núcleo" para as demais). O serviço sai sozinho pela regra da Decisão 90.
 

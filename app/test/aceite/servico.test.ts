@@ -11,7 +11,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { arquivosDoServico, nomeDoPipe } from '../../src/servico/endereco'
 import { PROTOCOLO, type Retrato } from '../../src/servico/protocolo'
 import { criarEspelho } from '../../src/main/terminais/espelho'
-import { criarGerente } from '../../src/main/terminais/gerente'
+import * as pty from 'node-pty'
+import { type Gerente, type Spawn, criarGerente } from '../../src/main/terminais/gerente'
 import { type Conexao, criarClienteDoServico } from '../../src/main/terminais/servico/cliente'
 import { lerVivo, situacaoDoServico } from '../../src/main/terminais/servico/lancador'
 
@@ -85,6 +86,29 @@ function app(conexao: Conexao) {
 }
 
 const prompt = (texto: string) => />\s*$/.test(texto.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd())
+
+const mediana = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]
+
+/**
+ * O eco de uma tecla no primeiro terminal (mediana de 5), com tudo parado e com os outros 9 produzindo saída sem
+ * parar. Mede o mesmo nos dois modos: o gerente com o processo remoto do serviço ou com o node-pty dentro do processo.
+ */
+async function ecoComCarga(gerente: Gerente, saida: (id: string) => string, ids: string[]): Promise<{ quieto: number; carregado: number }> {
+  const eco = async (tecla: string): Promise<number> => {
+    const antes = saida(ids[0]).length
+    const t0 = performance.now()
+    gerente.escrever(ids[0], tecla)
+    await ate(`o eco de ${tecla}`, () => saida(ids[0]).slice(antes).includes(tecla), 10_000)
+    return performance.now() - t0
+  }
+  const quieto: number[] = []
+  for (const tecla of 'abcde') quieto.push(await eco(tecla))
+  for (const id of ids.slice(1)) gerente.escrever(id, 'for /L %i in (1,1,300000) do @echo saida-continua-%i\r')
+  await ate('os outros produzindo', () => ids.slice(1).every((id) => saida(id).includes('saida-continua-500')), 30_000)
+  const carregado: number[] = []
+  for (const tecla of 'fghij') carregado.push(await eco(tecla))
+  return { quieto: mediana(quieto), carregado: mediana(carregado) }
+}
 
 afterAll(async () => {
   for (const pid of servicos) if (pidVivo(pid)) process.kill(pid)
@@ -256,26 +280,27 @@ describe('serviço de terminais real, com cmd.exe (onda 1)', () => {
     medicoes.reanexar10Ms = reanexo
     expect(reanexo).toBeLessThan(5_000)
 
-    /** Tempo entre escrever uma tecla no primeiro terminal e o eco dela voltar ao app. */
-    const eco = async (tecla: string): Promise<number> => {
-      const antes = b.saida(ids[0]).length
-      const t0 = performance.now()
-      b.gerente.escrever(ids[0], tecla)
-      await ate(`o eco de ${tecla}`, () => b.saida(ids[0]).slice(antes).includes(tecla), 10_000)
-      return performance.now() - t0
-    }
-    const mediana = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]
-    const quieto: number[] = []
-    for (const tecla of 'abcde') quieto.push(await eco(tecla))
-    for (const id of ids.slice(1)) b.gerente.escrever(id, 'for /L %i in (1,1,300000) do @echo saida-continua-%i\r')
-    await ate('os outros produzindo', () => ids.slice(1).every((id) => b.saida(id).includes('saida-continua-500')), 30_000)
-    const carregado: number[] = []
-    for (const tecla of 'fghij') carregado.push(await eco(tecla))
-    medicoes.ecoQuietoMs = Math.round(mediana(quieto))
-    medicoes.ecoCom9ProduzindoMs = Math.round(mediana(carregado))
+    const servico = await ecoComCarga(b.gerente, b.saida, ids)
     medicoes.saidaRecebidaMB = (ids.reduce((s, id) => s + b.saida(id).length, 0) / 1e6).toFixed(1)
-    expect(mediana(carregado)).toBeLessThan(2_000)
     await b.cliente.encerrarTodos()
     b.fechar()
-  }, 180_000)
+
+    // A mesma medida no modo "app" (node-pty dentro do processo, o caminho de hoje), para a meta do SC5.
+    const saidasLocais = new Map<string, string>()
+    const local = criarGerente({ spawn: pty.spawn as unknown as Spawn, aoProduzir: (id, d) => saidasLocais.set(id, (saidasLocais.get(id) ?? '') + d), aoEncerrar: () => undefined })
+    const idsLocais = ids.map((id) => id.replace('T-0000010', 'T-0000020'))
+    try {
+      for (const id of idsLocais) local.abrir({ id, comando: CMD, argumentos: ['/d'], pasta: tmpdir(), cols: 120, rows: 30, variaveis: {} })
+      await ate('os 10 prompts locais', () => idsLocais.every((id) => prompt(saidasLocais.get(id) ?? '')), 30_000)
+      const doApp = await ecoComCarga(local, (id) => saidasLocais.get(id) ?? '', idsLocais)
+      medicoes.ecoQuietoMs = Math.round(servico.quieto)
+      medicoes.ecoCom9ProduzindoMs = Math.round(servico.carregado)
+      medicoes.ecoQuietoNoAppMs = Math.round(doApp.quieto)
+      medicoes.ecoCom9ProduzindoNoAppMs = Math.round(doApp.carregado)
+      // SC5: com 10 terminais produzindo saída, o eco pelo serviço fica até 50 ms acima do eco no modo "app".
+      expect(servico.carregado).toBeLessThanOrEqual(doApp.carregado + 50)
+    } finally {
+      local.encerrarTodos()
+    }
+  }, 240_000)
 })

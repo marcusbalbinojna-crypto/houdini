@@ -11,12 +11,16 @@ export type DepsDaBandeja = {
   janela(): BrowserWindow | null
   /** Agentes trabalhando agora nos terminais do app. */
   trabalhando(): number
-  /** O caminho único de saída (`saida.ts`). */
-  sair(modo: ModoDeSaida, depois?: 'reabrir'): Promise<void>
+  /** Agentes trabalhando em terminais de dentro do app (modo "app"): morrem num reinício. */
+  trabalhandoDentroDoApp(): number
+  /** O caminho único de saída (`saida.ts`). Falso quando o Marcus desistiu e o app não sai. */
+  sair(modo: ModoDeSaida, depois?: 'reabrir'): Promise<boolean>
   abrir(): void
   /** Onde os terminais novos rodam (preferência). */
   ondeRodam(): OndeRodam
   trocarOndeRodam(ondeRodam: OndeRodam): void
+  /** Procura o serviço de terminais de novo e refaz a conferência (depois de "Deixar" numa caixa dele). */
+  conferirServico(): void
 }
 
 export function criarBandeja(deps: DepsDaBandeja) {
@@ -48,13 +52,29 @@ export function criarBandeja(deps: DepsDaBandeja) {
       if (!ok) return
     }
     saindo = true
-    await deps.sair('encerrar')
+    if (!(await deps.sair('encerrar'))) saindo = false
   }
 
-  /** "Reiniciar o Houdini": fecha e reabre mantendo os terminais do serviço (D-006 opção a). */
+  /**
+   * "Reiniciar o Houdini": fecha e reabre mantendo os terminais do serviço (D-006 opção a). Os de dentro do app (modo
+   * "app") morrem e voltam por --resume, parados: com agente trabalhando neles, pergunta antes.
+   */
   async function reiniciar(): Promise<void> {
+    const dentro = deps.trabalhandoDentroDoApp()
+    if (dentro > 0) {
+      const ok = await confirmar({
+        type: 'warning',
+        buttons: ['Reiniciar mesmo assim', 'Cancelar'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Houdini',
+        message: `${dentro} ${dentro === 1 ? 'agente está trabalhando' : 'agentes estão trabalhando'} em terminais de dentro do app.`,
+        detail: 'Os terminais de dentro do app (fora do serviço) não sobrevivem ao reinício: os agentes deles param e voltam por --resume, parados. Os do serviço seguem trabalhando.'
+      })
+      if (!ok) return
+    }
     saindo = true
-    await deps.sair('manter', 'reabrir')
+    if (!(await deps.sair('manter', 'reabrir'))) saindo = false
   }
 
   function montarMenu(): void {
@@ -72,6 +92,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
             montarMenu()
           }
         },
+        { label: 'Conferir o serviço de terminais', click: () => deps.conferirServico() },
         { label: 'Reiniciar o Houdini', click: () => void reiniciar() },
         { type: 'separator' },
         { label: 'Sair', click: () => void sair() }

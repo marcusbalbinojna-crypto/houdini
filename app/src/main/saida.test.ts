@@ -62,6 +62,46 @@ describe('saída do app (Decisão 96, M9)', () => {
     expect(passos).toEqual(['preparar'])
   })
 
+  it('"Sair" com o serviço sem contato pergunta antes; desistir não sai nem marca nada (item 5)', async () => {
+    const passos: string[] = []
+    const perguntas: string[] = []
+    let resposta = false
+    const saida = criarSaida({
+      terminais: () => ({ prepararSaida: () => passos.push('preparar'), encerrarOsDoApp: () => passos.push('encerrar-os-do-app') }),
+      servico: () => null,
+      semContato: () => 'o processo do serviço (pid 9) está vivo e o pipe dele não responde',
+      confirmar: async (mensagem) => {
+        perguntas.push(mensagem)
+        return resposta
+      },
+      sairDoApp: () => passos.push('sair'),
+      relancar: () => passos.push('relancar')
+    })
+    expect(await saida.sair('encerrar')).toBe(false)
+    expect(perguntas).toEqual(['Os agentes que rodam no serviço de terminais não serão encerrados.'])
+    expect(passos).toEqual([])
+    expect(saida.preparada()).toBeNull()
+    resposta = true
+    expect(await saida.sair('encerrar')).toBe(true)
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'sair'])
+    // Manter não precisa perguntar: ninguém seria encerrado de qualquer jeito.
+  })
+
+  it('o serviço não confirma o encerramento: avisa antes de sair', async () => {
+    const avisos: string[] = []
+    const passos: string[] = []
+    const saida = criarSaida({
+      terminais: () => null,
+      servico: () => ({ encerrarTodos: () => Promise.reject(new Error('o serviço não respondeu a "encerrarTodos" em 5 s')) }),
+      avisar: async (mensagem) => void avisos.push(mensagem),
+      sairDoApp: () => passos.push('sair'),
+      relancar: () => undefined
+    })
+    await saida.sair('encerrar')
+    expect(avisos).toEqual(['O serviço de terminais não confirmou o encerramento dos agentes.'])
+    expect(passos).toEqual(['sair'])
+  })
+
   it('sair duas vezes não faz a saída duas vezes; sem sessões nem serviço, só sai', async () => {
     const { saida, passos } = montar({ semTerminais: true, semServico: true })
     await Promise.all([saida.sair('encerrar'), saida.sair('encerrar')])
