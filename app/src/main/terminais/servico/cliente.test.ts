@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto'
-import { type Server, createServer } from 'node:net'
+import { type Server, createConnection, createServer } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { criarSeparadorDeLinhas, lerLinha, linha } from '../../../servico/protocolo'
+import { criarCanalDoServico } from '../../../servico/canal'
+import { type EventoDoCanalParaOApp, criarSeparadorDeLinhas, lerLinha, linha } from '../../../servico/protocolo'
 import { type Servidor, criarServidor } from '../../../servico/servidor'
 import { type ProcessoPty, type PtySpawn, criarTerminais } from '../../../servico/terminais'
 import { criarEspelho } from '../espelho'
 import { criarGerente } from '../gerente'
-import { type Conexao, FalhaDeConexao, LIMITE_DO_LISTAR_MS, conectar, criarClienteDoServico } from './cliente'
+import { type Conexao, FalhaDeConexao, LIMITE_DO_LISTAR_MS, type ProcessoDoServico, conectar, criarClienteDoServico } from './cliente'
 
 const limpar: (() => unknown)[] = []
 afterEach(async () => {
@@ -37,16 +38,19 @@ function ptyFalso() {
   return { spawn: spawn as unknown as PtySpawn, controles }
 }
 
-async function servico(identidade = { pid: 55, iniciadoEm: 9, geracao: 'g', pasta: 'C:/g' }) {
+async function servico(identidade = { pid: 55, iniciadoEm: 9, geracao: 'g', pasta: 'C:/g' }, opcoes: { canal?: boolean; capacidades?: string[] } = {}) {
   const pipe = pipeNovo()
   const pty = ptyFalso()
   let s: Servidor | null = null
-  const terminais = criarTerminais({ spawn: pty.spawn, aoEvento: (e) => s?.aoEvento(e) })
-  s = criarServidor({ pipe, token: 'tk', identidade, terminais })
+  const canal = opcoes.canal ? criarCanalDoServico({ caminho: `\\\\.\\pipe\\houdini-teste-canal-${randomBytes(6).toString('hex')}` }) : undefined
+  const terminais = criarTerminais({ spawn: pty.spawn, aoEvento: (e) => s?.aoEvento(e), aoEsquecer: (id) => canal?.esquecer(id) })
+  s = criarServidor({ pipe, token: 'tk', identidade, terminais, canal, capacidades: opcoes.capacidades })
   await s.iniciar()
+  await canal?.iniciar()
   const servidor = s
   limpar.push(() => servidor.fechar())
-  return { pipe, pty, terminais, servidor }
+  if (canal) limpar.push(() => canal.fechar())
+  return { pipe, pty, terminais, servidor, canal }
 }
 
 async function conexao(pipe: string, token = 'tk'): Promise<Conexao> {
@@ -79,7 +83,7 @@ describe('conexão com o serviço', () => {
   it('aperto de mão aceito traz a identidade e as capacidades', async () => {
     const { pipe } = await servico()
     const c = await conexao(pipe)
-    expect(c.ola).toMatchObject({ protocolo: 1, servico: { pid: 55, iniciadoEm: 9, geracao: 'g' }, capacidades: ['terminais'] })
+    expect(c.ola).toMatchObject({ protocolo: 1, servico: { pid: 55, iniciadoEm: 9, geracao: 'g' }, capacidades: ['terminais', 'digitar-linha'] })
     expect(c.soNucleo).toBe(false)
   })
 })
@@ -334,5 +338,110 @@ describe('espelho do retrato no tamanho do serviço (P7)', () => {
     const e = criarEspelho(60, 10, { texto: 'x', ate: 1 })
     expect(e.tamanho()).toEqual({ cols: 60, rows: 10 })
     e.descartar()
+  })
+})
+
+describe('canal e digitação pelo cliente (onda 2, Decisões 98 a 100)', () => {
+  /** Como o gancho.cjs e o canal.mjs: uma linha e a resposta até o fim da conexão. */
+  function mandarAoCanal(caminho: string, mensagem: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+      const s = createConnection(caminho, () => s.write(linha(mensagem)))
+      let resto = ''
+      s.setEncoding('utf8')
+      s.on('data', (c: string) => (resto += c))
+      s.on('end', () => resolve(JSON.parse(resto)))
+      s.on('error', reject)
+    })
+  }
+
+  it('com a capacidade canal: abre pedindo o canal do serviço; o processo remoto o traz quando abre, e o agente recebe ORQ_APP_* do serviço', async () => {
+    const { pipe, pty, canal } = await servico(undefined, { canal: true })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const { g } = gerenteCom(cliente.spawn)
+    let processo: ProcessoDoServico | null = null
+    g.abrir({ ...pedido('T-00000001'), variaveis: { ORQ_APP_CANAL: 'do-app', ORQ_APP_TERMINAL: 'T-00000001', ORQ_APP_FICHA: 'do-app' }, spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
+    await ate(() => g.pid('T-00000001'))
+    const p = processo as unknown as ProcessoDoServico
+    expect(p.canal).toEqual({ caminho: canal?.caminho, ficha: expect.stringMatching(/^[0-9a-f]{48}$/) })
+    expect(pty.controles[0].opcoes).toMatchObject({ env: { ORQ_APP_CANAL: canal?.caminho, ORQ_APP_TERMINAL: 'T-00000001', ORQ_APP_FICHA: p.canal?.ficha } })
+    expect(await cliente.ambiente('T-00000001')).toEqual({ ORQ_APP_CANAL: canal?.caminho, ORQ_APP_TERMINAL: 'T-00000001', ORQ_APP_FICHA: p.canal?.ficha })
+    expect((await cliente.listar())[0]).toMatchObject({ id: 'T-00000001', canal: true })
+  })
+
+  it('serviço sem a capacidade (onda 1): abre sem pedir o canal, o agente fica com o canal do app e não há digitarLinha (M22, AT-S25)', async () => {
+    const { pipe, pty } = await servico(undefined, { canal: true, capacidades: ['terminais'] })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const { g } = gerenteCom(cliente.spawn)
+    let processo: ProcessoDoServico | null = null
+    g.abrir({ ...pedido('T-00000001'), variaveis: { ORQ_APP_FICHA: 'do-app' }, spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
+    await ate(() => g.pid('T-00000001'))
+    const p = processo as unknown as ProcessoDoServico
+    expect(p.canal).toBeNull()
+    expect(pty.controles[0].opcoes).toMatchObject({ env: { ORQ_APP_FICHA: 'do-app' } })
+    expect(p.digitarLinha?.('x')).toBeNull()
+    expect(await cliente.entregarCanal()).toBeNull()
+    expect(await cliente.ambiente('T-00000001')).toBeNull()
+  })
+
+  it('eventos do canal vão à ponte; entregarCanal traz o guardado antes da resposta; confirmação e resposta voltam ao serviço', async () => {
+    const { pipe, canal } = await servico(undefined, { canal: true })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const recebidos: EventoDoCanalParaOApp[] = []
+    cliente.ouvirCanal((e) => void recebidos.push(e))
+    await cliente.listar()
+    const { ficha, caminho } = await c.pedir<{ canal: { caminho: string; ficha: string } }>('abrir', { id: 'T-00000001', arquivo: 'C:/x.exe', argumentos: [], pasta: 'C:/p', env: {}, cols: 80, rows: 24, canal: true }).then((r) => r.canal)
+    expect(await mandarAoCanal(caminho, { tipo: 'gancho', terminal: 'T-00000001', ficha, evento: { hook_event_name: 'Stop' } })).toEqual({ ok: true })
+    const comando = mandarAoCanal(caminho, { tipo: 'worker', comando: 'listar', task: 'x', terminal: 'T-00000001', ficha })
+    await ate(() => canal?.pendentes() === 2)
+    // Antes da entrega nada chega: o app ainda não disse que está pronto.
+    expect(recebidos).toEqual([])
+    expect(await cliente.entregarCanal()).toEqual({ perdidos: {}, ate: 2 })
+    expect(recebidos.map((e) => e.t)).toEqual(['comando', 'canal'])
+    cliente.canalRecebido(2)
+    await ate(() => canal?.pendentes() === 1)
+    cliente.comandoResposta(2, { ok: true, resultado: ['w'] })
+    expect(await comando).toEqual({ ok: true, resultado: ['w'] })
+    const recusado = mandarAoCanal(caminho, { tipo: 'worker', comando: 'abrir', task: 'x', terminal: 'T-00000001', ficha })
+    await ate(() => recebidos.length === 3)
+    cliente.comandoResposta((recebidos[2] as { seq: number }).seq, { ok: false, motivo: 'falta --papel' })
+    expect(await recusado).toEqual({ ok: false, motivo: 'falta --papel' })
+  })
+
+  it('digitarLinha pelo processo remoto: o serviço escreve texto, Enter e o rascunho', async () => {
+    const { pipe, pty } = await servico(undefined, { canal: true })
+    const c = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => c })
+    const { g } = gerenteCom(cliente.spawn)
+    let processo: ProcessoDoServico | null = null
+    g.abrir({ ...pedido('T-00000001'), spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
+    await ate(() => g.pid('T-00000001'))
+    const linhaDigitada = (processo as unknown as ProcessoDoServico).digitarLinha?.('aviso', 'rascunho')
+    expect(linhaDigitada).toBeInstanceOf(Promise)
+    await linhaDigitada
+    expect(pty.controles[0].escritas).toEqual(['aviso', '\r', 'rascunho'])
+  })
+
+  it('reconexão ao mesmo serviço: pede a entrega do canal antes dos retratos', async () => {
+    const { pipe, canal } = await servico(undefined, { canal: true })
+    const primeira = await conexao(pipe)
+    const cliente = criarClienteDoServico({ conexao: async () => primeira, reconectar: async () => conexao(pipe) })
+    const recebidos: EventoDoCanalParaOApp[] = []
+    cliente.ouvirCanal((e) => void recebidos.push(e))
+    const { g } = gerenteCom(cliente.spawn)
+    let processo: ProcessoDoServico | null = null
+    g.abrir({ ...pedido('T-00000001'), spawn: (a, b, o) => (processo = cliente.spawn(a, b, o)) })
+    await ate(() => g.pid('T-00000001'))
+    const doTerminal = (processo as unknown as ProcessoDoServico).canal as { caminho: string; ficha: string }
+    expect(await cliente.entregarCanal()).toEqual({ perdidos: {}, ate: 0 })
+    // Outro cliente assume; um gancho chega enquanto o app está fora; o app reconecta e recebe sem pedir de novo.
+    const intrusa = await conexao(pipe)
+    await mandarAoCanal(doTerminal.caminho, { tipo: 'gancho', terminal: 'T-00000001', ficha: doTerminal.ficha, evento: { hook_event_name: 'Stop' } })
+    intrusa.fechar()
+    await ate(() => recebidos.length, 3_000)
+    expect(recebidos[0]).toMatchObject({ t: 'canal', terminal: 'T-00000001', corpo: { evento: { hook_event_name: 'Stop' } } })
+    expect(canal?.pendentes()).toBe(1)
   })
 })

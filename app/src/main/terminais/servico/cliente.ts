@@ -2,16 +2,28 @@
 // usa no lugar do node-pty. `write`, `resize` e `kill` viram mensagens; `onData`, `onExit` e `onResize` são
 // alimentados pelos eventos `saida`, `saiu` e `redimensionado`. Reanexar é pedir o retrato com `acompanhar`: a saída
 // continua exatamente de onde ele parou. Se a conexão cai e o mesmo serviço responde de novo, refaz o retrato de cada
-// terminal; se o serviço se foi, cada processo sai com -1. Não importa nada do Electron.
+// terminal; se o serviço se foi, cada processo sai com -1. Na onda 2 (Decisões 98 a 100): abre os terminais com o canal
+// do serviço quando ele tem a capacidade, repassa à ponte do canal os eventos `canal`, `comando` e
+// `comandoAbandonado`, leva as confirmações e respostas de volta, e o processo remoto digita o aviso inteiro pelo
+// serviço (`digitarLinha`). Não importa nada do Electron.
 import { type Socket, connect } from 'node:net'
 import {
+  type AmbienteDoCanal,
+  type CanalDoTerminal,
+  type EntregaDoCanal,
+  type EventoDoCanalParaOApp,
   type OlaAceito,
   PROTOCOLO,
+  type RespostaDeComando,
   type Retrato,
   type TerminalNoServico,
   criarSeparadorDeLinhas,
   lerLinha,
   linha,
+  validarAmbiente,
+  validarCanalDoTerminal,
+  validarEntrega,
+  validarEventoDoCanal,
   validarOla,
   validarTerminais
 } from '../../../servico/protocolo'
@@ -146,11 +158,23 @@ export function conectar(pipe: string, token: string, opcoes: { tempoMs?: number
   })
 }
 
+/** A conexão é de um serviço que declara esta capacidade (e fala o protocolo inteiro). */
+export const temCapacidade = (c: Conexao, capacidade: string): boolean => !c.soNucleo && c.ola.capacidades.includes(capacidade)
+
+/**
+ * O processo remoto como as sessões o veem (onda 2): o canal do serviço deste terminal, quando o `abrir` respondeu com
+ * ele, e o aviso digitado inteiro pelo serviço; `digitarLinha` devolve nulo sem a capacidade `digitar-linha`.
+ */
+export type ProcessoDoServico = ProcessoDeTerminal & {
+  canal?: CanalDoTerminal | null
+  digitarLinha?(texto: string, depois?: string): Promise<void> | null
+}
+
 /** O processo remoto, com o que o cliente precisa por dentro. */
-type ProcessoRemoto = ProcessoDeTerminal & {
+type ProcessoRemoto = ProcessoDoServico & {
   receber(evento: Record<string, unknown>): void
   ligar(conexao: Conexao): void
-  definirPid(pid: number): void
+  definirPid(pid: number, canal?: CanalDoTerminal | null): void
   /** Retrato novo (reconexão): a posição recomeça em `ate` e o gerente troca a tela. */
   retratoNovo(r: RetratoComPosicao): void
   /** A posição da saída a partir da qual os eventos valem. */
@@ -187,6 +211,7 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
   const p: ProcessoRemoto = {
     remoto: true,
     pid: undefined,
+    canal: null,
     onData: (o) => {
       aoDado.push(o)
       passarAEntregar()
@@ -213,6 +238,11 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
       if (conexao) void conexao.pedir('encerrar', { id }).catch(() => undefined)
       else encerrarAoAbrir = true
     },
+    digitarLinha(texto, depois) {
+      // Sem a capacidade (serviço da onda 1) ou sem conexão: nulo, e quem chama digita pela sequência de sempre.
+      if (terminou || !conexao || !conexao.aberta() || !temCapacidade(conexao, 'digitar-linha')) return null
+      return conexao.pedir('digitarLinha', { id, texto, ...(depois ? { depois } : {}) }, { tempoMs: LIMITE_DE_PEDIDO_MS }).then(() => undefined)
+    },
     receber(e) {
       if (terminou) return
       if (e.t === 'saida' && typeof e.dados === 'string' && typeof e.de === 'number') {
@@ -234,8 +264,10 @@ function criarProcessoRemoto(id: string, log: (m: string) => void): ProcessoRemo
       conexao = c
       for (const acao of antesDeAbrir.splice(0)) acao(c)
     },
-    definirPid(pid) {
+    definirPid(pid, canal = null) {
       p.pid = pid
+      // O canal vale antes do aviso de que abriu: quem ouve o `onSpawn` já o encontra.
+      p.canal = canal
       emitir(() => aoAbrir.forEach((o) => o(pid)))
       if (encerrarAoAbrir && conexao) void conexao.pedir('encerrar', { id }).catch(() => undefined)
     },
@@ -293,12 +325,17 @@ export const LIMITE_DO_LISTAR_MS = 10_000
 export const LIMITE_DO_RETRATO_MS = 15_000
 export const LIMITE_DE_PEDIDO_MS = 5_000
 
+/** Limite do `canalEntregar`: a fila guardada vem inteira antes da resposta. */
+export const LIMITE_DA_ENTREGA_MS = 15_000
+
 export function criarClienteDoServico(deps: DepsDoCliente) {
   const log = deps.log ?? (() => undefined)
   const processos = new Map<string, ProcessoRemoto>()
   let ligada: Conexao | null = null
   let fechando = false
   let substituida = false
+  /** A ponte do canal (sessões do app). Sem ela, o que chega não é confirmado e o serviço guarda para a próxima entrega. */
+  let ouvinteDoCanal: ((evento: EventoDoCanalParaOApp) => void) | null = null
 
   function acompanhar(c: Conexao): void {
     if (c === ligada) return
@@ -307,6 +344,11 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       if (c !== ligada) return
       if (e.t === 'substituido') {
         substituida = true
+        return
+      }
+      if (e.t === 'canal' || e.t === 'comando' || e.t === 'comandoAbandonado') {
+        const evento = validarEventoDoCanal(e)
+        if (evento) ouvinteDoCanal?.(evento)
         return
       }
       const p = typeof e.id === 'string' ? processos.get(e.id) : undefined
@@ -356,6 +398,15 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
   async function religar(nova: Conexao, motivo = 'caiu'): Promise<void> {
     log(`serviço de terminais: conexão refeita (${motivo}); retrato de ${processos.size} terminal(is)`)
     acompanhar(nova)
+    // Onda 2: o que chegou pelo canal enquanto a conexão esteve fora vem antes dos retratos, e assim os ganchos de um
+    // terminal são aplicados antes da saída dele (que o retrato pode trazer).
+    if (temCapacidade(nova, 'canal')) {
+      try {
+        await nova.pedir('canalEntregar', {}, { tempoMs: LIMITE_DA_ENTREGA_MS })
+      } catch (erro) {
+        log(`serviço de terminais: a entrega do canal falhou na reconexão (${(erro as Error).message})`)
+      }
+    }
     for (const [id, p] of [...processos]) {
       try {
         const r = await nova.pedir<Retrato>('retrato', { id, acompanhar: true }, { tempoMs: LIMITE_DO_RETRATO_MS, aoChegar: (r) => p.retratoNovo(r) })
@@ -383,7 +434,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
   }
 
   /** O Spawn do modo "servico": devolve o processo na hora; o pedido de abrir vai quando a conexão estiver pronta. */
-  const spawn: Spawn = (arquivo, argumentos, opcoes) => {
+  const spawn = (arquivo: string, argumentos: string[], opcoes: Parameters<Spawn>[2]): ProcessoDoServico => {
     const id = opcoes.id
     if (!id) throw new Error('o serviço de terminais precisa do id do terminal')
     const p = criarProcessoRemoto(id, log)
@@ -393,10 +444,14 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       try {
         const c = await ligadaAgora()
         if (c.soNucleo) throw new Error(`o serviço de terminais vivo é de outra versão (protocolo ${c.ola.protocolo}); encerre os terminais dele para abrir novos`)
-        const pedido = c.pedir<{ pid: number }>('abrir', { id, arquivo, argumentos, pasta: opcoes.cwd, env: opcoes.env, cols: opcoes.cols, rows: opcoes.rows })
+        // Com a capacidade `canal` (onda 2), o serviço gera a ficha e põe ORQ_APP_* por cima das do app (Decisão 98);
+        // sem ela (serviço da onda 1), o terminal fica com o canal do app que veio no ambiente (M22).
+        const comCanal = temCapacidade(c, 'canal')
+        const pedido = c.pedir<{ pid: number; canal?: unknown }>('abrir', { id, arquivo, argumentos, pasta: opcoes.cwd, env: opcoes.env, cols: opcoes.cols, rows: opcoes.rows, ...(comCanal ? { canal: true } : {}) })
         // Escritas e tamanhos pedidos antes vão depois do abrir, na mesma conexão: o serviço os recebe na ordem.
         p.ligar(c)
-        p.definirPid((await pedido).pid)
+        const aberto = await pedido
+        p.definirPid(aberto.pid, comCanal ? validarCanalDoTerminal(aberto.canal) : null)
       } catch (erro) {
         processos.delete(id)
         p.falhar(`[serviço de terminais] não consegui abrir: ${(erro as Error).message}`)
@@ -408,7 +463,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
   return {
     spawn,
     /** O retrato de um terminal vivo no serviço e o processo remoto que segue a partir dele (Decisão 92). */
-    async reanexar(id: string): Promise<Reanexo & { vivo: boolean; codigo: number | null }> {
+    async reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }> {
       const c = await ligadaAgora()
       if (processos.has(id)) throw new Error('este terminal já está ligado ao app')
       const p = criarProcessoRemoto(id, log)
@@ -448,6 +503,42 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     },
     /** Terminais deste app que rodam no serviço agora. */
     vivos: (): number => [...processos.values()].filter((p) => !p.saiu()).length,
+
+    // ---- canal (onda 2, Decisões 98 e 99) ----
+
+    /** Quem recebe os eventos do canal (a ponte das sessões). Um só. */
+    ouvirCanal(ouvinte: (evento: EventoDoCanalParaOApp) => void): void {
+      ouvinteDoCanal = ouvinte
+    },
+    /**
+     * O app está pronto para o canal: o serviço manda o que guardou (comandos que esperam e a fila, em ordem) antes da
+     * resposta, e passa a mandar ao vivo. Só com a conexão de agora; sem ela (ou sem a capacidade), nulo: nunca sobe um
+     * serviço para isto.
+     */
+    async entregarCanal(): Promise<EntregaDoCanal | null> {
+      const c = ligada
+      if (!c || !c.aberta() || !temCapacidade(c, 'canal')) return null
+      return validarEntrega(await c.pedir<Record<string, unknown>>('canalEntregar', {}, { tempoMs: LIMITE_DA_ENTREGA_MS }))
+    },
+    /** O app aplicou o canal até `ate`: o serviço tira da fila. */
+    canalRecebido(ate: number): void {
+      if (ligada && temCapacidade(ligada, 'canal')) ligada.enviar('canalRecebido', { ate })
+    },
+    /** A resposta a um comando de worker: o serviço a escreve ao agente e fecha a conexão dele. */
+    comandoResposta(seq: number, resposta: RespostaDeComando): void {
+      if (!ligada || !temCapacidade(ligada, 'canal')) return
+      ligada.enviar('comandoResposta', resposta.ok ? { seq, ok: true, resultado: resposta.resultado } : { seq, ok: false, motivo: resposta.motivo })
+    },
+    /** As três variáveis do canal de um terminal do serviço (reanexado); nulo quando ele não tem o canal do serviço. */
+    async ambiente(id: string): Promise<AmbienteDoCanal | null> {
+      const c = ligada
+      if (!c || !c.aberta() || !temCapacidade(c, 'canal')) return null
+      try {
+        return validarAmbiente(await c.pedir<Record<string, unknown>>('ambiente', { id }, { tempoMs: LIMITE_DE_PEDIDO_MS }))
+      } catch {
+        return null
+      }
+    },
     /**
      * Fecha a conexão de agora de propósito, sem reconectar e sem tocar nos processos (um serviço de outra versão cujos
      * terminais foram encerrados: sem cliente, ele sai sozinho). A próxima operação pede uma conexão nova.
