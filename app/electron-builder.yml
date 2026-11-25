@@ -1,0 +1,40 @@
+# Instalador Windows do app (Houdini). `npm run dist` gera dist/Houdini-Setup-<versão>.exe.
+appId: com.marcus.houdini
+productName: Houdini
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**
+  - resources/**
+  - scripts/gancho.cjs
+  - scripts/statusline.cjs
+  - package.json
+  # Só os binários do Windows x64 do node-pty; fontes e símbolos ficam de fora.
+  - "!node_modules/node-pty/{src,deps,third_party,scripts,binding.gyp}"
+  - "!node_modules/node-pty/prebuilds/{darwin-*,win32-arm64}"
+  - "!node_modules/node-pty/**/*.pdb"
+# Os prebuilds do node-pty são N-API e servem ao Electron sem recompilar (e a máquina não tem Visual Studio).
+npmRebuild: false
+# node-pty carrega o .node e sobe o conpty fora do asar; os scripts de gancho rodam no node do sistema, que não lê asar.
+asarUnpack:
+  - node_modules/node-pty/**
+  - scripts/**
+# A skill orq vai junto: no app instalado a raiz do repositório é a pasta resources.
+extraResources:
+  - from: ../plugin/skill/orq
+    to: plugin/skill/orq
+win:
+  target: nsis
+  icon: resources/icone.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Houdini
+  uninstallDisplayName: Houdini
+  artifactName: Houdini-Setup-${version}.${ext}
+  installerIcon: resources/icone.ico
+  uninstallerIcon: resources/icone.ico
