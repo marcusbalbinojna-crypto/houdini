@@ -53,14 +53,14 @@ function MarcaDoTopo() {
   )
 }
 
-/** Primeiro instante do app, antes do Orca responder: a marca com a travessa balançando. */
+/** Primeiro instante do app, antes do primeiro retrato: a marca com a travessa balançando. */
 function Conectando() {
   return (
     <div className="vazio" role="status">
       <span className="marca-vazia balanca">
         <MarcaHoudini estado="trabalhando" altura={44} />
       </span>
-      <h2>Conectando ao Orca…</h2>
+      <h2>Conectando…</h2>
       <p className="dica">A travessa balança enquanto espera.</p>
     </div>
   )
