@@ -19,7 +19,9 @@ import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
 import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
-import { type Gerente, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
+import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
+import type { TerminalNoServico } from '../../servico/protocolo'
+import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -43,11 +45,36 @@ const AGRUPAMENTO_DA_TELA_MS = 12
 const COLUNAS = 120
 const LINHAS = 32
 
+/**
+ * O serviço de terminais, como as sessões o usam (Decisões 93 e 94): o Spawn do processo remoto, o --settings da
+ * geração do serviço vivo, reanexar um terminal que seguiu vivo e esquecer o registro de um que saiu.
+ */
+export type ServicoDasSessoes = {
+  spawn: Spawn
+  /** --settings na pasta da geração do serviço (Decisão 97). Nulo: sem node para rodar o gancho. */
+  settings(): string | null
+  reanexar(id: string): Promise<Reanexo & { vivo: boolean; codigo: number | null }>
+  esquecer(id: string): Promise<void>
+}
+
+/** O que o serviço tinha ao abrir o app (ou ao reconectar), para a conferência com o catálogo. */
+export type ConferenciaDoServico = { situacao: SituacaoDoServico; lista: TerminalNoServico[] }
+
+/** Texto da sessão reanexada sem ligação (onda 1, M11, AT-S16). */
+export const TEXTO_SEM_LIGACAO =
+  'Reanexada depois de reiniciar o app, sem ligação com o app: o estado vem da tela, e os ganchos e o orq.mjs desta sessão só voltam quando ela for encerrada e retomada.'
+
 export type DepsDasSessoesDoApp = {
   spawn: Spawn
   catalogo: Catalogo
-  /** Arquivo do --settings com os ganchos. Nulo: sem node para rodar o gancho; o estado vem da tela. */
+  /** Arquivo do --settings com os ganchos, para os terminais dentro do app. Nulo: sem node; o estado vem da tela. */
   settings: string | null
+  /** Serviço de terminais. Ausente: todos os terminais rodam dentro do app, como antes. */
+  servico?: ServicoDasSessoes
+  /** Onde os terminais novos rodam agora (preferência, ou a escolha "dentro do app nesta execução"). */
+  ondeRodam?: () => 'servico' | 'app'
+  /** O que o serviço tinha ao abrir: reanexar, tratar saídas, liberar ou não a retomada (Decisão 94). */
+  conferencia?: ConferenciaDoServico
   /** Dados da tela, só da sessão anexada à janela. */
   emitirDados(sessao: string, dados: string): void
   /** Algo mudou nas sessões do app: o motor refaz o retrato. */
@@ -92,6 +119,11 @@ type Vivo = {
   estado: EstadoSessao
   desde: number
   ganchos: boolean
+  /**
+   * O que liga o agente ao app (Decisão 95): `app`, o canal do app desta execução; `perdida`, terminal reanexado cujo
+   * canal era de um app que não existe mais. Com ligação perdida o estado vem da tela, sem esperar gancho.
+   */
+  ligacao: 'app' | 'perdida'
   abertoEm: number
   ultimaSaida: number
   /** Desde quando a tela contradiz o estado dos ganchos, e mostrando o quê (reserva da Decisão 14). */
@@ -253,6 +285,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   /** Terminais abertos com --resume, e quando: o processo que sai logo, com erro, ganha explicação no painel. */
   const retomadas = new Map<string, number>()
   const esperasDaTroca = new Set<ReturnType<typeof setTimeout>>()
+  /**
+   * Terminais que o serviço diz estarem vivos e que não estão ligados ao app (serviço de outra versão, reanexo que
+   * falhou), com o motivo: a conversa deles nunca é retomada por cima (a invariante da Decisão 94).
+   */
+  const vivosFora = new Map<string, string>()
+  /** A retomada por --resume só com o serviço ligado ou comprovadamente ausente (Decisão 94). Sem serviço, sempre. */
+  let podeRetomar = true
+  let plano: Plano | null = null
+  /** Os terminais novos vão para o serviço (preferência em "servico" e serviço presente). */
+  const usaServico = (): boolean => Boolean(deps.servico) && (deps.ondeRodam?.() ?? 'servico') === 'servico'
+  /** O processo da sessão está vivo, no app ou fora dele (no serviço, sem ligação com o app). */
+  const vivoEmAlgumLugar = (id: string): boolean => gerente.vivo(id) || vivosFora.has(id)
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -293,36 +337,49 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       agendarEnvio()
     },
     aoEncerrar(id, codigo) {
-      const antes = vivos.get(id)?.estado
-      const semAviso = saidasSemAviso.delete(id)
-      const retomadaEm = retomadas.get(id)
-      retomadas.delete(id)
-      vivos.delete(id)
-      // O que ainda trabalhava morreu com o processo (Decisão 46).
-      const sub = subagentes.get(id)
-      if (sub) subagentes.set(id, { ...sub, lista: interromper(sub.lista, agora()), chamadas: [] })
-      conferidoEm.delete(id)
-      esperasDeSubagente.delete(id)
-      canal.esquecer(id)
-      fichas.delete(id)
-      // Encerrou com o app aberto (/exit, Encerrar, crash): não volta sozinha. Com o app saindo, a marca fica.
-      const fimDaMarca = saindo ? {} : { viviaAoSair: false, estadoAoSair: null }
-      catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done', ...fimDaMarca }, true)
-      const encerrado = catalogo.obter(id)
-      if (encerrado?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(encerrado.worktree, deps.projeto(encerrado.projetoId)?.caminho, log)
-      // Saiu depois de um /bg (a conversa segue no daemon com outro id): é trazida de volta, não é uma parada.
-      const foiParaSegundoPlano = !saindo && !semAviso && encerrado !== null && segundoPlanoAoSair(encerrado)
-      // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
-      // parado, o aviso daquela parada já saiu ou está guardado; o orquestrador encerrando, ou o app saindo (D-004 avisa
-      // na volta), não avisa.
-      if (!foiParaSegundoPlano && antes && antes !== 'done' && !semAviso && !saindo && encerrado?.papel === 'worker') aoWorkerParar(id)
-      // Retomado e saiu logo com erro (o caso típico: a conversa roda em segundo plano e o --resume recusa): explica.
-      if (!foiParaSegundoPlano && !semAviso && !saindo && codigo !== 0 && retomadaEm !== undefined && agora() - retomadaEm < SAIDA_LOGO_AO_RETOMAR_MS) {
-        void explicarSaida(id, codigo)
-      }
-      deps.aoMudar()
+      processarSaida(id, codigo, vivos.get(id)?.estado, agora())
     }
   })
+
+  /**
+   * O processo de uma sessão saiu (Decisão 94, M4): com o app aberto (`aoEncerrar`), ou com o app fora, achado na
+   * conferência com o código e a hora guardados pelo serviço e o estado anterior tirado do catálogo. O mesmo
+   * tratamento nos dois casos: sessão encerrada no catálogo, com o código, e aviso ao orquestrador quando era um
+   * worker que não tinha parado.
+   */
+  function processarSaida(id: string, codigo: number, antes: EstadoSessao | null | undefined, quando: number): void {
+    const semAviso = saidasSemAviso.delete(id)
+    const retomadaEm = retomadas.get(id)
+    retomadas.delete(id)
+    vivos.delete(id)
+    vivosFora.delete(id)
+    // A situação de quem estava vivo fora do app não vale mais para o processo que acabou.
+    const situacao = situacoes.get(id)?.tipo
+    if (situacao === 'sem-ligacao' || situacao === 'em-outro-servico') situacoes.delete(id)
+    // O que ainda trabalhava morreu com o processo (Decisão 46).
+    const sub = subagentes.get(id)
+    if (sub) subagentes.set(id, { ...sub, lista: interromper(sub.lista, agora()), chamadas: [] })
+    conferidoEm.delete(id)
+    esperasDeSubagente.delete(id)
+    canal.esquecer(id)
+    fichas.delete(id)
+    // Encerrou com o app aberto (/exit, Encerrar, crash): não volta sozinha. Com o app saindo, a marca fica.
+    const fimDaMarca = saindo ? {} : { viviaAoSair: false, estadoAoSair: null }
+    catalogo.mudar(id, { encerradaEm: new Date(quando || agora()).toISOString(), codigoSaida: codigo, estado: 'done', ...fimDaMarca }, true)
+    const encerrado = catalogo.obter(id)
+    if (encerrado?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(encerrado.worktree, deps.projeto(encerrado.projetoId)?.caminho, log)
+    // Saiu depois de um /bg (a conversa segue no daemon com outro id): é trazida de volta, não é uma parada.
+    const foiParaSegundoPlano = !saindo && !semAviso && encerrado !== null && segundoPlanoAoSair(encerrado)
+    // Worker que sai sem ter parado antes (crash, /exit, o Marcus fechando o terminal) é uma parada: avisa. Já
+    // parado, o aviso daquela parada já saiu ou está guardado; o orquestrador encerrando, ou o app saindo (D-004 avisa
+    // na volta), não avisa.
+    if (!foiParaSegundoPlano && antes && antes !== 'done' && !semAviso && !saindo && encerrado?.papel === 'worker') aoWorkerParar(id)
+    // Retomado e saiu logo com erro (o caso típico: a conversa roda em segundo plano e o --resume recusa): explica.
+    if (!foiParaSegundoPlano && !semAviso && !saindo && codigo !== 0 && retomadaEm !== undefined && agora() - retomadaEm < SAIDA_LOGO_AO_RETOMAR_MS) {
+      void explicarSaida(id, codigo)
+    }
+    deps.aoMudar()
+  }
 
   // ---- ganchos ----
 
@@ -528,7 +585,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     let mudou = false
     const tempo = agora()
     for (const [id, vivo] of [...vivos]) {
-      if (!vivo.ganchos && tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
+      // Reanexado sem ligação: nenhum gancho vai chegar; a tela, já carregada, vale na hora (Decisão 95).
+      if (!vivo.ganchos && vivo.ligacao !== 'perdida' && tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
       if (vivo.estado === 'done' && vivo.ganchos) continue
       const tela = await estadoDaTela(id, vivo, tempo)
       if (tela === vivo.estado) {
@@ -584,7 +642,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    */
   function argumentosDoClaude(sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
-    if (deps.settings) args.push('--settings', deps.settings)
+    // No serviço, o --settings da geração dele (Decisão 97); dentro do app, o de sempre. `iniciarProcesso` escolhe o
+    // mesmo modo na mesma volta.
+    const settings = usaServico() ? (deps.servico as ServicoDasSessoes).settings() : deps.settings
+    if (settings) args.push('--settings', settings)
     args.push(...deps.argumentosExtras())
     if (escolha.modelo) args.push('--model', escolha.modelo)
     // --effort não persiste no --resume (A-M9): a retomada sempre repassa o gravado.
@@ -612,7 +673,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         pasta: registro.pasta,
         cols: COLUNAS,
         rows: LINHAS,
-        variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha }
+        // Onda 1: o canal continua sendo o do app, também para os terminais do serviço.
+        variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha },
+        // O modo em vigor (Decisão 93): no serviço, o processo sobrevive ao app; falha de abertura chega como saída -1.
+        ...(usaServico() ? { spawn: (deps.servico as ServicoDasSessoes).spawn } : {})
       })
     } catch (erro) {
       canal.esquecer(registro.id)
@@ -621,7 +685,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
-    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
+    vivos.set(registro.id, { estado, desde: tempo, ganchos: false, ligacao: 'app', abertoEm: tempo, ultimaSaida: tempo, divergenteDesde: null, divergente: null })
     if (retomada) retomadas.set(registro.id, tempo)
     else retomadas.delete(registro.id)
     situacoes.delete(registro.id)
@@ -737,7 +801,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     telaComPedido: async (id) => {
       const tela = await lerTela(id)
       const vivo = vivos.get(id)
-      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(tela.linhas, vivo.ganchos, tela.semApagado) !== null
+      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado) !== null
     },
     async encerrar(id) {
       if (gerente.vivo(id)) saidasSemAviso.add(id)
@@ -761,7 +825,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * O agente terminou de abrir: um gancho já chegou, ou passou o tempo de abertura sem nenhum (Codex, ou ganchos que
    * não chegam). Antes disso o texto iria para um agente que ainda desenha a tela e se perderia (I4).
    */
-  const pronto = (vivo: Vivo): boolean => vivo.ganchos || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS
+  const pronto = (vivo: Vivo): boolean => vivo.ganchos || vivo.ligacao === 'perdida' || agora() - vivo.abertoEm > ABERTURA_SEM_GANCHOS_MS
+
+  /**
+   * O campo de entrada (❯) é exigido na tela antes de digitar: com ganchos (Claude Code), ou no Claude Code reanexado
+   * sem ligação, que já abriu há tempo. O Codex não usa ❯.
+   */
+  const exigeCampo = (id: string, vivo: Vivo): boolean => vivo.ganchos || (vivo.ligacao === 'perdida' && catalogo.obter(id)?.agente === 'claude')
 
   /** O texto da tela e as mesmas linhas sem o apagado (sugestão e exemplo do Claude Code no campo). */
   async function lerTela(id: string): Promise<{ linhas: string[]; semApagado: string[] }> {
@@ -827,7 +897,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
     if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
     const tela = await lerTela(id)
-    const impedimento = impedimentoNaTela(tela.linhas, vivo.ganchos, tela.semApagado)
+    const impedimento = impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
     let rascunho: RascunhoLido | null = null
     if (impedimento === RASCUNHO_NA_TELA) {
       const lido = lerRascunho(tela.linhas, tela.semApagado)
@@ -1048,15 +1118,28 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
   }
 
+  /**
+   * A barreira do serviço antes de qualquer --resume (Decisão 94): o processo da sessão está vivo no serviço sem estar
+   * ligado ao app, ou o serviço está inalcançável e a sessão estava viva (pode estar viva lá). Nulo: pode.
+   */
+  function bloqueioDoServico(r: RegistroDeSessao): string | null {
+    const fora = vivosFora.get(r.id)
+    if (fora) return fora
+    if (!podeRetomar && r.viviaAoSair) return 'há um serviço de terminais vivo com o qual o app não consegue falar, e esta sessão pode estar viva nele'
+    return null
+  }
+
   /** Por que a retomada automática não abre esta sessão; nulo: pode. */
   function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
+    const servico = bloqueioDoServico(r)
+    if (servico) return servico
     if (r.agente !== 'claude') {
       const externa = sessaoExterna(r)
       if (!externa) return semSessaoExterna(r)
-      if (catalogo.lista().some((x) => x.id !== r.id && x.sessaoDoAgente === externa && gerente.vivo(x.id))) return 'a mesma sessão já está aberta em outro terminal do app'
+      if (catalogo.lista().some((x) => x.id !== r.id && x.sessaoDoAgente === externa && vivoEmAlgumLugar(x.id))) return 'a mesma sessão já está aberta em outro terminal do app'
     } else {
       if (!r.claudeSessionId) return 'esta sessão não tem o id do Claude Code para retomar'
-      if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
+      if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && vivoEmAlgumLugar(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
     }
     // Antes da pasta: a pasta do orquestrador é a worktree, e "removida" diz mais do que "não existe". Nenhum dos dois
     // chama o git; quem recria a worktree é só o Retomar (`mudancaParaReabrir`).
@@ -1071,7 +1154,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!existsSync(r.pasta)) return `a pasta ${r.pasta} não existe mais`
     if (r.papel === 'worker' && r.task) {
       const limite = deps.limiteDeWorkers()
-      const abertos = catalogo.lista().filter((x) => x.papel === 'worker' && x.projetoId === r.projetoId && x.task === r.task && gerente.vivo(x.id)).length
+      const abertos = catalogo.lista().filter((x) => x.papel === 'worker' && x.projetoId === r.projetoId && x.task === r.task && vivoEmAlgumLugar(x.id)).length
       if (abertos >= limite) return `a task ${r.task} já tem ${abertos} workers abertos; o limite é ${limite}`
     }
     return null
@@ -1095,6 +1178,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function retomarDireto(id: string): void {
     const r = exigirRegistro(id)
     if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
+    const servico = bloqueioDoServico(r)
+    if (servico) throw new RecusaDoApp(servico)
+    // A mesma conversa viva em outro terminal, no app ou no serviço: nunca em dois processos.
+    if (r.claudeSessionId && catalogo.lista().some((x) => x.id !== id && x.claudeSessionId === r.claudeSessionId && vivoEmAlgumLugar(x.id))) {
+      throw new RecusaDoApp('a mesma conversa já está aberta em outro terminal do app')
+    }
     if (r.agente !== 'claude') {
       // Codex e agy: a sessão do CLI, com o modelo e o effort gravados; abre parado, sem pedido.
       const externa = sessaoExterna(r)
@@ -1130,6 +1219,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       log(`conversa ${conversa}: a sessão ${gravado} continuou em ${claudeSessionId} (segundo plano); o arquivo da conversa foi corrigido`)
     }
     const dono = donoDaConversa(projeto, conversa, claudeSessionId)
+    const bloqueio = dono ? bloqueioDoServico(dono) : null
+    if (bloqueio) throw new RecusaDoApp(bloqueio)
     const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
@@ -1160,6 +1251,71 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return id
   }
 
+  // ---- serviço de terminais (Decisões 93 a 95) ----
+
+  /**
+   * Um terminal que seguiu vivo no serviço volta para a sessão do catálogo: mesmo processo, sem --resume. O estado
+   * parte do catálogo e a tela, já carregada, o corrige; os subagentes vêm da transcrição, com o que não terminou
+   * "trabalhando" (P8). Na onda 1 o canal do agente era o do app anterior: a ligação fica perdida (M11).
+   */
+  function reanexarSessao(r: Reanexo): void {
+    const registro = catalogo.obter(r.id)
+    if (!registro) return
+    gerente.reanexar(r)
+    vivosFora.delete(r.id)
+    const tempo = agora()
+    vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: false, ligacao: 'perdida', abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
+    subagentes.set(r.id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(registro)), true) })
+    // Vale o serviço para "está vivo": a marca de encerrada sai; viviaAoSair segue, estadoAoSair volta a nulo.
+    catalogo.mudar(r.id, { encerradaEm: null, codigoSaida: null, viviaAoSair: true, estadoAoSair: null }, true)
+    situacoes.set(r.id, { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO, saida: null, desde: tempo })
+  }
+
+  /**
+   * A conferência (Decisão 94), na ordem: situação do serviço, reanexar todos os vivos (um por vez, esperando o
+   * retrato de cada um), tratar as saídas guardadas, esquecer. A retomada vem depois, por `retomarOQueEstavaAberto`,
+   * que já pula quem está vivo, e só se a situação libera.
+   */
+  async function aplicarConferencia(c: ConferenciaDoServico): Promise<Plano> {
+    const p = conferir(catalogo.lista(), c.lista, c.situacao)
+    plano = p
+    podeRetomar = p.podeRetomar
+    vivosFora.clear()
+    for (const [id, s] of [...situacoes]) if (s.tipo === 'em-outro-servico') situacoes.delete(id)
+    for (const id of p.emOutroServico) {
+      vivosFora.set(id, 'esta sessão segue viva num serviço de terminais de outra versão; encerre os terminais dele para retomá-la aqui')
+      situacoes.set(id, {
+        tipo: 'em-outro-servico',
+        texto: 'Esta sessão segue viva num serviço de terminais de outra versão, com o qual o app só consegue listar e encerrar. Ela não é retomada aqui enquanto ele estiver vivo.',
+        saida: null,
+        desde: agora()
+      })
+    }
+    const servico = deps.servico
+    if (servico) {
+      for (const id of p.reanexar) {
+        if (gerente.vivo(id)) continue
+        try {
+          reanexarSessao(await servico.reanexar(id))
+        } catch (erro) {
+          const motivo = `segue viva no serviço de terminais, mas o app não conseguiu reanexá-la (${semPonto((erro as Error).message)})`
+          vivosFora.set(id, `esta sessão ${motivo}`)
+          situar(id, 'falhou', `Esta sessão ${motivo}.`)
+          log(`terminal ${id}: ${motivo}`)
+        }
+      }
+      for (const s of p.saidas) {
+        if (gerente.vivo(s.id)) continue
+        processarSaida(s.id, s.codigo, catalogo.obter(s.id)?.estado, s.em)
+        void servico.esquecer(s.id).catch(() => undefined)
+      }
+      for (const id of p.esquecer) void servico.esquecer(id).catch(() => undefined)
+    }
+    log(`conferência com o serviço de terminais (${c.situacao}): ${p.reanexar.length} reanexada(s), ${p.saidas.length} saída(s) com o app fora, ${p.orfaos.length} órfão(s), ${p.emOutroServico.length} em outro serviço`)
+    deps.aoMudar()
+    return p
+  }
+
   // ---- sessões para o retrato ----
 
   function paraSessao(r: RegistroDeSessao): Sessao {
@@ -1173,7 +1329,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       papelNoApp: r.papel,
       encerrada: !vivo,
       claudeSessionId: r.claudeSessionId,
-      estadoAproximado: Boolean(vivo && !vivo.ganchos && agora() - vivo.abertoEm >= ESPERA_DO_PRIMEIRO_GANCHO_MS),
+      estadoAproximado: Boolean(vivo && !vivo.ganchos && (vivo.ligacao === 'perdida' || agora() - vivo.abertoEm >= ESPERA_DO_PRIMEIRO_GANCHO_MS)),
       agente: r.agente,
       tipo: 'terminal',
       estado,
@@ -1206,6 +1362,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return r
   }
 
+  /** Marca quem está vivo (e em que estado) para voltar na próxima abertura (D-003, D-004) e liga `saindo`. */
+  function prepararSaida(): void {
+    for (const [id, vivo] of vivos) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
+    for (const id of emRetomada) if (catalogo.obter(id) && !vivos.has(id)) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: 'done' })
+    saindo = true
+    catalogo.gravarAgora()
+  }
+
+  // A conferência roda antes de o motor emitir o primeiro retrato e antes de qualquer retomada (Decisão 94).
+  if (deps.conferencia) await aplicarConferencia(deps.conferencia)
+
   return {
     canal: canal.caminho,
     sessoes: (): Sessao[] => catalogo.lista().map(paraSessao),
@@ -1214,6 +1381,26 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     atualizarAproximados,
     atualizarSubagentes,
     digitarAviso,
+
+    /** Roda a conferência de novo (o serviço voltou a responder, ou foi encerrado e outro subiu). */
+    conferirServico: (c: ConferenciaDoServico): Promise<Plano> => aplicarConferencia(c),
+    /** O plano da última conferência: órfãos e sessões em outro serviço, para o estado e as caixas. */
+    plano: (): Plano | null => plano,
+    /** A retomada por --resume está liberada (serviço ligado, ausente ou sem serviço). */
+    podeRetomar: (): boolean => podeRetomar,
+    /** Terminais deste app que rodam no serviço. */
+    vivosNoServico: (): number => gerente.vivos().filter((id) => gerente.remoto(id)).length,
+    /**
+     * O serviço caiu com o app aberto (Decisão 93): os processos já saíram com -1; cada sessão diz por quê, e o
+     * Retomar a reabre num serviço novo. Sem retomada automática (pergunta 3 do DEFINE).
+     */
+    aoCairOServico(ids: string[]): void {
+      for (const id of ids) {
+        if (gerente.vivo(id) || !catalogo.obter(id)) continue
+        situacoes.set(id, { tipo: 'falhou', texto: 'O serviço de terminais caiu e levou o processo desta sessão. "Retomar" a reabre num serviço novo.', saida: null, desde: agora() })
+      }
+      deps.aoMudar()
+    },
 
     /**
      * Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq, no
@@ -1308,6 +1495,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * "continue" no worker.
      */
     async retomarOQueEstavaAberto(): Promise<{ retomadas: string[]; naoRetomadas: { id: string; motivo: string }[] }> {
+      // Serviço vivo com o qual o app não fala (inalcançável, outro protocolo): nada é retomado sozinho (M5).
+      if (!podeRetomar) {
+        log('retomada ao abrir: suspensa, há um serviço de terminais vivo com o qual o app não consegue falar')
+        return { retomadas: [], naoRetomadas: [] }
+      }
       const marcados = catalogo
         .lista()
         .filter((r) => r.viviaAoSair)
@@ -1317,7 +1509,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       for (const marcado of ordem) {
         const r = catalogo.obter(marcado.id)
         // O Marcus já retomou (ou o app já abriu) esta enquanto as anteriores abriam.
-        if (!r?.viviaAoSair || gerente.vivo(r.id) || emRetomada.has(r.id)) continue
+        if (!r?.viviaAoSair || vivoEmAlgumLugar(r.id) || emRetomada.has(r.id)) continue
         // Sem `estadoAoSair` (o app morreu sem o "Sair"), vale o último estado gravado.
         const estadoAoSair = r.estadoAoSair ?? r.estado
         const interrompido = r.papel === 'worker' && estadoAoSair != null && estadoAoSair !== 'done'
@@ -1355,7 +1547,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
     /** Algum terminal do app vivo já roda esta sessão do Claude Code? Antes de trazer do Orca, não pode haver (M6). */
     vivoComSessao(claudeSessionId: string): boolean {
-      return catalogo.lista().some((r) => r.claudeSessionId === claudeSessionId && gerente.vivo(r.id))
+      return catalogo.lista().some((r) => r.claudeSessionId === claudeSessionId && vivoEmAlgumLugar(r.id))
     },
 
     /** O claude.exe que o app abre existe? Conferido antes de fechar a sessão no Orca. */
@@ -1367,7 +1559,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * `orq` entra como orquestrador dela (Decisão 29).
      */
     trazerDoOrca(t: { projeto: Projeto; pasta: string; claudeSessionId: string; titulo: string; papel: 'conversa' | 'orquestrador'; conversa: string | null }): string {
-      if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && gerente.vivo(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
+      if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && vivoEmAlgumLugar(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
       const id = novoId()
       // Orquestrador de uma conversa `orq`: o modo dela, se tiver (quase nunca: pelo Orca a conversa abre sem modo).
@@ -1444,13 +1636,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return (await gerente.espelho(id)?.linhas()) ?? []
     },
     /**
-     * O app está saindo: marca quem está vivo (e em que estado) para voltar sozinho na próxima abertura (D-003, D-004) e
-     * leva todos os terminais junto. Sessão no meio de uma retomada (claude stop) também conta como viva.
+     * O app vai sair (Decisão 96, `saida.ts`): marca quem está vivo (e em que estado) para voltar na próxima abertura
+     * (D-003, D-004) e cala os avisos de worker parado. Não mata ninguém: sessão no meio de uma retomada (claude stop)
+     * também conta como viva. Os terminais do serviço seguem; os de dentro do app morrem com ele.
      */
+    prepararSaida,
+    /** Encerra os terminais de dentro do app (modo "app"); os do serviço seguem. */
+    encerrarOsDoApp(): void {
+      gerente.encerrarLocais()
+    },
+    /** Sair encerrando, só pelo gerente: prepara a saída e mata todos os processos, do app e do serviço. */
     encerrarTodos(): void {
-      for (const [id, vivo] of vivos) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
-      for (const id of emRetomada) if (catalogo.obter(id) && !vivos.has(id)) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: 'done' })
-      saindo = true
+      prepararSaida()
       gerente.encerrarTodos()
       catalogo.gravarAgora()
     },

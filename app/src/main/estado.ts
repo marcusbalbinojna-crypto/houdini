@@ -17,6 +17,7 @@ import type {
   ConversaSemTask,
   Entrega,
   Estado,
+  EstadoDoServico,
   PedidoDoAgente,
   PodeTrazer,
   PreparoDoTrazer,
@@ -119,6 +120,8 @@ export type DepsDoMotor = {
   app?: () => SessoesDoApp | null
   /** Tracker de uso (frente 6). Sem ele, o retrato não leva `uso` (testes da etapa anterior). */
   uso?: ServicoDeUso | null
+  /** Serviço de terminais para a tela (Decisão 102). Sem ele, o retrato não leva `servico`. */
+  servico?: () => EstadoDoServico | null
   agora?: () => number
   log?: (mensagem: string) => void
 }
@@ -450,7 +453,8 @@ export function criarMotor(deps: DepsDoMotor) {
       tasks,
       conversas,
       estrategias: estadoAtual.estrategias,
-      ...(deps.uso ? { uso: deps.uso.retrato() } : {})
+      ...(deps.uso ? { uso: deps.uso.retrato() } : {}),
+      ...(deps.servico ? { servico: deps.servico() } : {})
     }
     const { agora: _agora, ...semRelogio } = estadoAtual
     const texto = JSON.stringify(semRelogio)

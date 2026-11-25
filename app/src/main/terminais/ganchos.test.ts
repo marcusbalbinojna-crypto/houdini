@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarCanal } from '../canal/servidor'
-import { montarSettings } from './ganchos'
+import { gravarSettingsDaGeracao, montarSettings, settingsDaGeracao } from './ganchos'
 
 const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
 
@@ -133,5 +134,39 @@ describe('statusline do app (tracker de uso)', () => {
     expect(fora).toMatchObject({ codigo: 0, saida: '' })
     const quebrado = await rodarStatusline({ ORQ_APP_CANAL: join('\\\\.\\pipe', 'x'), ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'x' }, 'não é json')
     expect(quebrado).toMatchObject({ codigo: 0, saida: '' })
+  })
+})
+
+describe('--settings da geração (Decisão 97)', () => {
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  const geracao = () => {
+    const p = mkdtempSync(join(tmpdir(), 'orq-geracao-'))
+    pastas.push(p)
+    return p
+  }
+
+  it('fica na pasta da geração, com o hash do conteúdo no nome, apontando para os scripts dela', () => {
+    const pasta = geracao()
+    const { arquivo, conteudo } = settingsDaGeracao(pasta, 'C:\\node\\node.exe')
+    expect(arquivo).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(arquivo.startsWith(pasta)).toBe(true)
+    expect(conteudo).toContain(`${pasta.replace(/\\/g, '/')}/scripts/gancho.cjs`)
+    expect(conteudo).toContain(`${pasta.replace(/\\/g, '/')}/scripts/statusline.cjs`)
+    expect(gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(arquivo)
+    expect(readFileSync(arquivo, 'utf8')).toBe(conteudo)
+  })
+
+  it('nunca regrava um arquivo que existe; outro Node dá outro arquivo, e o antigo fica', () => {
+    const pasta = geracao()
+    const primeiro = gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')
+    writeFileSync(primeiro, 'o agente vivo está lendo este')
+    expect(gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(primeiro)
+    expect(readFileSync(primeiro, 'utf8')).toBe('o agente vivo está lendo este')
+    const segundo = gravarSettingsDaGeracao(pasta, 'D:\\outro\\node.exe')
+    expect(segundo).not.toBe(primeiro)
+    expect(existsSync(primeiro)).toBe(true)
   })
 })

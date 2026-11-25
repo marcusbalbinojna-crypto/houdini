@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
-import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias } from './preferencias'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias, validarTerminal } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -149,5 +149,23 @@ describe('guarda do orquestrador.json', () => {
     gravado.trazidasDoOrca.push({ orcaSessionId: 1 })
     writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify(gravado))
     expect(criarGuarda(dados).trazidas()).toHaveLength(200)
+  })
+})
+
+describe('onde os terminais rodam (M10)', () => {
+  it('o padrão é o serviço; arquivo de antes desta versão e valor estranho também', () => {
+    expect(validarTerminal(undefined).ondeRodam).toBe('servico')
+    expect(validarTerminal({ limiteDeWorkers: 4 }).ondeRodam).toBe('servico')
+    expect(validarTerminal({ ondeRodam: 'nuvem' }).ondeRodam).toBe('servico')
+    expect(validarTerminal({ ondeRodam: 'app' }).ondeRodam).toBe('app')
+  })
+
+  it('a troca pela bandeja grava e sobrevive a reabrir, sem mexer no resto do terminal', () => {
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, terminal: { limiteDeWorkers: 3, argumentosDoAgente: ['--verbose'] } }))
+    const guarda = criarGuarda(dados)
+    expect(guarda.terminal().ondeRodam).toBe('servico')
+    expect(guarda.salvarOndeRodam('app')).toBe(true)
+    expect(criarGuarda(dados).terminal()).toMatchObject({ ondeRodam: 'app', limiteDeWorkers: 3, argumentosDoAgente: ['--verbose'] })
   })
 })

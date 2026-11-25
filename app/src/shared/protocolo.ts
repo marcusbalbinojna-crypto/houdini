@@ -144,10 +144,12 @@ export type Sessao = {
  * - trazendo: a conversa foi para o segundo plano (/bg) e o app está trazendo de volta (claude stop e --resume);
  * - falhou: o claude stop ou a retomada falharam; o botão Retomar tenta de novo, uma vez por clique;
  * - em-segundo-plano: o Claude Code saiu logo ao retomar porque a conversa roda em segundo plano;
- * - nao-retomada: estava aberta quando o app saiu e o app não a retomou sozinho ao abrir (o motivo vem no texto).
+ * - nao-retomada: estava aberta quando o app saiu e o app não a retomou sozinho ao abrir (o motivo vem no texto);
+ * - sem-ligacao: viva, reanexada do serviço de terminais depois de reiniciar o app, sem ganchos nem orq.mjs (onda 1);
+ * - em-outro-servico: viva num serviço de terminais de outra versão, com o qual o app só lista e encerra.
  */
 export type SituacaoDeRetomada = {
-  tipo: 'trazendo' | 'falhou' | 'em-segundo-plano' | 'nao-retomada'
+  tipo: 'trazendo' | 'falhou' | 'em-segundo-plano' | 'nao-retomada' | 'sem-ligacao' | 'em-outro-servico'
   /** Frase pronta para o Marcus. */
   texto: string
   /** Saída do comando que falhou (claude stop) ou as últimas linhas da tela do terminal; cortada. */
@@ -302,10 +304,32 @@ export type ConversaSemTask = {
 
 export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
 
+/**
+ * O serviço de terminais para a tela (Decisão 102, S1). A U4 monta o aviso de atualização em cima deste estado.
+ * - modo: onde os terminais novos rodam nesta execução (preferência, ou "dentro do app nesta execução");
+ * - situacao: ligado; subindo (os terminais novos esperam); indisponivel (não montou ou não subiu, `motivo`);
+ *   outra-versao (vivo, de outro protocolo: só listar e encerrar); inalcancavel (vivo e mudo: nada foi retomado);
+ *   ausente (nenhum serviço vivo e o modo é "app");
+ * - geracao: a do serviço vivo (nula sem serviço); geracaoDoApp: a deste build; anterior: o vivo é de outra geração;
+ * - vivos: terminais deste app no serviço; orfaos: vivos no serviço sem sessão no catálogo.
+ */
+export type EstadoDoServico = {
+  modo: 'servico' | 'app'
+  situacao: 'ligado' | 'subindo' | 'indisponivel' | 'outra-versao' | 'inalcancavel' | 'ausente'
+  motivo: string | null
+  geracao: string | null
+  geracaoDoApp: string | null
+  anterior: boolean
+  vivos: number
+  orfaos: number
+}
+
 export type Estado = {
   agora: number
   /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
   terminaisDoApp: boolean
+  /** Serviço de terminais (Decisão 102). Opcional: retrato de formato antigo, ou motor sem o serviço (testes). */
+  servico?: EstadoDoServico | null
   orca: { aberto: boolean; versao: string | null; motivo: string | null }
   skill: { estado: EstadoDaSkill; aviso: string | null }
   projetos: ProjetoNaTela[]

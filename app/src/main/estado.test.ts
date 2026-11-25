@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Estado, Projeto, Sessao } from '@shared/protocolo'
+import type { Estado, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
@@ -1149,5 +1149,38 @@ describe('troca do modo de gasto no meio da conversa (U4 de MODOS_DE_GASTO)', ()
     await expect(c.motor.trocarGasto('outro', CONVERSA, 'economico')).rejects.toThrow('Este projeto não está na lista do app')
     expect(JSON.stringify(c.json())).toBe(antes)
     expect(c.digitados).toEqual([])
+  })
+})
+
+describe('serviço de terminais no retrato (Decisão 102, S1)', () => {
+  it('o retrato leva o estado do serviço, com a geração anterior marcada (AT-S10); sem o serviço, o campo não vem', async () => {
+    let servico: EstadoDoServico = { modo: 'servico', situacao: 'ligado', motivo: null, geracao: 'a1', geracaoDoApp: 'b2', anterior: true, vivos: 2, orfaos: 0 }
+    const emitidos: Estado[] = []
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      servico: () => servico,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: (e) => emitidos.push(e),
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [], gravar: () => undefined }
+    })
+    await motor.ciclo()
+    expect(motor.estado().servico).toEqual(servico)
+    servico = { ...servico, situacao: 'inalcancavel', motivo: 'token recusado', anterior: false }
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(emitidos.at(-1)?.servico).toMatchObject({ situacao: 'inalcancavel', motivo: 'token recusado' })
+    const semServico = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo, janelaVisivel: () => false, janelaEmFoco: () => false, emitirEstado: () => undefined, emitirConversa: () => undefined, notificar: () => undefined, projetosGuardados: { ler: () => [], gravar: () => undefined } })
+    await semServico.ciclo()
+    expect(semServico.estado()).not.toHaveProperty('servico')
   })
 })

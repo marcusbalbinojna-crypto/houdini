@@ -12,7 +12,9 @@ import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarD
 import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
+import { criarEspelho } from './espelho'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
+import type { TerminalNoServico } from '../../servico/protocolo'
 import {
   type AgenteDoDaemon,
   type Daemon,
@@ -29,7 +31,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type DepsDasSessoesDoApp, LIMPAR_CAMPO, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
+import { type DepsDasSessoesDoApp, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -165,7 +167,7 @@ async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoAp
   const w = (aberto.resultado as { id: string }).id
   await gancho(m.app, w, { hook_event_name: 'SessionStart', source: 'startup' })
   await gancho(m.app, orq, { hook_event_name: 'Stop' })
-  m.processos[0].produzir('❯ ')
+  m.processos[0]?.produzir('❯ ')
   const terminou = (): number => m.eventos.filter(([, e]) => e.tipo === 'worker-terminou' && e.workerApp === w).length
   const aviso = `Worker ${w} da task importar parou. Rode "orq.mjs worker ler --id ${w}" e continue.`
   return { ...m, orq, w, comando, terminou, aviso }
@@ -2005,5 +2007,257 @@ describe('detector do segundo plano do Claude Code', () => {
     expect((await semClaude.parar('cf6b36db')).codigo).toBeNull()
     const falha = criarDaemon({ claude: () => 'claude', executar: async () => ({ codigo: 1, saida: 'erro' }) })
     expect(await falha.agentes()).toBeNull()
+  })
+})
+
+describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
+  type Controle = { id: string; args: string[]; env: Record<string, string>; escritas: string[]; mortos: number; produzir(d: string): void; sair(c: number): void }
+
+  /** Serviço falso: o Spawn remoto, o --settings da geração e o reanexar com a tela que o "serviço" guardou. */
+  function servicoFalso(opcoes: { telas?: Record<string, string>; falharReanexo?: boolean } = {}) {
+    const abertos: Controle[] = []
+    const reanexados: string[] = []
+    const esquecidos: string[] = []
+    const controles = new Map<string, Controle>()
+    function processo(id: string, args: string[], env: Record<string, string>): { p: ProcessoDeTerminal; c: Controle } {
+      let aoDado: (d: string) => void = () => undefined
+      let aoSair: (s: { exitCode: number }) => void = () => undefined
+      const c: Controle = { id, args, env, escritas: [], mortos: 0, produzir: (d) => aoDado(d), sair: (n) => aoSair({ exitCode: n }) }
+      controles.set(id, c)
+      const p: ProcessoDeTerminal = {
+        remoto: true,
+        onData: (o) => (aoDado = o),
+        onExit: (o) => (aoSair = o),
+        onResize: () => undefined,
+        write: (d) => c.escritas.push(d),
+        resize: () => undefined,
+        kill: () => {
+          c.mortos += 1
+          c.sair(1)
+        }
+      }
+      return { p, c }
+    }
+    const servico: ServicoDasSessoes = {
+      spawn: (_arquivo, args, o) => {
+        const { p, c } = processo(o.id as string, args, o.env)
+        abertos.push(c)
+        return p
+      },
+      settings: () => 'C:/Houdini/servico/abc/g1/ganchos-abcd1234.json',
+      reanexar: async (id) => {
+        reanexados.push(id)
+        if (opcoes.falharReanexo) throw new Error('o terminal sumiu do serviço')
+        const espelho = criarEspelho(100, 30)
+        espelho.escrever(opcoes.telas?.[id] ?? '')
+        const r = await espelho.retratoComPosicao()
+        espelho.descartar()
+        return { id, processo: processo(id, [], {}).p, cols: r.cols, rows: r.rows, retrato: { texto: r.texto, ate: r.ate }, vivo: true, codigo: null }
+      },
+      esquecer: async (id) => void esquecidos.push(id)
+    }
+    return { servico, abertos, reanexados, esquecidos, controles }
+  }
+
+  const noServico = (id: string, vivo = true, extra: Partial<TerminalNoServico> = {}): TerminalNoServico => ({ id, pid: 900, vivo, cols: 100, rows: 30, abertoEm: 1, saiuEm: vivo ? null : 1_795_000_000_000, codigo: vivo ? null : 0, ...extra })
+  const gravadas = (m: { projeto: Projeto }) => JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]
+
+  /** Uma sessão gravada como o app de antes a deixou ao morrer com ela viva. */
+  const viva = (pasta: string, mudanca: Record<string, unknown> = {}) => ({
+    id: 'T-0000abcd',
+    agente: 'claude',
+    papel: 'orquestrador',
+    projetoId: 'r1',
+    projeto: 'projeto',
+    pasta,
+    claudeSessionId: '11111111-2222-4333-8444-555555555555',
+    sessoesAnteriores: [],
+    transcricao: null,
+    titulo: 'Conversa viva',
+    task: null,
+    conversa: null,
+    orquestrador: null,
+    worktree: null,
+    estado: 'working',
+    viviaAoSair: true,
+    estadoAoSair: null,
+    ultimaMensagem: '',
+    criadaEm: '2026-11-25T10:00:00.000Z',
+    atualizadaEm: '2026-11-25T10:05:00.000Z',
+    encerradaEm: null,
+    codigoSaida: null,
+    ...mudanca
+  })
+
+  it('terminal novo abre no serviço com o --settings da geração; com ondeRodam "app", dentro do app como hoje (M10, AT-S08)', async () => {
+    const s = servicoFalso()
+    let modo: 'servico' | 'app' = 'servico'
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
+    const a = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    expect(m.processos).toHaveLength(0)
+    expect(s.abertos.map((c) => c.id)).toEqual([a])
+    expect(s.abertos[0].args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
+    expect(s.abertos[0].env).toMatchObject({ ORQ_APP_TERMINAL: a })
+    modo = 'app'
+    const b = m.app.novaConversa(m.projeto, 'dentro do app').sessao
+    expect(m.processos).toHaveLength(1)
+    expect(m.processos[0].args).toContain(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+    expect(m.processos[0].env.ORQ_APP_TERMINAL).toBe(b)
+    expect(m.app.vivosNoServico()).toBe(1)
+  })
+
+  it('reanexar ao abrir: mesmo processo, sem spawn nem --resume; tela inteira; sem ligação; estado pela tela na primeira volta (AT-S01, AT-S16)', async () => {
+    const antes = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: antes.servico } })
+    const id = m.app.novaConversa(m.projeto, 'trabalho longo').sessao
+    // O app morre sem preparar a saída (Finalizar tarefa): o terminal segue no serviço.
+    const depois = servicoFalso({ telas: { [id]: 'linha escrita com o app fechado\r\n─────\r\n❯ \r\n─────' } })
+    const reaberto = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho, deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(id)] } } })
+    expect(depois.reanexados).toEqual([id])
+    expect(depois.abertos).toEqual([])
+    expect(reaberto.processos).toEqual([])
+    const sessao = reaberto.app.sessoes().find((s) => s.id === id)
+    expect(sessao).toMatchObject({ encerrada: false, estado: 'working', estadoAproximado: true, retomada: { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO } })
+    expect((await reaberto.app.textoDaTela(id)).join('\n')).toContain('linha escrita com o app fechado')
+    // A ligação morreu com o app anterior: nada de canal para este terminal.
+    expect(reaberto.app.ambienteDoTerminal(id)).toBeNull()
+    expect(await reaberto.app.atualizarAproximados()).toBe(true)
+    expect(reaberto.app.sessoes().find((s) => s.id === id)?.estado).toBe('done')
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
+    reaberto.app.escrever(id, 'continua')
+    expect(depois.controles.get(id)?.escritas).toEqual(['continua'])
+    expect(gravadas(reaberto).find((r) => r.id === id)).toMatchObject({ viviaAoSair: true, estadoAoSair: null, encerradaEm: null })
+  })
+
+  it('worker que saiu com o app fora: encerrado com o código, aviso guardado ao orquestrador e o serviço esquece; o orquestrador é reanexado (AT-S07, M4)', async () => {
+    const s = servicoFalso()
+    const m = await comWorker(undefined, { servico: s.servico })
+    expect(s.abertos.map((c) => c.id)).toEqual([m.orq, m.w])
+    const depois = servicoFalso({ telas: { [m.orq]: '❯ ' } })
+    const reaberto = await montar(undefined, undefined, () => m.orq, {
+      caminho: m.projeto.caminho,
+      deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(m.orq), noServico(m.w, false, { codigo: 0 })] } }
+    })
+    expect(depois.reanexados).toEqual([m.orq])
+    expect(depois.esquecidos).toEqual([m.w])
+    expect(reaberto.app.sessoes().find((x) => x.id === m.w)).toMatchObject({ encerrada: true })
+    expect(gravadas(reaberto).find((r) => r.id === m.w)).toMatchObject({ codigoSaida: 0, viviaAoSair: false })
+    expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-parou' })])
+    expect((await reaberto.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
+  })
+
+  it('subagentes do reanexado: o que não terminou fica "trabalhando" e passa a "terminou" pela reserva do fim (AT-S13, P8)', async () => {
+    let deslocamento = 0
+    const sid = '11111111-2222-4333-8444-555555555555'
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-sessoes-'))
+    pastas.push(caminho)
+    const transcricao = join(caminho, 'transcricoes', `${sid}.jsonl`)
+    const subagents = join(caminho, 'transcricoes', sid, 'subagents')
+    mkdirSync(subagents, { recursive: true })
+    writeFileSync(transcricao, '')
+    writeFileSync(join(subagents, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'em segundo plano' }))
+    writeFileSync(join(subagents, 'agent-a2.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'já foi', finished: true }))
+    const s = servicoFalso()
+    const m = await montar(undefined, () => Date.now() + deslocamento, undefined, {
+      caminho,
+      sessoesGravadas: (pasta) => [viva(pasta, { transcricao })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd')] } }
+    })
+    const subs = () => m.app.sessoes()[0].subagentes ?? []
+    expect(subs().map((x) => [x.descricao, x.estado])).toEqual([
+      ['em segundo plano', 'trabalhando'],
+      ['já foi', 'terminou']
+    ])
+    writeFileSync(join(subagents, 'agent-a1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'em segundo plano', finished: true }))
+    deslocamento = 20_000
+    expect(m.app.atualizarSubagentes()).toBe(true)
+    expect(subs().map((x) => x.estado)).toEqual(['terminou', 'terminou'])
+  })
+
+  it('serviço inalcançável: nada é retomado sozinho e o Retomar da sessão que pode estar viva lá é recusado (AT-S06, M5)', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta)], deps: { servico: s.servico, conferencia: { situacao: 'inalcancavel', lista: [] } } })
+    expect(m.app.podeRetomar()).toBe(false)
+    expect(await m.app.retomarOQueEstavaAberto()).toEqual({ retomadas: [], naoRetomadas: [] })
+    expect(() => m.app.retomar('T-0000abcd')).toThrow(/não consegue falar/)
+    expect([...m.processos, ...s.abertos]).toEqual([])
+    // Tentar de novo: o serviço responde e não tem a sessão; a retomada volta a valer.
+    await m.app.conferirServico({ situacao: 'ligado', lista: [] })
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-0000abcd'])
+    expect(s.abertos[0].args.slice(0, 2)).toEqual(['--resume', '11111111-2222-4333-8444-555555555555'])
+  })
+
+  it('serviço de outro protocolo: a sessão viva lá fica "em outro serviço", não é retomada; encerrado o serviço antigo, volta por --resume (AT-S11, M8)', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta)], deps: { servico: s.servico, conferencia: { situacao: 'nucleo', lista: [noServico('T-0000abcd')] } } })
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true, retomada: { tipo: 'em-outro-servico' } })
+    expect(m.app.plano()).toMatchObject({ emOutroServico: ['T-0000abcd'], podeRetomar: false })
+    expect(() => m.app.retomar('T-0000abcd')).toThrow(/outra versão/)
+    expect(await m.app.retomarOQueEstavaAberto()).toEqual({ retomadas: [], naoRetomadas: [] })
+    expect(s.reanexados).toEqual([])
+    await m.app.conferirServico({ situacao: 'ausente', lista: [] })
+    expect(m.app.sessoes()[0].retomada ?? null).toBeNull()
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-0000abcd'])
+  })
+
+  it('serviço ausente (caiu, Windows reiniciou, catálogo de antes desta entrega): as marcadas voltam por --resume, como hoje (AT-S04, AT-S05, AT-S14, M13)', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta, { viviaAoSair: true })], deps: { servico: s.servico, conferencia: { situacao: 'ausente', lista: [] } } })
+    expect(m.app.sessoes()).toHaveLength(1)
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-0000abcd'])
+    expect(s.abertos.map((c) => c.args.slice(0, 2))).toEqual([['--resume', '11111111-2222-4333-8444-555555555555']])
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual([])
+  })
+
+  it('vivo no serviço e o reanexo falha: a sessão não é retomada por cima (a invariante da Decisão 94)', async () => {
+    const s = servicoFalso({ falharReanexo: true })
+    const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta)], deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd')] } } })
+    expect(s.reanexados).toEqual(['T-0000abcd'])
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true, retomada: { tipo: 'falhou' } })
+    expect(() => m.app.retomar('T-0000abcd')).toThrow(/não conseguiu reanexá-la/)
+    const resumo = await m.app.retomarOQueEstavaAberto()
+    expect(resumo.retomadas).toEqual([])
+    expect(s.abertos).toEqual([])
+  })
+
+  it('vivo no serviço sem registro no catálogo: órfão, não é encerrado nem mostrado', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-00000fff')] } } })
+    expect(m.app.plano()?.orfaos).toEqual(['T-00000fff'])
+    expect(s.reanexados).toEqual([])
+    expect(m.app.sessoes()).toEqual([])
+  })
+
+  it('preparar a saída marca quem está vivo sem matar ninguém; encerrar os do app deixa os do serviço vivos (Decisão 96)', async () => {
+    const s = servicoFalso()
+    let modo: 'servico' | 'app' = 'servico'
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
+    const remoto = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    modo = 'app'
+    const local = m.app.novaConversa(m.projeto, 'no app').sessao
+    m.app.prepararSaida()
+    expect(gravadas(m).filter((r) => r.viviaAoSair).map((r) => r.id).sort()).toEqual([remoto, local].sort())
+    expect(s.controles.get(remoto)?.mortos).toBe(0)
+    expect(m.app.vivo(local)).toBe(true)
+    m.app.encerrarOsDoApp()
+    expect(m.app.vivo(local)).toBe(false)
+    expect(m.app.vivo(remoto)).toBe(true)
+    expect(s.controles.get(remoto)?.mortos).toBe(0)
+    // Com a saída preparada, a marca de quem morreu com o app fica: volta na próxima abertura.
+    expect(gravadas(m).find((r) => r.id === local)).toMatchObject({ viviaAoSair: true })
+  })
+
+  it('o serviço cai com o app aberto: a sessão fica encerrada com -1 e o motivo, sem retomar sozinha (pergunta 3 do DEFINE)', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
+    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    s.controles.get(id)?.sair(-1)
+    m.app.aoCairOServico([id])
+    expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true, retomada: { tipo: 'falhou' } })
+    expect(m.app.sessoes()[0].retomada?.texto).toMatch(/serviço de terminais caiu/)
+    expect(gravadas(m)[0]).toMatchObject({ codigoSaida: -1, viviaAoSair: false })
+    // O Retomar reabre no serviço (um novo, quando o app o subir).
+    m.app.retomar(id)
+    expect(s.abertos).toHaveLength(2)
   })
 })
