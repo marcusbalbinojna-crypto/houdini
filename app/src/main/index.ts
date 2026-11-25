@@ -145,7 +145,7 @@ function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number, m
 
 /** "Adicionar pasta" (Decisão 24): o seletor nativo do Windows, preso à janela. Nulo quando cancelado. */
 async function escolherPasta(): Promise<string | null> {
-  const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Orquestrador', properties: ['openDirectory'] }
+  const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Houdini', properties: ['openDirectory'] }
   const { canceled, filePaths } = janela && !janela.isDestroyed() ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes)
   return canceled ? null : (filePaths[0] ?? null)
 }

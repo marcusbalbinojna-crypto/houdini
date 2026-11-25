@@ -1,16 +1,18 @@
 // Fluxo (M7): mapa em nodes da task escolhida, ao vivo e só de leitura. Clicar num node abre a conversa ou a decisão.
 import { Background, BackgroundVariant, type Edge, Handle, type Node, type NodeProps, Position, ReactFlow, useReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { Bot, Workflow as IconeFluxo, Layers, Network, Sparkle, X } from 'lucide-react'
+import { Bot, Layers, Network, Sparkle, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type AlvoDoNode, type EstadoDoNode, type NodeDoFluxo, type TipoDeNode, montarFluxo, posicionar } from '@shared/fluxo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
+import { MarcaHoudini } from '../componentes/MarcaHoudini'
 import { Lampada } from '../componentes/basicos'
 import { useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO } from '../util'
 
-const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot }> = {
-  orquestrador: { rotulo: 'Orquestrador', Icone: IconeFluxo },
+// O orquestrador não tem ícone do lucide: leva a marca do Houdini (o H conduz, a travessa é o sinal), ver Etapa.
+const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot | null }> = {
+  orquestrador: { rotulo: 'Orquestrador', Icone: null },
   worker: { rotulo: 'Worker', Icone: Bot },
   subagente: { rotulo: 'Subagente', Icone: Sparkle },
   'grupo-subagentes': { rotulo: 'Subagentes', Icone: Layers },
@@ -34,7 +36,11 @@ function Etapa({ data }: NodeProps<NoDoMapa>) {
     <div className={`node${data.alvo ? ' clicavel' : ''}`} data-estado={data.estado} data-tipo={data.tipo} title={data.dica}>
       <Handle type="target" position={Position.Top} isConnectable={false} />
       <div className="node-cabeca">
-        <Icone size={13} aria-hidden color="var(--texto-3)" />
+        {Icone ? (
+          <Icone size={13} aria-hidden color="var(--texto-3)" />
+        ) : (
+          <MarcaHoudini estado={data.estado === 'trabalhando' || data.estado === 'esperando' ? data.estado : 'parado'} altura={15} />
+        )}
         <span className="tipo">{rotulo}</span>
         <span className="estado">{data.rotuloDoEstado ?? ROTULO_DO_NODE[data.estado]}</span>
         <Lampada estado={data.estado} />
@@ -121,7 +127,9 @@ export function Fluxo() {
       <section className="palco" aria-label="Mapa da task">
         {!task && (
           <div className="vazio">
-            <IconeFluxo size={28} aria-hidden />
+            <span className="marca-vazia">
+              <MarcaHoudini estado="parado" altura={44} />
+            </span>
             <h2>Escolha uma task</h2>
             <p>O mapa mostra o orquestrador, os workers e os subagentes deles, com o estado de cada um ao vivo.</p>
           </div>
