@@ -261,7 +261,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       esperasDeSubagente.delete(id)
       canal.esquecer(id)
       fichas.delete(id)
-      catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done' }, true)
+      // Encerrou com o app aberto (/exit, Encerrar, crash): não volta sozinha. Com o app saindo, a marca fica.
+      const fimDaMarca = saindo ? {} : { viviaAoSair: false, estadoAoSair: null }
+      catalogo.mudar(id, { encerradaEm: new Date(agora()).toISOString(), codigoSaida: codigo, estado: 'done', ...fimDaMarca }, true)
       const encerrado = catalogo.obter(id)
       if (encerrado?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(encerrado.worktree, deps.projeto(encerrado.projetoId)?.caminho, log)
       // Saiu depois de um /bg (a conversa segue no daemon com outro id): é trazida de volta, não é uma parada.
@@ -579,8 +581,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (retomada) retomadas.set(registro.id, tempo)
     else retomadas.delete(registro.id)
     situacoes.delete(registro.id)
-    // Aberta de novo: a marca de "viva quando o app saiu" já cumpriu o papel (D-003).
-    catalogo.mudar(registro.id, { encerradaEm: null, codigoSaida: null, estado, viviaAoSair: false, estadoAoSair: null }, true)
+    // Viva: a marca já vai para o disco agora (D-003). Se o app morrer sem o "Sair" (kill do instalador, Gerenciador de
+    // Tarefas, Ctrl+C do `npm run dev`), a próxima abertura ainda sabe que ela estava aberta. Sai quando ela encerra.
+    catalogo.mudar(registro.id, { encerradaEm: null, codigoSaida: null, estado, viviaAoSair: true, estadoAoSair: null }, true)
     deps.aoMudar()
   }
 
@@ -1190,7 +1193,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         const r = catalogo.obter(marcado.id)
         // O Marcus já retomou (ou o app já abriu) esta enquanto as anteriores abriam.
         if (!r?.viviaAoSair || gerente.vivo(r.id) || emRetomada.has(r.id)) continue
-        const interrompido = r.papel === 'worker' && r.estadoAoSair != null && r.estadoAoSair !== 'done'
+        // Sem `estadoAoSair` (o app morreu sem o "Sair"), vale o último estado gravado.
+        const estadoAoSair = r.estadoAoSair ?? r.estado
+        const interrompido = r.papel === 'worker' && estadoAoSair != null && estadoAoSair !== 'done'
         // A marca sai antes de tentar: se o app cair no meio, a mesma sessão não é tentada para sempre.
         catalogo.mudar(r.id, { viviaAoSair: false, estadoAoSair: null }, true)
         let motivo = motivoParaNaoRetomar(r)

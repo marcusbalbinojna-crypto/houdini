@@ -25,7 +25,13 @@ const raizDoRepo = process.env.ORQ_REPO || (app.isPackaged ? process.resourcesPa
 /** Os scripts de gancho rodam no node do sistema, que não lê o asar: instalado, eles ficam em app.asar.unpacked. */
 const pastaDosScripts = join(app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked'), 'scripts')
 
-if (!app.requestSingleInstanceLock()) app.quit()
+/**
+ * Segunda instância (outro clique no atalho, ou o Houdini com o `npm run dev` aberto: os dois usam a mesma pasta de
+ * dados): sai sem fazer nada. O `app.quit()` antes do ready não impede o `whenReady` de rodar (visto em teste), e ela
+ * leria o mesmo catálogo e retomaria as sessões vivas da primeira.
+ */
+const primeiraInstancia = app.requestSingleInstanceLock()
+if (!primeiraInstancia) app.quit()
 
 let janela: BrowserWindow | null = null
 let primeiroRetrato = false
@@ -177,6 +183,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
 }
 
 app.whenReady().then(async () => {
+  if (!primeiraInstancia) return
   app.setAppUserModelId(app.isPackaged ? 'com.marcus.houdini' : process.execPath)
   const guarda = criarGuarda(app.getPath('userData'))
   let terminais: SessoesDoApp | null = null
