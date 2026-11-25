@@ -74,10 +74,12 @@ const AJUDA = `orq: registro de tasks do orquestrador
   listar          [--task ID]
 
 Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
-  worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex] [--worktree NOME] [--pasta CAMINHO]
-                  [--modelo <claude-opus-5-5|claude-sonnet-5-5|claude-haiku-5-5|claude-fable-5-2>]
-                  [--effort <low|medium|high|xhigh|max>] [--motivo-modelo "<uma linha, até 300 caracteres>"]
-                  (modelo e effort só com o Claude; sem eles, o padrão do Claude Code; o motivo vai com um dos dois)
+  worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex|agy] [--worktree NOME] [--pasta CAMINHO]
+                  [--modelo <id>] [--effort <nível>] [--motivo-modelo "<uma linha, até 300 caracteres>"]
+                  (Claude: claude-opus-5-5|claude-sonnet-5-5|claude-haiku-5-5|claude-fable-5-2, effort low..max;
+                   Codex: ids gpt-* do codex instalado, effort low..max ou ultra;
+                   agy: ids do "agy models"; id com o nível no fim não leva --effort.
+                   Sem eles, o padrão do agente; o motivo vai com um dos dois)
   worker esperar  --id W [--limite SEGUNDOS]
   worker ler      --id W
   worker enviar   --id W --texto T

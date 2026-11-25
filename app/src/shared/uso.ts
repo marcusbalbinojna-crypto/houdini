@@ -120,7 +120,8 @@ export function deltaDoCodex(anterior: TotaisDoCodex | null, atual: TotaisDoCode
 
 // ---- cota (M8 a M11, Decisões 55 a 58) ----
 
-export type Provedor = 'claude' | 'codex'
+/** `agy`: Antigravity, lido pelo `agy -p /usage` (task codex-e-antigravity-modelos-uso-e-reset). */
+export type Provedor = 'claude' | 'codex' | 'agy'
 
 /** Leitura crua de uma janela: o número, ou "a fonte respondeu sem esta janela". */
 export type LeituraDeJanela = { tipo: 'valor'; usadoPct: number; zeraEm: number; lidaEm: number } | { tipo: 'naoInformada'; lidaEm: number }
@@ -128,19 +129,19 @@ export type LeituraDeJanela = { tipo: 'valor'; usadoPct: number; zeraEm: number;
 /** Última leitura de cota de uma conta. É o que fica gravado em `uso.json` e vai no retrato (contrato da frente 7). */
 export type LeituraDeCota = {
   provedor: Provedor
-  /** `claude:<pasta de configuração>` ou `codex:<CODEX_HOME>` (Decisão 58). */
+  /** `claude:<pasta de configuração>`, `codex:<CODEX_HOME>` (Decisão 58) ou `agy` (a conta em que o agy está logado). */
   conta: string
   plano: string | null
   lidaEm: number
-  fonte: 'statusline' | 'codex'
-  /** Terminal da statusline ou arquivo do Codex que deu a leitura. */
+  fonte: 'statusline' | 'codex' | 'agy'
+  /** Terminal da statusline, arquivo do Codex ou versão do agy que deu a leitura. */
   origem: string | null
   cincoHoras: LeituraDeJanela
   semana: LeituraDeJanela
 }
 
 /** Os três últimos são só do Fable (D-003). */
-export type MotivoSemDado = 'sem-leitura' | 'nao-informou' | 'zerou' | 'sem-node' | 'sem-login' | 'token-vencido' | 'limite'
+export type MotivoSemDado = 'sem-leitura' | 'nao-informou' | 'zerou' | 'sem-node' | 'sem-login' | 'token-vencido' | 'limite' | MotivoDoAgy
 
 /** O que a tela mostra de uma janela (Decisão 57). "Sem dado" é um estado, nunca 0%. */
 export type JanelaDeCota = { tipo: 'valor'; usadoPct: number; zeraEm: number; lidaEm: number } | { tipo: 'semDado'; motivo: MotivoSemDado; zerouEm?: number }
@@ -204,6 +205,113 @@ export function lerStatusline(anterior: LeituraDeCota | null, conta: string, rat
     cincoHoras: janelaDaStatusline(r.five_hour, agora),
     semana: janelaDaStatusline(r.seven_day, agora)
   }
+}
+
+// ---- Antigravity (agy): cota pelo `agy -p /usage --output-format json`, como o Orca faz ----
+
+/** Abaixo disto o agy não tem o comando /usage no modo `-p` (o Orca exige o mesmo). */
+export const VERSAO_MINIMA_DO_AGY = '1.1.11'
+
+/** Por que a última consulta ao agy não trouxe a cota. Nulo quando deu certo. */
+export type MotivoDoAgy = 'sem-agy' | 'agy-antigo' | 'agy-sem-login' | 'agy-falhou' | 'agy-virou-prompt'
+
+/**
+ * Estado do leitor do agy (fica fora de `LeituraDeCota`: uma consulta que falha não apaga a última leitura boa, que
+ * segue em `cotas`). `bloqueadaNaVersao`: nesta versão o `/usage` foi tratado como prompt (gastou cota); o app não
+ * pergunta mais até o agy mudar de versão.
+ */
+export type EstadoDoAgy = { tentadaEm: number; motivo: MotivoDoAgy | null; versao: string | null; bloqueadaNaVersao: string | null }
+
+/** "agy 1.5.16", "1.5.16" ou "v1.5.16 (abc)": o primeiro x.y.z. Nulo sem versão legível. */
+export function versaoDoAgy(saida: string): string | null {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(saida)
+  return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}` : null
+}
+
+/** A versão é a mínima ou mais nova (comparação numérica por parte). */
+export function versaoAtende(versao: string, minima: string = VERSAO_MINIMA_DO_AGY): boolean {
+  const a = versao.split('.').map(Number)
+  const b = minima.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  return true
+}
+
+/** Saída do agy que diz "faça login" (as frases que o Orca reconhece). */
+const SEM_LOGIN_DO_AGY = /not logged in|agy login|authentication required|unauthenticated|permission_denied|\b401\b|\b403\b/i
+
+export type RespostaDoUsage = { tipo: 'cota'; cota: LeituraDeCota } | { tipo: 'erro'; motivo: Exclude<MotivoDoAgy, 'sem-agy' | 'agy-antigo'>; detalhe: string }
+
+type BaldeDoAgy = { usadoPct: number; minutos: number; zeraEm: number }
+
+/**
+ * A resposta do `agy -p /usage --output-format json` (formato que o parser do Orca espera): a primeira linha que
+ * começa com `{` e é JSON. `{ status: "SUCCESS", command: { name: "usage", data: { groups: [{ buckets: [{ id,
+ * window: "5h" | "weekly", remaining_fraction, reset_time, disabled }] }] } } }`. Usado = (1 - remaining_fraction) * 100;
+ * 5 horas e semana: o balde de cada janela com mais uso (um por grupo de modelos). Resposta com `num_turns` ou
+ * `conversation_id` é de um prompt, não do comando: a versão gasta cota com /usage e o app para de perguntar.
+ */
+export function cotaDoAgy(saida: string, erro: string, agora: number, versao: string | null): RespostaDoUsage {
+  let json: Record<string, unknown> | null = null
+  for (const linha of saida.split(/\r?\n/)) {
+    const t = linha.trim()
+    if (!t.startsWith('{')) continue
+    try {
+      const v = JSON.parse(t)
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        json = v as Record<string, unknown>
+        break
+      }
+    } catch {
+      // linha que começa com { mas não é JSON: a próxima
+    }
+  }
+  const detalhe = (erro || saida).trim().split(/\r?\n/)[0]?.slice(0, 200) ?? ''
+  if (!json) return { tipo: 'erro', motivo: SEM_LOGIN_DO_AGY.test(`${saida}\n${erro}`) ? 'agy-sem-login' : 'agy-falhou', detalhe }
+  if ((typeof json.num_turns === 'number' && json.num_turns > 0) || typeof json.conversation_id === 'string') {
+    return { tipo: 'erro', motivo: 'agy-virou-prompt', detalhe: 'o /usage foi respondido como prompt' }
+  }
+  if (json.status !== 'SUCCESS') {
+    const texto = typeof json.error === 'string' ? json.error : JSON.stringify(json.error ?? json.status ?? '')
+    return { tipo: 'erro', motivo: SEM_LOGIN_DO_AGY.test(texto) ? 'agy-sem-login' : 'agy-falhou', detalhe: texto.slice(0, 200) }
+  }
+  const comando = json.command && typeof json.command === 'object' ? (json.command as Record<string, unknown>) : null
+  const dados = comando?.data && typeof comando.data === 'object' ? (comando.data as Record<string, unknown>) : null
+  if (comando?.name !== 'usage' || !Array.isArray(dados?.groups)) return { tipo: 'erro', motivo: 'agy-falhou', detalhe: 'resposta sem command.data.groups' }
+  const baldes: BaldeDoAgy[] = []
+  for (const g of dados.groups as unknown[]) {
+    const lista = g && typeof g === 'object' ? (g as { buckets?: unknown }).buckets : null
+    if (!Array.isArray(lista)) continue
+    for (const b of lista) {
+      if (!b || typeof b !== 'object') continue
+      const o = b as Record<string, unknown>
+      const resta = o.remaining_fraction
+      if (o.disabled === true || typeof o.id !== 'string' || typeof resta !== 'number' || !Number.isFinite(resta)) continue
+      const minutos = o.window === 'weekly' ? 10_080 : o.window === '5h' ? 300 : 0
+      const zera = instante(o.reset_time)
+      if (!minutos || zera === null) continue
+      baldes.push({ usadoPct: Math.round(Math.min(100, Math.max(0, (1 - resta) * 100))), minutos, zeraEm: zera })
+    }
+  }
+  const janela = (minutos: number): LeituraDeJanela => {
+    const maior = baldes.filter((b) => b.minutos === minutos).sort((x, y) => y.usadoPct - x.usadoPct)[0]
+    return maior ? { tipo: 'valor', usadoPct: maior.usadoPct, zeraEm: maior.zeraEm, lidaEm: agora } : { tipo: 'naoInformada', lidaEm: agora }
+  }
+  return {
+    tipo: 'cota',
+    cota: { provedor: 'agy', conta: 'agy', plano: null, lidaEm: agora, fonte: 'agy', origem: versao ? `agy ${versao}` : null, cincoHoras: janela(300), semana: janela(10_080) }
+  }
+}
+
+/**
+ * A cota do agy na tela: sem agy, versão velha, sem login ou bloqueado (o /usage virou prompt) vencem a leitura
+ * guardada; uma consulta que só falhou deixa o último valor.
+ */
+export function cotaDoAgyNaTela(leituras: LeituraDeCota[], estado: EstadoDoAgy | null | undefined, agora: number): CotaDaConta {
+  const cota = cotaNaTela(leituras, 'agy', agora)
+  const motivo = estado?.motivo ?? null
+  if (!motivo || (motivo === 'agy-falhou' && cota.lidaEm !== null)) return cota
+  const janela: JanelaDeCota = { tipo: 'semDado', motivo }
+  return { ...cota, cincoHoras: janela, semana: janela }
 }
 
 // ---- Fable (D-003): janela semanal do Fable lida de GET /api/oauth/usage ----
@@ -373,7 +481,12 @@ const MOTIVOS: Record<MotivoSemDado, string> = {
   'sem-node': 'sem dado (o app não achou o node)',
   'sem-login': 'sem dado (sem login do Claude Code nesta pasta)',
   'token-vencido': 'sem dado (token vencido; o Claude Code renova ao ser usado)',
-  limite: 'sem dado (limite de consultas)'
+  limite: 'sem dado (limite de consultas)',
+  'sem-agy': 'sem dado (não achei o agy no PATH)',
+  'agy-antigo': `sem dado (precisa do agy ${VERSAO_MINIMA_DO_AGY} ou mais novo; rode agy update)`,
+  'agy-sem-login': 'sem dado (o agy está sem login; abra o agy e entre na conta)',
+  'agy-falhou': 'sem dado (a consulta ao agy falhou; tenta de novo em 15 min)',
+  'agy-virou-prompt': 'sem dado (esta versão do agy respondeu /usage como prompt; o app parou de perguntar até o agy mudar de versão)'
 }
 
 /**
@@ -391,7 +504,10 @@ export function textoDaJanela(j: JanelaDeCota, agora: number, provedor: Provedor
   if (j.tipo === 'valor') return `${Math.round(j.usadoPct)}% · zera ${quandoZera(j.zeraEm, agora)} · lida ${idade(j.lidaEm, agora)}`
   if (zerouSemUso(j, provedor)) return `0% · zerou às ${hora(j.zerouEm ?? agora)}, sem uso desde então`
   if (j.motivo === 'zerou') return `zerou às ${hora(j.zerouEm ?? agora)}, sem leitura nova`
-  if (j.motivo === 'sem-leitura') return provedor === 'claude' ? 'sem dado (nenhuma sessão do app respondeu ainda)' : 'sem dado (nenhum arquivo de sessão do Codex)'
+  if (j.motivo === 'sem-leitura') {
+    if (provedor === 'agy') return 'sem dado (nenhuma consulta ao agy ainda)'
+    return provedor === 'claude' ? 'sem dado (nenhuma sessão do app respondeu ainda)' : 'sem dado (nenhum arquivo de sessão do Codex)'
+  }
   return MOTIVOS[j.motivo]
 }
 
@@ -490,6 +606,8 @@ export type UsoNoRetrato = {
   cotas: LeituraDeCota[]
   /** Janela semanal do Fable pelo endpoint OAuth (D-003); nula sem consulta ainda. Opcional: retrato antigo não tem. */
   fable?: LeituraDoFable | null
+  /** Leitor da cota do agy: a última tentativa e o motivo quando não deu certo. Opcional: retrato antigo não tem. */
+  agy?: EstadoDoAgy | null
   /** Sem node no PATH: as sessões do app não têm statusline. */
   semNode: boolean
   /** Por `TaskCartao.chave` (`projetoId/id`). */

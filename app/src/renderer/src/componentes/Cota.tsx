@@ -1,24 +1,26 @@
 // Chips de cota (tracker de uso): o mesmo chip na faixa do rodapé e na janela Nova conversa (Decisão 84).
-import { ALERTA_DE_COTA, type Provedor, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
+import { ALERTA_DE_COTA, type Provedor, cotaDoAgyNaTela, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
 import { useAgora, useOrq } from '../estado'
 
 /**
  * Chip de cota de um provedor (tracker de uso, Q2 a): 5 h e semana, por extenso quando não há dado (Decisão 57); a
  * dica traz reset, idade da leitura, conta e plano. Alerta a partir de 80% em qualquer janela. Janela vencida do
- * Codex aparece como 0% (sem uso desde o reset) e não alerta.
+ * Codex aparece como 0% (sem uso desde o reset) e não alerta. Antigravity (`agy`): lido do `agy -p /usage` a cada
+ * 15 min; sem agy, versão velha ou sem login, o motivo aparece no lugar do número.
  */
 export function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: string }) {
   const { estado } = useOrq()
   const agora = useAgora()
   const uso = estado?.uso
   if (!uso) return null
-  const cota = cotaNaTela(uso.cotas, provedor, agora, uso.semNode)
+  const cota = provedor === 'agy' ? cotaDoAgyNaTela(uso.cotas, uso.agy, agora) : cotaNaTela(uso.cotas, provedor, agora, uso.semNode)
   const alerta = [cota.cincoHoras, cota.semana].some((j) => j.tipo === 'valor' && j.usadoPct >= ALERTA_DE_COTA)
   const dica = [
     `${nome}${cota.plano ? ` · plano ${cota.plano}` : ''}`,
     `5 horas: ${textoDaJanela(cota.cincoHoras, agora, provedor)}`,
     `semana: ${textoDaJanela(cota.semana, agora, provedor)}`,
-    cota.lidaEm ? `última leitura ${idade(cota.lidaEm, agora)}${cota.conta ? ` · conta ${cota.conta}` : ''}` : 'nenhuma leitura ainda'
+    cota.lidaEm ? `última leitura ${idade(cota.lidaEm, agora)}${cota.conta ? ` · conta ${cota.conta}` : ''}` : 'nenhuma leitura ainda',
+    ...(provedor === 'agy' && uso.agy ? [`última consulta ao agy ${idade(uso.agy.tentadaEm, agora)}${uso.agy.versao ? ` · agy ${uso.agy.versao}` : ''}`] : [])
   ].join('\n')
   const semDado5h = semDadoNaTela(cota.cincoHoras, provedor)
   const semDadoSemana = semDadoNaTela(cota.semana, provedor)

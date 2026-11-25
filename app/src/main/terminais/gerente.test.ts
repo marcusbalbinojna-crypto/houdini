@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ProcessoDeTerminal, ambienteLimpo, comandoDeAbertura, criarGerente } from './gerente'
+import { type ProcessoDeTerminal, ambienteLimpo, argumentosDoAgenteExterno, comandoDeAbertura, criarGerente } from './gerente'
 
 /** node-pty falso: guarda o que foi aberto e deixa o teste produzir saída e encerrar. */
 function ptyFalso() {
@@ -43,6 +43,18 @@ describe('ambiente do agente (Decisão 22, AT-T17)', () => {
   it('.cmd passa pelo cmd.exe com argumentos em lista; .exe vai direto', () => {
     expect(comandoDeAbertura('C:/x/codex.cmd', ['a b']).argumentos).toEqual(['/d', '/s', '/c', 'C:/x/codex.cmd', 'a b'])
     expect(comandoDeAbertura('C:/x/claude.exe', ['a'])).toEqual({ arquivo: 'C:/x/claude.exe', argumentos: ['a'] })
+  })
+})
+
+describe('linha do Codex e do agy', () => {
+  it('Codex: -m e -c model_reasoning_effort, e o pedido por último', () => {
+    expect(argumentosDoAgenteExterno('codex', 'faça', { modelo: 'gpt-6.2-sol', effort: 'high' })).toEqual(['-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=high', 'faça'])
+    expect(argumentosDoAgenteExterno('codex', 'faça', { modelo: null, effort: null })).toEqual(['faça'])
+  })
+
+  it('agy: --model, --effort e -i com o pedido (interativo, não -p)', () => {
+    expect(argumentosDoAgenteExterno('agy', 'faça', { modelo: 'gemini-pro-orchestrator', effort: 'low' })).toEqual(['--model', 'gemini-pro-orchestrator', '--effort', 'low', '-i', 'faça'])
+    expect(argumentosDoAgenteExterno('agy', 'faça', { modelo: 'gemini-4-neon-high', effort: null })).toEqual(['--model', 'gemini-4-neon-high', '-i', 'faça'])
   })
 })
 

@@ -9,6 +9,7 @@ import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } fro
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { type EscolhaDoOrquestrador, GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { REGUA, menuAberto } from '@shared/menu'
+import type { Agente, CatalogoDoAgente } from '@shared/modelos'
 import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { criarCanal } from '../canal/servidor'
@@ -18,7 +19,7 @@ import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
 import type { AvisoNovo } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
-import { type Gerente, type Spawn, criarGerente, localizarAgente } from './gerente'
+import { type Gerente, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
 import { type ExecutarProcesso, criarTitulos, tituloProvisorio } from './titulos'
@@ -78,6 +79,8 @@ export type DepsDasSessoesDoApp = {
   aoParar?(claudeSessionId: string | null): void
   agora?: () => number
   log?: (mensagem: string) => void
+  /** Modelos que o Codex ou o agy instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
+  catalogoDeModelos?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
 }
 
 type Vivo = {
@@ -588,7 +591,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   }
 
   type NovoTerminal = {
-    agente: 'claude' | 'codex'
+    agente: Agente
     papel: PapelNoApp
     projeto: Projeto
     pasta: string
@@ -598,7 +601,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     orquestrador: string | null
     worktree: WorktreeDoWorker | null
     pedido: string
-    /** Worker: modelo e effort já validados (`@shared/modelos`); nulos abrem no padrão do Claude Code. */
+    /** Worker: modelo e effort já validados contra o catálogo do agente (`@shared/modelos`); nulos abrem no padrão dele. */
     modelo: string | null
     effort: string | null
   }
@@ -623,7 +626,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       effort: novo.effort
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
-    const argumentos = novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : [novo.pedido]
+    const argumentos =
+      novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha)
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -652,6 +656,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   const workers = criarWorkers({
     vinculoDoTerminal: (terminal, task) => deps.vinculoDoTerminal(terminal, task),
+    ...(deps.catalogoDeModelos ? { catalogoDe: deps.catalogoDeModelos } : {}),
     async abrirTerminal(p) {
       const projeto = deps.projeto(p.projetoId)
       if (!projeto) throw new RecusaDeWorker('projeto desconhecido')
@@ -939,7 +944,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /** Por que a retomada automática não abre esta sessão; nulo: pode. */
   function motivoParaNaoRetomar(r: RegistroDeSessao): string | null {
-    if (r.agente !== 'claude' || !r.claudeSessionId) return 'o app não retoma sessões do Codex'
+    if (r.agente !== 'claude' || !r.claudeSessionId) return r.agente === 'agy' ? 'o app não retoma sessões do Antigravity' : 'o app não retoma sessões do Codex'
     if (catalogo.lista().some((x) => x.id !== r.id && x.claudeSessionId === r.claudeSessionId && gerente.vivo(x.id))) return 'a mesma conversa já está aberta em outro terminal do app'
     // Antes da pasta: a pasta do orquestrador é a worktree, e "removida" diz mais do que "não existe". Nenhum dos dois
     // chama o git; quem recria a worktree é só o Retomar (`mudancaParaReabrir`).

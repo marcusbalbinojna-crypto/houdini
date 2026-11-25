@@ -75,6 +75,7 @@ function Rodape() {
       <ChipDeCota provedor="claude" nome="Claude" />
       <ChipDoFable />
       <ChipDeCota provedor="codex" nome="Codex" />
+      <ChipDeCota provedor="agy" nome="Antigravity" />
       <BotaoDeRecarregar />
     </footer>
   )

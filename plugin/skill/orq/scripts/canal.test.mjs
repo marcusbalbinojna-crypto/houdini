@@ -103,11 +103,14 @@ test('a recusa do app para modelo ou effort fora da lista sai com código 1 e o 
   }
 })
 
-test('a ajuda mostra --modelo com os quatro ids, --effort com os cinco níveis e --motivo-modelo (AT-M11, AT-M22)', async () => {
+test('a ajuda mostra os três agentes, --modelo com os quatro ids do Claude, --effort com os cinco níveis e --motivo-modelo (AT-M11, AT-M22)', async () => {
   const r = await orq([], {})
   const ajuda = r.saida + r.erro
-  assert.match(ajuda, /--modelo <claude-opus-5-5\|claude-sonnet-5-5\|claude-haiku-5-5\|claude-fable-5-2>/)
-  assert.match(ajuda, /--effort <low\|medium\|high\|xhigh\|max>/)
+  assert.match(ajuda, /--agente claude\|codex\|agy/)
+  assert.match(ajuda, /--modelo <id>/)
+  assert.match(ajuda, /Claude: claude-opus-5-5\|claude-sonnet-5-5\|claude-haiku-5-5\|claude-fable-5-2, effort low\.\.max/)
+  assert.match(ajuda, /Codex: ids gpt-\*/)
+  assert.match(ajuda, /agy: ids do "agy models"; id com o nível no fim não leva --effort/)
   assert.match(ajuda, /--motivo-modelo/)
 })
 

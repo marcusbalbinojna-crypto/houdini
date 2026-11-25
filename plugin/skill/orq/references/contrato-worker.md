@@ -41,7 +41,7 @@ Um brief descreve uma unidade, não a história da sessão.
 
 ## Modelo e effort do worker
 
-No app, todo worker do Claude abre com `--modelo`, `--effort` e `--motivo-modelo`. Escolha pelo trabalho que o brief pede e pelo modo de gasto da conversa, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
+No app, todo worker abre com `--modelo`, `--effort` e `--motivo-modelo`, seja do Claude, do Codex (`--agente codex`) ou do Antigravity (`--agente agy`; no agy o nível costuma vir no id do modelo e aí não vai `--effort`, ver "Codex e Antigravity"). Escolha pelo trabalho que o brief pede e pelo modo de gasto da conversa, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
 
 ### O modo de gasto da conversa
 
@@ -71,7 +71,7 @@ Ponto de partida de cada tipo de trabalho em cada modo. É a mesma tabela de `PE
 | Build | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` (`claude-opus-5-5` `xhigh` em unidade de risco) | `claude-opus-5-5` `xhigh` | `claude-opus-5-5` `max` |
 | Julgamento | `claude-sonnet-5-5` `medium` | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` | `claude-fable-5-2` `high` | `claude-fable-5-2` `xhigh` |
 | Levantar fatos | `claude-haiku-5-5` `low` | `claude-haiku-5-5` `low` | `claude-sonnet-5-5` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` |
-| Mecânico com checagem | Codex (`--agente codex`, sem modelo nem effort) | Codex (`--agente codex`, sem modelo nem effort) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
+| Mecânico com checagem | Codex (`--agente codex`) `gpt-6-luna` `medium` (Antigravity (`--agente agy`) `gemini-3.8-flash-medium` em cota do Codex no fim) | Codex (`--agente codex`) `gpt-6.2-sol` `medium` (Antigravity (`--agente agy`) `gemini-3.8-flash-high` em cota do Codex no fim) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
 | Fable 5.2 | Nunca, nem subindo um degrau | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.5, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final | Liberado para julgamento e revisão final |
 | Orquestrador (você; quem escolhe é o app) | `claude-sonnet-5-5` `medium` | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` | `claude-opus-5-5` `xhigh` |
 
@@ -84,8 +84,8 @@ No Ultra Econômico você mesmo roda no Sonnet 5.5, o único modo com o orquestr
 - **O motivo cita o modo.** Comece o `--motivo-modelo` pelo rótulo do modo, por exemplo "Econômico: julgamento do define no Sonnet 5.5; high é o ponto de partida do modo".
 - **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo. No All In, o build já parte do Opus 5.5 `max`: não há degrau acima para ele.
 - **Fable 5.2 segue a linha "Fable 5.2" da tabela.** No Ultra Econômico e no Econômico, nunca: nem como degrau, nem em revisão final. No Padrão, só nas duas exceções. No Máximo e no All In, liberado para julgamento e revisão final.
-- **Ultra Econômico e Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex`, sem `--modelo`, `--effort` nem `--motivo-modelo` (o app recusa os três no Codex). Só o que é mecânico de fato vai para ele; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
-- **Padrão, Máximo e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências.
+- **Ultra Econômico e Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex --modelo <id> --effort <nível> --motivo-modelo "..."`, no modelo e no effort da tabela (`gpt-6-luna` `medium` no Ultra Econômico, `gpt-6.2-sol` `medium` no Econômico). Se a cota do Codex estiver no fim (o chip do Codex no rodapé do app perto de 100% em 5h ou na semana), abra no Antigravity, como diz a variação entre parênteses: `--agente agy --modelo gemini-3.8-flash-medium` (ou `-high` no Econômico), sem `--effort`. Só o que é mecânico de fato vai para eles; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
+- **Padrão, Máximo e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências: `gpt-6.2-sol` `medium`, ou `high` se o Sonnet do perfil estaria em `high`. O agy só quando a cota do Codex estiver no fim.
 - **Subagentes não são forçados.** O modo vale para os workers que você abre, não para os subagentes deles nem para os seus: cada subagente roda no modelo do próprio cabeçalho (ver "O que o modelo do worker não controla").
 
 ### Conversa sem modo
@@ -97,7 +97,15 @@ No Ultra Econômico você mesmo roda no Sonnet 5.5, o único modo com o orquestr
 - `/workflow:build` pode fixar o Opus 5.5 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
 - Se o worker encerrar logo depois de abrir com erro do Claude Code sobre modelo ou effort (combinação não aceita), abra de novo com outro nível ou modelo e grave uma nota com o que falhou.
 
-Não passe nenhum dos três ao Codex (`--agente codex`): o app recusa, e o Codex fica no padrão dele nesta etapa. Fora do app (orquestração do Orca) não há escolha de modelo nem modo de gasto; se a quebra sugeria um modelo, registre na nota do worker que a sugestão não pôde ser seguida.
+### Codex e Antigravity
+
+- **Os modelos vêm do agente instalado.** O app confere `--modelo` e `--effort` contra a lista que o próprio agente dá na hora (Codex: `~/.codex/models_cache.json` ou `codex debug models`; agy: `agy models`) e, se a leitura falhar, contra uma lista fixa. Se recusar o id da tabela (a conta não tem o modelo, ou ele saiu), a recusa traz a lista aceita: escolha o mais próximo e diga no motivo.
+- **Codex** (`gpt-*`): `--effort` aceita `low`, `medium`, `high`, `xhigh`, `max` e, na maioria, `ultra` (raciocínio máximo com delegação automática; não use em mecânico). Os `luna` são os baratos, para tarefa fácil; `sol` é o de uso geral; `astra` é o mais capaz e o mais caro, só se o mecânico exigir raciocínio (e aí pense se não é trabalho do Claude).
+- **Antigravity** (`gemini-*`, mas também `claude-*-low|medium|high` e `gpt-oss-*`): o id já traz o nível no fim (`gemini-3.8-flash-medium`); com esse id, não passe `--effort` (o app recusa). Só os ids sem nível no fim (`gemini-pro-orchestrator*`) aceitam `--effort`. Não use os `claude-*` do agy: gastam a cota do agy para rodar o mesmo Claude que você abre direto.
+- **Cota.** O rodapé do app mostra a cota do Claude, a do Codex e a do Antigravity, com o horário em que cada limite volta. Antes de mandar trabalho grande ao Codex ou ao agy, confira o chip; se o limite de 5 horas ou da semana estiver acima de 90%, use a alternativa.
+- **Retomada.** O app não retoma workers do Codex nem do agy depois de reiniciar: o aviso diz "não foi retomado" e você decide abrir outro.
+
+Fora do app (orquestração do Orca) não há escolha de modelo nem modo de gasto; se a quebra sugeria um modelo, registre na nota do worker que a sugestão não pôde ser seguida.
 
 ## Ler a entrega
 

@@ -2,7 +2,18 @@
 // não do que o agente declara: só o orquestrador de uma task confirmada abre e controla os workers dela.
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
-import { LIMITE_DO_MOTIVO, MODELOS_DO_CLAUDE, type ModeloDoClaude, NIVEIS_DE_EFFORT, type NivelDeEffort, ehModeloDoClaude, ehNivelDeEffort } from '@shared/modelos'
+import {
+  type Agente,
+  CATALOGO_FIXO,
+  type CatalogoDoAgente,
+  LIMITE_DO_MOTIVO,
+  MODELOS_DO_CLAUDE,
+  NIVEIS_DE_EFFORT,
+  conferirEscolha,
+  ehAgente,
+  ehModeloDoClaude,
+  ehNivelDeEffort
+} from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { MensagemDoCanal } from './servidor'
@@ -38,14 +49,14 @@ export type WorkerDoApp = {
   pasta: string
   agente: string
   worktree: WorktreeDoWorker | null
-  /** Modelo pedido na abertura; nulo: o padrão do Claude Code (ou um worker do Codex). */
+  /** Modelo pedido na abertura; nulo: o padrão do agente. */
   modelo: string | null
-  /** Effort pedido na abertura; nulo: o padrão do Claude Code (ou um worker do Codex). */
+  /** Effort pedido na abertura; nulo: o padrão do agente (ou o nível embutido no id do modelo do agy). */
   effort: string | null
 }
 
 export type PedidoDeWorker = {
-  agente: 'claude' | 'codex'
+  agente: Agente
   pasta: string
   projetoId: string
   task: string
@@ -53,10 +64,10 @@ export type PedidoDeWorker = {
   titulo: string
   pedidoInicial: string
   worktree: WorktreeDoWorker | null
-  /** Um dos ids de `@shared/modelos`, já validado; nulo abre no padrão. O motivo não vem aqui: só vai ao evento. */
-  modelo: ModeloDoClaude | null
-  /** Um dos níveis de `@shared/modelos`, já validado; nulo abre no effort padrão. */
-  effort: NivelDeEffort | null
+  /** Um id do catálogo do agente (`@shared/modelos`), já validado; nulo abre no padrão. O motivo não vem aqui: só vai ao evento. */
+  modelo: string | null
+  /** Um nível do catálogo do agente, já validado; nulo abre no effort padrão. */
+  effort: string | null
 }
 
 export type DepsDosWorkers = {
@@ -79,6 +90,11 @@ export type DepsDosWorkers = {
   removerWorktree(worktree: WorktreeDoWorker): Promise<void>
   limitePorTask: number
   pausa?: (ms: number) => Promise<void>
+  /**
+   * Modelos que o Codex ou o agy instalados aceitam agora (lidos do agente, com a lista fixa de `@shared/modelos` se a
+   * leitura falhar). Ausente: a lista fixa.
+   */
+  catalogoDe?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
 }
 
 export const ESPERA_PADRAO_S = 540
@@ -110,24 +126,30 @@ export function textoParaWorker(valor: unknown): string {
  */
 const SEGURO_NA_LINHA_DE_COMANDO = /^[^"%^&|<>!\x00-\x1f]*$/
 
-export const RECUSA_DO_CODEX_COM_MODELO =
-  'o Codex fica no modelo e no effort padrão nesta etapa; escolher os dois no Codex entra com as contas de provedor'
-
-export type EscolhaDoWorker = { modelo: ModeloDoClaude | null; effort: NivelDeEffort | null; motivo: string | null }
+export type EscolhaDoWorker = { modelo: string | null; effort: string | null; motivo: string | null }
 
 /**
  * Modelo, effort e motivo pedidos para o worker (Decisão 38, revista na v1.1), conferidos antes de qualquer efeito
  * (worktree, terminal, evento). Comparação com `!== undefined`: `--modelo ""` e `--effort ""` são recusados, não
- * viram o padrão.
+ * viram o padrão. Claude: as listas fixas. Codex e agy: o catálogo do agente (`catalogo`), lido na hora.
  */
-export function escolhaDoPedido(m: MensagemDoCanal, agente: 'claude' | 'codex'): EscolhaDoWorker {
+export function escolhaDoPedido(m: MensagemDoCanal, agente: Agente, catalogo: CatalogoDoAgente = CATALOGO_FIXO[agente]): EscolhaDoWorker {
   const pediu = { modelo: m.modelo !== undefined, effort: m.effort !== undefined, motivo: m.motivoModelo !== undefined }
-  if (agente === 'codex' && (pediu.modelo || pediu.effort || pediu.motivo)) throw new RecusaDeWorker(RECUSA_DO_CODEX_COM_MODELO)
   if (pediu.motivo && !pediu.modelo && !pediu.effort) throw new RecusaDeWorker('--motivo-modelo vai junto de --modelo ou de --effort')
-  if (pediu.modelo && !ehModeloDoClaude(m.modelo)) throw new RecusaDeWorker(`--modelo aceita ${Object.keys(MODELOS_DO_CLAUDE).join(', ')}`)
-  if (pediu.effort && !ehNivelDeEffort(m.effort)) throw new RecusaDeWorker(`--effort aceita ${NIVEIS_DE_EFFORT.join(', ')}`)
-  const modelo = pediu.modelo ? (m.modelo as ModeloDoClaude) : null
-  const effort = pediu.effort ? (m.effort as NivelDeEffort) : null
+  let modelo: string | null = null
+  let effort: string | null = null
+  if (agente === 'claude') {
+    if (pediu.modelo && !ehModeloDoClaude(m.modelo)) throw new RecusaDeWorker(`--modelo aceita ${Object.keys(MODELOS_DO_CLAUDE).join(', ')}`)
+    if (pediu.effort && !ehNivelDeEffort(m.effort)) throw new RecusaDeWorker(`--effort aceita ${NIVEIS_DE_EFFORT.join(', ')}`)
+    modelo = pediu.modelo ? (m.modelo as string) : null
+    effort = pediu.effort ? (m.effort as string) : null
+  } else {
+    // Texto vazio ou que não é texto vira um id que não está no catálogo: recusado com a lista.
+    const comoTexto = (v: unknown): string => (typeof v === 'string' ? v : String(v))
+    const conferida = conferirEscolha(catalogo, pediu.modelo ? comoTexto(m.modelo) : null, pediu.effort ? comoTexto(m.effort) : null)
+    if ('recusa' in conferida) throw new RecusaDeWorker(conferida.recusa)
+    ;({ modelo, effort } = conferida)
+  }
   if (!pediu.motivo) return { modelo, effort, motivo: null }
   const motivo = typeof m.motivoModelo === 'string' ? m.motivoModelo.trim() : ''
   // eslint-disable-next-line no-control-regex
@@ -198,8 +220,9 @@ export function criarWorkers(deps: DepsDosWorkers) {
     const papel = texto(m.papel, 'papel', 200)
     if (!SEGURO_NA_LINHA_DE_COMANDO.test(papel)) throw new RecusaDeWorker('o papel não pode ter aspas, %, ^, &, |, <, >, ! nem quebras de linha')
     const agente = m.agente === undefined ? 'claude' : m.agente
-    if (agente !== 'claude' && agente !== 'codex') throw new RecusaDeWorker('agente aceita claude ou codex')
-    const { modelo, effort, motivo } = escolhaDoPedido(m, agente)
+    if (!ehAgente(agente)) throw new RecusaDeWorker('agente aceita claude, codex ou agy')
+    const catalogo = agente === 'claude' ? CATALOGO_FIXO.claude : deps.catalogoDe ? await deps.catalogoDe(agente) : CATALOGO_FIXO[agente]
+    const { modelo, effort, motivo } = escolhaDoPedido(m, agente, catalogo)
     if (m.worktree !== undefined && m.pasta !== undefined) throw new RecusaDeWorker('use --worktree ou --pasta, não os dois')
 
     const brief = resolve(vinculo.pasta, texto(m.brief, 'brief', 1_000))

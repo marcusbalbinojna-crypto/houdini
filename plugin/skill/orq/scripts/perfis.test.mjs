@@ -79,15 +79,22 @@ const ROTULO_DA_LINHA = { build: 'Build', julgamento: 'Julgamento', fatos: 'Leva
 const INICIO_DO_FABLE = { nunca: 'Nunca', excecao: 'Só em exceção', liberado: 'Liberado' }
 
 const escolha = (e) => `\`${e.modelo}\` \`${e.effort}\``
+const ROTULO_DO_AGENTE = { codex: 'Codex', agy: 'Antigravity' }
+
+/** Célula de um destino: Claude só com modelo e effort; Codex e agy com o agente antes, e o effort só se houver. */
+const celulaDe = (d) =>
+  !d.agente || d.agente === 'claude' ? escolha(d) : `${ROTULO_DO_AGENTE[d.agente]} (\`--agente ${d.agente}\`) \`${d.modelo}\`${d.effort ? ` \`${d.effort}\`` : ''}`
 
 function conferirDestino(celula, destino, onde) {
-  if (destino.agente === 'codex') {
-    assert.ok(celula.startsWith('Codex (`--agente codex`'), `${onde}: devia ser o Codex, está "${celula}"`)
-    assert.doesNotMatch(celula, /claude-/, `${onde}: o Codex não leva modelo`)
-    assert.doesNotMatch(celula, /`(low|medium|high|xhigh|max)`/, `${onde}: o Codex não leva effort`)
+  assert.ok(celula.startsWith(celulaDe(destino)), `${onde}: devia começar com ${celulaDe(destino)}, está "${celula}"`)
+  if (destino.agente !== 'claude') {
+    assert.doesNotMatch(celula, /claude-/, `${onde}: o ${ROTULO_DO_AGENTE[destino.agente]} não leva modelo do Claude`)
+    if (destino.alternativa) {
+      const { quando, ...alt } = destino.alternativa
+      assert.ok(celula.includes(`(${celulaDe(alt)} em ${quando})`), `${onde}: falta a variação "(${celulaDe(alt)} em ${quando})" em "${celula}"`)
+    }
     return
   }
-  assert.ok(celula.startsWith(escolha(destino)), `${onde}: devia começar com ${escolha(destino)}, está "${celula}"`)
   const modelosCitados = celula.match(/claude-[a-z0-9-]+/g) ?? []
   if (destino.alternativa) {
     const { quando, ...alt } = destino.alternativa

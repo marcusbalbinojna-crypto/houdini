@@ -26,3 +26,147 @@ export const ehNivelDeEffort = (valor: unknown): valor is NivelDeEffort => typeo
 
 /** "effort <nível>" ou, sem nível, "effort padrão" (Decisão 41). */
 export const rotuloDoEffort = (nivel: string | null): string => (nivel === null ? 'effort padrão' : `effort ${nivel}`)
+
+// ---- Modelos por agente (task codex-e-antigravity-modelos-uso-e-reset) ----
+// O Claude tem a lista fixa acima. Codex e Antigravity (agy) mudam por conta e por versão: o processo de fundo lê a
+// lista na hora (`~/.codex/models_cache.json` ou `codex debug models`; `agy models`) e cai na lista fixa daqui se a
+// leitura falhar. As funções abaixo são puras: o parse da saída e a conferência do pedido.
+
+export const AGENTES = ['claude', 'codex', 'agy'] as const
+
+export type Agente = (typeof AGENTES)[number]
+
+export const ehAgente = (valor: unknown): valor is Agente => typeof valor === 'string' && (AGENTES as readonly string[]).includes(valor)
+
+export const ROTULO_DO_AGENTE: Record<Agente, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }
+
+/**
+ * Um modelo que o agente aceita. `efforts`: os níveis que ele aceita em `--effort` (Claude e agy) ou em
+ * `-c model_reasoning_effort=` (Codex). Vazio: o nível já vem no id (agy, ex.: `gemini-4-neon-high`) e o `--effort`
+ * é recusado.
+ */
+export type ModeloDoAgente = { id: string; rotulo: string; efforts: readonly string[] }
+
+/** De onde veio a lista: lida agora do agente instalado ou a fixa daqui (leitura falhou). */
+export type CatalogoDoAgente = { agente: Agente; modelos: readonly ModeloDoAgente[]; fonte: 'lido' | 'fixo' }
+
+/** Níveis do Codex (`supported_reasoning_levels` do `models_cache.json`). `ultra` delega tarefas sozinho. */
+export const NIVEIS_DO_CODEX = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+
+/** Níveis do `agy --effort` (`agy --help`), para os ids sem nível embutido. */
+export const NIVEIS_DO_AGY = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** Só o que passa sem escape pela linha de comando (o `codex.cmd` vai pelo cmd.exe): letras, dígitos, ponto, hífen. */
+const ID_SEGURO = /^[a-z0-9][a-z0-9.-]{0,79}$/
+
+export const CATALOGO_DO_CLAUDE: CatalogoDoAgente = {
+  agente: 'claude',
+  fonte: 'fixo',
+  modelos: Object.entries(MODELOS_DO_CLAUDE).map(([id, rotulo]) => ({ id, rotulo, efforts: NIVEIS_DE_EFFORT }))
+}
+
+const doCodex = (id: string, rotulo: string, ultra = true): ModeloDoAgente => ({ id, rotulo, efforts: ultra ? NIVEIS_DO_CODEX : NIVEIS_DO_CODEX.slice(0, 5) })
+
+/** Lista fixa do Codex (`codex-cli 0.172.0`, 25/11/2026, só os de `visibility: list`). Vale quando a leitura falha. */
+export const CATALOGO_FIXO_DO_CODEX: CatalogoDoAgente = {
+  agente: 'codex',
+  fonte: 'fixo',
+  modelos: [
+    doCodex('gpt-6.2-sol', 'GPT-6.2-Sol'),
+    doCodex('gpt-6.2-astra', 'GPT-6.2-Astra'),
+    doCodex('gpt-6.1-terra', 'GPT-6.1-Terra'),
+    doCodex('gpt-6.1-sol', 'GPT-6.1-Sol'),
+    doCodex('gpt-6-astra', 'GPT-6-Astra'),
+    doCodex('gpt-6-sol', 'GPT-6-Sol'),
+    doCodex('gpt-6-luna', 'GPT-6-Luna', false),
+    doCodex('gpt-5.6-sol', 'GPT-5.6-Sol'),
+    doCodex('gpt-5.6-terra', 'GPT-5.6-Terra'),
+    doCodex('gpt-5.6-luna', 'GPT-5.6-Luna', false)
+  ]
+}
+
+/** Sufixo de nível embutido no id do agy: `gemini-4-neon-high` já é o High; `gemini-pro-orchestrator` não tem. */
+const NIVEL_NO_ID_DO_AGY = /-(low|medium|high|xhigh|max)$/
+
+const doAgy = (id: string, rotulo: string): ModeloDoAgente => ({ id, rotulo, efforts: NIVEL_NO_ID_DO_AGY.test(id) ? [] : NIVEIS_DO_AGY })
+
+const comNiveis = (base: string, rotulo: string, niveis: string[]): ModeloDoAgente[] => niveis.map((n) => doAgy(`${base}-${n}`, `${rotulo} (${n})`))
+
+/** Lista fixa do agy (`agy models`, agy 1.5.16, 25/11/2026). Vale quando a leitura falha. */
+export const CATALOGO_FIXO_DO_AGY: CatalogoDoAgente = {
+  agente: 'agy',
+  fonte: 'fixo',
+  modelos: [
+    ...comNiveis('gemini-4-neon', 'Gemini 4 Neon', ['high', 'xhigh', 'medium', 'low']),
+    ...comNiveis('gemini-4-carbon', 'Gemini 4 Carbon', ['medium', 'high', 'low']),
+    ...comNiveis('gemini-4-argon', 'Gemini 4 Argon', ['medium', 'high', 'low']),
+    ...comNiveis('gemini-4-hydrogen', 'Gemini 4 Hydrogen', ['high', 'xhigh', 'medium', 'low']),
+    doAgy('gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'),
+    doAgy('gemini-pro-orchestrator', 'Orchestrator (Carbon)'),
+    doAgy('gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'),
+    ...comNiveis('gemini-3.8-flash', 'Gemini 3.8 Flash', ['high', 'medium', 'low']),
+    ...comNiveis('claude-opus-5-5', 'Claude Opus 5.5', ['low', 'medium', 'high']),
+    ...comNiveis('claude-sonnet-5-5', 'Claude Sonnet 5.5', ['low', 'medium', 'high']),
+    doAgy('gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)')
+  ]
+}
+
+export const CATALOGO_FIXO: Record<Agente, CatalogoDoAgente> = { claude: CATALOGO_DO_CLAUDE, codex: CATALOGO_FIXO_DO_CODEX, agy: CATALOGO_FIXO_DO_AGY }
+
+/**
+ * Lista do Codex a partir do `~/.codex/models_cache.json` (`{ models: [...] }`) ou do `codex debug models` (o mesmo
+ * formato, ou a lista solta). Fica só o que a interface lista (`visibility: list`), com id seguro. Nula: nada legível.
+ */
+export function catalogoDoCodex(json: unknown): ModeloDoAgente[] | null {
+  const raiz = json && typeof json === 'object' ? (json as { models?: unknown }) : null
+  const lista = Array.isArray(json) ? json : Array.isArray(raiz?.models) ? (raiz.models as unknown[]) : null
+  if (!lista) return null
+  const modelos: ModeloDoAgente[] = []
+  for (const m of lista) {
+    if (!m || typeof m !== 'object') continue
+    const { slug, display_name: nome, visibility, supported_reasoning_levels: niveis } = m as Record<string, unknown>
+    if (typeof slug !== 'string' || !ID_SEGURO.test(slug) || (visibility !== undefined && visibility !== 'list')) continue
+    if (modelos.some((x) => x.id === slug)) continue
+    const efforts = Array.isArray(niveis)
+      ? niveis.map((n) => (n && typeof n === 'object' ? (n as { effort?: unknown }).effort : n)).filter((n): n is string => typeof n === 'string' && ID_SEGURO.test(n))
+      : []
+    modelos.push({ id: slug, rotulo: typeof nome === 'string' && nome.trim() ? nome.trim() : slug, efforts })
+  }
+  return modelos.length ? modelos : null
+}
+
+/** Lista do agy a partir da saída do `agy models`: uma linha "<id>\t<rótulo>" por modelo. Nula: nada legível. */
+export function catalogoDoAgy(texto: string): ModeloDoAgente[] | null {
+  const modelos: ModeloDoAgente[] = []
+  for (const linha of texto.split(/\r?\n/)) {
+    const [id, ...resto] = linha.trim().split('\t')
+    // "Fetching available models..." tem maiúscula e espaço: não passa no ID_SEGURO.
+    if (!id || !ID_SEGURO.test(id.trim()) || modelos.some((x) => x.id === id.trim())) continue
+    modelos.push(doAgy(id.trim(), resto.join(' ').trim() || id.trim()))
+  }
+  return modelos.length ? modelos : null
+}
+
+/** O pedido de modelo e effort conferido contra o catálogo do agente; `recusa` diz por que não vale. */
+export type ConferenciaDaEscolha = { modelo: string | null; effort: string | null } | { recusa: string }
+
+/**
+ * Confere `--modelo` e `--effort` de um worker contra o catálogo do agente. Nulo é "não pediu" (o padrão do agente).
+ * Com modelo, o effort tem de ser um dos níveis dele; sem modelo, um nível que algum modelo do catálogo aceita. No
+ * agy, id com nível embutido não leva `--effort`.
+ */
+export function conferirEscolha(catalogo: CatalogoDoAgente, modelo: string | null, effort: string | null): ConferenciaDaEscolha {
+  const nome = ROTULO_DO_AGENTE[catalogo.agente]
+  const achado = modelo === null ? null : (catalogo.modelos.find((m) => m.id === modelo) ?? null)
+  if (modelo !== null && !achado) return { recusa: `--modelo do ${nome} aceita ${catalogo.modelos.map((m) => m.id).join(', ')}` }
+  if (effort === null) return { modelo, effort }
+  if (achado) {
+    if (!achado.efforts.length) return { recusa: `o modelo ${achado.id} do ${nome} já traz o nível no id; não passe --effort` }
+    if (!achado.efforts.includes(effort)) return { recusa: `--effort do ${achado.id} aceita ${achado.efforts.join(', ')}` }
+    return { modelo, effort }
+  }
+  const lidos = [...new Set(catalogo.modelos.flatMap((m) => m.efforts))]
+  const niveis = lidos.length ? lidos : catalogo.agente === 'agy' ? [...NIVEIS_DO_AGY] : []
+  if (!niveis.includes(effort)) return { recusa: `--effort do ${nome} aceita ${niveis.join(', ')}` }
+  return { modelo, effort }
+}

@@ -2,13 +2,13 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cotaNaTela, totalDeTokens } from '@shared/uso'
+import { cotaDoAgyNaTela, cotaNaTela, totalDeTokens } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import { RATE_LIMITS_DO_CODEX, gravarLinhas, linhaDoAssistente, linhaDoUsuario, rollout } from './__fixtures__/gerar'
 import { nomeDaPasta, pastaDoDia } from './arquivos'
 import { LINHA_MAXIMA } from './leitor'
 import type { EventoBruto, ProjetoDoTracker } from './ligacoes'
-import { criarServicoDeUso } from './servico'
+import { type DepsDoUso, criarServicoDeUso } from './servico'
 import { type PedidoDaThread, executarPedidos } from './varredura'
 
 const pastas: string[] = []
@@ -47,7 +47,7 @@ function registro(o: Partial<RegistroDeSessao> & { id: string }): RegistroDeSess
 
 const iniciado = (workerApp: string, em = '2026-11-24T12:00:00.000Z', extra: EventoBruto = {}): EventoBruto => ({ em, tipo: 'worker-iniciado', ator: 'orquestrador', workerApp, ...extra })
 
-function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; raiz?: string }) {
+function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; raiz?: string; agy?: DepsDoUso['agy'] }) {
   const raiz =
     o.raiz ??
     (() => {
@@ -72,7 +72,8 @@ function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; 
     casaDoCodex: join(casa, '.codex'),
     agora: () => tempo,
     log: (m) => log.push(m),
-    lerRegistro: () => o.registro
+    lerRegistro: () => o.registro,
+    ...(o.agy ? { agy: o.agy } : {})
   })
   const passar = async (vezes = 1) => {
     for (let i = 0; i < vezes; i += 1) {
@@ -436,5 +437,39 @@ describe('linha maior que uma leitura (R5: nada some)', () => {
     const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     const reaberto = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })], raiz: m.raiz })
     expect(reaberto.servico.retrato().tasks['p1/importar'].total).toMatchObject({ parcial: true, tokens: { saida: 400 } })
+  })
+})
+
+describe('cota do agy no serviço (exceção ao M14 só com deps.agy)', () => {
+  const USAGE = readFileSync(join(__dirname, '__fixtures__', 'agy-usage.json'), 'utf8')
+  const vazio: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [] }
+
+  it('sem deps.agy, nenhum comando roda e o chip fica sem dado', async () => {
+    const m = montar({ registro: vazio })
+    await m.passar(2)
+    expect(cotaDoAgyNaTela(m.servico.retrato().cotas, m.servico.retrato().agy, m.agora()).semana).toEqual({ tipo: 'semDado', motivo: 'sem-leitura' })
+  })
+
+  it('a leitura do /usage vai ao retrato e ao uso.json; reaberto, guarda a cota e o estado', async () => {
+    const chamadas: string[][] = []
+    const agy: DepsDoUso['agy'] = {
+      localizar: () => 'agy.exe',
+      comando: async (exe, args) => {
+        chamadas.push([exe, ...args])
+        return { codigo: 0, saida: args[0] === '--version' ? 'agy 1.5.16' : USAGE, erro: '', estourou: false }
+      }
+    }
+    const m = montar({ registro: vazio, agy })
+    await m.passar(1)
+    expect(chamadas.map((c) => c[1])).toEqual(['--version', '-p'])
+    const retrato = m.servico.retrato()
+    expect(retrato.agy).toMatchObject({ motivo: null, versao: '1.5.16' })
+    const cota = cotaDoAgyNaTela(retrato.cotas, retrato.agy, m.agora())
+    expect(cota.cincoHoras).toMatchObject({ tipo: 'valor', usadoPct: 90, zeraEm: Date.parse('2026-11-25T07:00:00Z') })
+    expect(cota.semana).toMatchObject({ tipo: 'valor', usadoPct: 60, zeraEm: Date.parse('2026-11-30T00:00:00Z') })
+    m.servico.gravar()
+    const reaberto = montar({ registro: vazio, raiz: m.raiz })
+    expect(reaberto.servico.retrato().agy).toMatchObject({ versao: '1.5.16' })
+    expect(cotaNaTela(reaberto.servico.retrato().cotas, 'agy', m.agora()).semana).toMatchObject({ tipo: 'valor', usadoPct: 60 })
   })
 })
