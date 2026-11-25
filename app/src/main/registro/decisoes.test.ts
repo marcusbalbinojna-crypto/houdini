@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { confirmarTask, criarAviso, criarDecisao, lerAviso, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, criarDecisoes } from './decisoes'
+import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
 
 const pastas: string[] = []
@@ -251,5 +251,93 @@ describe('criarDecisoes', () => {
     expect(await abrirApp().entregarPendentes(tasks())).toBe(0)
     expect(avisos).toHaveLength(2)
     expect(andamentoDe(tasks()[0])).toBe('parada')
+  })
+
+  it('aviso que não sai fica com o motivo: pelo estado do orquestrador quando nem tenta, sem alerta; preso com ele parado, um alerta só', async () => {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-decisoes-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    const { task } = proporTask(caminho, { titulo: 'Importar', pedido: 'notas' })
+    responderDecisao(caminho, task.id, 'D-001', 'Confirmar')
+    marcarAviso(caminho, task.id, 'D-001')
+    confirmarTask(caminho, task.id)
+    criarAviso(caminho, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000a', texto: 'Worker T-0000000a da task importar parou.' })
+    let sessao: Sessao | null = null
+    let recusa: string | null = null
+    const avisos: string[] = []
+    const logs: string[] = []
+    const alertas: { id: string; motivo: string; sessao: string }[] = []
+    let tempo = 1_000_000
+    const decisoes = criarDecisoes({
+      projeto: () => projeto,
+      orquestrador: async () => sessao,
+      avisar: async (_s, texto) => {
+        if (recusa) throw new Error(recusa)
+        avisos.push(texto)
+      },
+      log: (linha) => logs.push(linha),
+      alertar: (a) => alertas.push(a),
+      agora: () => tempo
+    })
+    const tasks = (): TaskCartao[] =>
+      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
+    const ciclo = (ms = INTERVALO_DE_REAVISO_MS) => {
+      tempo += ms
+      return decisoes.entregarPendentes(tasks())
+    }
+    const espera = () => decisoes.esperaDe('r1', task.id, 'A-001')
+
+    // Sem a sessão do orquestrador: o motivo diz isso; o painel é avisado uma vez da mudança.
+    expect(await ciclo()).toBe(0)
+    expect(espera()?.motivo).toMatch(/não está aberta/)
+    expect(decisoes.esperasMudaram()).toBe(true)
+    expect(decisoes.esperasMudaram()).toBe(false)
+    // Trabalhando por dez minutos: espera normal, sem alerta e sem repetir o log.
+    sessao = { id: 'T-eacb614a', origem: 'app', estado: 'working' } as Sessao
+    for (let i = 0; i < 40; i += 1) await ciclo()
+    expect(espera()?.motivo).toMatch(/está trabalhando/)
+    expect(alertas).toEqual([])
+    expect(logs).toHaveLength(2)
+    // Esperando o Marcus num pedido: também sem alerta (o pedido já notifica).
+    sessao.estado = 'waiting'
+    for (let i = 0; i < 10; i += 1) await ciclo()
+    expect(espera()?.motivo).toMatch(/esperando você/)
+    expect(alertas).toEqual([])
+
+    // Parado e a tela recusando: o motivo da recusa; o alerta só depois de ESPERA_PARA_ALERTAR_MS com o mesmo motivo.
+    sessao.estado = 'done'
+    recusa = 'a tela mostra um pedido aberto; o aviso sai quando ele parar'
+    expect(await ciclo()).toBe(0)
+    const desde = tempo
+    expect(espera()).toEqual({ motivo: recusa, desde })
+    await ciclo(ESPERA_PARA_ALERTAR_MS - INTERVALO_DE_REAVISO_MS)
+    expect(alertas).toEqual([])
+    await ciclo()
+    expect(alertas).toEqual([{ projetoId: 'r1', task: task.id, id: 'A-001', motivo: recusa, sessao: 'T-eacb614a' }])
+    await ciclo(ESPERA_PARA_ALERTAR_MS)
+    expect(alertas).toHaveLength(1)
+    expect(espera()?.desde).toBe(desde)
+
+    // A tela libera: sai uma vez, a espera some e o log fecha a história.
+    recusa = null
+    expect(await ciclo()).toBe(1)
+    expect(avisos).toEqual(['Worker T-0000000a da task importar parou.'])
+    expect(espera()).toBeNull()
+    expect(decisoes.esperasMudaram()).toBe(true)
+    expect(logs.at(-1)).toMatch(/aviso A-001 da task .* entregue depois de \d+ s esperando \(a tela mostra um pedido aberto/)
+  })
+
+  it('decisão respondida com o aviso recusado pela tela também guarda o motivo (o cartão da decisão mostra)', async () => {
+    const m = montar('done')
+    const decisoes = criarDecisoes({
+      projeto: () => m.projeto,
+      orquestrador: async () => m.sessao,
+      avisar: async () => {
+        throw new Error('há texto sendo digitado no terminal e o rascunho tem anexo colado, que não dá para digitar de volta; o aviso sai quando o campo esvaziar')
+      }
+    })
+    const entrega = await decisoes.responder({ projetoId: 'r1', task: m.task, id: 'D-002' }, 'Sim')
+    expect(entrega).toMatchObject({ gravada: true, aviso: 'pendente' })
+    expect(decisoes.esperaDe('r1', m.task, 'D-002')?.motivo).toMatch(/anexo colado/)
   })
 })

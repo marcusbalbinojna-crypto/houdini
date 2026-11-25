@@ -153,14 +153,22 @@ function situacaoDoOrquestrador(task: TaskCartao, sessoes: Sessao[]) {
   return sessoes.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.projetoId === task.projetoId && s.conversa === task.conversa && s.retomada)?.retomada ?? null
 }
 
-/** Avisos ao orquestrador guardados na pasta da task e ainda não entregues (D-005). */
+const horaCurta = (ms: number): string => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+/**
+ * Avisos ao orquestrador guardados na pasta da task e ainda não entregues (D-005), com o motivo da espera do primeiro
+ * (os outros saem depois dele): um aviso preso não fica esperando sem ninguém saber por quê.
+ */
 function AvisosGuardados({ task }: { task: TaskCartao }) {
   const avisos = task.avisosPendentes ?? []
   if (!avisos.length) return null
+  const espera = avisos[0].espera
   return (
     <div className="estrategia avisos-guardados" role="status">
       <strong>{avisos.length === 1 ? '1 aviso guardado para o orquestrador' : `${avisos.length} avisos guardados para o orquestrador`}</strong>
-      <div className="motivo-estrategia">Saem sozinhos, um por vez, quando ele estiver aberto e parado.</div>
+      <div className="motivo-estrategia">
+        {espera ? `Esperando desde ${horaCurta(espera.desde)}: ${espera.motivo}.` : 'Saem sozinhos, um por vez, quando ele estiver aberto e parado.'}
+      </div>
       <ul>
         {avisos.map((a) => (
           <li key={a.id}>{a.texto}</li>

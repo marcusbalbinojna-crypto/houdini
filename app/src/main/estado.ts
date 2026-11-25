@@ -29,7 +29,7 @@ import type {
   Sessao,
   TaskCartao
 } from '@shared/protocolo'
-import { type Aviso, avisosEntre, chaveDaDecisao, marcarSessoes } from './avisos'
+import { type Aviso, avisosEntre, chaveDaDecisao, curto, marcarSessoes } from './avisos'
 import { type Cli, orcaIndisponivel } from './orca/cli'
 import { lerConversa } from './orca/conversa'
 import * as envio from './orca/envio'
@@ -365,6 +365,21 @@ export function criarMotor(deps: DepsDoMotor) {
 
   // ---- retrato ----
 
+  /** Cada aviso ainda não entregue leva o motivo da espera (decisão respondida e aviso guardado), para o painel. */
+  function comEsperas(tasks: TaskCartao[]): TaskCartao[] {
+    return tasks.map((t) => {
+      const espera = (id: string) => decisoes.esperaDe(t.projetoId, t.id, id)
+      const pendentes = t.avisosPendentes ?? []
+      const comAvisoPendente = t.decisoes.some((d) => d.resposta && !d.avisadaEm)
+      if (!pendentes.length && !comAvisoPendente) return t
+      return {
+        ...t,
+        decisoes: t.decisoes.map((d) => (d.resposta && !d.avisadaEm ? { ...d, esperaDoAviso: espera(d.id) } : d)),
+        avisosPendentes: pendentes.map((a) => ({ ...a, espera: espera(a.id) }))
+      }
+    })
+  }
+
   function recalcular(): void {
     const tempo = agora()
     if (registroSujo) {
@@ -384,7 +399,9 @@ export function criarMotor(deps: DepsDoMotor) {
       if (!s || !precisaDoMarcus(s.estado)) pedidos.delete(id)
     }
     const comPedido = base.map((s) => (precisaDoMarcus(s.estado) ? { ...s, pedido: pedidos.get(s.id) ?? null } : s))
-    const { tasks, conversas, vinculos, orquestradores } = montarTasks(leituras, comPedido, (d) => dispatches.get(d)?.terminal ?? null)
+    const montagem = montarTasks(leituras, comPedido, (d) => dispatches.get(d)?.terminal ?? null)
+    const { conversas, vinculos, orquestradores } = montagem
+    const tasks = comEsperas(montagem.tasks)
     gravarPistas(orquestradores)
 
     const vivas = comPedido.map((s) => ({ ...s, vinculo: vinculos.get(s.id) ?? null }))
@@ -619,6 +636,8 @@ export function criarMotor(deps: DepsDoMotor) {
       // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado. Decisões respondidas e os
       // avisos guardados na pasta da task (worker parou, interrompido, estratégia) saem pelo mesmo laço, do disco.
       if (retrato) await decisoes.entregarPendentes(retrato.tasks)
+      // Um aviso passou a esperar por outro motivo (ou saiu): o painel mostra já, sem esperar o próximo retrato.
+      if (decisoes.esperasMudaram()) recalcular()
       // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
       if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
         registroSujo = true
@@ -672,6 +691,20 @@ export function criarMotor(deps: DepsDoMotor) {
         return app.digitarAviso(sessao.id, texto)
       }
       return envio.enviarAvisoFixo(orca, sessao, texto)
+    },
+    log,
+    // Orquestrador parado e o aviso preso na tela dele (diálogo do Claude Code, rascunho que não dá para guardar): o
+    // Marcus precisa ver, com a janela em foco ou não. O clique abre o terminal do orquestrador.
+    alertar: ({ projetoId, task, id, motivo, sessao }) => {
+      const projeto = projetos.find((p) => p.id === projetoId)
+      deps.notificar({
+        chave: `aviso-preso/${projetoId}/${task}/${id}`,
+        tipo: 'aviso-preso',
+        titulo: `Aviso parado no orquestrador · ${projeto?.nome ?? 'projeto'}`,
+        corpo: curto(`${id} da task ${task} não sai: ${motivo}`),
+        sessao,
+        task: `${projetoId}/${task}`
+      })
     },
     agora
   })

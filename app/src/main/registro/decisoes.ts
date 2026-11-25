@@ -12,7 +12,7 @@ import {
   pastaTask,
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import type { AlvoDeDecisao, Entrega, Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import type { AlvoDeDecisao, Entrega, EsperaDoAviso, Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 
 export const avisoDeDecisao = (task: string, id: string): string =>
   `Decisão ${id} da task ${task} respondida pelo Marcus. Leia .claude/orq/tasks/${task}/decisoes/${id}.json e continue.`
@@ -30,7 +30,20 @@ export const avisoDeFila = (conversa: string): string =>
 /** Entre duas tentativas automáticas do mesmo aviso. */
 export const INTERVALO_DE_REAVISO_MS = 15_000
 
+/**
+ * O orquestrador está parado e o aviso continua sem sair, pelo mesmo motivo, há este tempo: algo na tela dele segura
+ * a entrega (diálogo do Claude Code, rascunho que não dá para guardar). O Marcus é avisado uma vez por aviso.
+ */
+export const ESPERA_PARA_ALERTAR_MS = 60_000
+
 const SEM_ORQUESTRADOR = 'a sessão do orquestrador não está aberta (nem no app, nem no Orca); o aviso fica guardado até ela voltar'
+
+/** Motivo de espera quando o laço nem tenta: o estado do orquestrador já diz que não é hora. */
+export function motivoPeloEstado(estado: Exclude<Sessao['estado'], 'done'> | null): string {
+  if (estado === null) return SEM_ORQUESTRADOR
+  if (estado === 'working') return 'o orquestrador está trabalhando; o aviso sai quando ele parar'
+  return 'o orquestrador está esperando você no terminal; o aviso sai depois que você responder'
+}
 
 /** Aviso novo para a pasta da task (formato em `registro.mjs`, `criarAviso`). */
 export type AvisoNovo = { tipo: 'worker-parou' | 'worker-interrompido' | 'estrategia'; chave: string; texto: string }
@@ -41,6 +54,13 @@ export type DepsDasDecisoes = {
   orquestrador(projetoId: string, task: string): Promise<Sessao | null>
   /** Digita a linha fixa. Lança quando não pode (sessão não parada, sem terminal, recusa). */
   avisar(sessao: Sessao, texto: string): Promise<void>
+  /** Registro do app: cada motivo novo de espera de um aviso e a entrega depois de esperar. */
+  log?: (mensagem: string) => void
+  /**
+   * O orquestrador está parado e o aviso não sai pelo mesmo motivo há `ESPERA_PARA_ALERTAR_MS`: o Marcus precisa ver
+   * (notificação). Chamado uma vez por aviso; volta a valer se o aviso sair e outro ficar preso.
+   */
+  alertar?: (alerta: { projetoId: string; task: string; id: string; motivo: string; sessao: string }) => void
   agora?: () => number
 }
 
@@ -60,6 +80,40 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
    * sai de novo: as próximas tentativas só regravam a marca.
    */
   const semMarca = new Set<string>()
+  const log = deps.log ?? (() => undefined)
+  /**
+   * Avisos que ainda não saíram: o motivo da última tentativa (ou o estado do orquestrador, quando o laço nem tenta) e
+   * desde quando é esse o motivo. Antes, a recusa de cada tentativa era descartada: o aviso preso na tela do
+   * orquestrador esperava sem prazo e sem ninguém saber por quê (A-003 da task atualizar-o-houdini-sem-fechar-os-terminais).
+   */
+  const esperas = new Map<string, EsperaDoAviso & { alertado: boolean }>()
+  let esperasMudaram = false
+
+  /**
+   * Anota por que o aviso não saiu. Motivo novo vai ao log e recomeça a contagem. O mesmo motivo numa tentativa com
+   * o orquestrador parado (`sessao`: houve tentativa de digitar) por `ESPERA_PARA_ALERTAR_MS` alerta o Marcus, uma vez.
+   */
+  function anotarEspera(alvo: AlvoDeDecisao, chave: string, motivo: string, sessao: string | null): void {
+    const antes = esperas.get(chave)
+    if (antes?.motivo !== motivo) {
+      esperas.set(chave, { motivo, desde: agora(), alertado: antes?.alertado ?? false })
+      esperasMudaram = true
+      log(`aviso ${alvo.id} da task ${alvo.task} esperando: ${motivo}`)
+      return
+    }
+    if (!sessao || antes.alertado || agora() - antes.desde < ESPERA_PARA_ALERTAR_MS) return
+    antes.alertado = true
+    log(`aviso ${alvo.id} da task ${alvo.task} preso há ${Math.round((agora() - antes.desde) / 1000)} s com o orquestrador parado: ${motivo}`)
+    deps.alertar?.({ projetoId: alvo.projetoId, task: alvo.task, id: alvo.id, motivo, sessao })
+  }
+
+  function limparEspera(alvo: AlvoDeDecisao, chave: string): void {
+    const antes = esperas.get(chave)
+    if (!antes) return
+    esperas.delete(chave)
+    esperasMudaram = true
+    log(`aviso ${alvo.id} da task ${alvo.task} entregue depois de ${Math.round((agora() - antes.desde) / 1000)} s esperando (${antes.motivo})`)
+  }
 
   function projetoDe(projetoId: string): Projeto {
     const projeto = deps.projeto(projetoId)
@@ -102,18 +156,35 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
         return { gravada: false, aviso: 'nao-entregue', motivo: motivoDe(erro) }
       }
       if (!aviso || typeof aviso.texto !== 'string') return { gravada: false, aviso: 'nao-entregue', motivo: 'aviso ilegível' }
-      if (aviso.avisadoEm) return { gravada: true, aviso: 'entregue', motivo: null }
-      const sessao = await deps.orquestrador(projetoId, task)
-      if (!sessao) return { gravada: true, aviso: 'pendente', motivo: SEM_ORQUESTRADOR }
-      try {
-        await deps.avisar(sessao, aviso.texto)
-      } catch (erro) {
-        return { gravada: true, aviso: 'pendente', motivo: motivoDe(erro) }
+      if (aviso.avisadoEm) {
+        limparEspera(alvo, chave)
+        return { gravada: true, aviso: 'entregue', motivo: null }
       }
-      // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
-      marcar(projeto, alvo, chave)
-      return { gravada: true, aviso: 'entregue', motivo: null }
+      return digitarNoOrquestrador(alvo, chave, aviso.texto, () => marcar(projeto, alvo, chave))
     })
+  }
+
+  /**
+   * Digita a linha no orquestrador da task e, só com o texto no terminal, roda `marcarEntregue`. Recusa vira
+   * `pendente` com o motivo anotado (log, painel e, preso com o orquestrador parado, o alerta ao Marcus).
+   */
+  async function digitarNoOrquestrador(alvo: AlvoDeDecisao, chave: string, texto: string, marcarEntregue: () => void): Promise<Entrega> {
+    const sessao = await deps.orquestrador(alvo.projetoId, alvo.task)
+    if (!sessao) {
+      anotarEspera(alvo, chave, SEM_ORQUESTRADOR, null)
+      return { gravada: true, aviso: 'pendente', motivo: SEM_ORQUESTRADOR }
+    }
+    try {
+      await deps.avisar(sessao, texto)
+    } catch (erro) {
+      const motivo = motivoDe(erro)
+      anotarEspera(alvo, chave, motivo, sessao.id)
+      return { gravada: true, aviso: 'pendente', motivo }
+    }
+    // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
+    marcarEntregue()
+    limparEspera(alvo, chave)
+    return { gravada: true, aviso: 'entregue', motivo: null }
   }
 
   /** Grava um aviso ao orquestrador na pasta da task; sai no próximo ciclo em que ele estiver vivo e parado. */
@@ -131,21 +202,28 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
         marcar(projeto, alvo, chave)
         return { gravada: true, aviso: 'entregue', motivo: null }
       }
-      if (!repetir && jaAvisada(projeto, alvo.task, alvo.id)) return { gravada: true, aviso: 'entregue', motivo: null }
-      const sessao = await deps.orquestrador(alvo.projetoId, alvo.task)
-      if (!sessao) return { gravada: true, aviso: 'pendente', motivo: SEM_ORQUESTRADOR }
-      try {
-        await deps.avisar(sessao, avisoDeDecisao(alvo.task, alvo.id))
-      } catch (erro) {
-        return { gravada: true, aviso: 'pendente', motivo: motivoDe(erro) }
+      if (!repetir && jaAvisada(projeto, alvo.task, alvo.id)) {
+        limparEspera(alvo, chave)
+        return { gravada: true, aviso: 'entregue', motivo: null }
       }
-      // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
-      marcar(projeto, alvo, chave)
-      return { gravada: true, aviso: 'entregue', motivo: null }
+      return digitarNoOrquestrador(alvo, chave, avisoDeDecisao(alvo.task, alvo.id), () => marcar(projeto, alvo, chave))
     })
   }
 
   return {
+    /** Por que o aviso (decisão respondida ou aviso guardado) ainda não saiu, e desde quando; nulo: sem espera anotada. */
+    esperaDe(projetoId: string, task: string, id: string): EsperaDoAviso | null {
+      const espera = esperas.get(`${projetoId}/${task}/${id}`)
+      return espera ? { motivo: espera.motivo, desde: espera.desde } : null
+    },
+
+    /** Alguma espera mudou desde a última consulta: o motor refaz o retrato para o painel mostrar o motivo novo. */
+    esperasMudaram(): boolean {
+      const mudaram = esperasMudaram
+      esperasMudaram = false
+      return mudaram
+    },
+
     /** Grava primeiro, avisa depois: se o aviso falhar, a resposta já está no projeto. */
     async responder(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega> {
       const projeto = projetoDe(alvo.projetoId)
@@ -170,7 +248,13 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       let entregues = 0
       const cedo = (chave: string) => agora() - (ultimaTentativa.get(chave) ?? 0) < INTERVALO_DE_REAVISO_MS
       for (const task of tasks) {
-        if (task.orquestradorEstado !== 'done') continue
+        if (task.orquestradorEstado !== 'done') {
+          // Sem tentativa: o motivo vem do estado, para o painel dizer por que o aviso ainda está guardado.
+          const motivo = motivoPeloEstado(task.orquestradorEstado)
+          const alvos = [...task.decisoes.filter((d) => !d.erro && d.resposta && !d.avisadaEm), ...(task.avisosPendentes ?? [])]
+          for (const { id } of alvos) anotarEspera({ projetoId: task.projetoId, task: task.id, id }, `${task.projetoId}/${task.id}/${id}`, motivo, null)
+          continue
+        }
         let parou = false
         for (const d of task.decisoes) {
           if (d.erro || !d.resposta || d.avisadaEm) continue

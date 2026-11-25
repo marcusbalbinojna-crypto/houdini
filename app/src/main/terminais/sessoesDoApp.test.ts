@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
+import telaComSugestao from '../../../test/amostras/tela-com-sugestao-2.1.332.json'
 import { type VinculoDoOrquestrador, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado } from '../canal/workers'
-import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
+import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
 import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
@@ -371,6 +372,87 @@ describe('sessões do app', () => {
     m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \x1b[2mvai com a opção 1\x1b[22m\r\n────')
     await m.app.digitarAviso(sessao, 'aviso')
     expect(m.processos[0].escritas).toEqual(['aviso', '\r'])
+  })
+
+  it('A-003: orquestrador parado com a sugestão do próximo pedido em apagado (tela real do Claude Code 2.1.332): o aviso de worker parado sai no ciclo seguinte', async () => {
+    const m = await comWorker()
+    // A tela do orquestrador como a sonda gravou: o fim do turno e, 1,1 s depois do Stop, a sugestão "ok 3" em apagado
+    // no campo. O app instalado (sem o 8a8334e) lia a sugestão como rascunho do Marcus: o aviso esperava até ele
+    // digitar alguma coisa (A-002 e A-003 da task atualizar-o-houdini-sem-fechar-os-terminais).
+    m.processos[0].produzir('\x1b[2J\x1b[H')
+    for (const d of telaComSugestao.ateOFimDoTurno) m.processos[0].produzir(d)
+    m.processos[0].produzir(telaComSugestao.sugestao)
+    expect(telaComSugestao.msEntreFimDoTurnoESugestao).toBeGreaterThan(1_000)
+    await gancho(m.app, m.w, { hook_event_name: 'Stop' })
+    expect(guardados(m.projeto)).toHaveLength(1)
+    await m.entregar()
+    // Digitado por cima da sugestão, sem limpar nada (o Claude Code troca a sugestão pelo que se digita).
+    expect(m.processos[0].escritas).toEqual([m.aviso, '\r'])
+    expect(guardados(m.projeto)).toEqual([])
+  })
+
+  it('diálogo que o Claude Code abre sozinho depois do Stop segura o aviso: o motivo fica anotado, o Marcus é alertado uma vez e o aviso sai quando o diálogo fecha', async () => {
+    const m = await comWorker()
+    const regua = '─'.repeat(120)
+    const parado = ['\x1b[2J\x1b[H● ok', '', '✻ Crunched for 1s · done 13:08', '', regua, '❯ ', regua, '  ⏵⏵ auto mode on (shift+tab to cycle)']
+    // Tela real do Claude Code 2.1.332 (sonda): o "Teach auto mode" aparece embaixo do campo, sem gancho nenhum.
+    const dialogo = [
+      ...parado,
+      '',
+      regua,
+      '  Teach auto mode about your environment?',
+      '',
+      '  Auto mode works better when it knows your environment. Takes about a minute.',
+      '',
+      '  ❯ 1. Yes',
+      '    2. Not now',
+      "    3. Don't show again",
+      '',
+      '  Enter to confirm · Esc to cancel'
+    ]
+    m.processos[0].produzir(dialogo.join('\r\n'))
+    await gancho(m.app, m.w, { hook_event_name: 'Stop' })
+    let tempo = 1_000_000
+    const logs: string[] = []
+    const alertas: Record<string, string>[] = []
+    const sessao = () => m.app.sessoes().find((s) => s.id === m.orq && !s.encerrada) ?? null
+    const decisoes = criarDecisoes({
+      projeto: (id) => (id === 'r1' ? m.projeto : undefined),
+      orquestrador: async () => sessao(),
+      avisar: (s, texto) => m.app.digitarAviso(s.id, texto),
+      log: (linha) => logs.push(linha),
+      alertar: (a) => alertas.push(a),
+      agora: () => tempo
+    })
+    const ciclo = async (): Promise<number> => {
+      tempo += INTERVALO_DE_REAVISO_MS
+      const cartao = { projetoId: 'r1', id: 'importar', orquestradorEstado: sessao()?.estado ?? null, decisoes: [], avisosPendentes: guardados(m.projeto) } as unknown as TaskCartao
+      return decisoes.entregarPendentes([cartao])
+    }
+    const [guardado] = guardados(m.projeto)
+
+    // Os ganchos dizem parado, mas a tela tem um pedido: nada é digitado (um Enter escolheria "Yes"), e o motivo fica.
+    expect(await ciclo()).toBe(0)
+    expect(m.processos[0].escritas).toEqual([])
+    expect(decisoes.esperaDe('r1', 'importar', guardado.id)).toEqual({ motivo: expect.stringMatching(/pedido aberto/), desde: tempo })
+    expect(logs).toEqual([expect.stringMatching(new RegExp(`aviso ${guardado.id} da task importar esperando: a tela mostra um pedido aberto`))])
+    // Preso pelo mesmo motivo com o orquestrador parado por ESPERA_PARA_ALERTAR_MS: um alerta só, com o terminal dele.
+    const ciclosAteAlertar = ESPERA_PARA_ALERTAR_MS / INTERVALO_DE_REAVISO_MS
+    for (let i = 1; i < ciclosAteAlertar; i += 1) await ciclo()
+    expect(alertas).toEqual([])
+    await ciclo()
+    expect(alertas).toEqual([{ projetoId: 'r1', task: 'importar', id: guardado.id, motivo: expect.stringMatching(/pedido aberto/), sessao: m.orq }])
+    await ciclo()
+    expect(alertas).toHaveLength(1)
+    expect(m.processos[0].escritas).toEqual([])
+
+    // O Marcus fecha o diálogo: o aviso sai no ciclo seguinte, a espera some e o log diz quanto esperou.
+    m.processos[0].produzir(parado.join('\r\n'))
+    expect(await ciclo()).toBe(1)
+    expect(m.processos[0].escritas).toEqual([m.aviso, '\r'])
+    expect(decisoes.esperaDe('r1', 'importar', guardado.id)).toBeNull()
+    expect(logs.at(-1)).toMatch(/entregue depois de \d+ s esperando \(a tela mostra um pedido aberto/)
+    expect(guardados(m.projeto)).toEqual([])
   })
 
   it('worker parado com lista numerada na resposta (e o rodapé de menu citado) aceita o enviar: não é pedido aberto', async () => {
