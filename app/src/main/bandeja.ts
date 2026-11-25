@@ -17,7 +17,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
   let avisouSegundoPlano = false
   const icone = nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icone.png'))
   const bandeja = new Tray(icone.isEmpty() ? nativeImage.createEmpty() : icone.resize({ width: 16, height: 16 }))
-  bandeja.setToolTip('Orquestrador')
+  bandeja.setToolTip('Houdini')
 
   async function sair(): Promise<void> {
     const trabalhando = deps.trabalhando()
@@ -28,7 +28,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
         buttons: ['Sair e encerrar os agentes', 'Cancelar'],
         defaultId: 1,
         cancelId: 1,
-        title: 'Orquestrador',
+        title: 'Houdini',
         message: `${trabalhando} ${trabalhando === 1 ? 'agente está trabalhando' : 'agentes estão trabalhando'} nos terminais do app.`,
         detail: 'Sair encerra todos os terminais. As sessões ficam na lista como encerradas e podem ser retomadas depois.'
       }
@@ -57,7 +57,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
       janela.hide()
       if (!avisouSegundoPlano && Notification.isSupported()) {
         avisouSegundoPlano = true
-        new Notification({ title: 'O Orquestrador continua aberto', body: 'Os terminais seguem trabalhando. Use o ícone perto do relógio para abrir ou sair.', silent: true }).show()
+        new Notification({ title: 'O Houdini continua aberto', body: 'Os terminais seguem trabalhando. Use o ícone perto do relógio para abrir ou sair.', silent: true }).show()
       }
     },
     sair,

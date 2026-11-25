@@ -3,6 +3,7 @@ import { CircleAlert, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { ChipDeCota, ChipDoFable } from './componentes/Cota'
+import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
@@ -13,9 +14,7 @@ import { Quadro } from './telas/Quadro'
 function FaixaDeStatus() {
   const { estado } = useOrq()
   if (!estado) return <div className="faixa-status">conectando…</div>
-  const trabalhando = estado.sessoes.filter((s) => s.estado === 'working').length
-  const esperando = estado.sessoes.filter((s) => s.marca === 'pedido' || s.marca === 'decisao').length
-  const tasksAbertas = estado.tasks.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada').length
+  const { trabalhando, esperando, tasksAbertas } = resumoDaFrota(estado)
   return (
     <div className="faixa-status" aria-live="polite">
       <span className="opcional">
@@ -42,6 +41,31 @@ function FaixaDeStatus() {
  * os limites (uma consulta por vez, nada durante a espera de um 429). Gira até a consulta terminar; clique durante
  * o giro não dispara nada novo.
  */
+/** Marca do topo: a travessa acende na cor do estado da frota; o mesmo estado está escrito na faixa ao lado. */
+function MarcaDoTopo() {
+  const { estado } = useOrq()
+  const resumo = estado ? resumoDaFrota(estado) : null
+  return (
+    <div className="marca">
+      <MarcaHoudini estado={resumo?.estado ?? 'parado'} altura={24} rotulo={resumo ? `Houdini: ${resumo.texto}` : 'Houdini: conectando'} />
+      Houdini
+    </div>
+  )
+}
+
+/** Primeiro instante do app, antes do Orca responder: a marca com a travessa balançando. */
+function Conectando() {
+  return (
+    <div className="vazio" role="status">
+      <span className="marca-vazia balanca">
+        <MarcaHoudini estado="trabalhando" altura={44} />
+      </span>
+      <h2>Conectando ao Orca…</h2>
+      <p className="dica">A travessa balança enquanto espera.</p>
+    </div>
+  )
+}
+
 function BotaoDeRecarregar() {
   const { estado, avisar } = useOrq()
   const agora = useAgora()
@@ -124,7 +148,7 @@ function Toasts() {
 }
 
 export function App() {
-  const { nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos } = useOrq()
+  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos } = useOrq()
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
@@ -146,15 +170,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topo">
-        <div className="marca">
-          <span className="marca-sinal" aria-hidden>
-            <i />
-            <i />
-            <i />
-            <i />
-          </span>
-          Orquestrador
-        </div>
+        <MarcaDoTopo />
         <nav className="abas" role="tablist" aria-label="Telas">
           {TELAS.map((t) => (
             <button key={t.tela} type="button" role="tab" className="aba" aria-selected={nav.tela === t.tela} onClick={() => irPara({ tela: t.tela })}>
@@ -171,9 +187,10 @@ export function App() {
       </header>
       <AvisosGlobais />
       <div style={{ minHeight: 0 }}>
-        {nav.tela === 'conversas' && <Conversas />}
-        {nav.tela === 'quadro' && <Quadro />}
-        {nav.tela === 'fluxo' && <Fluxo />}
+        {!estado && <Conectando />}
+        {estado && nav.tela === 'conversas' && <Conversas />}
+        {estado && nav.tela === 'quadro' && <Quadro />}
+        {estado && nav.tela === 'fluxo' && <Fluxo />}
       </div>
       <Rodape />
       {novaConversaAberta && <NovaConversa />}

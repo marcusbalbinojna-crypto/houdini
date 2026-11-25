@@ -1,9 +1,10 @@
 // Centro da tela de Conversas: a conversa da sessão escolhida, ao vivo, com os cartões que esperam o Marcus.
-import { ArrowDownToLine, BellRing, ChevronDown, ExternalLink, MessagesSquare, TriangleAlert, Wrench } from 'lucide-react'
+import { ArrowDownToLine, BellRing, ChevronDown, ExternalLink, TriangleAlert, Wrench } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EntradaDaConversa, Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { CartaoDePedido } from '../componentes/CartaoDePedido'
+import { MarcaHoudini } from '../componentes/MarcaHoudini'
 import { TrazerParaOApp } from '../componentes/TrazerParaOApp'
 import { Lampada, Markdown } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
@@ -58,7 +59,9 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
     return (
       <main className="coluna">
         <div className="vazio">
-          <MessagesSquare size={28} aria-hidden />
+          <span className="marca-vazia">
+            <MarcaHoudini estado="parado" altura={44} />
+          </span>
           <h2>Escolha uma sessão</h2>
           <p>A conversa aparece aqui e você responde sem ir ao Orca. Sessões que esperam você ficam no topo da lista.</p>
         </div>
