@@ -155,12 +155,19 @@ export type SituacaoDeRetomada = {
   desde: number
 }
 
+/**
+ * Por que um aviso ao orquestrador ainda não saiu (o motivo da última tentativa, ou o estado dele quando o app nem
+ * tentou) e desde quando (ms) é esse o motivo. Ausente: o app ainda não tentou neste ciclo de vida.
+ */
+export type EsperaDoAviso = { motivo: string; desde: number }
+
 /** Aviso fixo ao orquestrador guardado na pasta da task e ainda não entregue (worker parou, interrompido, estratégia). */
 export type AvisoGuardado = {
   id: string
   tipo: string
   texto: string
   criadoEm: string
+  espera?: EsperaDoAviso | null
 }
 
 export type DecisaoCartao = {
@@ -175,6 +182,8 @@ export type DecisaoCartao = {
   respondidaEm: string | null
   /** Quando o orquestrador foi avisado da resposta. Nulo com resposta = aviso pendente. */
   avisadaEm: string | null
+  /** Aviso da resposta ainda não entregue: por quê, desde quando. */
+  esperaDoAviso?: EsperaDoAviso | null
   erro: string | null
 }
 

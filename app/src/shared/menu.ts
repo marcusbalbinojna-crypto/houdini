@@ -68,7 +68,18 @@ export function menuAberto(linhas: string[]): boolean {
   }
   if (rodape < 0) return false
   if (finais.slice(rodape + 1).some((l) => MARCADOR.test(l) && !CURSOR_NA_OPCAO.test(l))) return false
-  return finais.slice(0, rodape).some((l) => CURSOR_NA_OPCAO.test(l))
+  if (finais.slice(0, rodape).some((l) => CURSOR_NA_OPCAO.test(l))) return true
+  // Diálogo de opções sem número (o "Teach auto mode", com "↑/↓ to navigate · Space to toggle · Esc to cancel"):
+  // a seta numa linha da caixa, abaixo da última régua e não logo depois dela (ali seria o campo de entrada). Sem
+  // isto, a linha da seta era lida como o campo, e o texto da opção como rascunho do Marcus.
+  let regua = -1
+  for (let i = rodape - 1; i >= 0; i -= 1) {
+    if (REGUA.test(finais[i])) {
+      regua = i
+      break
+    }
+  }
+  return regua >= 0 && finais.slice(regua + 2, rodape).some((l) => MARCADOR.test(l))
 }
 
 function resumo(texto: string): string {

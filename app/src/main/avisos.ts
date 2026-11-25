@@ -8,7 +8,8 @@ export type Retrato = { sessoes: Sessao[]; tasks: TaskCartao[] }
 
 export type Aviso = {
   chave: string
-  tipo: 'decisao' | 'proposta' | 'pedido' | 'concluida' | 'segundo-plano'
+  /** `aviso-preso`: aviso fixo que não sai com o orquestrador parado (`registro/decisoes.ts`, `alertar`). */
+  tipo: 'decisao' | 'proposta' | 'pedido' | 'concluida' | 'segundo-plano' | 'aviso-preso'
   titulo: string
   corpo: string
   /** Conversa que a notificação abre. */
@@ -16,7 +17,7 @@ export type Aviso = {
   task: string | null
 }
 
-const curto = (texto: string, limite = 180): string => (texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto)
+export const curto = (texto: string, limite = 180): string => (texto.length > limite ? `${texto.slice(0, limite - 1)}…` : texto)
 
 export const chaveDaDecisao = (task: Pick<TaskCartao, 'chave'>, id: string): string => `${task.chave}/${id}`
 

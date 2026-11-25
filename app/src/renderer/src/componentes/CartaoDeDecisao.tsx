@@ -133,6 +133,7 @@ export function DecisaoRespondida({
       {!decisao.avisadaEm && task.orquestradorEstado !== 'working' && (
         <div className="linha-acoes" style={{ marginTop: 6 }}>
           <span className="etiqueta atencao">aviso pendente</span>
+          {decisao.esperaDoAviso && <span className="motivo">{decisao.esperaDoAviso.motivo}</span>}
           <button type="button" className="botao pequeno" onClick={() => void reavisar()} disabled={enviando}>
             Avisar de novo
           </button>
