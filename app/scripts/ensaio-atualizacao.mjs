@@ -225,8 +225,32 @@ function construir(versao, token, saida) {
   return { unpacked, exe: join(unpacked, `${PRODUTO}.exe`), instalador }
 }
 
-/** A-A7, antes de abrir: o nome empacotado e o cache do updater são os do ensaio. */
+/**
+ * A configuração que o electron-builder de fato usou (`builder-effective-config.yaml`, na pasta de saída). O `appId`
+ * define a chave de registro e, com ela, a pasta que o instalador troca: se um `-c.appId` deixasse de valer, o `/S`
+ * instalaria por cima do Houdini real (revisão da U3, achado 4). Devolve os problemas; vazio, pode seguir.
+ */
+export function conferirConfigDoBuild(yaml) {
+  const valorEm = (texto, re) => re.exec(texto)?.[1]?.trim().replace(/^(['"])(.*)\1$/, '$2') ?? null
+  const blocoNsis = /^nsis:\r?\n((?:[ \t]+.*(?:\r?\n|$))+)/m.exec(yaml)?.[1] ?? ''
+  const doNsis = (nome) => valorEm(blocoNsis, new RegExp(`^[ \\t]+${nome}:[ \\t]*(.+)$`, 'm'))
+  const p = []
+  const appId = valorEm(yaml, /^appId:[ \t]*(.+)$/m)
+  const produto = valorEm(yaml, /^productName:[ \t]*(.+)$/m)
+  if (appId !== APP_ID) p.push(`appId é ${appId ?? '(nenhum)'}, não ${APP_ID}`)
+  if (!produto || /^houdini/i.test(produto) || produto !== PRODUTO) p.push(`productName é ${produto ?? '(nenhum)'}, não ${PRODUTO} (e não pode começar por "Houdini")`)
+  for (const campo of ['shortcutName', 'uninstallDisplayName']) {
+    const v = doNsis(campo)
+    if (v !== PRODUTO) p.push(`nsis.${campo} é ${v ?? '(nenhum)'}, não ${PRODUTO}: o atalho do Houdini real seria trocado`)
+  }
+  return p
+}
+
+/** A-A7 e o appId (achado 4), antes de abrir ou instalar: o build é o de ensaio. */
 function guardasDoBuild(unpacked, versao) {
+  const efetiva = join(dirname(unpacked), 'builder-effective-config.yaml')
+  const problemas = conferirConfigDoBuild(existsSync(efetiva) ? readFileSync(efetiva, 'utf8') : '')
+  if (problemas.length) throw new Error(`guarda: o build não é o de ensaio (${problemas.join('; ')})`)
   const pacote = lerPackageDoAsar(unpacked)
   const yml = readFileSync(join(unpacked, 'resources', 'app-update.yml'), 'utf8')
   const cache = /^updaterCacheDirName:\s*(\S+)/m.exec(yml)?.[1]
@@ -905,4 +929,5 @@ async function principal() {
   }
 }
 
-await principal()
+// Só rodado diretamente (`npm run ensaio:atualizacao`): os testes importam as guardas sem disparar o ensaio.
+if (process.argv[1] && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) await principal()
