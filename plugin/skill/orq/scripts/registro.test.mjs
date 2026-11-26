@@ -42,11 +42,13 @@ import {
   pastaTask,
   proporTask,
   proximaDaFila,
+  recusaDeConcluir,
   registrarConversa,
   responderDecisao,
   situacaoNaFila,
   slug,
   tasksDaConversa,
+  textoDoConsumo,
   validarTask,
   vizinhaNaFila
 } from './registro.mjs'
@@ -1322,4 +1324,107 @@ test('fila arquivos: recusa sem conversa, base que não existe e branch sem refl
   assert.equal(semBase.status, 1)
   assert.match(semBase.stderr, /não guarda de onde saiu e a conversa C-junto1 não registra a branchBase: passe --base/)
   assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE, '--base', 'main').tasks[0].arquivos, ['a1.txt'])
+})
+
+// ---- U2: consumo gravado na conclusão (DESIGN_AJUSTES_ORQUESTRACAO, Decisão 7) ----
+
+const CONSUMO = {
+  custo: 4.2,
+  semPreco: false,
+  tokens: { entrada: 215_000, saida: 12_300, cacheLido: 4_000_000, cacheGravado5m: 50_000, cacheGravado1h: 50_000, raciocinio: 0 },
+  parcial: false,
+  motivoParcial: null,
+  lidoEm: '2026-11-26T15:04:00.000Z',
+  linha: '12 mil saída · 215 mil entrada · 4,1 mi cache · ≈ US$ 4,20 (preço de API)'
+}
+const PARCIAL = { ...CONSUMO, parcial: true, motivoParcial: 'há parte sem transcrição; a primeira leitura não terminou', lidoEm: '2026-11-26T18:30:00.000Z' }
+const doisDig = (n) => String(n).padStart(2, '0')
+const quando = (iso) => {
+  const d = new Date(iso)
+  return `${doisDig(d.getDate())}/${doisDig(d.getMonth() + 1)}/${d.getFullYear()} ${doisDig(d.getHours())}:${doisDig(d.getMinutes())}`
+}
+const registroDa = (id) => readFileSync(join(pastaTask(projeto, id), 'registro.md'), 'utf8')
+const ultimoConcluido = (id) => lerEventos(pastaTask(projeto, id)).filter((e) => e.tipo === 'task-concluida').at(-1)
+
+test('U2: concluir com consumo grava resumo e consumo no evento e a linha em ## Consumo (AT-C01)', () => {
+  const a = pedidoDoMarcus('a')
+  const antes = registroDa(a.id)
+  const task = concluirTask(projeto, a.id, CONSUMO)
+  assert.equal(task.estado, 'concluida')
+  assert.equal('aviso' in task, false)
+  const evento = ultimoConcluido(a.id)
+  assert.equal(evento.ator, 'orquestrador')
+  assert.equal(evento.resumo, `consumo na conclusão: ${CONSUMO.linha}`)
+  const { linha, ...semLinha } = CONSUMO
+  assert.deepEqual(evento.consumo, semLinha)
+  assert.equal('linha' in evento.consumo, false)
+  assert.equal(registroDa(a.id), `${antes.replace(/\n*$/, '')}\n\n## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${linha}\n`)
+})
+
+test('U2: parcial marca o evento e a linha; a segunda conclusão acrescenta uma linha na mesma seção (AT-C02)', () => {
+  const a = pedidoDoMarcus('a')
+  concluirTask(projeto, a.id, CONSUMO)
+  concluirTask(projeto, a.id, PARCIAL)
+  const evento = ultimoConcluido(a.id)
+  assert.equal(evento.consumo.parcial, true)
+  assert.equal(evento.consumo.motivoParcial, PARCIAL.motivoParcial)
+  assert.equal(evento.resumo, `consumo na conclusão: ${PARCIAL.linha} · parcial (${PARCIAL.motivoParcial})`)
+  const registro = registroDa(a.id)
+  assert.equal(registro.match(/^## Consumo$/gm).length, 1)
+  assert.ok(
+    registro.endsWith(
+      `## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${CONSUMO.linha}\n` +
+        `- ${quando(PARCIAL.lidoEm)}, na conclusão: ${PARCIAL.linha} · parcial (${PARCIAL.motivoParcial})\n`
+    ),
+    registro
+  )
+  assert.equal(textoDoConsumo({ ...CONSUMO, parcial: true, motivoParcial: null }), `${CONSUMO.linha} · parcial (o tracker não leu tudo)`)
+})
+
+test('U2: com ## Consumo no meio do registro.md, a linha entra no fim dela, antes da seção seguinte', () => {
+  const a = pedidoDoMarcus('a')
+  const arquivo = join(pastaTask(projeto, a.id), 'registro.md')
+  writeFileSync(arquivo, '# a\n\n## Consumo\n\n- antiga\n\n## Notas\n\nfim\n', 'utf8')
+  concluirTask(projeto, a.id, CONSUMO)
+  assert.equal(readFileSync(arquivo, 'utf8'), `# a\n\n## Consumo\n\n- antiga\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${CONSUMO.linha}\n\n## Notas\n\nfim\n`)
+})
+
+test('U2: task sem registro.md fica só com o evento, sem criar o arquivo (AT-C05)', () => {
+  taskAntiga('sem-registro', 'confirmada', '2026-11-20T11:00:00.000Z')
+  concluirTask(projeto, 'sem-registro', CONSUMO)
+  assert.equal(existsSync(join(pastaTask(projeto, 'sem-registro'), 'registro.md')), false)
+  assert.equal(ultimoConcluido('sem-registro').consumo.custo, 4.2)
+})
+
+test('U2: sem consumo, o evento é o de antes, campo por campo, e o registro.md não muda (AT-C03)', () => {
+  const a = pedidoDoMarcus('a')
+  const antes = registroDa(a.id)
+  concluirTask(projeto, a.id)
+  const { v, em, ...resto } = ultimoConcluido(a.id)
+  assert.equal(v, 1)
+  assert.ok(em)
+  assert.deepEqual(resto, { tipo: 'task-concluida', ator: 'orquestrador' })
+  assert.equal(registroDa(a.id), antes)
+})
+
+test('U2: as recusas de concluir não gravam nada, nem com consumo', () => {
+  pedidoDoMarcus('a')
+  const b = pedidoDoMarcus('b', { modo: 'fila', motivo: 'm' })
+  const registro = registroDa(b.id)
+  const eventos = tiposDe(b.id)
+  assert.match(recusaDeConcluir(projeto, b.id), /está pendente na fila/)
+  assert.throws(() => concluirTask(projeto, b.id, CONSUMO), /está pendente na fila/)
+  assert.equal(registroDa(b.id), registro)
+  assert.deepEqual(tiposDe(b.id), eventos)
+  assert.equal(lerTask(projeto, b.id).estado, 'confirmada')
+})
+
+test('U2: task concluída antes desta entrega continua sendo lida pelo script (AT-C06)', () => {
+  const a = pedidoDoMarcus('a')
+  concluirTask(projeto, a.id)
+  const orq = (...args) => JSON.parse(execFileSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' }))
+  const [lida] = orq('listar', '--task', a.id)
+  assert.equal(lida.ultimosEventos.at(-1).tipo, 'task-concluida')
+  assert.equal('consumo' in lida.ultimosEventos.at(-1), false)
+  assert.equal(orq('fila', '--conversa', CONVERSA).tasks.length, 1)
 })

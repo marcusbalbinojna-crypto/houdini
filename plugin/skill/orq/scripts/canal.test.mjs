@@ -2,9 +2,13 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import net from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { criarTask, lerEventos, pastaTask } from './registro.mjs'
 
 const ORQ = fileURLToPath(new URL('./orq.mjs', import.meta.url))
 
@@ -132,4 +136,114 @@ test('worker mover vai ao canal com --worker, --de e --para e aparece na ajuda',
   }
   const ajuda = await orq([], {})
   assert.match(ajuda.saida + ajuda.erro, /worker mover +--worker W --de TASK --para TASK/)
+})
+
+// ---- U2: task concluir pede o consumo ao app (DESIGN_AJUSTES_ORQUESTRACAO, Decisão 7) ----
+
+const CONSUMO = {
+  custo: 4.2,
+  semPreco: false,
+  tokens: { entrada: 215000, saida: 12300, cacheLido: 4000000, cacheGravado5m: 0, cacheGravado1h: 0, raciocinio: 0 },
+  parcial: false,
+  motivoParcial: null,
+  lidoEm: '2026-11-26T15:04:00.000Z',
+  linha: '12 mil saída · 215 mil entrada · 4 mi cache · ≈ US$ 4,20 (preço de API)'
+}
+
+/** Projeto descartável com uma task em andamento (e uma pendente atrás dela) na mesma conversa. */
+function projetoComTask() {
+  const projeto = mkdtempSync(join(tmpdir(), 'orq-canal-'))
+  const base = { pedido: 'p', conversa: 'C-canal1', criterios: ['pronta'] }
+  const a = criarTask(projeto, { ...base, titulo: 'a', trecho: 'faz a' }).task
+  const b = criarTask(projeto, { ...base, titulo: 'b', trecho: 'faz b', modo: 'fila', motivo: 'depois da a' }).task
+  return { projeto, a: a.id, b: b.id, fechar: () => rmSync(projeto, { recursive: true, force: true }) }
+}
+const concluidas = (projeto, id) => lerEventos(pastaTask(projeto, id)).filter((e) => e.tipo === 'task-concluida')
+const ENV = (caminho) => ({ ORQ_APP_CANAL: caminho, ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' })
+
+test('task concluir no app pede o consumo e grava no evento e no registro.md (AT-C01)', async () => {
+  const p = projetoComTask()
+  const canal = await canalFalso(() => ({ ok: true, resultado: CONSUMO }))
+  try {
+    const r = await orq(['task', 'concluir', '--task', p.a, '--projeto', p.projeto], ENV(canal.caminho))
+    assert.equal(r.codigo, 0, r.erro)
+    const saida = JSON.parse(r.saida)
+    assert.equal(saida.estado, 'concluida')
+    assert.equal(saida.proxima.id, p.b)
+    assert.equal('aviso' in saida, false)
+    assert.deepEqual(canal.recebidas, [{ tipo: 'worker', comando: 'consumo', terminal: 'T-0000000a', ficha: 'f1', task: p.a }])
+    const [evento] = concluidas(p.projeto, p.a)
+    assert.equal(evento.resumo, `consumo na conclusão: ${CONSUMO.linha}`)
+    assert.equal(evento.consumo.custo, 4.2)
+    assert.match(readFileSync(join(pastaTask(p.projeto, p.a), 'registro.md'), 'utf8'), /## Consumo\n\n- \d\d\/\d\d\/\d{4} \d\d:\d\d, na conclusão: 12 mil saída/)
+  } finally {
+    canal.fechar()
+    p.fechar()
+  }
+})
+
+test('app antigo (comando desconhecido), app sem resposta e tracker sem a task: conclui com aviso, sem consumo (AT-C04)', async () => {
+  const casos = [
+    [() => ({ ok: false, motivo: 'comando desconhecido: consumo' }), 'consumo não gravado: comando desconhecido: consumo'],
+    [() => ({ ok: true, resultado: null }), 'consumo não gravado: o tracker não tem consumo desta task'],
+    [() => ({ ok: true, resultado: { custo: 1 } }), 'consumo não gravado: a resposta do app não trouxe um consumo legível']
+  ]
+  for (const [responder, aviso] of casos) {
+    const p = projetoComTask()
+    const canal = await canalFalso(responder)
+    try {
+      const r = await orq(['task', 'concluir', '--task', p.a, '--projeto', p.projeto], ENV(canal.caminho))
+      assert.equal(r.codigo, 0, r.erro)
+      const saida = JSON.parse(r.saida)
+      assert.equal(saida.estado, 'concluida')
+      assert.equal(saida.aviso, aviso)
+      const [evento] = concluidas(p.projeto, p.a)
+      assert.equal('consumo' in evento, false)
+      assert.equal('resumo' in evento, false)
+      assert.doesNotMatch(readFileSync(join(pastaTask(p.projeto, p.a), 'registro.md'), 'utf8'), /## Consumo/)
+    } finally {
+      canal.fechar()
+      p.fechar()
+    }
+  }
+  // App parado: o canal não existe.
+  const p = projetoComTask()
+  try {
+    const r = await orq(['task', 'concluir', '--task', p.a, '--projeto', p.projeto], ENV('\\.\pipe\orq-teste-canal-inexistente'))
+    assert.equal(r.codigo, 0, r.erro)
+    assert.match(JSON.parse(r.saida).aviso, /^consumo não gravado: sem conexão com o app/)
+    assert.equal('consumo' in concluidas(p.projeto, p.a)[0], false)
+  } finally {
+    p.fechar()
+  }
+})
+
+test('fora do app, task concluir conclui como antes: sem pedido e sem aviso (AT-C03)', async () => {
+  const p = projetoComTask()
+  try {
+    const r = await orq(['task', 'concluir', '--task', p.a, '--projeto', p.projeto], {})
+    assert.equal(r.codigo, 0, r.erro)
+    const saida = JSON.parse(r.saida)
+    assert.equal(saida.estado, 'concluida')
+    assert.equal('aviso' in saida, false)
+    const [{ v, em, ...resto }] = concluidas(p.projeto, p.a)
+    assert.deepEqual(resto, { tipo: 'task-concluida', ator: 'orquestrador' })
+  } finally {
+    p.fechar()
+  }
+})
+
+test('a recusa da conclusão sai antes de qualquer pedido ao app', async () => {
+  const p = projetoComTask()
+  const canal = await canalFalso(() => ({ ok: true, resultado: CONSUMO }))
+  try {
+    const r = await orq(['task', 'concluir', '--task', p.b, '--projeto', p.projeto], ENV(canal.caminho))
+    assert.equal(r.codigo, 1)
+    assert.match(r.erro, /está pendente na fila/)
+    assert.deepEqual(canal.recebidas, [])
+    assert.deepEqual(concluidas(p.projeto, p.b), [])
+  } finally {
+    canal.fechar()
+    p.fechar()
+  }
 })

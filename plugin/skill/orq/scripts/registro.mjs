@@ -791,14 +791,77 @@ export function moverNaFila(projeto, id, alvo, { ator = 'orquestrador', motivo =
   return nova
 }
 
-/** Conclui a task. Recusa pendente (inicie ou cancele), a confirmar (confirme ou cancele) e cancelada (Decisão 66). */
-export function concluirTask(projeto, id) {
+/** Recusa de concluir, ou null: pendente (inicie ou cancele), a confirmar (confirme ou cancele) e cancelada (Decisão 66). */
+export function recusaDeConcluir(projeto, id) {
   const situacao = situacaoNaFila(lerTask(projeto, id))
-  if (situacao === 'pendente') throw new ErroRegistro(`a task ${id} está pendente na fila; inicie-a ou cancele-a`)
-  if (situacao === 'a-confirmar') throw new ErroRegistro(`a task ${id} ainda está a confirmar; confirme ou cancele antes`)
-  if (situacao === 'cancelada') throw new ErroRegistro(`a task ${id} foi cancelada; não há o que concluir`)
+  if (situacao === 'pendente') return `a task ${id} está pendente na fila; inicie-a ou cancele-a`
+  if (situacao === 'a-confirmar') return `a task ${id} ainda está a confirmar; confirme ou cancele antes`
+  if (situacao === 'cancelada') return `a task ${id} foi cancelada; não há o que concluir`
+  return null
+}
+
+const doisDigitos = (n) => String(n).padStart(2, '0')
+
+/** "26/11/2026 12:04", na hora local. */
+function dataEHora(iso) {
+  const d = new Date(iso)
+  return `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)}/${d.getFullYear()} ${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`
+}
+
+/** Linha do painel com a marca "parcial (<motivo>)" quando o tracker não leu tudo (U2). */
+export function textoDoConsumo(consumo) {
+  return consumo.parcial ? `${consumo.linha} · parcial (${consumo.motivoParcial || 'o tracker não leu tudo'})` : consumo.linha
+}
+
+/**
+ * Acrescenta a linha do consumo na seção `## Consumo` do registro.md: no fim da seção, se ela existe; senão, a seção
+ * nova no fim do arquivo. Sem registro.md (task rápida), nada.
+ */
+function anotarConsumoNoRegistro(pasta, consumo) {
+  const arquivo = join(pasta, 'registro.md')
+  if (!existsSync(arquivo)) return
+  const linha = `- ${dataEHora(consumo.lidoEm)}, na conclusão: ${textoDoConsumo(consumo)}`
+  const texto = readFileSync(arquivo, 'utf8').replace(/\r\n/g, '\n')
+  const secao = /^## Consumo[ \t]*$/m.exec(texto)
+  let novo
+  if (!secao) {
+    novo = `${texto.replace(/\n*$/, '')}\n\n## Consumo\n\n${linha}\n`
+  } else {
+    const depois = secao.index + secao[0].length
+    const proxima = /^## /m.exec(texto.slice(depois))
+    const fim = proxima ? depois + proxima.index : texto.length
+    const corpo = texto.slice(depois, fim).replace(/\s+$/, '')
+    novo = `${texto.slice(0, depois)}${corpo ? `${corpo}\n` : '\n\n'}${linha}\n${proxima ? `\n${texto.slice(fim)}` : ''}`
+  }
+  writeFileSync(arquivo, novo, 'utf8')
+}
+
+/**
+ * Conclui a task. Recusa pendente, a confirmar e cancelada (Decisão 66). Com `consumo` (o `ConsumoNaConclusao` lido
+ * do app, U2), o evento `task-concluida` leva `resumo` e `consumo` (sem `linha`) e o registro.md ganha a linha em
+ * `## Consumo`; sem, o evento é o de sempre. Se só o registro.md falhar, a task fica concluída e volta `aviso`.
+ */
+export function concluirTask(projeto, id, consumo = null) {
+  const recusa = recusaDeConcluir(projeto, id)
+  if (recusa) throw new ErroRegistro(recusa)
   const task = mudarTask(projeto, id, { estado: 'concluida' })
-  acrescentarEvento(pastaTask(projeto, id), { tipo: 'task-concluida', ator: 'orquestrador' })
+  const pasta = pastaTask(projeto, id)
+  if (!consumo) {
+    acrescentarEvento(pasta, { tipo: 'task-concluida', ator: 'orquestrador' })
+    return task
+  }
+  const { custo, semPreco, tokens, parcial, motivoParcial, lidoEm } = consumo
+  acrescentarEvento(pasta, {
+    tipo: 'task-concluida',
+    ator: 'orquestrador',
+    resumo: `consumo na conclusão: ${textoDoConsumo(consumo)}`,
+    consumo: { custo, semPreco, tokens, parcial, motivoParcial: motivoParcial ?? null, lidoEm }
+  })
+  try {
+    anotarConsumoNoRegistro(pasta, consumo)
+  } catch (erro) {
+    return { ...task, aviso: `consumo gravado no evento, mas não no registro.md: ${erro.message}` }
+  }
   return task
 }
 
