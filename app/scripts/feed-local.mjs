@@ -21,9 +21,13 @@ export function pastaPermitida(pasta) {
 
 export const sha512Base64 = (arquivo) => createHash('sha512').update(readFileSync(arquivo)).digest('base64')
 
-/** O latest.yml que o electron-builder grava, para um instalador. `sha512` troca o valor (ensaio de arquivo que não confere). */
-export function latestYml(nome, versao, tamanho, sha512) {
-  return `version: ${versao}\nfiles:\n  - url: ${nome}\n    sha512: ${sha512}\n    size: ${tamanho}\npath: ${nome}\nsha512: ${sha512}\nreleaseDate: '${new Date().toISOString()}'\n`
+/**
+ * O latest.yml que o electron-builder grava, para um instalador. `sha512` troca o valor (ensaio de arquivo que não
+ * confere). `servico` (U4): o serviço de terminais da versão, `<protocolo>/<geração>`, como a release grava em `vendor`.
+ */
+export function latestYml(nome, versao, tamanho, sha512, servico = null) {
+  const vendor = servico ? `vendor:\n  servicoDeTerminais: ${servico}\n` : ''
+  return `version: ${versao}\nfiles:\n  - url: ${nome}\n    sha512: ${sha512}\n    size: ${tamanho}\npath: ${nome}\nsha512: ${sha512}\n${vendor}releaseDate: '${new Date().toISOString()}'\n`
 }
 
 /** Copia o instalador para a pasta do feed com o nome da release e grava o latest.yml dele. Devolve o sha512 real. */
@@ -33,7 +37,7 @@ export function publicarNoFeed(pasta, arquivo, versao, opcoes = {}) {
   const destino = join(pasta, nome)
   if (resolve(arquivo).toLowerCase() !== resolve(destino).toLowerCase()) copyFileSync(arquivo, destino)
   const sha512 = sha512Base64(destino)
-  writeFileSync(join(pasta, 'latest.yml'), latestYml(nome, versao, statSync(destino).size, opcoes.sha512 ?? sha512))
+  writeFileSync(join(pasta, 'latest.yml'), latestYml(nome, versao, statSync(destino).size, opcoes.sha512 ?? sha512, opcoes.servico ?? null))
   return { nome, sha512, tamanho: statSync(destino).size }
 }
 

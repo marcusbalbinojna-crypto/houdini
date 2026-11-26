@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { abrirFeed, pastaPermitida, publicarNoFeed, sha512Base64 } from './feed-local.mjs'
+import { servicoNoLatest } from './servico-do-build.mjs'
 
 const pasta = mkdtempSync(join(tmpdir(), 'houdini-feed-teste-'))
 after(() => rmSync(pasta, { recursive: true, force: true }))
@@ -46,5 +47,13 @@ describe('feed local de ensaio', () => {
     publicarNoFeed(pasta, origem, '9.9.9', { sha512: 'trocado' })
     const yml = readFileSync(join(pasta, 'latest.yml'), 'utf8')
     assert.match(yml, /^sha512: trocado$/m)
+    assert.doesNotMatch(yml, /vendor/)
+  })
+
+  it('U4: o serviço de terminais da versão vai em vendor, como a release grava', () => {
+    const origem = join(pasta, 'c.exe')
+    writeFileSync(origem, 'x')
+    publicarNoFeed(pasta, origem, '0.0.3', { servico: '2/0123456789ab' })
+    assert.equal(servicoNoLatest(readFileSync(join(pasta, 'latest.yml'), 'utf8')), '2/0123456789ab')
   })
 })

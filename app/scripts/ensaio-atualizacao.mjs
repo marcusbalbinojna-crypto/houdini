@@ -7,6 +7,11 @@
 //   anunciado como 9.9.9. AT-A01, A02, A03, A05, A06, A11, A12, A13, A15, A16, A19, A20.
 // - Ensaio B: instala o 0.0.1 de ensaio, serve o instalador 0.0.2 de verdade e atualiza pelo clique, com um terminal
 //   no serviço e um de dentro do app (conversas reais do Claude Code, no modo ultra-econômico). AT-A07, A09, A14.
+// - Ensaio C (U4, slice ATUALIZAR_SEM_FECHAR 4): instala o 0.0.1, abre um orquestrador de ensaio que abre um worker
+//   pelo orq.mjs (os dois no serviço, conversas reais do Claude Code) e, com os dois no meio de um turno, atualiza
+//   para a 0.0.2 pelo clique: mesmos PIDs, telas inteiras, o turno segue. Antes, a pergunta única do que fecha (um
+//   terminal de dentro do app). Depois, a 0.0.3 traz um serviço de terminais novo (outra geração): a pergunta quando o
+//   latest.yml diz outro protocolo, o aviso "serviço anterior" depois de atualizar e o "Trocar para o serviço novo".
 // - limpar: só a limpeza (desinstala o ensaio, encerra o serviço dele e apaga as pastas dele).
 //
 // O app de ensaio é pilotado pelo inspetor do processo principal (--inspect em 127.0.0.1): ler o estado, clicar nos
@@ -20,6 +25,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { abrirFeed, publicarNoFeed, sha512Base64 } from './feed-local.mjs'
+import { argumentoDoBuilder, servicoDoBuild, servicoNoLatest } from './servico-do-build.mjs'
 
 // ---------------------------------------------------------------- nomes e guardas
 
@@ -72,7 +78,7 @@ const args = process.argv.slice(2)
 const relatorioArg = args.indexOf('--relatorio')
 const arquivoDoRelatorio = relatorioArg >= 0 ? resolve(args[relatorioArg + 1]) : null
 const etapas = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--relatorio')
-const fazer = new Set(etapas.length ? etapas : ['a', 'b'])
+const fazer = new Set(etapas.length ? etapas : ['a', 'b', 'c'])
 const resultados = []
 const inicio = Date.now()
 const t = () => `${((Date.now() - inicio) / 1000).toFixed(1).padStart(6)} s`
@@ -190,12 +196,17 @@ function chavesDeDesinstalacaoDoEnsaio() {
  * Build de ensaio na pasta `saida` (alvo NSIS: o `win-unpacked` traz o app-update.yml, A-A7). `token`: o de leitura
  * gravado no build; vazio para um build sem token (a variável do processo vale mais que o app/.env.local).
  */
-function construir(versao, token, saida) {
-  log(`build de ensaio ${versao} (${token ? 'com token de teste' : 'sem token'}) em ${saida}`)
+function construir(versao, token, saida, opcoes = {}) {
+  log(`build de ensaio ${versao} (${token ? 'com token de teste' : 'sem token'}${opcoes.marcaNoServico ? `, serviço de terminais com a marca "${opcoes.marcaNoServico}"` : ''}) em ${saida}`)
   const env = { ...process.env, MAIN_VITE_ATUALIZACAO_TOKEN: token }
   for (const n of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_RELEASE_TOKEN']) delete env[n]
   rodar(process.execPath, [join(app, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build'], { env })
   rodar(process.execPath, [join(app, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '-c', 'vite.servico.config.mts'], { env })
+  // U4: uma versão de ensaio que muda o serviço de terminais (outra geração, o mesmo protocolo) sem mudar arquivo
+  // versionado: uma linha de comentário no servico.cjs construído (out/ é refeito a cada build).
+  if (opcoes.marcaNoServico) appendFileSync(join(app, 'out', 'servico', 'servico.cjs'), `\n// ensaio U4: ${opcoes.marcaNoServico}\n`)
+  // U4: o serviço de terminais que o build leva, como a release grava no latest.yml (releaseInfo.vendor).
+  const servico = servicoDoBuild(app)
   // Guarda: o build tem exatamente o token pedido. Um build "sem token" com o do app/.env.local iria ao GitHub.
   const principal = readFileSync(join(app, 'out', 'main', 'index.js'), 'utf8')
   // (Um valor de token, não o padrão do semToken, que também está no out/main.)
@@ -212,7 +223,8 @@ function construir(versao, token, saida) {
     '-c.nsis.artifactName=Ensaio-Houdini-Setup-${version}.${ext}',
     `-c.nsis.shortcutName=${PRODUTO}`,
     `-c.nsis.uninstallDisplayName=${PRODUTO}`,
-    '-c.nsis.createDesktopShortcut=false'
+    '-c.nsis.createDesktopShortcut=false',
+    argumentoDoBuilder(servico.valor)
   ]
   // O electron-builder só grava o builder-effective-config.yaml (a configuração que ele de fato usou, que a guarda do
   // appId lê antes de qualquer instalador) quando a saída é um terminal (packager.js: `!isCI && process.stdout.isTTY`).
@@ -230,7 +242,10 @@ function construir(versao, token, saida) {
   const unpacked = join(saida, 'win-unpacked')
   const instalador = join(saida, `Ensaio-Houdini-Setup-${versao}.exe`)
   guardasDoBuild(unpacked, versao)
-  return { unpacked, exe: join(unpacked, `${PRODUTO}.exe`), instalador }
+  // O mesmo argumento que a release usa grava o serviço no latest.yml de verdade (o electron-builder o gera aqui).
+  const noLatest = servicoNoLatest(readFileSync(join(saida, 'latest.yml'), 'utf8'))
+  exigir(`serviço no latest.yml (${versao})`, noLatest === servico.valor, `o latest.yml do build ${versao} leva vendor.servicoDeTerminais ${noLatest}; esperado ${servico.valor}`)
+  return { unpacked, exe: join(unpacked, `${PRODUTO}.exe`), instalador, servico }
 }
 
 /**
@@ -413,6 +428,10 @@ async function limpar(temporarias = []) {
         comecaCom(p.caminho, BASE_DO_SERVICO) ||
         temporarias.some((pasta) => comecaCom(p.caminho, pasta) || (p.linha ?? '').toLowerCase().includes(pasta.toLowerCase())) ||
         (/^claude\.exe$/i.test(p.nome ?? '') && ids.some((id) => (p.linha ?? '').includes(id))) ||
+        // U4: o script do orquestrador de ensaio (e o orq.mjs que ele roda) e o ping do worker de ensaio, criados depois
+        // do começo deste ensaio.
+        (/^node\.exe$/i.test(p.nome ?? '') && (p.linha ?? '').toLowerCase().includes(PROJETO.toLowerCase())) ||
+        (/^ping\.exe$/i.test(p.nome ?? '') && /-n 200 127\.0\.0\.1/.test(p.linha ?? '') && Date.parse(p.criado) > inicio) ||
         /^Ensaio-Houdini-Setup-/i.test(p.nome ?? '')
     )
   // 1. O serviço de terminais do ensaio: encerra os terminais pelo núcleo do protocolo.
@@ -755,7 +774,7 @@ async function ensaioB(tmp, build1, build2) {
   // O feed serve o instalador 0.0.2 de verdade.
   const feedDir = join(tmp, 'feed-b')
   mkdirSync(feedDir, { recursive: true })
-  publicarNoFeed(feedDir, build2.instalador, '0.0.2')
+  publicarNoFeed(feedDir, build2.instalador, '0.0.2', { servico: build2.servico.valor })
   const feed = await abrirFeed(feedDir)
   try {
     mkdirSync(PROJETO, { recursive: true })
@@ -852,6 +871,365 @@ async function ensaioB(tmp, build1, build2) {
   }
 }
 
+// ---------------------------------------------------------------- ensaio C (U4)
+
+const ORQ_MJS = join(raizDoRepo, 'plugin', 'skill', 'orq', 'scripts', 'orq.mjs')
+const PEDIDO_DENTRO =
+  'ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4). Não é trabalho de verdade: não proponha task, não abra worker, não crie nem altere arquivo e não rode comandos. Responda só "ok, ensaio" e pare.'
+const pedidoDoOrquestrador = (script) =>
+  `ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4). Não é trabalho de verdade e não siga o fluxo da skill: não crie nem proponha task, não registre nada, não escreva arquivo e não rode nenhum outro comando. Rode uma vez, na ferramenta Bash, com timeout de 600000 ms, exatamente este comando: node "${script}" e espere ele terminar (leva alguns minutos: abre um worker de ensaio e espera por ele). Quando terminar, responda só "ok, orquestrador" e pare.`
+const BRIEF_DO_WORKER =
+  'ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4). Não é trabalho de verdade: não crie nem altere arquivo e não rode nenhum outro comando. Rode uma vez, na ferramenta Bash, com timeout de 600000 ms, exatamente este comando: ping -n 200 127.0.0.1 e espere terminar (leva uns 3 minutos). Depois responda só "ok, worker" e pare.\n'
+
+/**
+ * O script que o orquestrador de ensaio roda (um comando só, que segura o turno dele): abre o worker pelo orq.mjs,
+ * pelo canal do serviço (as variáveis ORQ_APP_* do terminal dele), e espera o worker parar. Grava o que aconteceu.
+ */
+function scriptDoOrquestrador(pasta) {
+  return `// Gerado pelo ensaio da U4 (npm run ensaio:atualizacao). Roda no terminal do orquestrador de ensaio.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+const ORQ = ${JSON.stringify(ORQ_MJS)}
+const PASTA = ${JSON.stringify(pasta)}
+const em = (nome) => PASTA + '\\\\' + nome
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
+const orq = (...args) => JSON.parse(execFileSync(process.execPath, [ORQ, ...args, '--projeto', PASTA], { encoding: 'utf8' }))
+const fim = { inicio: Date.now() }
+try {
+  for (let i = 0; i < 240 && !existsSync(em('ensaio-task.txt')); i += 1) await pausa(500)
+  const task = readFileSync(em('ensaio-task.txt'), 'utf8').trim()
+  fim.worker = orq('worker', 'abrir', '--task', task, '--papel', 'ensaio-u4', '--brief', em('brief-worker.md'), '--pasta', PASTA, '--modelo', 'claude-haiku-5-5', '--effort', 'low', '--motivo-modelo', 'ensaio da U4: worker no meio de um turno')
+  writeFileSync(em('ensaio-worker.json'), JSON.stringify(fim.worker))
+  console.log('worker aberto: ' + fim.worker.id)
+  fim.esperarComecou = Date.now()
+  fim.esperar = orq('worker', 'esperar', '--id', fim.worker.id, '--limite', '420')
+  console.log('worker esperado: ' + JSON.stringify(fim.esperar).slice(0, 200))
+} catch (erro) {
+  fim.erro = String(erro.stderr || erro.message).slice(0, 2000)
+  console.log('falhou: ' + fim.erro)
+}
+fim.fim = Date.now()
+writeFileSync(em('ensaio-orq-fim.json'), JSON.stringify(fim, null, 2))
+`
+}
+
+/**
+ * As caixas nativas do app de ensaio passam por aqui (o app não muda): cada uma vai para `arquivo`, com a resposta da
+ * fila; sem fila, o botão de cancelar (o mesmo do Esc). Instalado de novo em cada app aberto pelo inspetor.
+ */
+async function interceptarCaixas(a, arquivo, respostas = []) {
+  await a.avaliar(
+    `(() => { const { dialog } = process.mainModule.require('electron'); const fs = process.mainModule.require('fs'); globalThis.__respostasDoEnsaio = ${JSON.stringify(respostas)}; dialog.showMessageBox = async (...args) => { const o = args.find((x) => x && typeof x === 'object' && 'message' in x) || {}; const r = globalThis.__respostasDoEnsaio.length ? globalThis.__respostasDoEnsaio.shift() : (o.cancelId ?? (o.buttons || []).length - 1); fs.appendFileSync(${JSON.stringify(arquivo)}, JSON.stringify({ em: Date.now(), mensagem: o.message, detalhe: o.detail, botoes: o.buttons, resposta: r }) + '\\n'); return { response: r, checkboxChecked: false } }; return true })()`
+  )
+}
+const responderCaixas = (a, respostas) => a.avaliar(`(() => { globalThis.__respostasDoEnsaio = ${JSON.stringify(respostas)}; return true })()`)
+const caixas = (arquivo) => (existsSync(arquivo) ? readFileSync(arquivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+
+const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]/g, '')
+const linhasDaTela = (t) => semAnsi(t).split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim())
+/** A tela de um terminal, do jeito que a janela a recebe (anexar e desanexar no mesmo tamanho). */
+const telaDe = (a, id) => a.naJanela(`window.orq.anexarTerminal(${JSON.stringify(id)}, 120, 40).then(async (t) => { await window.orq.desanexarTerminal(${JSON.stringify(id)}); return t })`)
+/** Quanto da tela de antes está na de depois, na mesma ordem relativa (as linhas que o agente escreveu depois somam). */
+function telaInteira(antes, depois) {
+  const a = linhasDaTela(antes)
+  const d = new Set(linhasDaTela(depois))
+  const presentes = a.filter((l) => d.has(l)).length
+  return { linhas: a.length, presentes, fracao: a.length ? presentes / a.length : 0 }
+}
+
+/** O texto final do agente depois de um instante, lido da transcrição dele (o turno seguiu e terminou). */
+function respostaDepoisDe(claudeSessionId, desde, padrao) {
+  const arquivo = join(homedir(), '.claude', 'projects', PROJETO.replace(/[^A-Za-z0-9]/g, '-'), `${claudeSessionId}.jsonl`)
+  if (!existsSync(arquivo)) return null
+  for (const linha of readFileSync(arquivo, 'utf8').split('\n')) {
+    if (!linha.includes('"assistant"')) continue
+    try {
+      const e = JSON.parse(linha)
+      const textos = (e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text)
+      if (e.type === 'assistant' && Date.parse(e.timestamp) > desde && textos.some((x) => padrao.test(x))) return { em: e.timestamp, texto: textos.join(' ').slice(0, 120) }
+    } catch {
+      // linha pela metade
+    }
+  }
+  return null
+}
+
+const processosDoServico = () => processos().filter((p) => comecaCom(p.caminho, BASE_DO_SERVICO) && /terminais\.exe$/i.test(p.caminho ?? ''))
+
+/** O app reaberto pelo instalador (sem inspetor): espera, confere, e o troca por um com inspetor (Finalizar tarefa). */
+async function reabertoPeloInstalador(pidAntigo, t0, versao, tmp, rotulo) {
+  const novo = await esperar(
+    `o app reaberto pelo instalador na ${versao}`,
+    () => !pidVivo(pidAntigo) && processos().find((x) => resolve(x.caminho ?? 'x').toLowerCase() === resolve(EXE_INSTALADO).toLowerCase() && !/--type=/.test(x.linha ?? '') && Date.parse(x.criado) > t0),
+    150_000,
+    500
+  )
+  await esperar('o diário do app novo', () => diario().includes(`atualização: aberto na ${versao}`), 60_000, 500)
+  const segundos = (Date.now() - t0) / 1000
+  // Tempo para o app novo reanexar e entregar o que o serviço guardou (o mesmo que o Marcus veria).
+  await pausa(12_000)
+  capturarJanela(novo.pid, join(tmp, `${rotulo}-reaberto-${versao}.png`))
+  // Sem inspetor no app que o instalador abriu: "Finalizar tarefa" só nele (sem /T), e um novo com inspetor. Os
+  // terminais do serviço sobrevivem a isso (AT-S02 da U1).
+  process.kill(novo.pid)
+  await esperar('o app reaberto sair', () => !pidVivo(novo.pid), 30_000, 250)
+  const a = await abrirApp(EXE_INSTALADO, `${rotulo}-${versao}`, tmp)
+  await estadoQue(a, `o app na ${versao}`, (x) => x.versao === versao, 60_000)
+  return { a, novo, segundos }
+}
+
+async function ensaioC(tmp, build1, build2, build3) {
+  const g1 = build1.servico.geracao
+  const g3 = build3.servico.geracao
+  exigir('U4 (builds)', build2.servico.valor === build1.servico.valor && g3 !== g1 && build3.servico.protocolo === build1.servico.protocolo, `0.0.1 e 0.0.2 com o serviço ${build1.servico.valor}; 0.0.3 com ${build3.servico.valor} (outra geração, o mesmo protocolo)`)
+  const arquivoDeCaixas = join(tmp, 'caixas-c.jsonl')
+  // Instala o 0.0.1 de ensaio, em silêncio (as guardas do ensaio B).
+  rmSync(DADOS, { recursive: true, force: true })
+  rmSync(CACHE, { recursive: true, force: true })
+  if (existsSync(PROGRAMAS)) throw new Error(`guarda: ${PROGRAMAS} já existe antes de instalar`)
+  const instaladoAntes = retrato(REAIS.instalado)
+  log('ensaio C: instalando o Ensaio Houdini 0.0.1 (silencioso)')
+  rodar(build1.instalador, ['/S'])
+  await esperar('a instalação do 0.0.1', () => existsSync(EXE_INSTALADO), 120_000, 500)
+  if (diferenca(instaladoAntes, retrato(REAIS.instalado)).length) throw new Error('guarda: a pasta do Houdini real mudou na instalação do ensaio')
+
+  const feedDir = join(tmp, 'feed-c')
+  mkdirSync(feedDir, { recursive: true })
+  publicarNoFeed(feedDir, build2.instalador, '0.0.2', { servico: build2.servico.valor })
+  const feed = await abrirFeed(feedDir)
+  try {
+    mkdirSync(PROJETO, { recursive: true })
+    const projetoId = 'ensaio-u4'
+    const script = join(PROJETO, 'ensaio-orq.mjs')
+    writeFileSync(script, scriptDoOrquestrador(PROJETO))
+    writeFileSync(join(PROJETO, 'brief-worker.md'), BRIEF_DO_WORKER)
+    gravarJson(join(DADOS, 'atualizacao.local.json'), { feed: feed.url })
+    const preferencias = (ondeRodam) => ({
+      v: 1,
+      janela: { width: 1280, height: 760, maximizada: false },
+      // O orquestrador e o worker de ensaio só rodam node (o script acima) e ping; sem caixa de permissão no meio.
+      terminal: { ondeRodam, argumentosDoAgente: ['--allowedTools=Bash(node:*),Bash(ping:*)'] },
+      projetos: [{ id: projetoId, nome: 'ensaio-u4', caminho: PROJETO, origem: 'app', orcaId: null, adicionadoEm: new Date().toISOString() }]
+    })
+    gravarJson(join(DADOS, 'orquestrador.json'), preferencias('servico'))
+
+    // 1. O 0.0.1 no serviço; baixa a 0.0.2 antes (no clique, o download refeito vem do cache).
+    let a = await abrirApp(EXE_INSTALADO, 'c1', tmp)
+    await estadoQue(a, 'o app instalado', (x) => x.versao === '0.0.1', 60_000)
+    await esperar('o serviço de terminais ligado', async () => (await a.estado())?.servico?.situacao === 'ligado', 180_000, 1_000)
+    await procurar(a)
+    await estadoQue(a, 'v0.0.2 disponível', (x) => x.situacao === 'disponivel' && x.nova === '0.0.2', 60_000)
+    await a.botao('Baixar')
+    await estadoQue(a, 'v0.0.2 baixada', (x) => x.situacao === 'pronta', 180_000)
+
+    // 2. Orquestrador de ensaio (conversa nova) que abre o worker pelo orq.mjs e espera por ele.
+    const { conversa, sessao: orqId } = await a.naJanela(`window.orq.novaConversa(${JSON.stringify(projetoId)}, ${JSON.stringify(pedidoDoOrquestrador(script))}, [], 'ultra-economico')`)
+    log(`orquestrador de ensaio: conversa ${conversa}, terminal ${orqId}`)
+    const criada = rodar(process.execPath, [ORQ_MJS, 'task', 'criar', '--titulo', 'Ensaio U4', '--pedido', 'Ensaio automático da atualização (U4)', '--criterio', 'o worker de ensaio responde', '--conversa', conversa, '--projeto', PROJETO])
+    const taskId = JSON.parse(criada).id ?? JSON.parse(criada).task?.id
+    writeFileSync(join(PROJETO, 'ensaio-task.txt'), String(taskId))
+    log(`task de ensaio ${taskId}`)
+    // A confiança da pasta, se o Claude Code pedir, no terminal do orquestrador.
+    const worker = await esperar(
+      'o orquestrador abrir o worker',
+      async () => {
+        if (existsSync(join(PROJETO, 'ensaio-worker.json'))) return lerJson(join(PROJETO, 'ensaio-worker.json'))
+        if (existsSync(join(PROJETO, 'ensaio-orq-fim.json'))) throw new Error(`o script do orquestrador terminou sem abrir o worker: ${readFileSync(join(PROJETO, 'ensaio-orq-fim.json'), 'utf8')}`)
+        const tela = semAnsi(await telaDe(a, orqId))
+        if (/trust (the files in )?this folder|Do you trust/i.test(tela)) await a.naJanela(`window.orq.escreverNoTerminal(${JSON.stringify(orqId)}, '\\r')`)
+        return null
+      },
+      6 * 60_000,
+      3_000
+    )
+    const workerId = worker.id
+    log(`worker de ensaio: terminal ${workerId}`)
+    // No meio do turno: o worker rodando o ping e o orquestrador esperando por ele.
+    const meio = await esperar(
+      'o worker no meio do ping e o orquestrador esperando',
+      async () => {
+        const e = await a.estado()
+        const o = e?.sessoes.find((x) => x.id === orqId)
+        const w = e?.sessoes.find((x) => x.id === workerId)
+        const tela = semAnsi(await telaDe(a, workerId))
+        if (/trust (the files in )?this folder|Do you trust/i.test(tela)) await a.naJanela(`window.orq.escreverNoTerminal(${JSON.stringify(workerId)}, '\\r')`)
+        // O Claude Code mostra o comando em andamento (a saída do ping só aparece no fim); o ping.exe vivo confirma.
+        const pingVivo = processos().some((p) => /^ping\.exe$/i.test(p.nome ?? '') && /-n 200 127\.0\.0\.1/.test(p.linha ?? ''))
+        if (o?.estado === 'working' && w?.estado === 'working' && /ping -n 200/.test(tela) && pingVivo && o.claudeSessionId && w.claudeSessionId) return { o, w }
+        throw new Error(`orquestrador ${o?.estado}, worker ${w?.estado}, ping ${pingVivo ? 'vivo' : 'não'}; fim da tela do worker: ${linhasDaTela(tela).slice(-6).join(' | ').slice(-400)}`)
+      },
+      5 * 60_000,
+      2_000
+    )
+    const sid = { orq: meio.o.claudeSessionId, worker: meio.w.claudeSessionId }
+
+    // 3. Um terminal de dentro do app (o modo antigo), aberto depois de reiniciar com a preferência "app": os dois do
+    // serviço seguem no meio do turno.
+    await sairDoApp(a)
+    gravarJson(join(DADOS, 'orquestrador.json'), preferencias('app'))
+    a = await abrirApp(EXE_INSTALADO, 'c2', tmp)
+    await estadoQue(a, 'orquestrador e worker reanexados', (_x, e) => [orqId, workerId].every((id) => e.sessoes.some((s) => s.id === id && !s.encerrada)), 60_000)
+    const { sessao: dentroId } = await a.naJanela(`window.orq.novaConversa(${JSON.stringify(projetoId)}, ${JSON.stringify(PEDIDO_DENTRO)}, [], 'ultra-economico')`)
+    const dentro = await esperar('o terminal de dentro do app com a conversa', async () => (await a.estado())?.sessoes.find((s) => s.id === dentroId && s.claudeSessionId && !s.encerrada), 60_000, 1_000)
+    await procurar(a)
+    await estadoQue(a, 'v0.0.2 achada', (x) => x.situacao === 'disponivel' || x.situacao === 'pronta', 60_000)
+    if ((await a.estado()).atualizacao.situacao === 'disponivel') await a.botao('Baixar')
+    await estadoQue(a, 'v0.0.2 pronta (do cache)', (x) => x.situacao === 'pronta', 120_000)
+
+    // 4. A pergunta única antes (D-016, D-020): "Cancelar" deixa tudo como estava.
+    await interceptarCaixas(a, arquivoDeCaixas, [1])
+    await a.botao('Reiniciar para atualizar')
+    const c1 = await esperar('a pergunta antes de atualizar', () => caixas(arquivoDeCaixas)[0], 20_000, 200)
+    await pausa(1_500)
+    const eCancelado = await a.estado()
+    exigir(
+      'U4 aviso antes (cancelar)',
+      /^A atualização fecha 1 terminal de dentro do app/.test(c1.mensagem) && c1.detalhe.includes('voltam por --resume, parados') && c1.botoes.join('|') === 'Atualizar mesmo assim|Cancelar' && eCancelado.atualizacao.situacao === 'pronta' && !existsSync(join(DADOS, 'atualizacao.json')) && pidVivo(a.pid),
+      `"${c1.mensagem}" [${c1.botoes.join(' | ')}]; cancelado: segue em ${eCancelado.atualizacao.situacao}, sem registro pendente, app aberto`
+    )
+
+    // 5. Antes do clique: processos e telas.
+    const servicoAntes = processosDoServico()
+    const pid = { orq: processosDaConversa(sid.orq), worker: processosDaConversa(sid.worker), dentro: processosDaConversa(dentro.claudeSessionId) }
+    const telaAntes = { orq: await telaDe(a, orqId), worker: await telaDe(a, workerId) }
+    log(`antes: app ${a.pid}; serviço ${servicoAntes.map((p) => p.pid).join(',')}; orquestrador ${pid.orq.map((p) => p.pid)}; worker ${pid.worker.map((p) => p.pid)}; dentro ${pid.dentro.map((p) => p.pid)}`)
+    if (pid.orq.length !== 1 || pid.worker.length !== 1 || servicoAntes.length !== 1) throw new Error('antes do clique: era para haver um processo de cada (orquestrador, worker, serviço)')
+
+    // 6. O clique: "Atualizar mesmo assim".
+    await responderCaixas(a, [0])
+    const t0 = Date.now()
+    const pidDoApp = a.pid
+    await a.botao('Reiniciar para atualizar')
+    a.fechar()
+    const r1 = await reabertoPeloInstalador(pidDoApp, t0, '0.0.2', tmp, 'c')
+    a = r1.a
+    await interceptarCaixas(a, arquivoDeCaixas)
+    const c2 = caixas(arquivoDeCaixas)[1]
+    exigir('U4 aviso antes (seguir)', c2?.resposta === 0 && /^A atualização fecha 1 terminal de dentro do app/.test(c2.mensagem), `"${c2?.mensagem}": Atualizar mesmo assim`)
+
+    // 7. Depois: os mesmos processos, as telas inteiras, e o turno seguiu.
+    await estadoQue(a, 'orquestrador e worker reanexados na 0.0.2', (_x, e) => [orqId, workerId].every((id) => e.sessoes.some((s) => s.id === id && !s.encerrada)), 60_000)
+    const servicoDepois = processosDoServico()
+    const depois = { orq: processosDaConversa(sid.orq), worker: processosDaConversa(sid.worker) }
+    const dentroDepois = await esperar('o terminal de dentro do app de volta por --resume', () => {
+      const l = processosDaConversa(dentro.claudeSessionId)
+      return l.length === 1 && /--resume/.test(l[0].linha ?? '') && Date.parse(l[0].criado) > t0 ? l : null
+    }, 120_000, 2_000).catch(() => processosDaConversa(dentro.claudeSessionId))
+    const telaDepois = { orq: await telaDe(a, orqId), worker: await telaDe(a, workerId) }
+    const inteira = { orq: telaInteira(telaAntes.orq, telaDepois.orq), worker: telaInteira(telaAntes.worker, telaDepois.worker) }
+    const mesmos = (x, y) => x.length === 1 && y.length === 1 && x[0].pid === y[0].pid
+    exigir(
+      'U4 terminais (PIDs)',
+      mesmos(servicoAntes, servicoDepois) && mesmos(pid.orq, depois.orq) && mesmos(pid.worker, depois.worker) && dentroDepois.length === 1 && !pid.dentro.some((p) => pidVivo(p.pid) && p.pid !== dentroDepois[0].pid),
+      `atualizado da 0.0.1 para a 0.0.2 em ${r1.segundos.toFixed(1)} s; serviço ${servicoAntes[0].pid} → ${servicoDepois.map((p) => p.pid)}; orquestrador ${pid.orq[0].pid} → ${depois.orq.map((p) => p.pid)}; worker ${pid.worker[0].pid} → ${depois.worker.map((p) => p.pid)}; o de dentro do app ${pid.dentro.map((p) => p.pid)} → ${dentroDepois.map((p) => p.pid)} (--resume)`
+    )
+    exigir(
+      'U4 telas inteiras',
+      inteira.orq.fracao >= 0.9 && inteira.worker.fracao >= 0.9 && linhasDaTela(telaDepois.worker).some((l) => /ping -n 200/.test(l)),
+      `orquestrador: ${inteira.orq.presentes} de ${inteira.orq.linhas} linhas de antes; worker: ${inteira.worker.presentes} de ${inteira.worker.linhas}, com o ping na tela`
+    )
+    const fimDoOrq = await esperar('o worker terminar e o orquestrador receber o fim pelo "worker esperar"', () => (existsSync(join(PROJETO, 'ensaio-orq-fim.json')) ? lerJson(join(PROJETO, 'ensaio-orq-fim.json')) : null), 8 * 60_000, 3_000)
+    const respostas = await esperar(
+      'as respostas finais do worker e do orquestrador',
+      () => {
+        const w = respostaDepoisDe(sid.worker, t0, /ok, worker/i)
+        const o = respostaDepoisDe(sid.orq, t0, /ok, orquestrador/i)
+        return w && o ? { w, o } : null
+      },
+      4 * 60_000,
+      3_000
+    )
+    exigir(
+      'U4 turno seguiu',
+      !fimDoOrq.erro && fimDoOrq.esperar && fimDoOrq.fim > t0 && mesmos(pid.orq, processosDaConversa(sid.orq)) && mesmos(pid.worker, processosDaConversa(sid.worker)),
+      `o "worker esperar" aberto antes do clique voltou depois dele (${new Date(fimDoOrq.fim).toISOString()}), sem erro; worker "${respostas.w.texto}" às ${respostas.w.em}; orquestrador "${respostas.o.texto}" às ${respostas.o.em}; os dois nos mesmos processos`
+    )
+
+    // 8. A 0.0.3 traz um serviço de terminais novo (outra geração). Primeiro, um latest.yml que diz outro protocolo:
+    // a pergunta diz que os terminais do serviço ficariam fora do app; "Cancelar".
+    publicarNoFeed(feedDir, build3.instalador, '0.0.3', { servico: `${build3.servico.protocolo + 1}/${g3}` })
+    await procurar(a)
+    await estadoQue(a, 'v0.0.3 disponível', (x) => x.situacao === 'disponivel' && x.nova === '0.0.3', 60_000)
+    await a.botao('Baixar')
+    await estadoQue(a, 'v0.0.3 baixada', (x) => x.situacao === 'pronta', 180_000)
+    await responderCaixas(a, [1])
+    await a.botao('Reiniciar para atualizar')
+    const c3 = await esperar('a pergunta do protocolo diferente', () => caixas(arquivoDeCaixas)[2], 20_000, 200)
+    await pausa(1_500)
+    exigir(
+      'U4 aviso antes (outro protocolo)',
+      /terminais do serviço ficam fora do app/.test(c3.mensagem) && /A atualização fecha 1 terminal de dentro do app/.test(c3.mensagem) && c3.detalhe.includes(`outro protocolo (${build3.servico.protocolo + 1})`) && (await a.estado()).atualizacao.situacao === 'pronta',
+      `"${c3.mensagem}"; cancelado, segue pronta`
+    )
+
+    // 9. O latest.yml certo (o mesmo protocolo): nada do serviço fica fora; a pergunta é só a do terminal de dentro do
+    // app; "Atualizar mesmo assim". O app novo adota o serviço anterior e diz o que fazer.
+    publicarNoFeed(feedDir, build3.instalador, '0.0.3', { servico: build3.servico.valor })
+    await procurar(a)
+    await estadoQue(a, 'v0.0.3 pronta de novo', (x) => x.situacao === 'pronta' && x.nova === '0.0.3', 60_000)
+    await responderCaixas(a, [0])
+    const servicoAntes3 = processosDoServico()
+    const pid3 = { orq: processosDaConversa(sid.orq), worker: processosDaConversa(sid.worker) }
+    const t3 = Date.now()
+    const pidDoApp3 = a.pid
+    await a.botao('Reiniciar para atualizar')
+    a.fechar()
+    const r3 = await reabertoPeloInstalador(pidDoApp3, t3, '0.0.3', tmp, 'c')
+    a = r3.a
+    const c4 = caixas(arquivoDeCaixas)[3]
+    exigir('U4 aviso antes (serviço novo)', c4?.resposta === 0 && !/fora do app/.test(c4.mensagem) && c4.detalhe.includes('também traz um serviço de terminais novo'), `"${c4?.mensagem}" (+ "${(c4?.detalhe ?? '').split('\n\n').at(-1)}")`)
+    await esperar('o serviço anterior adotado pela 0.0.3', async () => {
+      const e = await a.estado()
+      return e?.servico?.situacao === 'ligado' && e.servico.anterior && e.servico.geracao === g1 && e.servico.geracaoDoApp === g3 && e.servico.vivos >= 2 ? e : null
+    }, 60_000, 1_000)
+    const mesmosDepois3 = mesmos(servicoAntes3, processosDoServico()) && mesmos(pid3.orq, processosDaConversa(sid.orq)) && mesmos(pid3.worker, processosDaConversa(sid.worker))
+    // A troca só sobe o serviço desta versão com a preferência "serviço" (com "app", as sessões voltariam dentro do
+    // app): reinicia com ela. O terminal que era de dentro do app volta por --resume no serviço anterior (os novos
+    // nascem nele até a troca, D-020).
+    await sairDoApp(a)
+    gravarJson(join(DADOS, 'orquestrador.json'), preferencias('servico'))
+    a = await abrirApp(EXE_INSTALADO, 'c4', tmp)
+    await interceptarCaixas(a, arquivoDeCaixas)
+    const e3 = await esperar('o serviço anterior com os três terminais', async () => {
+      const e = await a.estado()
+      return e?.servico?.situacao === 'ligado' && e.servico.anterior && e.servico.geracao === g1 && e.servico.vivos >= 3 ? e : null
+    }, 120_000, 1_000)
+    const faixa = await esperar('o aviso do serviço anterior', () => a.naJanela("(() => { const f = [...document.querySelectorAll('.avisos-globais .faixa')].find((x) => /serviço de terminais de uma versão anterior/.test(x.innerText)); return f ? { texto: f.innerText.replace(/\\s+/g, ' ').trim(), botoes: [...f.querySelectorAll('button')].map((b) => b.innerText.trim()) } : null })()"), 30_000, 500)
+    capturarJanela(a.pid, join(tmp, 'c-aviso-servico-anterior.png'))
+    // O "Atualizado da v0.0.2 para a v0.0.3." do começo do aviso é da primeira abertura (a que o instalador fez, sem
+    // inspetor: fica na foto c-reaberto-0.0.3.png); este app é o reaberto depois dela.
+    exigir(
+      'U4 depois (D-009 a)',
+      mesmosDepois3 && mesmos(servicoAntes3, processosDoServico()) && /terminais abertos seguem no serviço de terminais de uma versão anterior do Houdini, trabalhando, e os novos também abrem nele/.test(faixa.texto) && faixa.botoes.includes('Trocar para o serviço novo'),
+      `a 0.0.3 (serviço ${g3}) adotou o anterior (${e3.servico.geracao}); serviço e agentes nos mesmos processos; aviso: "${faixa.texto}" [${faixa.botoes.join(' | ')}]`
+    )
+
+    // 10. "Trocar para o serviço novo": pergunta, encerra os do anterior, o desta versão sobe e as sessões voltam.
+    await responderCaixas(a, [0])
+    const t4 = Date.now()
+    await esperar('o botão "Trocar para o serviço novo"', () => a.naJanela("(() => { const b = [...document.querySelectorAll('.avisos-globais .faixa button')].find((x) => x.innerText.trim() === 'Trocar para o serviço novo'); if (!b || b.disabled) return false; b.click(); return true })()"), 15_000, 200)
+    const c5 = await esperar('a pergunta da troca', () => caixas(arquivoDeCaixas)[4], 20_000, 200)
+    const e4 = await esperar('o serviço desta versão no ar', async () => {
+      const e = await a.estado()
+      return e?.servico?.situacao === 'ligado' && !e.servico.anterior && e.servico.geracao === g3 ? e : null
+    }, 180_000, 1_000)
+    const voltaram = await esperar('as três sessões de volta por --resume', () => {
+      const o = processosDaConversa(sid.orq)
+      const w = processosDaConversa(sid.worker)
+      const d = processosDaConversa(dentro.claudeSessionId)
+      return o.length === 1 && w.length === 1 && d.length === 1 && [o[0], w[0], d[0]].every((p) => /--resume/.test(p.linha ?? '') && Date.parse(p.criado) > t4) ? { o, w, d } : null
+    }, 240_000, 2_000)
+    const servicoNovo = processosDoServico()
+    exigir(
+      'U4 trocar para o serviço novo',
+      /^Trocar para o serviço de terminais desta versão encerra 3 terminais do serviço anterior/.test(c5.mensagem) && !pidVivo(servicoAntes3[0].pid) && servicoNovo.length === 1 && servicoNovo[0].caminho.toLowerCase().includes(`\\${g3}\\`) && !(await a.estado()).sessoes.some((s) => s.retomada?.tipo === 'falhou'),
+      `"${c5.mensagem}" → Trocar agora; o serviço anterior (pid ${servicoAntes3[0].pid}) saiu; o desta versão (${e4.servico.geracao}, pid ${servicoNovo.map((p) => p.pid)}) no ar; orquestrador ${pid3.orq[0].pid} → ${voltaram.o[0].pid}, worker ${pid3.worker[0].pid} → ${voltaram.w[0].pid} e o terceiro → ${voltaram.d[0].pid}, por --resume, um processo cada`
+    )
+  } finally {
+    await feed.fechar()
+  }
+}
+
 /** Foto só da janela do app reaberto (PrintWindow), para conferir a versão na faixa de cima. Sem tela inteira. */
 function capturarJanela(pid, arquivo) {
   try {
@@ -905,9 +1283,14 @@ async function principal() {
       await ensaioA(tmp, build1)
       await ensaioDev(tmp)
     }
-    if (fazer.has('b')) {
-      const build2 = construir('0.0.2', '', join(tmp, 'build-0.0.2'))
-      await ensaioB(tmp, build1, build2)
+    const build2 = fazer.has('b') || fazer.has('c') ? construir('0.0.2', '', join(tmp, 'build-0.0.2')) : null
+    if (fazer.has('b')) await ensaioB(tmp, build1, build2)
+    if (fazer.has('c')) {
+      // O 0.0.3 muda o serviço de terminais (outra geração). Por último: o out/servico fica com a marca até o próximo build.
+      const build3 = construir('0.0.3', '', join(tmp, 'build-0.0.3'), { marcaNoServico: 'versão 0.0.3 de ensaio, serviço novo' })
+      // O C começa do zero: o que o B instalou e abriu sai antes (só nomes do ensaio).
+      if (fazer.has('b')) log(`entre o B e o C: ${JSON.stringify(await limpar([]))}`)
+      await ensaioC(tmp, build1, build2, build3)
     }
   } catch (erro) {
     registrar('roteiro', false, erro.stack ?? String(erro))
