@@ -1,7 +1,7 @@
 {
   "name": "orquestrador-app",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "App do Windows que reúne as sessões de IA de todos os projetos do Orca numa janela própria.",
   "main": "./out/main/index.js",
   "scripts": {
