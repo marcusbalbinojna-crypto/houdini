@@ -26,7 +26,7 @@ import { criarDaemon } from './terminais/segundoPlano'
 import { type ConferenciaDoServico, type ServicoDasSessoes, type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { type ClienteDoServico, type Conexao, type Reconexao, criarClienteDoServico } from './terminais/servico/cliente'
 import { type Fontes, type Garantido, type Procura, apagarVivo, encerrarAForca, garantir, geracaoDe, lerVivo, podarBasesOrfas, situacaoDoServico } from './terminais/servico/lancador'
-import { criarTroca } from './terminais/servico/troca'
+import { criarTroca, esperarATroca, retomarAoAbrir } from './terminais/servico/troca'
 import { executarProcesso } from './terminais/titulos'
 import { comandoCurto } from './comandoCurto'
 import { registrarPonte } from './ipc'
@@ -371,9 +371,6 @@ app.whenReady().then(async () => {
    */
   function conexao(): Promise<Conexao> {
     if (conexaoAtual) return conexaoAtual
-    // U4: o serviço anterior está saindo (troca): o terminal novo espera e abre no desta versão, nunca no que sai.
-    const saindoDoAnterior = troca.aposentando()
-    if (saindoDoAnterior) return saindoDoAnterior.then(() => conexao())
     if (servico.situacao === 'inalcancavel' || servico.situacao === 'outra-versao') {
       return Promise.reject(new Error(servico.motivo ?? 'há um serviço de terminais vivo com o qual o app não consegue falar'))
     }
@@ -430,6 +427,9 @@ app.whenReady().then(async () => {
       terminais?.aoCairOServico(ids)
     },
     aoPerderContato: perderContato,
+    // U4: terminal novo espera a troca de serviço (do "Trocar agora" ao fim dela) e abre no serviço desta versão. Só o
+    // spawn passa por aqui: o que a troca faz vai direto à conexão de agora e nunca espera a si mesma.
+    antesDeAbrir: () => esperarATroca(troca),
     log
   })
 
@@ -457,8 +457,11 @@ app.whenReady().then(async () => {
         return { id: t.id, titulo: s?.titulo || 'terminal sem sessão no catálogo', trabalhando: s?.estado === 'working' }
       })
     },
+    destino: () => ondeRodam(),
     confirmar: async (p) => (await perguntar({ tipo: 'warning', mensagem: p.mensagem, detalhe: p.detalhe, botoes: p.botoes, padrao: 1 })) === 0,
-    aoMudar: (trocando, motivo) => mudarServico(trocando ? { situacao: 'trocando', motivo } : { motivo }),
+    // Fim da troca: nunca fica em "trocando" (o procurarDeNovo, logo depois, diz a situação de verdade).
+    aoMudar: (trocando, motivo) =>
+      mudarServico(trocando ? { situacao: 'trocando', motivo } : servico.situacao === 'trocando' ? { situacao: conexaoAtual ? 'ligado' : 'ausente', motivo } : { motivo }),
     log
   })
   /** A troca automática cabe agora? (serviço anterior, ou de outra versão, sem terminal deste app nele). */
@@ -808,7 +811,16 @@ app.whenReady().then(async () => {
   // D-003: o que estava aberto quando o app saiu volta sozinho, um por vez, orquestradores primeiro. Só o que não está
   // vivo no serviço, e só com o serviço ligado ou comprovadamente ausente (Decisão 94).
   if (terminais && !process.env.ORQ_CAPTURA) {
-    void terminais.retomarOQueEstavaAberto().catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
+    const sessoes = terminais
+    // U4 (revisão, achado 5): serviço anterior sem terminal deste app e sessões marcadas: a troca vem antes da retomada,
+    // e as sessões voltam uma vez, no serviço desta versão. De outro protocolo, a caixa dele cuida, e a retomada fica
+    // suspensa até ele sair.
+    void retomarAoAbrir({
+      troca,
+      servicoLigado: servico.situacao === 'ligado',
+      semTerminaisNoApp: () => sessoes.terminaisVivos('servico').length === 0,
+      retomar: () => sessoes.retomarOQueEstavaAberto()
+    }).catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
   }
   void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
   // U4: serviço anterior (ou de outra versão) sem nenhum terminal: troca sozinho para o desta versão, sem perder nada.

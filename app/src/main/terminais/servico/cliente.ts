@@ -351,6 +351,12 @@ export type DepsDoCliente = {
    * como encerrados; ficam sem contato até `religar` (o mesmo serviço respondeu) ou `cair` (provou-se que ele se foi).
    */
   aoPerderContato?(ids: string[], motivo: string): void
+  /**
+   * U4: o portão de um terminal **novo**, antes de pedir a conexão: enquanto o serviço anterior sai ("Trocar para o
+   * serviço novo"), ele espera aqui e abre no serviço desta versão. Só o `spawn` passa por ele: o resto (listar,
+   * encerrar, retrato, o que a própria troca faz) nunca espera a troca.
+   */
+  antesDeAbrir?(): Promise<void>
   log?(mensagem: string): void
 }
 
@@ -365,6 +371,12 @@ export const LIMITE_DA_ENTREGA_MS = 15_000
 export function criarClienteDoServico(deps: DepsDoCliente) {
   const log = deps.log ?? (() => undefined)
   const processos = new Map<string, ProcessoRemoto>()
+  /**
+   * U4: terminais cujo `abrir` ainda não saiu (esperando o portão ou a conexão). Não são de serviço nenhum ainda: a
+   * queda, a perda de contato e a reconexão de um serviço não os tocam, e eles abrem na próxima conexão.
+   */
+  const pendentes = new Map<string, ProcessoRemoto>()
+  const pendente = (id: string): boolean => pendentes.has(id) && pendentes.get(id) === processos.get(id)
   let ligada: Conexao | null = null
   let fechando = false
   let substituida = false
@@ -448,7 +460,7 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     if (fechando) return
     if (r === 'caiu') return cair()
     if (ehConexao(r)) return religar(r, motivo)
-    const ids = [...processos.keys()]
+    const ids = [...processos.keys()].filter((id) => !pendente(id))
     log(`serviço de terminais: sem contato (${r.inalcancavel}); ${ids.length} terminal(is) podem seguir vivos nele`)
     deps.aoPerderContato?.(ids, r.inalcancavel)
   }
@@ -469,6 +481,8 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
       log(`serviço de terminais: a entrega do canal falhou na reconexão (${(erro as Error).message})`)
     }
     for (const [id, p] of [...processos]) {
+      // Ainda não aberto em serviço nenhum: o `spawn` dele segue e abre nesta conexão.
+      if (pendente(id)) continue
       try {
         const r = await nova.pedir<Retrato>('retrato', { id, acompanhar: true }, { tempoMs: LIMITE_DO_RETRATO_MS, aoChegar: (r) => p.retratoNovo(r) })
         p.ligar(nova)
@@ -485,12 +499,17 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     }
   }
 
-  /** Provado que o serviço se foi: cada processo sai com -1 e o app é avisado de quais. */
+  /**
+   * Provado que o serviço se foi: cada processo dele sai com -1 e o app é avisado de quais. Os pendentes (o `abrir`
+   * ainda não saiu, U4) não eram dele: ficam e abrem na próxima conexão.
+   */
   function cair(): void {
-    const ids = [...processos.keys()]
-    log(`serviço de terminais: o serviço caiu com ${ids.length} terminal(is) vivo(s)`)
-    for (const p of processos.values()) p.sair(-1)
-    processos.clear()
+    const ids = [...processos.keys()].filter((id) => !pendente(id))
+    log(`serviço de terminais: o serviço caiu com ${ids.length} terminal(is) vivo(s)${pendentes.size ? `; ${pendentes.size} esperando para abrir seguem` : ''}`)
+    for (const id of ids) {
+      processos.get(id)?.sair(-1)
+      processos.delete(id)
+    }
     if (ids.length) deps.aoCair?.(ids)
   }
 
@@ -501,9 +520,15 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     const p = criarProcessoRemoto(id, log)
     p.partirDe(0)
     processos.set(id, p)
+    pendentes.set(id, p)
     void (async () => {
       try {
+        // U4: terminal novo não abre no serviço que está saindo; espera a troca e abre no desta versão.
+        await deps.antesDeAbrir?.()
         const c = await ligadaAgora()
+        // O app desistiu dele enquanto esperava (fechou, ou outro terminal tomou o id): não abre nada.
+        if (processos.get(id) !== p || p.saiu()) return
+        if (pendentes.get(id) === p) pendentes.delete(id)
         if (c.soNucleo) throw new Error(`o serviço de terminais vivo é de outra versão (protocolo ${c.ola.protocolo}); encerre os terminais dele para abrir novos`)
         // Com a capacidade `canal` (onda 2), o serviço gera a ficha e põe ORQ_APP_* por cima das do app (Decisão 98);
         // sem ela (serviço da onda 1), o terminal fica com o canal do app que veio no ambiente (M22).
@@ -514,8 +539,10 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
         const aberto = await pedido
         p.definirPid(aberto.pid, comCanal ? validarCanalDoTerminal(aberto.canal) : null)
       } catch (erro) {
-        processos.delete(id)
+        if (processos.get(id) === p) processos.delete(id)
         p.falhar(`[serviço de terminais] não consegui abrir: ${(erro as Error).message}`)
+      } finally {
+        if (pendentes.get(id) === p) pendentes.delete(id)
       }
     })()
     return p
