@@ -888,7 +888,7 @@ const BRIEF_DO_WORKER =
  * O script que o orquestrador de ensaio roda (um comando só, que segura o turno dele): abre o worker pelo orq.mjs,
  * pelo canal do serviço (as variáveis ORQ_APP_* do terminal dele), e espera o worker parar. Grava o que aconteceu.
  */
-function scriptDoOrquestrador(pasta) {
+export function scriptDoOrquestrador(pasta) {
   return `// Gerado pelo ensaio da U4 (npm run ensaio:atualizacao). Roda no terminal do orquestrador de ensaio.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -901,7 +901,16 @@ const fim = { inicio: Date.now() }
 try {
   for (let i = 0; i < 240 && !existsSync(em('ensaio-task.txt')); i += 1) await pausa(500)
   const task = readFileSync(em('ensaio-task.txt'), 'utf8').trim()
-  fim.worker = orq('worker', 'abrir', '--task', task, '--papel', 'ensaio-u4', '--brief', em('brief-worker.md'), '--pasta', PASTA, '--modelo', 'claude-haiku-5-5', '--effort', 'low', '--motivo-modelo', 'ensaio da U4: worker no meio de um turno')
+  // O app só vê a task no próximo retrato do motor: uma recusa por "task confirmada" logo depois de criá-la é tentada de novo.
+  for (let i = 0; ; i += 1) {
+    try {
+      fim.worker = orq('worker', 'abrir', '--task', task, '--papel', 'ensaio-u4', '--brief', em('brief-worker.md'), '--pasta', PASTA, '--modelo', 'claude-haiku-5-5', '--effort', 'low', '--motivo-modelo', 'ensaio da U4: worker no meio de um turno')
+      break
+    } catch (erro) {
+      if (i >= 30 || !/task confirmada/.test(String(erro.stderr || erro.message))) throw erro
+      await pausa(2000)
+    }
+  }
   writeFileSync(em('ensaio-worker.json'), JSON.stringify(fim.worker))
   console.log('worker aberto: ' + fim.worker.id)
   fim.esperarComecou = Date.now()

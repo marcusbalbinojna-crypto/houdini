@@ -63,3 +63,21 @@ describe('U4: as telas inteiras depois de atualizar', () => {
     assert.deepEqual(r.historico, ['> ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4)'])
   })
 })
+
+describe('U4: o script do orquestrador de ensaio', () => {
+  it('é um módulo válido (só roda dentro do agente de ensaio)', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { spawnSync } = await import('node:child_process')
+    const pasta = mkdtempSync(join(tmpdir(), 'ensaio-orq-'))
+    try {
+      const arquivo = join(pasta, 'ensaio-orq.mjs')
+      writeFileSync(arquivo, ensaio.scriptDoOrquestrador(pasta))
+      const r = spawnSync(process.execPath, ['--check', arquivo], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+    } finally {
+      rmSync(pasta, { recursive: true, force: true })
+    }
+  })
+})
