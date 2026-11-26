@@ -1,0 +1,273 @@
+// Regra de versão e procedimento de release (Decisões 103 e 112), sem efeito nenhum: o que toca git, npm, disco e
+// rede chega por `deps`, e os testes (`release-util.test.mjs`) rodam com uma API do GitHub falsa. Quem roda de
+// verdade é `release.mjs`, e só o Marcus o roda sem `--ensaio`.
+
+const VERSAO = /^(\d+)\.(\d+)\.(\d+)$/
+
+export const ehVersao = (v) => typeof v === 'string' && VERSAO.test(v)
+
+/** -1, 0 ou 1, por MAIOR.MENOR.CORREÇÃO. */
+export function compararVersoes(a, b) {
+  const pa = VERSAO.exec(a)
+  const pb = VERSAO.exec(b)
+  if (!pa || !pb) throw new Error(`versão inválida: ${pa ? b : a}`)
+  for (let i = 1; i <= 3; i += 1) {
+    const d = Number(pa[i]) - Number(pb[i])
+    if (d !== 0) return d < 0 ? -1 : 1
+  }
+  return 0
+}
+
+/** `patch` (padrão), `minor`, `major` ou um número explícito, sempre maior que o atual e sem sufixo. */
+export function proximaVersao(atual, pedido = 'patch') {
+  const m = VERSAO.exec(atual)
+  if (!m) throw new Error(`a versão atual do package.json não é MAIOR.MENOR.CORREÇÃO: ${atual}`)
+  const [maior, menor, correcao] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  let nova
+  if (pedido === 'patch') nova = `${maior}.${menor}.${correcao + 1}`
+  else if (pedido === 'minor') nova = `${maior}.${menor + 1}.0`
+  else if (pedido === 'major') nova = `${maior + 1}.0.0`
+  else if (ehVersao(pedido)) nova = pedido
+  else throw new Error(`versão pedida inválida: "${pedido}". Use patch, minor, major ou MAIOR.MENOR.CORREÇÃO`)
+  if (compararVersoes(nova, atual) <= 0) throw new Error(`a versão nova (${nova}) tem de ser maior que a atual (${atual})`)
+  return nova
+}
+
+/** `npm run release -- [patch|minor|major|X.Y.Z] [--ensaio | --retomar]`. */
+export function lerArgumentos(argv) {
+  let pedido = null
+  let ensaio = false
+  let retomar = false
+  for (const a of argv) {
+    if (a === '--ensaio') ensaio = true
+    else if (a === '--retomar') retomar = true
+    else if (a.startsWith('-')) throw new Error(`opção desconhecida: ${a}`)
+    else if (pedido) throw new Error(`mais de uma versão pedida: ${pedido} e ${a}`)
+    else pedido = a
+  }
+  if (ensaio && retomar) throw new Error('--ensaio e --retomar não andam juntos')
+  if (retomar && pedido) throw new Error('--retomar usa a versão que já está no package.json; não peça outra')
+  return { pedido: pedido ?? 'patch', ensaio, retomar }
+}
+
+/** Dono, repositório e tipo do `publish` do electron-builder.yml (o bloco de nível zero). */
+export function lerPublish(yml) {
+  const bloco = /^publish:\r?\n((?:[ \t]+.*(?:\r?\n|$))+)/m.exec(yml)?.[1] ?? ''
+  const campo = (nome) => new RegExp(`^\\s+${nome}:\\s*(\\S+)\\s*$`, 'm').exec(bloco)?.[1] ?? null
+  return { provider: campo('provider'), dono: campo('owner'), repo: campo('repo'), releaseType: campo('releaseType') }
+}
+
+/** O token de leitura de app/.env.local, ou nulo. */
+export function tokenDoEnvLocal(texto) {
+  const m = /^\s*MAIN_VITE_ATUALIZACAO_TOKEN\s*=\s*(.*?)\s*$/m.exec(texto ?? '')
+  const valor = m?.[1]?.replace(/^["']|["']$/g, '') ?? ''
+  return valor || null
+}
+
+/**
+ * Passo 1: o que impede a release, sem mudar nada. Uma lista vazia: pode seguir. No ensaio, branch, remoto, token de
+ * escrita e tag remota não contam (Decisão 112); a árvore limpa e o token de leitura, sim.
+ */
+export function conferirCondicoes(f) {
+  const p = []
+  if (!f.arvoreLimpa) p.push('a árvore de trabalho tem mudanças não commitadas (git status): commit ou descarte antes')
+  if (!f.ensaio) {
+    if (f.branch !== 'main') p.push(`a release sai só da main (D-017); a branch atual é ${f.branch}`)
+    if (!f.temRemoto) p.push('não há remote "origin": crie o repositório e envie o código (ações 1 e 2 do Marcus)')
+    else if (!f.igualAoRemoto) p.push('a main local não é igual a origin/main: faça pull ou push antes')
+    if (!f.temTokenDeEscrita) p.push('sem token de escrita: rode "gh auth login" ou defina GITHUB_RELEASE_TOKEN neste terminal (D-018)')
+    if (f.tagRemota) p.push(`a tag v${f.nova} já existe no remoto`)
+  }
+  if (!f.dono || f.dono === 'DONO-A-DEFINIR' || !f.repo) p.push('o publish do electron-builder.yml não tem dono e repositório')
+  if (!f.temTokenDeLeitura) p.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN: o build não conseguiria se atualizar (Decisão 106)')
+  if (f.tagLocal) p.push(`a tag v${f.nova} já existe no repositório local`)
+  return p
+}
+
+export const nomesDaRelease = (versao) => [`Houdini-Setup-${versao}.exe`, `Houdini-Setup-${versao}.exe.blockmap`, 'latest.yml']
+
+/** O `latest.yml` que o electron-builder gera: versão, caminho e sha512 do instalador. */
+export function lerLatestYml(texto) {
+  const linha = (re) => re.exec(texto)?.[1]?.trim().replace(/^'|'$/g, '') ?? null
+  return { version: linha(/^version:\s*(.+)$/m), path: linha(/^path:\s*(.+)$/m), sha512: linha(/^sha512:\s*(.+)$/m) }
+}
+
+/**
+ * Passo 4: o rascunho tem os três arquivos, enviados e com o tamanho dos locais, e o `latest.yml` dele traz a versão
+ * nova e o sha512 do instalador local. Uma lista vazia: pode promover.
+ */
+export function conferirRascunho({ release, nova, locais, latestYmlRemoto, sha512Local }) {
+  const p = []
+  if (!release) return [`não há release v${nova} no GitHub`]
+  if (!release.draft) p.push(`a release v${nova} já não é rascunho`)
+  if (release.tag_name !== `v${nova}`) p.push(`a release tem a tag ${release.tag_name}, não v${nova}`)
+  for (const local of locais) {
+    const a = (release.assets ?? []).find((x) => x.name === local.nome)
+    if (!a) p.push(`falta ${local.nome} no rascunho`)
+    else if (a.state && a.state !== 'uploaded') p.push(`${local.nome} não terminou de subir (${a.state})`)
+    else if (a.size !== local.tamanho) p.push(`${local.nome} tem ${a.size} bytes no GitHub e ${local.tamanho} aqui`)
+  }
+  if (latestYmlRemoto !== null && latestYmlRemoto !== undefined) {
+    const y = lerLatestYml(latestYmlRemoto)
+    if (y.version !== nova) p.push(`o latest.yml do rascunho diz ${y.version ?? '(nada)'}, não ${nova}`)
+    if (y.path !== `Houdini-Setup-${nova}.exe`) p.push(`o latest.yml do rascunho aponta para ${y.path ?? '(nada)'}`)
+    if (y.sha512 !== sha512Local) p.push('o sha512 do latest.yml do rascunho não é o do instalador gerado aqui')
+  }
+  return p
+}
+
+/** A API de releases do GitHub, só o que o comando usa. `buscar` é o fetch (trocável nos testes). */
+export function criarApiDoGitHub({ dono, repo, token, buscar = fetch }) {
+  const base = `https://api.github.com/repos/${dono}/${repo}`
+  const cabecalhos = (aceita = 'application/vnd.github+json') => ({
+    accept: aceita,
+    authorization: `Bearer ${token}`,
+    'x-github-api-version': '2022-11-28',
+    'user-agent': 'houdini-release'
+  })
+  async function pedir(url, init = {}) {
+    const r = await buscar(url, { ...init, headers: { ...cabecalhos(init.aceita), ...(init.body ? { 'content-type': 'application/json' } : {}) } })
+    if (!r.ok) throw new Error(`GitHub respondeu ${r.status} em ${init.method ?? 'GET'} ${url.replace(base, '')}`)
+    return r
+  }
+  return {
+    url: (release) => release?.html_url ?? `https://github.com/${dono}/${repo}/releases`,
+    /** Rascunhos só aparecem na lista (com o token de escrita); não há busca de rascunho pela tag. */
+    async releasePorTag(tag) {
+      const lista = await (await pedir(`${base}/releases?per_page=100`)).json()
+      return lista.find((r) => r.tag_name === tag) ?? null
+    },
+    async textoDoAsset(asset) {
+      return (await pedir(`${base}/releases/assets/${asset.id}`, { aceita: 'application/octet-stream' })).text()
+    },
+    /** A partir daqui o app enxerga a versão (Decisão 112, passo 6). */
+    async promover(id) {
+      return (await pedir(`${base}/releases/${id}`, { method: 'PATCH', body: JSON.stringify({ draft: false, make_latest: 'true' }) })).json()
+    }
+  }
+}
+
+const RETOMAR = 'Rode "npm run release -- --retomar" para continuar daqui.'
+
+/**
+ * O comando inteiro (Decisão 112). `deps` traz os efeitos (git, npm, electron-builder, disco, API). Devolve
+ * `{ ok, versao, parouEm, mensagem }`; em qualquer falha para e diz onde parou e o que fazer. No ensaio, faz os passos
+ * 1 a 3 sem publicar e devolve o package.json à versão anterior, dê certo ou não.
+ */
+export async function rodarRelease(opcoes, deps) {
+  const log = deps.log ?? (() => undefined)
+  const parar = (passo, erro, oQueFazer) => ({ ok: false, versao: null, parouEm: passo, mensagem: `Parou no passo ${passo}: ${erro instanceof Error ? erro.message : erro}. ${oQueFazer}`.trim() })
+  const atual = deps.versaoAtual()
+
+  if (opcoes.retomar) return retomar(atual, deps, log, parar)
+
+  // 1. Confere, sem mudar nada.
+  let nova
+  try {
+    nova = proximaVersao(atual, opcoes.pedido)
+  } catch (erro) {
+    return parar(1, erro, 'Nada mudou.')
+  }
+  log(`release${opcoes.ensaio ? ' (ensaio)' : ''}: ${atual} → ${nova}`)
+  const problemas = conferirCondicoes({ ...(await deps.fatos(nova, opcoes)), nova, ensaio: opcoes.ensaio })
+  if (problemas.length) return parar(1, `as condições não valem:\n  - ${problemas.join('\n  - ')}`, 'Nada mudou.')
+  try {
+    await deps.check()
+  } catch (erro) {
+    return parar(1, `npm run check falhou (${erro.message})`, 'Nada mudou.')
+  }
+
+  // 2. Sobe a versão (package.json e package-lock.json).
+  try {
+    await deps.subirVersao(nova)
+  } catch (erro) {
+    await deps.devolverVersao().catch(() => undefined)
+    return parar(2, erro, 'O package.json voltou à versão anterior; nada mais mudou.')
+  }
+
+  // 3. Gera e, fora do ensaio, envia o rascunho.
+  if (opcoes.ensaio) {
+    try {
+      await deps.gerar(nova, false)
+      const gerados = deps.locais(nova)
+      return { ok: true, versao: nova, parouEm: null, mensagem: `Ensaio: gerado ${gerados.map((g) => `${g.nome} (${g.tamanho} bytes)`).join(', ')}. Nada foi publicado, nenhuma tag, nenhum push.` }
+    } catch (erro) {
+      return parar(3, erro, 'Ensaio: nada foi publicado.')
+    } finally {
+      await deps.devolverVersao()
+      log(`ensaio: package.json e package-lock.json de volta à ${atual}`)
+    }
+  }
+  try {
+    await deps.gerar(nova, true)
+  } catch (erro) {
+    return parar(3, erro, `O rascunho v${nova} pode ter ficado no GitHub, invisível para o app, e o package.json está na ${nova}. ${RETOMAR}`)
+  }
+  return depoisDoRascunho(nova, deps, log, parar)
+}
+
+/** Passos 4 a 7, comuns à release e à retomada. */
+async function depoisDoRascunho(nova, deps, log, parar) {
+  // 4. Confere o rascunho pela API.
+  let release
+  try {
+    release = await deps.api.releasePorTag(`v${nova}`)
+    const yml = release?.assets?.find((a) => a.name === 'latest.yml')
+    const problemas = conferirRascunho({ release, nova, locais: deps.locais(nova), latestYmlRemoto: yml ? await deps.api.textoDoAsset(yml) : null, sha512Local: deps.sha512Local(nova) })
+    if (problemas.length) throw new Error(`o rascunho não confere:\n  - ${problemas.join('\n  - ')}`)
+  } catch (erro) {
+    return parar(4, erro, `Nada foi promovido: o rascunho segue invisível para o app. ${RETOMAR}`)
+  }
+  // 5. Commit da versão, tag e envio dos dois (a tag aponta para o commit que gerou o instalador).
+  try {
+    await deps.git.commitETag(nova)
+    await deps.git.enviar(nova)
+  } catch (erro) {
+    return parar(5, erro, `Nada foi promovido. ${RETOMAR}`)
+  }
+  // 6. Promove: a partir daqui o app enxerga a versão.
+  try {
+    release = await deps.api.promover(release.id)
+  } catch (erro) {
+    return parar(6, erro, `A tag já está no remoto; falta só promover o rascunho. ${RETOMAR}`)
+  }
+  // 7. Pronto.
+  log(`release v${nova} publicada`)
+  return {
+    ok: true,
+    versao: nova,
+    parouEm: null,
+    mensagem: `Release v${nova} publicada: ${deps.api.url(release)}. O Houdini instalado a acha em até 6 h, ou em "Procurar atualização agora" (clique na versão, na faixa de cima).`
+  }
+}
+
+/** `--retomar`: a versão é a do package.json; reenvia o rascunho se ele está incompleto e segue do passo 4. */
+async function retomar(versao, deps, log, parar) {
+  const f = await deps.fatosDaRetomada(versao)
+  const problemas = []
+  if (f.branch !== 'main') problemas.push(`a release sai só da main; a branch atual é ${f.branch}`)
+  if (!f.temTokenDeEscrita) problemas.push('sem token de escrita: rode "gh auth login" ou defina GITHUB_RELEASE_TOKEN neste terminal')
+  if (!f.temTokenDeLeitura) problemas.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN')
+  if (!f.commitFeito && f.sujos.some((s) => s !== 'app/package.json' && s !== 'app/package-lock.json')) problemas.push(`há mudanças além da versão: ${f.sujos.join(', ')}`)
+  if (f.commitFeito && f.sujos.length) problemas.push(`há mudanças não commitadas: ${f.sujos.join(', ')}`)
+  if (problemas.length) return parar(1, `não dá para retomar:\n  - ${problemas.join('\n  - ')}`, 'Nada mudou.')
+  let release
+  try {
+    release = await deps.api.releasePorTag(`v${versao}`)
+  } catch (erro) {
+    return parar(4, erro, RETOMAR)
+  }
+  if (release && !release.draft) return { ok: true, versao, parouEm: null, mensagem: `A release v${versao} já está publicada: ${deps.api.url(release)}. Nada a retomar.` }
+  log(`retomando a release v${versao}`)
+  const locais = deps.locaisExistem(versao) ? deps.locais(versao) : null
+  const completo = locais && release && conferirRascunho({ release, nova: versao, locais, latestYmlRemoto: null, sha512Local: null }).length === 0
+  if (!completo) {
+    try {
+      // O electron-builder reaproveita o rascunho da mesma tag e substitui os arquivos que já existem.
+      await deps.gerar(versao, true)
+    } catch (erro) {
+      return parar(3, erro, RETOMAR)
+    }
+  }
+  return depoisDoRascunho(versao, deps, log, parar)
+}
