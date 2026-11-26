@@ -44,12 +44,15 @@ const n = (k: number, um: string, varios: string) => `${k} ${k === 1 ? um : vari
 export function avisoDoServico(s: EstadoDoServico | null | undefined, a: EstadoDaAtualizacao | null | undefined, emOutroServico: number): AvisoDoServico | null {
   if (!s) return null
   const depois = a?.atualizadaDe ? `Atualizado da v${a.atualizadaDe} para a v${a.versao}. ` : ''
+  // Com a preferência "app" (Terminais no serviço desligado), as sessões encerradas voltam dentro do app (revisão, achado 9).
+  const dentroDoApp = s.modo === 'app'
+  const voltam = dentroDoApp ? 'voltam por --resume, parados, dentro do app (a preferência "Terminais no serviço" está desligada)' : 'voltam por --resume, parados'
   if (s.situacao === 'trocando') {
     return {
       tom: 'atencao',
       chave: 'trocando',
       acao: null,
-      texto: 'Trocando para o serviço de terminais desta versão: os terminais do serviço anterior estão sendo encerrados e voltam por --resume, parados. Os terminais novos esperam o serviço novo subir.'
+      texto: `Trocando para o serviço de terminais desta versão: os terminais do serviço anterior estão sendo encerrados e ${voltam}.${dentroDoApp ? '' : ' Os terminais novos esperam o serviço novo subir.'}`
     }
   }
   if (s.situacao === 'outra-versao') {
@@ -57,7 +60,7 @@ export function avisoDoServico(s: EstadoDoServico | null | undefined, a: EstadoD
       tom: 'atencao',
       chave: `outra-versao:${s.geracao ?? ''}`,
       acao: 'Encerrar os terminais do serviço antigo',
-      texto: `${depois}${emOutroServico ? `${n(emOutroServico, 'sessão segue viva', 'sessões seguem vivas')} num serviço de terminais de outra versão` : 'Há um serviço de terminais de outra versão vivo'}: o app só consegue listar e encerrar os terminais dele (sem a tela, sem digitar). Terminais novos só abrem depois que você os encerrar; aí eles voltam por --resume, parados.`
+      texto: `${depois}${emOutroServico ? `${n(emOutroServico, 'sessão segue viva', 'sessões seguem vivas')} num serviço de terminais de outra versão` : 'Há um serviço de terminais de outra versão vivo'}: o app só consegue listar e encerrar os terminais dele (sem a tela, sem digitar).${dentroDoApp ? '' : ' Terminais novos só abrem no serviço depois que você os encerrar.'} Encerrados, eles ${voltam}.`
     }
   }
   if (s.situacao === 'ligado' && s.anterior && s.vivos > 0) {
@@ -65,7 +68,7 @@ export function avisoDoServico(s: EstadoDoServico | null | undefined, a: EstadoD
       tom: 'info',
       chave: `anterior:${s.geracao ?? ''}`,
       acao: 'Trocar para o serviço novo',
-      texto: `${depois}${s.vivos === 1 ? 'O terminal aberto segue vivo' : `Os ${s.vivos} terminais abertos seguem vivos`} no serviço de terminais de uma versão anterior do Houdini, e os novos também abrem nele. Para passar ao serviço desta versão, use "Trocar para o serviço novo": os terminais do anterior são encerrados e voltam por --resume, parados. Quando não houver nenhum terminal aberto, a troca é feita sozinha.`
+      texto: `${depois}${s.vivos === 1 ? 'O terminal aberto segue vivo' : `Os ${s.vivos} terminais abertos seguem vivos`} no serviço de terminais de uma versão anterior do Houdini${dentroDoApp ? '' : ', e os novos também abrem nele'}. Para passar ao serviço desta versão, use "Trocar para o serviço novo": os terminais do anterior são encerrados e ${voltam}. Quando não houver nenhum terminal aberto, a troca é feita sozinha.`
     }
   }
   return null

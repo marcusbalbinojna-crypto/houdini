@@ -56,6 +56,21 @@ describe('o aviso depois de uma atualização que traz um serviço de terminais 
     expect(avisoDoServico(servico({ situacao: 'outra-versao', vivos: 0 }), null, 1)?.texto).toMatch(/^1 sessão segue viva/)
   })
 
+  it('com a preferência "app": as sessões voltam dentro do app, e o texto não promete o serviço novo (revisão, achado 9)', () => {
+    const anterior = avisoDoServico(servico({ modo: 'app', anterior: true }), null, 0)
+    expect(anterior?.texto).toContain('voltam por --resume, parados, dentro do app')
+    expect(anterior?.texto).not.toContain('os novos também abrem nele')
+    expect(anterior?.texto).not.toMatch(/\s{2}|, ,|,\./)
+    const outra = avisoDoServico(servico({ modo: 'app', situacao: 'outra-versao', vivos: 0 }), null, 2)
+    expect(outra?.texto).toContain('dentro do app')
+    expect(outra?.texto).not.toContain('Terminais novos só abrem no serviço')
+    expect(outra?.texto).not.toMatch(/\s{2}/)
+    expect(avisoDoServico(servico({ modo: 'app', situacao: 'trocando' }), null, 0)?.texto).not.toContain('esperam o serviço novo subir')
+    // No serviço, o texto de sempre, sem espaço sobrando.
+    expect(avisoDoServico(servico({ situacao: 'outra-versao', vivos: 0 }), null, 2)?.texto).not.toMatch(/\s{2}/)
+    expect(avisoDoServico(servico({ anterior: true }), null, 0)?.texto).toContain('do Houdini, e os novos também abrem nele.')
+  })
+
   it('durante a troca: sem ação, os novos esperam', () => {
     expect(avisoDoServico(servico({ situacao: 'trocando' }), null, 0)).toMatchObject({ tom: 'atencao', acao: null, texto: expect.stringMatching(/esperam o serviço novo subir/) })
   })
