@@ -216,7 +216,7 @@ A regra que amarra tudo (brainstorm, Selected Approach): **o que um agente vivo 
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita (eixo 5B da D-003). O aviso e a escolha diante de protocolo incompatível: **pendente da D-009**, opção (a) recomendada no brainstorm |
+| **Status** | Aceita (eixo 5B da D-003). O aviso e a escolha diante de protocolo incompatível: D-009 (a), do Marcus; construídos na U4 com a D-020 (um serviço por vez, "Trocar para o serviço novo"), em [SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md) |
 | **Data** | 25/11/2026 |
 
 **Escolha:** a seção "Protocolo" é o contrato. Em resumo:
@@ -514,7 +514,7 @@ sair(modo: ModoDeSaida, depois?: 'reabrir'): Promise<void>
 | Serviço indisponível (a pasta não monta, guarda da Decisão 88, não sobe em 10 s) | O motivo e o fim do diário | "Tentar de novo"; "Usar os terminais dentro do app nesta execução" (vale até o app fechar; a preferência não muda) |
 | Serviço vivo e inalcançável (token recusado, pipe mudo) | "Há um serviço de terminais vivo com o qual o app não consegue falar; as sessões dele não foram retomadas" | "Tentar de novo"; "Encerrar o serviço à força e retomar" (mata o PID do `vivo.json`; os terminais dele fecham) |
 | Terminais vivos sem registro no catálogo | Quantos são | "Encerrar"; "Deixar" |
-| Serviço de outro protocolo | Mínimo seguro da Decisão 91; texto final pendente da D-009 | "Encerrar os terminais do serviço antigo"; "Deixar" |
+| Serviço de outro protocolo | Mínimo seguro da Decisão 91; texto da D-009 (a), na U4 ([SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md)) | "Encerrar os terminais do serviço antigo"; "Deixar" |
 
 **Motivo:** uma falha nunca aparece como sucesso, e nenhum terminal muda de modo sem o Marcus escolher.
 

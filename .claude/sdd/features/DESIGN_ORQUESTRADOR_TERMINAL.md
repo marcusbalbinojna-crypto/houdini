@@ -143,7 +143,7 @@ O gancho nunca bloqueia o agente: sai com código 0 em até 300 ms, com ou sem o
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita |
+| **Status** | **Substituída** pela Decisão 92 de [DESIGN_SERVICO_DE_TERMINAIS.md](./DESIGN_SERVICO_DE_TERMINAIS.md) (feature ATUALIZAR_SEM_FECHAR, D-001): a tela mora no serviço de terminais, e o app guarda uma cópia que continua de onde o retrato parou. Marcada na U4 ([SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md)) |
 | **Data** | 23/11/2026 |
 
 **Contexto:** o Marcus alterna entre conversas, e a janela pode estar fechada com o agente trabalhando (M4, M10).
@@ -164,7 +164,7 @@ O gancho nunca bloqueia o agente: sai com código 0 em até 300 ms, com ou sem o
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita |
+| **Status** | **Substituída** pela Decisão 98 de [DESIGN_SERVICO_DE_TERMINAIS.md](./DESIGN_SERVICO_DE_TERMINAIS.md) (D-001, eixo 2A): o pipe do canal e as fichas passam ao serviço de terminais; a tabela de papéis e "a ficha vale enquanto o terminal vive" continuam. O canal do app segue só para os terminais de dentro do app. Marcada na U4 ([SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md)) |
 | **Data** | 23/11/2026 |
 
 **Contexto:** os ganchos precisam avisar o app, e o orquestrador precisa pedir workers ao app (M6).
@@ -191,7 +191,7 @@ O gancho nunca bloqueia o agente: sai com código 0 em até 300 ms, com ou sem o
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita |
+| **Status** | **Substituída em parte** pelas Decisões 87 e 94 de [DESIGN_SERVICO_DE_TERMINAIS.md](./DESIGN_SERVICO_DE_TERMINAIS.md) (D-001): a escolha "nada é retomado sozinho" deu lugar a reanexar o que está vivo no serviço e só depois retomar por `--resume` o que não está; a alternativa rejeitada 2 (processo separado) é a que vale agora. O catálogo, o Retomar e o `--resume` continuam, como reserva para quando o serviço não está mais lá. Marcada na U4 ([SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md)) |
 | **Data** | 23/11/2026 |
 
 **Contexto:** o processo do agente morre quando o app sai, trava ou o computador reinicia (M5).
@@ -212,7 +212,7 @@ O gancho nunca bloqueia o agente: sai com código 0 em até 300 ms, com ou sem o
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita (escolha do Marcus) |
+| **Status** | **Substituída em parte** pelas Decisões 87, 89 e 96 de [DESIGN_SERVICO_DE_TERMINAIS.md](./DESIGN_SERVICO_DE_TERMINAIS.md) e pela Decisão 110 de [DESIGN_ATUALIZACAO_DO_APP.md](./DESIGN_ATUALIZACAO_DO_APP.md) (D-001, D-006 a): quem mantém os agentes vivos é o serviço de terminais, não a janela escondida; "Sair" encerra tudo, "Reiniciar o Houdini" e "Reiniciar para atualizar" mantêm os terminais; parar o `npm run dev` não encerra mais os terminais. Fechar a janela continua escondendo o app. Marcada na U4 ([SLICE_ATUALIZAR_SEM_FECHAR_4.md](./SLICE_ATUALIZAR_SEM_FECHAR_4.md)) |
 | **Data** | 23/11/2026 |
 
 **Escolha:** o evento de fechar a janela a esconde e mantém o processo de fundo. Um ícone na bandeja tem "Abrir" e "Sair". "Sair" lista quantos agentes estão trabalhando e pede confirmação. O app usa trava de instância única: abrir de novo mostra a janela existente. Com a janela escondida, o ciclo de consulta ao Orca segue no ritmo de segundo plano e as notificações continuam.
