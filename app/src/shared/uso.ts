@@ -2,6 +2,7 @@
 // do Codex (Decisões 50, 53, 54 e 56); cota pela statusline e pelo `rate_limits` do Codex (Decisões 55 a 58); a
 // semana do Fable pelo endpoint OAuth (D-003).
 // Os dois lados (processo de fundo e telas) leem este arquivo.
+import type { AvisoDeFormato } from './formatos'
 import { chaveDePreco, custoDe, modeloBase } from './precos'
 
 /**
@@ -616,6 +617,8 @@ export type UsoNoRetrato = {
   tasks: Record<string, ConsumoDaTask>
   /** A thread de leitura caiu três vezes seguidas. */
   parado: boolean
+  /** Formatos que a leitura em uso não reconheceu (U4); o rodapé avisa. Opcional: retrato antigo não tem. */
+  formatos?: AvisoDeFormato[]
 }
 
 // ---- números ----

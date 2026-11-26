@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lerEventos, listarConversas, listarTasks, pastaTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { faltasNaStatusline, textoDoAviso } from '@shared/formatos'
 import type { Projeto } from '@shared/protocolo'
 import {
   type ConsumoDaTask,
@@ -42,6 +43,7 @@ import {
 } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
+import { anotarFormato, aoMudarFormato, formatosNaoReconhecidos, versaoDosFormatos } from './formatos'
 import { LINHA_MAXIMA, type LeituraFeita } from './leitor'
 import type { ComandoCurto } from '../comandoCurto'
 import { type LeitorDoAgy, criarLeitorDoAgy } from './agy'
@@ -256,6 +258,9 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   const mudouEm = new Map<string, number>()
   /** Maior tempo de uma aplicação na linha principal (AT-U22). */
   let tempoNaLinhaPrincipal = 0
+  /** Versão dos formatos não reconhecidos que está no retrato (U4): mudou, o retrato é refeito. */
+  let versaoDosFormatosNoRetrato = versaoDosFormatos()
+  aoMudarFormato((aviso) => log(`uso: formato não reconhecido: ${textoDoAviso(aviso)} (${aviso.origem ?? 'origem desconhecida'})`))
 
   function marcarMudanca(): void {
     mudou = true
@@ -504,6 +509,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       if (!anterior || conta.lidaEm > anterior.lidaEm) cotas.set(conta.conta, conta)
     }
     if (r.ruins) log(`uso: ${a.caminho}: ${r.ruins} linha(s) que não são JSON ignorada(s)`)
+    for (const f of r.formatos ?? []) anotarFormato(f.formato, f.campos, a.caminho, f.vezes, agora())
     if (r.longas) {
       e.longas = (e.longas ?? 0) + r.longas
       log(`uso: ${a.caminho}: ${r.longas} linha(s) com uso maiores que ${LINHA_MAXIMA / 1024 / 1024} MiB não lida(s); o total fica parcial`)
@@ -721,7 +727,16 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         lendo: a.lendo
       }
     }
-    return { cotas: [...cotas.values()].sort((x, y) => x.conta.localeCompare(y.conta)), fable, agy, semNode: Boolean(deps.semNode), tasks: resultado, parado }
+    versaoDosFormatosNoRetrato = versaoDosFormatos()
+    return {
+      cotas: [...cotas.values()].sort((x, y) => x.conta.localeCompare(y.conta)),
+      fable,
+      agy,
+      semNode: Boolean(deps.semNode),
+      tasks: resultado,
+      parado,
+      formatos: formatosNaoReconhecidos()
+    }
   }
 
   // ---- gravação ----
@@ -816,18 +831,21 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     lerStatusline(conta: string, dados: DadosDaStatusline, terminal: string | null): void {
       const chave = contaDoClaude(conta, casa)
       const anterior = cotas.get(chave) ?? null
+      // Sem `rate_limits` é normal (começo da sessão, conta de API); com ele, as janelas precisam ser reconhecidas.
+      if (dados?.rate_limits != null) anotarFormato('statusline', faltasNaStatusline(dados.rate_limits), terminal, 1, agora())
       const nova = lerJanelasDaStatusline(anterior, chave, dados?.rate_limits, agora(), terminal)
       if (!nova || nova === anterior) return
       cotas.set(chave, nova)
       marcarMudanca()
     },
     retrato(): UsoNoRetrato {
+      if (versaoDosFormatos() !== versaoDosFormatosNoRetrato) cache = null
       cache ??= calcular()
       return cache
     },
     /** Houve mudança desde a última pergunta (o motor refaz o retrato). */
     mudou(): boolean {
-      const m = mudou
+      const m = mudou || versaoDosFormatos() !== versaoDosFormatosNoRetrato
       mudou = false
       return m
     },
