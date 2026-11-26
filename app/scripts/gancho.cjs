@@ -5,8 +5,8 @@
 // Nas sessões de worker do Claude (ORQ_APP_PAPEL=worker), é também a trava das ações irreversíveis (U1 de
 // AJUSTES_ORQUESTRACAO, Decisões 1, 3, 4 e 5 do DESIGN): um PreToolUse de push, merge, rebase, pull, PR, migration ou
 // deploy volta negado com a mensagem fixa, decidido aqui mesmo, sem consultar o app. Qualquer erro do próprio gancho
-// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: comando montado dentro de outro
-// interpretador (`bash -c`, `node -e`), script próprio e alias passam.
+// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `cmd /c` e de
+// `powershell -c` é lido, mas o montado dentro de outro interpretador (`bash -c`, `node -e`), script próprio e alias passam.
 'use strict'
 const net = require('node:net')
 
@@ -34,8 +34,9 @@ const ROTULOS = {
   coolifyPorMcp: 'deploy no Coolify por MCP'
 }
 
-// G8, G9 e D-004 (3): os três nomes do servidor do Supabase (projeto, plugin e conector do claude.ai).
-const MCP_DO_SUPABASE = /^mcp__(?:supabase|plugin_supabase_supabase|claude_ai_Supabase)__([A-Za-z0-9_]+)$/
+// G8, G9 e D-004 (3): os três nomes do servidor do Supabase (projeto, plugin e conector do claude.ai), sem diferença de
+// maiúsculas: o nome real do conector não foi conferido (A-006).
+const MCP_DO_SUPABASE = /^mcp__(?:supabase|plugin_supabase_supabase|claude_ai_supabase)__([a-z0-9_]+)$/i
 const FERRAMENTAS_DO_SUPABASE = new Map([
   ['apply_migration', ROTULOS.migrationPorMcp],
   ['deploy_edge_function', ROTULOS.funcaoPorMcp],
@@ -46,7 +47,7 @@ const FERRAMENTAS_DO_SUPABASE = new Map([
 
 function regraDoMcp(ferramenta) {
   const supabase = MCP_DO_SUPABASE.exec(ferramenta)
-  if (supabase) return FERRAMENTAS_DO_SUPABASE.get(supabase[1]) ?? null
+  if (supabase) return FERRAMENTAS_DO_SUPABASE.get(supabase[1].toLowerCase()) ?? null
   // G10: toda ferramenta do servidor coolify com "deploy" no nome.
   const coolify = /^mcp__coolify__(.+)$/i.exec(ferramenta)
   if (coolify && /deploy/i.test(coolify[1])) return ROTULOS.coolifyPorMcp
@@ -57,10 +58,13 @@ function regraDoMcp(ferramenta) {
  * Divide o comando em trechos, cada um com as palavras já sem aspas (DEFINE, "Como o comando é lido"): o trecho começa
  * no início, depois de `;`, `&&`, `||`, `|`, `&`, quebra de linha, `(`, `$(` ou crase. Texto entre aspas é argumento do
  * comando de fora; só o que é executado dentro delas (`$(...)`, e a crase no bash) vira trecho. Comentários e o corpo
- * de here-doc (bash) e de here-string (PowerShell) não são comando. `modo`: 'bash' ou 'powershell'.
+ * de here-doc (bash) e de here-string (PowerShell) não são comando. `modo`: 'bash', 'powershell' ou 'cmd' (o texto de
+ * um `cmd /c`: escape com ^, aspas simples e ; são texto, sem $( nem crase).
  */
 function segmentos(texto, modo) {
   const ps = modo === 'powershell'
+  const cmd = modo === 'cmd'
+  const bash = !ps && !cmd
   const n = texto.length
   const lista = []
 
@@ -122,8 +126,8 @@ function segmentos(texto, modo) {
       const c = texto[i]
       const d = texto[i + 1]
 
-      // Escape fora de aspas: barra invertida no bash, crase no PowerShell. Seguido de quebra de linha, continua a linha.
-      if ((!ps && c === '\\') || (ps && c === '`')) {
+      // Escape fora de aspas: barra invertida no bash, crase no PowerShell, ^ no cmd. Seguido de quebra de linha, continua a linha.
+      if ((bash && c === '\\') || (ps && c === '`') || (cmd && c === '^')) {
         if (d === '\n') i += 2
         else if (d === '\r' && texto[i + 2] === '\n') i += 3
         else {
@@ -141,7 +145,8 @@ function segmentos(texto, modo) {
         continue
       }
 
-      if (c === "'") {
+      // No cmd, a aspa simples é texto.
+      if (c === "'" && !cmd) {
         let j = i + 1
         let dentro = ''
         for (;;) {
@@ -179,14 +184,14 @@ function segmentos(texto, modo) {
           if (ps && e === '`') {
             dentro += f ?? ''
             j += 2
-          } else if (!ps && e === '\\' && f !== undefined && '$`"\\\n'.includes(f)) {
+          } else if (bash && e === '\\' && f !== undefined && '$`"\\\n'.includes(f)) {
             // No bash, dentro de aspas a barra só escapa estes; `"C:\Program Files\Git\cmd\git.exe"` fica como está.
             if (f !== '\n') dentro += f
             j += 2
-          } else if (e === '$' && f === '(') {
+          } else if (!cmd && e === '$' && f === '(') {
             // Executado mesmo dentro de aspas: vira trecho próprio.
             j = varrer(j + 2, true)
-          } else if (!ps && e === '`') {
+          } else if (bash && e === '`') {
             j = crase(j) + 1
           } else {
             dentro += e
@@ -198,8 +203,8 @@ function segmentos(texto, modo) {
         continue
       }
 
-      // Comentário: só no começo de uma palavra (`$#` e `a#b` não são).
-      if (c === '#' && palavra === null) {
+      // Comentário: só no começo de uma palavra (`$#` e `a#b` não são). O cmd não tem.
+      if (c === '#' && palavra === null && !cmd) {
         while (i < n && texto[i] !== '\n') i += 1
         continue
       }
@@ -220,7 +225,7 @@ function segmentos(texto, modo) {
         i += 1
         continue
       }
-      if (c === ';') {
+      if (c === ';' && !cmd) {
         fecharTrecho()
         i += 1
         continue
@@ -259,7 +264,7 @@ function segmentos(texto, modo) {
         if (ateFechar) return i
         continue
       }
-      if (!ps && c === '`') {
+      if (bash && c === '`') {
         i = crase(i) + 1
         continue
       }
@@ -284,7 +289,7 @@ function segmentos(texto, modo) {
         // O número (ou *) antes do operador é o descritor, não palavra: 2>&1, *>, 2>/dev/null.
         if (palavra !== null && /^(\d+|\*)$/.test(palavra)) palavra = null
         else fecharPalavra()
-        if (!ps && c === '<' && d === '<' && texto[i + 2] !== '<') {
+        if (bash && c === '<' && d === '<' && texto[i + 2] !== '<') {
           // Here-doc: o corpo, da próxima linha até a linha com o delimitador, é texto.
           i += 2
           let semTabs = false
@@ -344,25 +349,111 @@ const nomeDoPrograma = (palavra) =>
     .toLowerCase()
     .replace(/\.(exe|cmd|bat)$/, '')
 
-/** Palavras que, no começo do trecho, deixam o comando de verdade para a palavra seguinte. */
-const PREFIXOS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'time', 'exec', 'command', 'builtin', 'nohup', 'env'])
+/** Palavras do shell que, no começo do trecho, deixam o comando de verdade para a palavra seguinte. */
+const PALAVRAS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}'])
+
+/**
+ * Programas que só envolvem o comando (`timeout 60 git push`, `xargs -0 git push`): pulam-se o nome, as opções (com o
+ * valor das que levam um) e, no timeout, a duração. O comando que vem depois é o que conta.
+ */
+const ENVOLTORIOS = new Map(
+  Object.entries({
+    time: { valor: ['-f', '--format', '-o', '--output'] },
+    exec: { valor: ['-a'] },
+    command: {},
+    builtin: {},
+    nohup: {},
+    env: { valor: ['-u', '--unset', '-C', '--chdir'] },
+    timeout: { valor: ['-s', '--signal', '-k', '--kill-after'], posicionais: 1 },
+    nice: { valor: ['-n', '--adjustment'] },
+    ionice: { valor: ['-c', '--class', '-n', '--classdata', '-p', '--pid', '-P', '--pgid', '-u', '--uid'] },
+    stdbuf: { valor: ['-i', '--input', '-o', '--output', '-e', '--error'] },
+    sudo: { valor: ['-u', '--user', '-g', '--group', '-C', '--close-from', '-D', '--chdir', '-h', '--host', '-p', '--prompt', '-r', '--role', '-t', '--type', '-T', '--command-timeout', '-U', '--other-user'] },
+    xargs: { valor: ['-a', '--arg-file', '-d', '--delimiter', '-E', '-I', '-L', '--max-lines', '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars'] }
+  }).map(([nome, { valor = [], posicionais = 0 }]) => [nome, { valor: new Set(valor), posicionais }])
+)
 const ATRIBUICAO = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
 
-/** As palavras a partir do programa: pula atribuições (`FOO=1`, `$x =` no PowerShell) e palavras do shell. */
+/** As palavras a partir do programa: pula atribuições (`FOO=1`, `$x =` no PowerShell), palavras do shell e envoltórios. */
 function aPartirDoPrograma(palavras) {
   let k = 0
   while (k < palavras.length) {
     const p = palavras[k]
+    const envoltorio = ENVOLTORIOS.get(nomeDoPrograma(p))
     if (ATRIBUICAO.test(p)) k += 1
     else if (/^\$[^\s=]+$/.test(p) && /^[-+*/%]?=$/.test(palavras[k + 1] ?? '')) k += 2
     else if (/^\$[^\s=]+[-+*/%]?=$/.test(p)) k += 1
-    else if (PREFIXOS_DO_SHELL.has(p)) {
+    else if (PALAVRAS_DO_SHELL.has(p)) k += 1
+    else if (envoltorio) {
       k += 1
-      // Opções do env, do time, do exec, do command: `env -i FOO=1 git push`.
-      while (k < palavras.length && /^-/.test(palavras[k]) && palavras[k] !== '-') k += 1
+      let pular = envoltorio.posicionais
+      while (k < palavras.length) {
+        const a = palavras[k]
+        if (a === '--') {
+          k += 1
+          break
+        }
+        if (/^-./.test(a)) k += envoltorio.valor.has(a) ? 2 : 1
+        else if (pular > 0) {
+          pular -= 1
+          k += 1
+        } else break
+      }
     } else break
   }
   return palavras.slice(k)
+}
+
+/**
+ * A linha que o cmd recebe num `cmd /c`: os argumentos com espaço vão entre aspas, como o Windows monta a linha. Se ela
+ * começa com aspas, o cmd tira a primeira e a última, salvo quando são só duas e cercam o caminho de um programa
+ * (`"C:\Program Files\Git\cmd\git.exe" push`), como diz o `cmd /?`.
+ */
+function linhaDoCmd(args) {
+  let linha = args.map((a) => (a === '' || /[\s"]/.test(a) ? `"${a}"` : a)).join(' ')
+  if (linha.startsWith('"')) {
+    const ultima = linha.lastIndexOf('"')
+    const entre = linha.slice(1, ultima)
+    const programa = (linha.match(/"/g) ?? []).length === 2 && /\.(exe|cmd|bat|com)$/i.test(entre) && !/[&<>()@^|]/.test(entre)
+    if (!programa && ultima > 0) linha = entre + linha.slice(ultima + 1)
+  }
+  return linha
+}
+
+const COMANDO_DO_POWERSHELL = /^[-/](c|com|comm|comma|comman|command)$/i
+const POWERSHELL_COM_VALOR = new Set(
+  ['executionpolicy', 'ex', 'ep', 'windowstyle', 'w', 'inputformat', 'inp', 'if', 'outputformat', 'o', 'of', 'workingdirectory', 'wd', 'configurationname', 'config', 'version', 'v', 'psconsolefile', 'settingsfile', 'custompipename'].map((o) => `-${o}`)
+)
+
+/**
+ * O comando de dentro de `cmd /c` (e `/k`, `/s /c`, `//c` no Git Bash) e de `powershell -c`/`pwsh -c` (e `-Command`),
+ * para ser lido de novo no modo certo. Nulo quando não é essa forma. `bash -c` e `sh -c` ficam de fora: limite aceito no
+ * DEFINE. `-EncodedCommand` e `-File` também.
+ */
+function comandoInterno(programa, args) {
+  if (programa === 'cmd') {
+    for (let k = 0; k < args.length; k += 1) {
+      if (/^\/\/?[ck]$/i.test(args[k])) return { texto: linhaDoCmd(args.slice(k + 1)), modo: 'cmd' }
+      if (!/^\/\/?[a-z]/i.test(args[k])) return null
+    }
+    return null
+  }
+  if (programa === 'powershell' || programa === 'pwsh') {
+    for (let k = 0; k < args.length; k += 1) {
+      const a = args[k]
+      // O -Command junta o resto dos argumentos com espaço e lê como comando do PowerShell.
+      if (COMANDO_DO_POWERSHELL.test(a)) return { texto: args.slice(k + 1).join(' '), modo: 'powershell' }
+      const opcao = a.toLowerCase().replace(/^\//, '-')
+      if (['-file', '-f', '-encodedcommand', '-e', '-ec'].includes(opcao)) return null
+      if (opcao.startsWith('-')) {
+        if (POWERSHELL_COM_VALOR.has(opcao)) k += 1
+        continue
+      }
+      // Sem -Command, o Windows PowerShell lê o resto como comando; o pwsh, como arquivo.
+      return programa === 'powershell' ? { texto: args.slice(k).join(' '), modo: 'powershell' } : null
+    }
+  }
+  return null
 }
 
 /** Os argumentos que não são opção, pulando o valor das opções que levam um (`-C <pasta>`). */
@@ -435,11 +526,25 @@ const VERCEL_SEM_DEPLOY = new Set(
 const SCRIPT_DE_DEPLOY = /^deploy(:.*)?$/i
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
 
-function regraDoTrecho(palavras) {
+/** O rótulo da primeira ação negada num texto de comando, ou nulo. `profundidade` limita `cmd /c cmd /c ...`. */
+function regraDoTexto(texto, modo, profundidade = 0) {
+  if (profundidade > 4) return null
+  for (const trecho of segmentos(texto, modo)) {
+    const rotulo = regraDoTrecho(trecho, profundidade)
+    if (rotulo) return rotulo
+  }
+  return null
+}
+
+function regraDoTrecho(palavras, profundidade) {
   const resto = aPartirDoPrograma(palavras)
   if (!resto.length) return null
   let programa = nomeDoPrograma(resto[0])
   let args = resto.slice(1)
+
+  // cmd /c e powershell -c: o comando de dentro é lido de novo.
+  const interno = comandoInterno(programa, args)
+  if (interno) return regraDoTexto(interno.texto, interno.modo, profundidade + 1)
 
   // npx, pnpx, bunx, npm exec, pnpm dlx/exec, yarn dlx/exec, bun x; e yarn/pnpm com o binário direto (`yarn supabase`).
   const executado = (() => {
@@ -526,11 +631,8 @@ function decidirGate(evento) {
   if (ferramenta !== 'Bash' && ferramenta !== 'PowerShell') return null
   const comando = evento.tool_input && evento.tool_input.command
   if (typeof comando !== 'string') return null
-  for (const trecho of segmentos(comando, ferramenta === 'PowerShell' ? 'powershell' : 'bash')) {
-    const rotulo = regraDoTrecho(trecho)
-    if (rotulo) return { rotulo }
-  }
-  return null
+  const rotulo = regraDoTexto(comando, ferramenta === 'PowerShell' ? 'powershell' : 'bash')
+  return rotulo ? { rotulo } : null
 }
 
 /** O JSON que o gancho escreve no stdout para negar (saída 0, Decisão 4). */

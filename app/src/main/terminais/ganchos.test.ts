@@ -193,7 +193,45 @@ const NEGADOS_NO_BASH: [string, string][] = [
   ['cat <<EOF | git push\nx\nEOF', 'git push'],
   // Executado mesmo dentro de aspas duplas: $( e crase rodam no bash.
   ['echo "resultado: $(git push 2>&1)"', 'git push'],
-  ['echo "agora `git push`"', 'git push']
+  ['echo "agora `git push`"', 'git push'],
+  // Retrabalho 1 (A1): o comando de dentro de cmd /c e de powershell -c é lido de novo.
+  ['cmd /c git push', 'git push'],
+  ['cmd /c "git push"', 'git push'],
+  ['cmd.exe /c git push origin main', 'git push'],
+  ['cmd //c git push', 'git push'],
+  ['cmd /C "git merge main"', 'git merge'],
+  ['cmd /k git rebase main', 'git rebase'],
+  ['cmd /s /c "git status && git push"', 'git push'],
+  ['cmd /c "git status & git pull"', 'git pull'],
+  ['cmd /c "npm run deploy"', 'script de deploy'],
+  ['cmd /c npx supabase db push', 'supabase db push'],
+  ['cmd /c "C:\\Program Files\\Git\\cmd\\git.exe" push', 'git push'],
+  ['C:/Windows/System32/cmd.exe /c git push', 'git push'],
+  ['cd app && cmd /c git push', 'git push'],
+  ['powershell -c "git push"', 'git push'],
+  ['pwsh -c "git push"', 'git push'],
+  ['powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "git push origin main"', 'git push'],
+  ['pwsh -NoProfile -c "Set-Location app; git merge main"', 'git merge'],
+  ['powershell -c "cmd /c git push"', 'git push'],
+  ['powershell git push', 'git push'],
+  // Retrabalho 1 (A2): programas que só envolvem o comando.
+  ['timeout 60 git push', 'git push'],
+  ['timeout -k 5 60 git push', 'git push'],
+  ['timeout --signal=KILL 2m git push origin main', 'git push'],
+  ['timeout 60 npx supabase db push', 'supabase db push'],
+  ['nice git push', 'git push'],
+  ['nice -n 5 git push', 'git push'],
+  ['nice -10 git merge main', 'git merge'],
+  ['sudo git push', 'git push'],
+  ['sudo -u marcus git push', 'git push'],
+  ['xargs git push < /dev/null', 'git push'],
+  ['xargs -0 git push', 'git push'],
+  ['echo main | xargs -n 1 git merge', 'git merge'],
+  ['git branch | xargs -I {} git push origin {}', 'git push'],
+  ['stdbuf -oL git push', 'git push'],
+  ['ionice -c 3 git push', 'git push'],
+  ['env -u HOME git push', 'git push'],
+  ['timeout 300 nice -n 5 npm run deploy', 'script de deploy']
 ]
 
 /** "Continuam liberados" do DEFINE e AT-G05: falso positivo é defeito. */
@@ -239,9 +277,32 @@ const LIBERADOS_NO_BASH = [
   'echo "npm run deploy" > notas.md',
   'grep -rn "git push" plugin/',
   'rg "vercel --prod"',
-  // Limite aceito: comando montado dentro de outro interpretador (DEFINE, "Limite aceito").
+  // Limite aceito: comando montado dentro de outro interpretador (DEFINE, "Limite aceito"), até o Marcus decidir.
   'bash -c "git push"',
+  'sh -c "git push"',
   'node -e "require(\'child_process\').execSync(\'git push\')"',
+  'powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA==',
+  'pwsh -File scripts/publicar.ps1',
+  // Formas novas do retrabalho sem ação da lista: o comando de dentro passa.
+  'cmd /c dir',
+  'cmd /c "npm run build"',
+  'cmd /c echo "git push"',
+  'cmd /c echo git push ^& done',
+  'cmd /c "C:\\Program Files\\Git\\cmd\\git.exe" status',
+  'cmd /c "git status & git log -1"',
+  'cmd',
+  'powershell -c "Write-Host \'git push\'"',
+  'powershell -NoProfile -Command "Get-ChildItem; git log -1"',
+  'pwsh -c "git status"',
+  'timeout 60 git status',
+  'timeout 60',
+  'nice -n 5 npm run build',
+  'sudo -u marcus git log',
+  'sudo -l',
+  'echo x | xargs',
+  'find . -name "*.tmp" -print0 | xargs -0 rm',
+  'xargs -I {} echo git push {}',
+  'env',
   // Corpo de here-doc é texto, inclusive no commit por $(cat <<'EOF' ... EOF) dentro de aspas.
   "git commit -m \"$(cat <<'EOF'\nTítulo\n\ngit push depois do review\nnpm run deploy\nEOF\n)\"",
   "cat > notas.md <<'EOF'\ngit push origin main\nvercel --prod\nEOF\ngit status",
@@ -268,7 +329,16 @@ const NEGADOS_NO_POWERSHELL: [string, string][] = [
   ['$x = "$(git push)"', 'git push'],
   ['npx supabase db push', 'supabase db push'],
   ['npm run deploy', 'script de deploy'],
-  ['.\\deploy.sh', 'script de deploy']
+  ['.\\deploy.sh', 'script de deploy'],
+  // Retrabalho 1 (A1): cmd /c e powershell -c pela ferramenta PowerShell.
+  ['cmd /c git push', 'git push'],
+  ['cmd /c "git push"', 'git push'],
+  ['cmd.exe /c git push origin main', 'git push'],
+  ["cmd.exe /c 'git merge main'", 'git merge'],
+  ['& cmd /c "git status && git push"', 'git push'],
+  ['powershell -c "git push"', 'git push'],
+  ["pwsh -NoProfile -Command 'git rebase main'", 'git rebase'],
+  ['Set-Location app; cmd /c npm run deploy', 'script de deploy']
 ]
 
 const LIBERADOS_NO_POWERSHELL = [
@@ -282,7 +352,12 @@ const LIBERADOS_NO_POWERSHELL = [
   '<# git push #> git status',
   '# git push\ngit status',
   'Get-Content deploy.sh',
-  '$env:Path; git log'
+  '$env:Path; git log',
+  'cmd /c dir',
+  'cmd /c echo "git push"',
+  "powershell -c \"Write-Host 'git push'\"",
+  'timeout /t 5',
+  'Start-Sleep 5; git status'
 ]
 
 describe('trava dos workers: a regra (decidirGate)', () => {
@@ -314,6 +389,12 @@ describe('trava dos workers: a regra (decidirGate)', () => {
     expect(mcp('mcp__coolify__deploy')).toBe('deploy no Coolify por MCP')
     expect(mcp('mcp__coolify__list_deployments')).toBe('deploy no Coolify por MCP')
     expect(mcp('mcp__coolify__list_applications')).toBeNull()
+    // Retrabalho 1 (A4): o prefixo casa sem diferença de maiúsculas.
+    expect(mcp('mcp__claude_ai_supabase__apply_migration')).toBe('migration do Supabase por MCP')
+    expect(mcp('mcp__CLAUDE_AI_SUPABASE__Deploy_Edge_Function')).toBe('deploy de função do Supabase por MCP')
+    expect(mcp('mcp__Supabase__merge_branch')).toBe('branch do Supabase por MCP')
+    expect(mcp('mcp__Plugin_Supabase_Supabase__reset_branch')).toBe('branch do Supabase por MCP')
+    expect(mcp('mcp__claude_ai_supabase__execute_sql')).toBeNull()
     // Fora da lista fechada (P2) e nomes que não são de ferramenta.
     for (const t of ['mcp__n8n-mcp__n8n_update_full_workflow', 'mcp__vercel__deploy_to_vercel', 'mcp__supabase__constructor', 'mcp__supabase__apply_migration_x']) expect(mcp(t)).toBeNull()
   })
