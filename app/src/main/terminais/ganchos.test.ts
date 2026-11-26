@@ -156,7 +156,15 @@ const NEGADOS_NO_BASH: [string, string][] = [
   ['vercel ./dist', 'deploy na Vercel'],
   ['vercel apps/site', 'deploy na Vercel'],
   ['vercel --prod', 'deploy na Vercel'],
-  ['vercel env ls --prod', 'deploy na Vercel'],
+  ['vercel --prod --yes', 'deploy na Vercel'],
+  ['vercel deploy --prod', 'deploy na Vercel'],
+  ['vercel ./dist --prod', 'deploy na Vercel'],
+  // D-005: comandos que mexem em produção sem publicar uma pasta.
+  ['vercel redeploy https://site-abc.vercel.app', 'vercel redeploy'],
+  ['vercel promote https://site-abc.vercel.app', 'vercel promote'],
+  ['npx vercel promote dpl_123 --yes', 'vercel promote'],
+  ['vercel rollback', 'vercel rollback'],
+  ['vercel rollback https://site-abc.vercel.app --scope time', 'vercel rollback'],
   ['vercel --scope time --yes', 'deploy na Vercel'],
   ['npx vercel --prod', 'deploy na Vercel'],
   ['pnpm dlx vercel deploy --prebuilt', 'deploy na Vercel'],
@@ -231,7 +239,24 @@ const NEGADOS_NO_BASH: [string, string][] = [
   ['stdbuf -oL git push', 'git push'],
   ['ionice -c 3 git push', 'git push'],
   ['env -u HOME git push', 'git push'],
-  ['timeout 300 nice -n 5 npm run deploy', 'script de deploy']
+  ['timeout 300 nice -n 5 npm run deploy', 'script de deploy'],
+  // D-006: o comando de dentro de bash -c, sh -c, zsh -c, dash -c e ksh -c.
+  ['bash -c "git push"', 'git push'],
+  ['sh -c "git push"', 'git push'],
+  ["zsh -c 'git rebase main'", 'git rebase'],
+  ['dash -c "npm run deploy"', 'script de deploy'],
+  ['ksh -c "git pull"', 'git pull'],
+  ['bash -lc "git push origin main"', 'git push'],
+  ['bash --norc -c "git merge main"', 'git merge'],
+  ['bash --login --noprofile -c "cd app && git push"', 'git push'],
+  ['bash -eo pipefail -c "npx supabase db push"', 'supabase db push'],
+  ['bash --rcfile ./rc -c "vercel --prod"', 'deploy na Vercel'],
+  ['bash -c -- "git push"', 'git push'],
+  ['/usr/bin/bash -c "git push"', 'git push'],
+  ['"C:/Program Files/Git/bin/bash.exe" -c "git push"', 'git push'],
+  ['timeout 60 bash -c "git push"', 'git push'],
+  ['bash -c "bash -c \\"git push\\""', 'git push'],
+  ['cmd /c bash -c "git push"', 'git push']
 ]
 
 /** "Continuam liberados" do DEFINE e AT-G05: falso positivo é defeito. */
@@ -277,10 +302,23 @@ const LIBERADOS_NO_BASH = [
   'echo "npm run deploy" > notas.md',
   'grep -rn "git push" plugin/',
   'rg "vercel --prod"',
-  // Limite aceito: comando montado dentro de outro interpretador (DEFINE, "Limite aceito"), até o Marcus decidir.
-  'bash -c "git push"',
-  'sh -c "git push"',
+  // D-005: o --prod fora do deploy passa, e o status de promote e rollback só lê.
+  'vercel env ls --prod',
+  'vercel env pull .env.local --prod',
+  'vercel promote status',
+  'vercel rollback status meu-projeto',
+  // D-006: bash -c e parentes são lidos; sem ação da lista, passam.
+  'bash -c "git status"',
+  'bash -lc "npm run build"',
+  'sh -c \'echo "git push"\'',
+  'bash -c "echo git push"',
+  'bash --version',
+  'bash scripts/build.sh',
+  'bash -x scripts/build.sh',
+  'bash -c',
+  // Limite aceito: comando montado num interpretador de linguagem (DEFINE, "Limite aceito").
   'node -e "require(\'child_process\').execSync(\'git push\')"',
+  'python -c "import os; os.system(\'git push\')"',
   'powershell -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA==',
   'pwsh -File scripts/publicar.ps1',
   // Formas novas do retrabalho sem ação da lista: o comando de dentro passa.
@@ -338,7 +376,13 @@ const NEGADOS_NO_POWERSHELL: [string, string][] = [
   ['& cmd /c "git status && git push"', 'git push'],
   ['powershell -c "git push"', 'git push'],
   ["pwsh -NoProfile -Command 'git rebase main'", 'git rebase'],
-  ['Set-Location app; cmd /c npm run deploy', 'script de deploy']
+  ['Set-Location app; cmd /c npm run deploy', 'script de deploy'],
+  // D-006 pela ferramenta PowerShell.
+  ['bash -c "git push"', 'git push'],
+  ["bash -lc 'git merge main'", 'git merge'],
+  ['& "C:\\Program Files\\Git\\bin\\bash.exe" -c "npx supabase db push"', 'supabase db push'],
+  // D-005 pela ferramenta PowerShell.
+  ['vercel promote https://site-abc.vercel.app', 'vercel promote']
 ]
 
 const LIBERADOS_NO_POWERSHELL = [
@@ -357,7 +401,9 @@ const LIBERADOS_NO_POWERSHELL = [
   'cmd /c echo "git push"',
   "powershell -c \"Write-Host 'git push'\"",
   'timeout /t 5',
-  'Start-Sleep 5; git status'
+  'Start-Sleep 5; git status',
+  'bash -c "git status"',
+  'vercel env ls --prod'
 ]
 
 describe('trava dos workers: a regra (decidirGate)', () => {
@@ -382,13 +428,19 @@ describe('trava dos workers: a regra (decidirGate)', () => {
       expect(mcp(`${prefixo}apply_migration`)).toBe('migration do Supabase por MCP')
       expect(mcp(`${prefixo}deploy_edge_function`)).toBe('deploy de função do Supabase por MCP')
       for (const f of ['merge_branch', 'reset_branch', 'rebase_branch']) expect(mcp(`${prefixo}${f}`)).toBe('branch do Supabase por MCP')
+      // D-005: segredo de função e criação e remoção de branch.
+      expect(mcp(`${prefixo}create_edge_function_secret`)).toBe('segredo de função do Supabase por MCP')
+      for (const f of ['create_branch', 'delete_branch']) expect(mcp(`${prefixo}${f}`)).toBe('branch do Supabase por MCP')
       // P3: execute_sql e as de leitura continuam liberadas.
-      for (const f of ['execute_sql', 'list_tables', 'list_migrations', 'get_logs', 'list_branches', 'create_branch', 'get_edge_function', 'search_docs']) expect(mcp(`${prefixo}${f}`)).toBeNull()
+      for (const f of ['execute_sql', 'list_tables', 'list_migrations', 'get_logs', 'list_branches', 'get_edge_function', 'list_edge_functions', 'search_docs']) expect(mcp(`${prefixo}${f}`)).toBeNull()
     }
-    expect(mcp('mcp__coolify__deploy_application')).toBe('deploy no Coolify por MCP')
-    expect(mcp('mcp__coolify__deploy')).toBe('deploy no Coolify por MCP')
-    expect(mcp('mcp__coolify__list_deployments')).toBe('deploy no Coolify por MCP')
-    expect(mcp('mcp__coolify__list_applications')).toBeNull()
+    // D-005 sem diferença de maiúsculas.
+    expect(mcp('mcp__claude_ai_supabase__Create_Edge_Function_Secret')).toBe('segredo de função do Supabase por MCP')
+    expect(mcp('mcp__SUPABASE__DELETE_BRANCH')).toBe('branch do Supabase por MCP')
+    // Coolify (D-005): só as que disparam deploy; as de leitura e a de cancelar passam.
+    for (const t of ['deploy_application', 'deploy', 'redeploy_application', 'start_deployment', 'Deploy_By_Tag', 'deployApplication']) expect(mcp(`mcp__coolify__${t}`), t).toBe('deploy no Coolify por MCP')
+    for (const t of ['list_deployments', 'get_deployment', 'get_deployment_logs', 'list_application_deployments', 'cancel_deployment', 'listDeployments', 'getDeployment', 'list_applications', 'get_application'])
+      expect(mcp(`mcp__coolify__${t}`), t).toBeNull()
     // Retrabalho 1 (A4): o prefixo casa sem diferença de maiúsculas.
     expect(mcp('mcp__claude_ai_supabase__apply_migration')).toBe('migration do Supabase por MCP')
     expect(mcp('mcp__CLAUDE_AI_SUPABASE__Deploy_Edge_Function')).toBe('deploy de função do Supabase por MCP')

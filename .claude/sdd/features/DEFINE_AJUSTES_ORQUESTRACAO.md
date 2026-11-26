@@ -77,7 +77,7 @@ Vale para as ferramentas `Bash` e `PowerShell` (o comando em `tool_input.command
 
 **Como o comando é lido (contrato, não mecanismo):** a ação conta quando está em posição de comando: no início, depois de `;`, `&&`, `||`, `|`, `&`, quebra de linha, `(`, `$(` ou crase, com atribuições de variável antes (`FOO=1 git push`). O que está dentro de aspas pertence ao comando de fora.
 
-**Limite aceito (escrito no README):** o gate segura acidente e esquecimento, não quem quer contornar. Passa: comando montado dentro de outro interpretador (`bash -c "git push"`, `node -e`, `python -c`), script próprio que chama a ação, alias, e ferramentas que não são `Bash`, `PowerShell` nem MCP da lista.
+**Limite aceito (escrito no README):** o gate segura acidente e esquecimento, não quem quer contornar. O comando de dentro de `bash -c`, `sh -c`, `zsh -c`, `dash -c` e `ksh -c` (também com opções antes do `-c`, como `bash -lc` e `bash --norc -c`; D-006 de 26/11/2026), de `cmd /c` e de `powershell -c`/`pwsh -c` é lido de novo e negado quando está na lista, e `timeout`, `nice`, `sudo`, `xargs`, `env` e parecidos não escondem o comando que envolvem (retrabalho 1 da revisão de U1). Passa: comando montado num interpretador de linguagem (`node -e`, `python -c`), `powershell -EncodedCommand`, script próprio que chama a ação, alias, e ferramentas que não são `Bash`, `PowerShell` nem MCP da lista.
 
 ### Mensagem fixa
 

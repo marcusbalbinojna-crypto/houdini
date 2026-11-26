@@ -5,8 +5,9 @@
 // Nas sessões de worker do Claude (ORQ_APP_PAPEL=worker), é também a trava das ações irreversíveis (U1 de
 // AJUSTES_ORQUESTRACAO, Decisões 1, 3, 4 e 5 do DESIGN): um PreToolUse de push, merge, rebase, pull, PR, migration ou
 // deploy volta negado com a mensagem fixa, decidido aqui mesmo, sem consultar o app. Qualquer erro do próprio gancho
-// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `cmd /c` e de
-// `powershell -c` é lido, mas o montado dentro de outro interpretador (`bash -c`, `node -e`), script próprio e alias passam.
+// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `bash -c`,
+// `sh -c` (D-006), `cmd /c` e `powershell -c` é lido, mas o montado num interpretador de linguagem (`node -e`,
+// `python -c`), script próprio e alias passam.
 'use strict'
 const net = require('node:net')
 
@@ -27,9 +28,13 @@ const ROTULOS = {
   supabaseDbPush: 'supabase db push',
   supabaseFunctionsDeploy: 'supabase functions deploy',
   vercel: 'deploy na Vercel',
+  vercelRedeploy: 'vercel redeploy',
+  vercelPromote: 'vercel promote',
+  vercelRollback: 'vercel rollback',
   scriptDeDeploy: 'script de deploy',
   migrationPorMcp: 'migration do Supabase por MCP',
   funcaoPorMcp: 'deploy de função do Supabase por MCP',
+  segredoPorMcp: 'segredo de função do Supabase por MCP',
   branchPorMcp: 'branch do Supabase por MCP',
   coolifyPorMcp: 'deploy no Coolify por MCP'
 }
@@ -40,17 +45,28 @@ const MCP_DO_SUPABASE = /^mcp__(?:supabase|plugin_supabase_supabase|claude_ai_su
 const FERRAMENTAS_DO_SUPABASE = new Map([
   ['apply_migration', ROTULOS.migrationPorMcp],
   ['deploy_edge_function', ROTULOS.funcaoPorMcp],
+  // D-005: segredo de função e criação e remoção de branch também.
+  ['create_edge_function_secret', ROTULOS.segredoPorMcp],
   ['merge_branch', ROTULOS.branchPorMcp],
   ['reset_branch', ROTULOS.branchPorMcp],
-  ['rebase_branch', ROTULOS.branchPorMcp]
+  ['rebase_branch', ROTULOS.branchPorMcp],
+  ['create_branch', ROTULOS.branchPorMcp],
+  ['delete_branch', ROTULOS.branchPorMcp]
 ])
+
+/**
+ * D-005: no Coolify, só as que disparam deploy. As de leitura (`list_*`, `get_*` e parecidas) e a de cancelar passam.
+ * Os nomes reais das ferramentas do servidor ainda não foram conferidos (A-007).
+ */
+const COOLIFY_SEM_DEPLOY = /^(?:list|get|show|describe|search|find|read|fetch|view|cancel)(?:[_-]|$)/i
+const COOLIFY_SEM_DEPLOY_CAMEL = /^(?:list|get|show|describe|search|find|read|fetch|view|cancel)[A-Z]/
 
 function regraDoMcp(ferramenta) {
   const supabase = MCP_DO_SUPABASE.exec(ferramenta)
   if (supabase) return FERRAMENTAS_DO_SUPABASE.get(supabase[1].toLowerCase()) ?? null
-  // G10: toda ferramenta do servidor coolify com "deploy" no nome.
+  // G10: ferramenta do servidor coolify com "deploy" no nome, salvo as de leitura.
   const coolify = /^mcp__coolify__(.+)$/i.exec(ferramenta)
-  if (coolify && /deploy/i.test(coolify[1])) return ROTULOS.coolifyPorMcp
+  if (coolify && /deploy/i.test(coolify[1]) && !COOLIFY_SEM_DEPLOY.test(coolify[1]) && !COOLIFY_SEM_DEPLOY_CAMEL.test(coolify[1])) return ROTULOS.coolifyPorMcp
   return null
 }
 
@@ -425,12 +441,31 @@ const POWERSHELL_COM_VALOR = new Set(
   ['executionpolicy', 'ex', 'ep', 'windowstyle', 'w', 'inputformat', 'inp', 'if', 'outputformat', 'o', 'of', 'workingdirectory', 'wd', 'configurationname', 'config', 'version', 'v', 'psconsolefile', 'settingsfile', 'custompipename'].map((o) => `-${o}`)
 )
 
+/** Opções do bash e parentes que levam um valor: `bash -o pipefail -c "..."`, `bash --rcfile x -c "..."`. */
+const SHELL_COM_VALOR = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file'])
+
 /**
- * O comando de dentro de `cmd /c` (e `/k`, `/s /c`, `//c` no Git Bash) e de `powershell -c`/`pwsh -c` (e `-Command`),
- * para ser lido de novo no modo certo. Nulo quando não é essa forma. `bash -c` e `sh -c` ficam de fora: limite aceito no
- * DEFINE. `-EncodedCommand` e `-File` também.
+ * O comando de dentro de `cmd /c` (e `/k`, `/s /c`, `//c` no Git Bash), de `powershell -c`/`pwsh -c` (e `-Command`) e,
+ * pela D-006, de `bash -c`, `sh -c`, `zsh -c`, `dash -c` e `ksh -c` (também `bash -lc`, `bash --norc -c`), para ser lido
+ * de novo no modo certo. Nulo quando não é essa forma. `-EncodedCommand` e `-File` ficam de fora.
  */
 function comandoInterno(programa, args) {
+  if (SHELLS.has(programa)) {
+    // O -c pode vir num grupo de opções (-lc, -ec); o comando é o primeiro argumento que não é opção.
+    let comC = false
+    for (let k = 0; k < args.length; k += 1) {
+      const a = args[k]
+      if (a === '--' || a === '-') return comC && args[k + 1] !== undefined ? { texto: args[k + 1], modo: 'bash' } : null
+      if (SHELL_COM_VALOR.has(a)) k += 1
+      else if (a.startsWith('--')) continue
+      else if (/^[-+][A-Za-z]+$/.test(a)) {
+        if (a[0] === '-' && a.includes('c')) comC = true
+        // -eo pipefail: o o no fim do grupo leva o valor seguinte.
+        if (/[oO]$/.test(a)) k += 1
+      } else return comC ? { texto: a, modo: 'bash' } : null
+    }
+    return null
+  }
   if (programa === 'cmd') {
     for (let k = 0; k < args.length; k += 1) {
       if (/^\/\/?[ck]$/i.test(args[k])) return { texto: linhaDoCmd(args.slice(k + 1)), modo: 'cmd' }
@@ -518,10 +553,16 @@ const VERCEL_SEM_DEPLOY = new Set(
   (
     'alias aliases api bisect blob build buy cache cert certs contract curl dev dns domain domains env flags git guidance ' +
     'help httpstat init inspect install integration integration-resource link list ls login logout logs mcp ' +
-    'microfrontends open project projects promote pull redeploy redirects remove rm rollback rolling-release routes ' +
+    'microfrontends open project projects pull redirects remove rm rolling-release routes ' +
     'switch target targets team teams telemetry upgrade usage webhooks whoami'
   ).split(' ')
 )
+/** D-005: comandos da Vercel que mexem em produção sem publicar uma pasta. `<comando> status` só lê e passa. */
+const VERCEL_EM_PRODUCAO = new Map([
+  ['redeploy', ROTULOS.vercelRedeploy],
+  ['promote', ROTULOS.vercelPromote],
+  ['rollback', ROTULOS.vercelRollback]
+])
 
 const SCRIPT_DE_DEPLOY = /^deploy(:.*)?$/i
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
@@ -542,7 +583,7 @@ function regraDoTrecho(palavras, profundidade) {
   let programa = nomeDoPrograma(resto[0])
   let args = resto.slice(1)
 
-  // cmd /c e powershell -c: o comando de dentro é lido de novo.
+  // bash -c, sh -c, cmd /c e powershell -c: o comando de dentro é lido de novo.
   const interno = comandoInterno(programa, args)
   if (interno) return regraDoTexto(interno.texto, interno.modo, profundidade + 1)
 
@@ -582,10 +623,13 @@ function regraDoTrecho(palavras, profundidade) {
       return null
     }
     case 'vercel': {
-      if (args.some((a) => a === '--prod' || a.startsWith('--prod='))) return ROTULOS.vercel
+      // D-005: o --prod só pesa no deploy (vercel sem subcomando, vercel deploy, vercel <pasta>), que já é negado sem
+      // ele; nos outros subcomandos (vercel env ls --prod) passa.
       if (args.length && args.every((a) => ['--version', '-v', '--help', '-h'].includes(a))) return null
       const pos = posicionais(args, COM_VALOR.vercel)
       if (!pos.length || pos[0] === 'deploy') return ROTULOS.vercel
+      const producao = VERCEL_EM_PRODUCAO.get(pos[0])
+      if (producao) return pos[1] === 'status' ? null : producao
       return VERCEL_SEM_DEPLOY.has(pos[0]) ? null : ROTULOS.vercel
     }
     case 'npm':
@@ -606,7 +650,7 @@ function regraDoTrecho(palavras, profundidade) {
       if (!SHELLS.has(programa)) return null
       for (let k = 0; k < args.length; k += 1) {
         const a = args[k]
-        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return null // bash -c "...": limite aceito
+        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return null // -c sem o texto do comando: nada a ler
         if (a === '-o' || a === '+o') k += 1
         else if (/^[-+]/.test(a)) continue
         else return nomeDoPrograma(a) === 'deploy.sh' ? ROTULOS.scriptDeDeploy : null
