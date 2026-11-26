@@ -81,3 +81,20 @@ describe('U4: o script do orquestrador de ensaio', () => {
     }
   })
 })
+
+describe('U4: a limpeza só pega o que os agentes do ensaio abriram (revisão, achado 8)', () => {
+  const p = (pid, pai, nome, criado, linha = '') => ({ pid, pai, nome, criado: `2026-11-26T10:00:${String(criado).padStart(2, '0')}Z`, linha })
+  it('descendentes pela árvore, com a hora de criação; um ping alheio não entra, nem um filho de PID reaproveitado', () => {
+    const lista = [
+      p(10, 1, 'claude.exe', 5, 'claude --session-id do-ensaio'),
+      p(11, 10, 'bash.exe', 6),
+      p(12, 11, 'PING.EXE', 7, 'ping -n 200 127.0.0.1'),
+      p(20, 1, 'bash.exe', 1),
+      p(21, 20, 'PING.EXE', 8, 'ping -n 200 127.0.0.1'),
+      // Filho de um processo antigo que tinha o PID 10 antes do claude do ensaio: nasceu antes dele.
+      p(30, 10, 'node.exe', 2)
+    ]
+    const d = ensaio.descendentesDe(lista, (x) => x.nome === 'claude.exe' && x.linha.includes('do-ensaio'))
+    assert.deepEqual(d.map((x) => x.pid), [11, 12])
+  })
+})

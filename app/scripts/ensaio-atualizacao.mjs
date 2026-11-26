@@ -408,6 +408,28 @@ function lerJson(arquivo) {
 
 // ---------------------------------------------------------------- limpeza
 
+/**
+ * Os descendentes dos processos que `raiz` escolhe, pela árvore (`pai`). Um filho só conta se nasceu depois do pai: um
+ * PID reaproveitado no lugar de um pai que morreu não faz de um processo alheio um descendente. Devolve pid e hora de
+ * criação, para conferir que é o mesmo processo na hora de encerrar.
+ */
+export function descendentesDe(lista, raiz) {
+  const porPid = new Map(lista.map((p) => [p.pid, p]))
+  const dentro = new Set(lista.filter(raiz).map((p) => p.pid))
+  const achados = new Set()
+  for (let mudou = true; mudou; ) {
+    mudou = false
+    for (const p of lista) {
+      if (achados.has(p.pid) || dentro.has(p.pid) || !(dentro.has(p.pai) || achados.has(p.pai))) continue
+      const pai = porPid.get(p.pai)
+      if (pai?.criado && p.criado && Date.parse(p.criado) < Date.parse(pai.criado)) continue
+      achados.add(p.pid)
+      mudou = true
+    }
+  }
+  return lista.filter((p) => achados.has(p.pid)).map((p) => ({ pid: p.pid, criado: p.criado, nome: p.nome }))
+}
+
 /** Desinstala o ensaio, encerra o serviço dele, para o que ele abriu e apaga as pastas dele. Só nomes do ensaio. */
 async function limpar(temporarias = []) {
   log('limpeza do ensaio')
@@ -421,6 +443,9 @@ async function limpar(temporarias = []) {
   }
   // As conversas que o app de ensaio abriu (o id de cada uma está no catálogo dele).
   const ids = existsSync(join(DADOS, 'sessoes.json')) ? (lerJson(join(DADOS, 'sessoes.json')).sessoes ?? []).map((r) => r.claudeSessionId).filter(Boolean) : []
+  // U4 (revisão, achado 8): o que os agentes do ensaio abriram (bash, o ping do worker, o script do orquestrador),
+  // pela árvore de processos, guardada agora, antes de encerrar qualquer coisa (depois os pais somem).
+  const arvore = descendentesDe(processos(), (p) => /^claude\.exe$/i.test(p.nome ?? '') && ids.some((id) => (p.linha ?? '').includes(id)))
   const meus = (lista) =>
     lista.filter(
       (p) =>
@@ -428,10 +453,9 @@ async function limpar(temporarias = []) {
         comecaCom(p.caminho, BASE_DO_SERVICO) ||
         temporarias.some((pasta) => comecaCom(p.caminho, pasta) || (p.linha ?? '').toLowerCase().includes(pasta.toLowerCase())) ||
         (/^claude\.exe$/i.test(p.nome ?? '') && ids.some((id) => (p.linha ?? '').includes(id))) ||
-        // U4: o script do orquestrador de ensaio (e o orq.mjs que ele roda) e o ping do worker de ensaio, criados depois
-        // do começo deste ensaio.
+        // U4: o script do orquestrador de ensaio (e o orq.mjs que ele roda), pela pasta do projeto de ensaio.
         (/^node\.exe$/i.test(p.nome ?? '') && (p.linha ?? '').toLowerCase().includes(PROJETO.toLowerCase())) ||
-        (/^ping\.exe$/i.test(p.nome ?? '') && /-n 200 127\.0\.0\.1/.test(p.linha ?? '') && Date.parse(p.criado) > inicio) ||
+        arvore.some((d) => d.pid === p.pid && d.criado === p.criado) ||
         /^Ensaio-Houdini-Setup-/i.test(p.nome ?? '')
     )
   // 1. O serviço de terminais do ensaio: encerra os terminais pelo núcleo do protocolo.
