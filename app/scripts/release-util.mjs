@@ -33,21 +33,46 @@ export function proximaVersao(atual, pedido = 'patch') {
   return nova
 }
 
-/** `npm run release -- [patch|minor|major|X.Y.Z] [--ensaio | --retomar]`. */
+/** `npm run release -- [patch|minor|major|X.Y.Z] [--ensaio | --retomar] [--sim]`. `--sim` pula a confirmação digitada. */
 export function lerArgumentos(argv) {
   let pedido = null
   let ensaio = false
   let retomar = false
+  let sim = false
   for (const a of argv) {
     if (a === '--ensaio') ensaio = true
     else if (a === '--retomar') retomar = true
+    else if (a === '--sim') sim = true
     else if (a.startsWith('-')) throw new Error(`opção desconhecida: ${a}`)
     else if (pedido) throw new Error(`mais de uma versão pedida: ${pedido} e ${a}`)
     else pedido = a
   }
   if (ensaio && retomar) throw new Error('--ensaio e --retomar não andam juntos')
   if (retomar && pedido) throw new Error('--retomar usa a versão que já está no package.json; não peça outra')
-  return { pedido: pedido ?? 'patch', ensaio, retomar }
+  return { pedido: pedido ?? 'patch', ensaio, retomar, sim }
+}
+
+/**
+ * `npm run release --ensaio`, sem o "--": o npm engole a opção (vira `npm_config_ensaio` no ambiente) e o script
+ * receberia uma release de verdade (revisão da U3, achado 2). Devolve a recusa, ou nulo.
+ */
+export function recusaDoNpm(env) {
+  const engolidas = ['ensaio', 'retomar', 'sim'].filter((o) => env[`npm_config_${o}`] !== undefined)
+  if (!engolidas.length) return null
+  return `o npm ficou com ${engolidas.map((o) => `--${o}`).join(' e ')} (faltou o "--" antes da opção), e o comando não recebeu nada; nada foi feito. Use "npm run release -- --ensaio" (com o "--") ou "npm run release:ensaio"; para retomar, "npm run release -- --retomar"`
+}
+
+/**
+ * Um `--ensaio` interrompido deixou a versão subida? 'restaurar' quando o marcador existe, a versão é a do ensaio e
+ * só os dois arquivos da versão estão mudados; 'apagar-marcador' quando já não há o que devolver; 'manter' quando há
+ * outras mudanças (a árvore suja recusa a release, e nada é tocado); nulo sem marcador.
+ */
+export function deveRestaurarEnsaio({ marcador, sujos, versaoAtual, pastaDoApp = 'app' }) {
+  if (!marcador || !ehVersao(marcador.de) || !ehVersao(marcador.para)) return marcador === null ? null : 'apagar-marcador'
+  const daVersao = new Set([`${pastaDoApp}/package.json`, `${pastaDoApp}/package-lock.json`])
+  if (versaoAtual === marcador.de && sujos.every((s) => !daVersao.has(s))) return 'apagar-marcador'
+  if (versaoAtual === marcador.para && sujos.length > 0 && sujos.every((s) => daVersao.has(s))) return 'restaurar'
+  return 'manter'
 }
 
 /** Dono, repositório e tipo do `publish` do electron-builder.yml (o bloco de nível zero). */
@@ -64,6 +89,11 @@ export function tokenDoEnvLocal(texto) {
   return valor || null
 }
 
+/** A variável do processo vale mais que o app/.env.local: definida e vazia, o build sairia sem token (achado 7). */
+const tokenVazioNoAmbiente = (valor) => typeof valor === 'string' && !valor.trim()
+const TOKEN_VAZIO =
+  'MAIN_VITE_ATUALIZACAO_TOKEN está vazia neste terminal e vale mais que o app/.env.local: o build sairia sem o token de leitura. Tire a variável (PowerShell: Remove-Item Env:MAIN_VITE_ATUALIZACAO_TOKEN)'
+
 /**
  * Passo 1: o que impede a release, sem mudar nada. Uma lista vazia: pode seguir. No ensaio, branch, remoto, token de
  * escrita e tag remota não contam (Decisão 112); a árvore limpa e o token de leitura, sim.
@@ -79,6 +109,7 @@ export function conferirCondicoes(f) {
     if (f.tagRemota) p.push(`a tag v${f.nova} já existe no remoto`)
   }
   if (!f.dono || f.dono === 'DONO-A-DEFINIR' || !f.repo) p.push('o publish do electron-builder.yml não tem dono e repositório')
+  if (tokenVazioNoAmbiente(f.tokenNoAmbiente)) p.push(TOKEN_VAZIO)
   if (!f.temTokenDeLeitura) p.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN: o build não conseguiria se atualizar (Decisão 106)')
   if (f.tagLocal) p.push(`a tag v${f.nova} já existe no repositório local`)
   return p
@@ -157,9 +188,12 @@ const RETOMAR = 'Rode "npm run release -- --retomar" para continuar daqui.'
 export async function rodarRelease(opcoes, deps) {
   const log = deps.log ?? (() => undefined)
   const parar = (passo, erro, oQueFazer) => ({ ok: false, versao: null, parouEm: passo, mensagem: `Parou no passo ${passo}: ${erro instanceof Error ? erro.message : erro}. ${oQueFazer}`.trim() })
+  // Um --ensaio interrompido (Ctrl+C, terminal fechado) deixou a versão subida: devolve antes de conferir (achado 6).
+  const restaurado = await deps.restaurarEnsaioInterrompido?.()
+  if (restaurado?.restaurou) log(`um ensaio anterior parou no meio: package.json e package-lock.json de volta da ${restaurado.para} à ${restaurado.de}`)
   const atual = deps.versaoAtual()
 
-  if (opcoes.retomar) return retomar(atual, deps, log, parar)
+  if (opcoes.retomar) return retomar(atual, opcoes, deps, log, parar)
 
   // 1. Confere, sem mudar nada.
   let nova
@@ -176,12 +210,16 @@ export async function rodarRelease(opcoes, deps) {
   } catch (erro) {
     return parar(1, `npm run check falhou (${erro.message})`, 'Nada mudou.')
   }
+  // Publicar de verdade pede a versão digitada (achado 2); `--sim` pula. O ensaio não publica e não pergunta.
+  if (!opcoes.ensaio && !opcoes.sim && !(await deps.confirmar(nova))) return parar(1, 'a publicação não foi confirmada (a versão digitada não confere)', 'Nada mudou.')
 
   // 2. Sobe a versão (package.json e package-lock.json).
+  if (opcoes.ensaio) await deps.marcarEnsaio?.(atual, nova)
   try {
     await deps.subirVersao(nova)
   } catch (erro) {
     await deps.devolverVersao().catch(() => undefined)
+    if (opcoes.ensaio) await deps.desmarcarEnsaio?.()
     return parar(2, erro, 'O package.json voltou à versão anterior; nada mais mudou.')
   }
 
@@ -195,6 +233,7 @@ export async function rodarRelease(opcoes, deps) {
       return parar(3, erro, 'Ensaio: nada foi publicado.')
     } finally {
       await deps.devolverVersao()
+      await deps.desmarcarEnsaio?.()
       log(`ensaio: package.json e package-lock.json de volta à ${atual}`)
     }
   }
@@ -218,7 +257,21 @@ async function depoisDoRascunho(nova, deps, log, parar) {
   } catch (erro) {
     return parar(4, erro, `Nada foi promovido: o rascunho segue invisível para o app. ${RETOMAR}`)
   }
-  // 5. Commit da versão, tag e envio dos dois (a tag aponta para o commit que gerou o instalador).
+  // 5. Commit da versão, tag e envio dos dois (a tag aponta para o commit que gerou o instalador). Antes, o HEAD tem de
+  // ser o commit de onde o instalador saiu: outra sessão pode ter integrado algo na main durante o build (achado 5).
+  try {
+    const doBuild = deps.commitDoBuild(nova)
+    const fonte = await deps.git.commitDaFonte(nova)
+    if (!doBuild || doBuild !== fonte) {
+      return parar(
+        5,
+        `o HEAD mudou durante a release: o instalador saiu de ${doBuild ?? '(commit desconhecido)'} e a main está em ${fonte}`,
+        `Nada foi publicado: sem commit, sem tag, sem push, e o rascunho segue invisível para o app. Rode "npm run release -- --retomar": ele gera o instalador de novo a partir do HEAD de agora e substitui os arquivos do rascunho.`
+      )
+    }
+  } catch (erro) {
+    return parar(5, erro, `Nada foi publicado. ${RETOMAR}`)
+  }
   try {
     await deps.git.commitETag(nova)
     await deps.git.enviar(nova)
@@ -242,12 +295,13 @@ async function depoisDoRascunho(nova, deps, log, parar) {
 }
 
 /** `--retomar`: a versão é a do package.json; reenvia o rascunho se ele está incompleto e segue do passo 4. */
-async function retomar(versao, deps, log, parar) {
+async function retomar(versao, opcoes, deps, log, parar) {
   const f = await deps.fatosDaRetomada(versao)
   const problemas = []
   if (f.branch !== 'main') problemas.push(`a release sai só da main; a branch atual é ${f.branch}`)
   if (!f.temTokenDeEscrita) problemas.push('sem token de escrita: rode "gh auth login" ou defina GITHUB_RELEASE_TOKEN neste terminal')
   if (!f.temTokenDeLeitura) problemas.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN')
+  if (tokenVazioNoAmbiente(f.tokenNoAmbiente)) problemas.push(TOKEN_VAZIO)
   if (!f.commitFeito && f.sujos.some((s) => s !== 'app/package.json' && s !== 'app/package-lock.json')) problemas.push(`há mudanças além da versão: ${f.sujos.join(', ')}`)
   if (f.commitFeito && f.sujos.length) problemas.push(`há mudanças não commitadas: ${f.sujos.join(', ')}`)
   if (problemas.length) return parar(1, `não dá para retomar:\n  - ${problemas.join('\n  - ')}`, 'Nada mudou.')
@@ -258,10 +312,13 @@ async function retomar(versao, deps, log, parar) {
     return parar(4, erro, RETOMAR)
   }
   if (release && !release.draft) return { ok: true, versao, parouEm: null, mensagem: `A release v${versao} já está publicada: ${deps.api.url(release)}. Nada a retomar.` }
+  if (!opcoes.sim && !(await deps.confirmar(versao))) return parar(1, 'a publicação não foi confirmada (a versão digitada não confere)', 'Nada mudou.')
   log(`retomando a release v${versao}`)
   const locais = deps.locaisExistem(versao) ? deps.locais(versao) : null
   const completo = locais && release && conferirRascunho({ release, nova: versao, locais, latestYmlRemoto: null, sha512Local: null }).length === 0
-  if (!completo) {
+  // O instalador de dist/ tem de ter saído do commit de agora; senão, gera de novo e substitui o rascunho (achado 5).
+  const doMesmoCommit = deps.commitDoBuild(versao) === (await deps.git.commitDaFonte(versao))
+  if (!completo || !doMesmoCommit) {
     try {
       // O electron-builder reaproveita o rascunho da mesma tag e substitui os arquivos que já existem.
       await deps.gerar(versao, true)

@@ -14,6 +14,7 @@ import {
   rodarRelease,
   tokenDoEnvLocal
 } from './release-util.mjs'
+import * as util from './release-util.mjs'
 
 describe('versão (Decisão 103, M2)', () => {
   it('patch é o padrão; minor e major zeram o que vem depois; um número explícito tem de ser maior', () => {
@@ -34,8 +35,8 @@ describe('versão (Decisão 103, M2)', () => {
   })
 
   it('argumentos: versão, --ensaio e --retomar', () => {
-    assert.deepEqual(lerArgumentos([]), { pedido: 'patch', ensaio: false, retomar: false })
-    assert.deepEqual(lerArgumentos(['minor', '--ensaio']), { pedido: 'minor', ensaio: true, retomar: false })
+    assert.deepEqual(lerArgumentos([]), { pedido: 'patch', ensaio: false, retomar: false, sim: false })
+    assert.deepEqual(lerArgumentos(['minor', '--ensaio']), { pedido: 'minor', ensaio: true, retomar: false, sim: false })
     assert.throws(() => lerArgumentos(['--ensaio', '--retomar']), /não andam juntos/)
     assert.throws(() => lerArgumentos(['--publicar']), /opção desconhecida/)
     assert.throws(() => lerArgumentos(['--retomar', '0.3.0']), /já está no package.json/)
@@ -154,7 +155,20 @@ function depsFalsas(gh, opcoes = {}) {
     api: criarApiDoGitHub({ dono: 'marcusbalbinojna-crypto', repo: 'houdini', token: 'token-de-escrita-falso', buscar: gh.buscar }),
     git: {
       commitETag: async (nova) => passos.push(`commit e tag v${nova}`),
-      enviar: async (nova) => passos.push(`push main e v${nova}`)
+      enviar: async (nova) => passos.push(`push main e v${nova}`),
+      commitDaFonte: async () => opcoes.head ?? 'c1'
+    },
+    // O commit gravado ao gerar (revisão da U3, achado 5) e a confirmação digitada (achado 2).
+    commitDoBuild: () => opcoes.commitDoBuild ?? 'c1',
+    confirmar: async (nova) => {
+      passos.push(`confirmar ${nova}`)
+      return opcoes.confirma ?? true
+    },
+    marcarEnsaio: async (de, para) => passos.push(`marcar ensaio ${de}->${para}`),
+    desmarcarEnsaio: async () => passos.push('desmarcar ensaio'),
+    restaurarEnsaioInterrompido: async () => {
+      if (opcoes.ensaioInterrompido) passos.push('restaurar ensaio interrompido')
+      return opcoes.ensaioInterrompido ? { restaurou: true, de: '0.1.0', para: '0.1.1' } : null
     }
   }
   return { deps, passos }
@@ -167,7 +181,7 @@ describe('o comando de release com a API falsa (Decisão 112, M12)', () => {
     const r = await rodarRelease({ pedido: 'minor', ensaio: false, retomar: false }, deps)
     assert.equal(r.ok, true, r.mensagem)
     assert.equal(r.versao, '0.2.0')
-    assert.deepEqual(passos, ['check', 'subir 0.2.0', 'gerar 0.2.0 publicando', 'commit e tag v0.2.0', 'push main e v0.2.0'])
+    assert.deepEqual(passos, ['check', 'confirmar 0.2.0', 'subir 0.2.0', 'gerar 0.2.0 publicando', 'commit e tag v0.2.0', 'push main e v0.2.0'])
     assert.equal(gh.estado.pedidos.at(-1), 'PATCH /releases/100')
     assert.equal(gh.estado.releases[0].draft, false)
     assert.match(r.mensagem, /releases\/tag\/v0\.2\.0/)
@@ -190,7 +204,7 @@ describe('o comando de release com a API falsa (Decisão 112, M12)', () => {
     const retomada = depsFalsas(gh, { versao: '0.1.1' })
     const r2 = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: true }, retomada.deps)
     assert.equal(r2.ok, true, r2.mensagem)
-    assert.deepEqual(retomada.passos, ['gerar 0.1.1 publicando', 'commit e tag v0.1.1', 'push main e v0.1.1'])
+    assert.deepEqual(retomada.passos, ['confirmar 0.1.1', 'gerar 0.1.1 publicando', 'commit e tag v0.1.1', 'push main e v0.1.1'])
     assert.equal(gh.estado.releases.length, 1)
     assert.equal(gh.estado.releases[0].assets.length, 3)
     assert.equal(gh.estado.releases[0].draft, false)
@@ -225,7 +239,7 @@ describe('o comando de release com a API falsa (Decisão 112, M12)', () => {
     const { deps, passos } = depsFalsas(gh, { fatos: { branch: 'orq/x', temRemoto: false, temTokenDeEscrita: false } })
     const r = await rodarRelease({ pedido: 'patch', ensaio: true, retomar: false }, deps)
     assert.equal(r.ok, true, r.mensagem)
-    assert.deepEqual(passos, ['check', 'subir 0.1.1', 'gerar 0.1.1', 'devolver'])
+    assert.deepEqual(passos, ['check', 'marcar ensaio 0.1.0->0.1.1', 'subir 0.1.1', 'gerar 0.1.1', 'devolver', 'desmarcar ensaio'])
     assert.equal(deps.versaoAtual(), '0.1.0')
     assert.deepEqual(gh.estado.pedidos, [])
     assert.match(r.mensagem, /Nada foi publicado/)
@@ -236,7 +250,7 @@ describe('o comando de release com a API falsa (Decisão 112, M12)', () => {
     }
     const r2 = await rodarRelease({ pedido: 'patch', ensaio: true, retomar: false }, falha.deps)
     assert.equal(r2.parouEm, 3)
-    assert.equal(falha.passos.at(-1), 'devolver')
+    assert.deepEqual(falha.passos.slice(-2), ['devolver', 'desmarcar ensaio'])
   })
 
   it('a promoção falha depois da tag: para no passo 6 e a retomada só promove', async () => {
@@ -255,5 +269,86 @@ describe('o comando de release com a API falsa (Decisão 112, M12)', () => {
     assert.equal(r2.ok, true, r2.mensagem)
     assert.ok(!retomada.passos.some((p) => p.startsWith('gerar')))
     assert.equal(gh.estado.releases[0].draft, false)
+  })
+})
+
+describe('revisão da U3: npm sem "--", confirmação, token vazio, HEAD e ensaio interrompido', () => {
+  it('o npm engoliu --ensaio ou --retomar (achado 2): recusa com o jeito certo de chamar', () => {
+    assert.equal(util.recusaDoNpm({}), null)
+    assert.equal(util.recusaDoNpm({ npm_config_cache: 'x' }), null)
+    for (const nome of ['ensaio', 'retomar', 'sim']) {
+      const r = util.recusaDoNpm({ [`npm_config_${nome}`]: 'true' })
+      assert.match(r, new RegExp(`--${nome}`))
+      assert.match(r, /faltou o "--"/)
+      assert.match(r, /npm run release -- --ensaio/)
+      assert.match(r, /npm run release:ensaio/)
+    }
+  })
+
+  it('--sim é aceito; com --ensaio, não faz diferença', () => {
+    assert.deepEqual(lerArgumentos(['--sim']), { pedido: 'patch', ensaio: false, retomar: false, sim: true })
+    assert.deepEqual(lerArgumentos(['minor']), { pedido: 'minor', ensaio: false, retomar: false, sim: false })
+  })
+
+  it('MAIN_VITE_ATUALIZACAO_TOKEN vazia no terminal vence o app/.env.local: recusa no passo 1 (achado 7)', () => {
+    const base = { arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'd', repo: 'r', temTokenDeLeitura: true, temTokenDeEscrita: true, tagLocal: false, tagRemota: false, nova: '0.2.0', ensaio: false }
+    assert.deepEqual(conferirCondicoes({ ...base, tokenNoAmbiente: undefined }), [])
+    assert.deepEqual(conferirCondicoes({ ...base, tokenNoAmbiente: 'github_pat_X' }), [])
+    for (const vazio of ['', '   ']) {
+      for (const ensaio of [false, true]) assert.match(conferirCondicoes({ ...base, ensaio, tokenNoAmbiente: vazio }).join(), /MAIN_VITE_ATUALIZACAO_TOKEN está vazia neste terminal/)
+    }
+  })
+
+  it('a confirmação digitada é pedida antes de mudar qualquer coisa; recusada, nada muda; --sim a pula; o ensaio não pergunta (achado 2)', async () => {
+    const gh = githubFalso()
+    const recusa = depsFalsas(gh, { confirma: false })
+    const r = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false, sim: false }, recusa.deps)
+    assert.equal(r.parouEm, 1)
+    assert.match(r.mensagem, /não foi confirmada/)
+    assert.deepEqual(recusa.passos, ['check', 'confirmar 0.1.1'])
+    assert.deepEqual(gh.estado.pedidos, [])
+    const sim = depsFalsas(githubFalso())
+    assert.equal((await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false, sim: true }, sim.deps)).ok, true)
+    assert.ok(!sim.passos.some((p) => p.startsWith('confirmar')))
+    const ensaio = depsFalsas(githubFalso(), { fatos: { temTokenDeEscrita: false } })
+    assert.equal((await rodarRelease({ pedido: 'patch', ensaio: true, retomar: false, sim: false }, ensaio.deps)).ok, true)
+    assert.ok(!ensaio.passos.some((p) => p.startsWith('confirmar')))
+    // A retomada também publica: pergunta antes de reenviar.
+    const retomada = depsFalsas(githubFalso(), { versao: '0.1.1', confirma: false })
+    const r2 = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: true, sim: false }, retomada.deps)
+    assert.equal(r2.ok, false)
+    assert.deepEqual(retomada.passos, ['confirmar 0.1.1'])
+  })
+
+  it('o HEAD mudou durante a release (achado 5): para no passo 5, sem commit, tag, push nem promoção; a retomada gera de novo do HEAD de agora', async () => {
+    const gh = githubFalso()
+    const { deps, passos } = depsFalsas(gh, { commitDoBuild: 'c1', head: 'c2' })
+    const r = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false, sim: true }, deps)
+    assert.equal(r.parouEm, 5)
+    assert.match(r.mensagem, /o HEAD mudou durante a release/)
+    assert.match(r.mensagem, /npm run release -- --retomar/)
+    assert.ok(!passos.some((p) => p.startsWith('commit') || p.startsWith('push')))
+    assert.ok(!gh.estado.pedidos.some((p) => p.startsWith('PATCH')))
+    assert.equal(gh.estado.releases[0].draft, true)
+    // Retomar: o rascunho está completo, mas saiu de outro commit; gera de novo (o commit do build passa a ser o HEAD).
+    let doBuild = 'c1'
+    const retomada = depsFalsas(gh, { versao: '0.1.1', head: 'c2' })
+    retomada.deps.commitDoBuild = () => doBuild
+    const gerar = retomada.deps.gerar
+    retomada.deps.gerar = async (nova, publicar) => {
+      await gerar(nova, publicar)
+      doBuild = 'c2'
+    }
+    const r2 = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: true, sim: true }, retomada.deps)
+    assert.equal(r2.ok, true, r2.mensagem)
+    assert.deepEqual(retomada.passos, ['gerar 0.1.1 publicando', 'commit e tag v0.1.1', 'push main e v0.1.1'])
+    assert.equal(gh.estado.releases[0].draft, false)
+  })
+
+  it('o ensaio marca antes de subir a versão e desmarca no fim; um ensaio interrompido antes é desfeito no começo (achado 6)', async () => {
+    const { deps, passos } = depsFalsas(githubFalso(), { ensaioInterrompido: true, fatos: { temTokenDeEscrita: false } })
+    const r = await rodarRelease({ pedido: 'patch', ensaio: true, retomar: false, sim: false }, deps)
+    assert.equal(r.ok, true, r.mensagem)
+    assert.deepEqual(passos, ['restaurar ensaio interrompido', 'check', 'marcar ensaio 0.1.0->0.1.1', 'subir 0.1.1', 'gerar 0.1.1', 'devolver', 'desmarcar ensaio'])
   })
 })

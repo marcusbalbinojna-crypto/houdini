@@ -1,14 +1,25 @@
-// `npm run release -- [patch|minor|major|X.Y.Z] [--ensaio | --retomar]` (Decisão 112, D-005). SÓ O MARCUS RODA sem
-// `--ensaio`: confere, sobe a versão, gera, publica a release como rascunho, confere, faz o commit e a tag, envia e
-// promove. `--ensaio` faz os passos 1 a 3 sem publicar, sem tag, sem push, e devolve o package.json à versão anterior.
-// O token de escrita vem de GITHUB_RELEASE_TOKEN ou do `gh auth token` (D-018); nunca é gravado nem impresso, e só
-// vai para o ambiente do electron-builder que publica. A regra mora em `release-util.mjs`, com testes.
+// `npm run release -- [patch|minor|major|X.Y.Z] [--ensaio | --retomar] [--sim]` (Decisão 112, D-005). SÓ O MARCUS
+// RODA sem `--ensaio`: confere, pede a versão digitada, sobe a versão, gera, publica a release como rascunho, confere,
+// faz o commit e a tag, envia e promove. `--ensaio` faz os passos 1 a 3 sem publicar, sem tag, sem push, e devolve o
+// package.json à versão anterior. O token de escrita vem de GITHUB_RELEASE_TOKEN ou do `gh auth token` (D-018); nunca
+// é gravado nem impresso, e só vai para o ambiente do electron-builder que publica. A regra mora em `release-util.mjs`
+// e os efeitos testáveis em `release-efeitos.mjs`, os dois com testes.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { criarApiDoGitHub, lerArgumentos, lerPublish, nomesDaRelease, rodarRelease, tokenDoEnvLocal } from './release-util.mjs'
+import * as efeitos from './release-efeitos.mjs'
+import { criarApiDoGitHub, lerArgumentos, lerPublish, nomesDaRelease, recusaDoNpm, rodarRelease } from './release-util.mjs'
+
+// Antes de tudo (antes de qualquer git ou gh): `npm run release --ensaio`, sem o "--", chegaria aqui como uma release
+// de verdade, sem argumento nenhum (revisão da U3, achado 2).
+const recusa = recusaDoNpm(process.env)
+if (recusa) {
+  process.stderr.write(`[release] ${recusa}\n`)
+  process.exit(2)
+}
 
 const app = fileURLToPath(new URL('..', import.meta.url))
 const shell = process.platform === 'win32'
@@ -31,10 +42,19 @@ const tenta = (fn) => {
   }
 }
 
+const opcoes = (() => {
+  try {
+    return lerArgumentos(process.argv.slice(2))
+  } catch (erro) {
+    process.stderr.write(`[release] ${erro.message}\n`)
+    process.exit(2)
+  }
+})()
+
 const raiz = git('rev-parse', '--show-toplevel')
 const versaoDoPackage = () => JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).version
 const publish = lerPublish(readFileSync(join(app, 'electron-builder.yml'), 'utf8'))
-const temTokenDeLeitura = () => Boolean(tokenDoEnvLocal(tenta(() => readFileSync(join(app, '.env.local'), 'utf8'))))
+const temTokenDeLeitura = () => Boolean(efeitos.tokenDeLeituraEsperado(app, process.env))
 
 /** Token de escrita (D-018): GITHUB_RELEASE_TOKEN, se existir; senão o do GitHub CLI. Nulo sem nenhum. */
 let tokenDeEscritaGuardado
@@ -52,30 +72,34 @@ function ambienteDoBuilder(publicar) {
   return env
 }
 
-const sujos = () =>
-  git('status', '--porcelain')
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => l.slice(3).replace(/^"|"$/g, ''))
-
 function existeTagRemota(tag) {
   return Boolean(tenta(() => git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`)))
 }
 
-const opcoes = (() => {
-  try {
-    return lerArgumentos(process.argv.slice(2))
-  } catch (erro) {
-    process.stderr.write(`[release] ${erro.message}\n`)
-    process.exit(2)
+/** A versão digitada, antes de publicar de verdade. Sem terminal interativo, não publica (use --sim). */
+async function confirmar(versao) {
+  if (!process.stdin.isTTY) {
+    log('sem terminal interativo para confirmar; para publicar sem a pergunta, use --sim')
+    return false
   }
-})()
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    const resposta = await rl.question(`[release] Isto publica a v${versao} no GitHub: commit, tag, push e a release visível para o Houdini instalado.\n[release] Digite ${versao} para publicar (qualquer outra coisa cancela): `)
+    return resposta.trim() === versao
+  } finally {
+    rl.close()
+  }
+}
 
 const api = () => criarApiDoGitHub({ dono: publish.dono, repo: publish.repo, token: tokenDeEscrita() ?? '' })
 
 const deps = {
   log,
   versaoAtual: versaoDoPackage,
+  restaurarEnsaioInterrompido: async () => efeitos.restaurarEnsaioInterrompido(app, raiz),
+  marcarEnsaio: async (de, para) => efeitos.marcarEnsaio(app, { de, para }),
+  desmarcarEnsaio: async () => efeitos.desmarcarEnsaio(app),
+  confirmar,
   async fatos(nova, { ensaio }) {
     const temRemoto = Boolean(tenta(() => git('remote', 'get-url', 'origin')))
     let igualAoRemoto = false
@@ -84,13 +108,14 @@ const deps = {
       igualAoRemoto = tenta(() => git('rev-parse', 'HEAD')) === tenta(() => git('rev-parse', 'origin/main'))
     }
     return {
-      arvoreLimpa: sujos().length === 0,
+      arvoreLimpa: efeitos.lerSujos(raiz).length === 0,
       branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
       temRemoto,
       igualAoRemoto,
       dono: publish.dono,
       repo: publish.repo,
       temTokenDeLeitura: temTokenDeLeitura(),
+      tokenNoAmbiente: process.env.MAIN_VITE_ATUALIZACAO_TOKEN,
       temTokenDeEscrita: ensaio ? false : Boolean(tokenDeEscrita()),
       tagLocal: Boolean(git('tag', '-l', `v${nova}`)),
       tagRemota: !ensaio && temRemoto ? existeTagRemota(`v${nova}`) : false
@@ -101,8 +126,9 @@ const deps = {
       branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
       temTokenDeEscrita: Boolean(tokenDeEscrita()),
       temTokenDeLeitura: temTokenDeLeitura(),
+      tokenNoAmbiente: process.env.MAIN_VITE_ATUALIZACAO_TOKEN,
       commitFeito: git('log', '-1', '--format=%s') === `chore(release): v${versao}`,
-      sujos: sujos()
+      sujos: efeitos.lerSujos(raiz)
     }
   },
   async check() {
@@ -118,11 +144,17 @@ const deps = {
   },
   async gerar(nova, publicar) {
     log(`gerando a ${nova}${publicar ? ' e publicando o rascunho' : ' (sem publicar)'}`)
+    // De qual commit o instalador sai: o passo 5 confere que o HEAD não mudou até lá (achado 5).
+    const commit = efeitos.commitDaFonte(raiz, nova)
     rodar('npm', ['run', 'build'], { shell, mostrar: true, env: ambienteDoBuilder(false) })
+    // O token de leitura tem de estar no out/main antes de empacotar (achado 7).
+    efeitos.conferirTokenNoBuild(app, efeitos.tokenDeLeituraEsperado(app, process.env))
     rodar('npx', ['electron-builder', '--win', '--publish', publicar ? 'always' : 'never'], { shell, mostrar: true, env: ambienteDoBuilder(publicar) })
     const faltam = nomesDaRelease(nova).filter((n) => !existsSync(join(dist, n)))
     if (faltam.length) throw new Error(`o electron-builder não gerou ${faltam.join(', ')} em dist/`)
+    efeitos.gravarCommitDoBuild(app, nova, commit)
   },
+  commitDoBuild: (versao) => efeitos.commitDoBuild(app, versao),
   locaisExistem: (versao) => nomesDaRelease(versao).every((n) => existsSync(join(dist, n))),
   locais: (versao) => nomesDaRelease(versao).map((nome) => ({ nome, tamanho: statSync(join(dist, nome)).size })),
   sha512Local: (versao) => createHash('sha512').update(readFileSync(join(dist, `Houdini-Setup-${versao}.exe`))).digest('base64'),
@@ -130,6 +162,7 @@ const deps = {
     return api()
   },
   git: {
+    commitDaFonte: async (versao) => efeitos.commitDaFonte(raiz, versao),
     /** Idempotente: a retomada pode passar de novo por aqui. */
     async commitETag(nova) {
       if (git('log', '-1', '--format=%s') !== `chore(release): v${nova}`) {
@@ -145,6 +178,16 @@ const deps = {
   }
 }
 
+// Ctrl+C no ensaio (achado 6): o filho (build, electron-builder) recebe o Ctrl+C e sai; com o ouvinte, este processo
+// não morre junto, e o `finally` do roteiro devolve a versão. Se algo escapar, a próxima execução a devolve pelo marcador.
+let interrompido = false
+if (opcoes.ensaio) {
+  process.on('SIGINT', () => {
+    interrompido = true
+    log('interrompido: devolvendo a versão do package.json antes de sair')
+  })
+}
+
 const r = await rodarRelease(opcoes, deps)
 ;(r.ok ? process.stdout : process.stderr).write(`[release] ${r.mensagem}\n`)
-process.exit(r.ok ? 0 : 1)
+process.exit(interrompido ? 130 : r.ok ? 0 : 1)
