@@ -1564,10 +1564,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return r
   }
 
+  /** Marca das sessões no meio de uma retomada antes de `prepararSaida`: `desfazerSaida` a devolve (revisão da U3, achado 9). */
+  const marcaAntesDaSaida = new Map<string, { viviaAoSair: boolean; estadoAoSair: RegistroDeSessao['estadoAoSair'] }>()
+
   /** Marca quem está vivo (e em que estado) para voltar na próxima abertura (D-003, D-004) e liga `saindo`. */
   function prepararSaida(): void {
     for (const [id, vivo] of vivos) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
-    for (const id of emRetomada) if (catalogo.obter(id) && !vivos.has(id)) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: 'done' })
+    for (const id of emRetomada) {
+      const r = catalogo.obter(id)
+      if (!r || vivos.has(id)) continue
+      if (!marcaAntesDaSaida.has(id)) marcaAntesDaSaida.set(id, { viviaAoSair: Boolean(r.viviaAoSair), estadoAoSair: r.estadoAoSair ?? null })
+      catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: 'done' })
+    }
     saindo = true
     catalogo.gravarAgora()
   }
@@ -1580,6 +1588,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function desfazerSaida(): void {
     saindo = false
     for (const id of vivos.keys()) catalogo.mudar(id, { estadoAoSair: null })
+    // As que estavam no meio de uma retomada voltam à marca de antes, salvo se a retomada já as trouxe de volta.
+    for (const [id, marca] of marcaAntesDaSaida) if (catalogo.obter(id) && !vivos.has(id)) catalogo.mudar(id, marca)
+    marcaAntesDaSaida.clear()
     catalogo.gravarAgora()
   }
 

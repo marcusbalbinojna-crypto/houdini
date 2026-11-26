@@ -118,6 +118,27 @@ describe('saída do app (Decisão 96, M9)', () => {
     expect(passos).not.toContain('nao-devia')
   })
 
+  it('instalar com outra saída já em curso: não dispara o instalador e devolve falso; emCurso diz que há saída (revisão, achado 3)', async () => {
+    const passos: string[] = []
+    let terminar: (ok: boolean) => void = () => undefined
+    const terminais = {
+      prepararSaida: () => passos.push('preparar'),
+      encerrarOsDoApp: () => passos.push('encerrar-os-do-app'),
+      esperarComandosComEfeito: () => new Promise<boolean>((r) => (terminar = r)),
+      desfazerSaida: () => passos.push('desfazer')
+    }
+    const saida = criarSaida({ terminais: () => terminais, servico: () => null, sairDoApp: () => passos.push('sair'), relancar: () => passos.push('relancar'), instalar: () => (passos.push('instalar'), true) })
+    expect(saida.emCurso()).toBe(false)
+    const reiniciando = saida.sair('manter', 'reabrir')
+    expect(saida.emCurso()).toBe(true)
+    expect(await saida.sair('manter', 'instalar')).toBe(false)
+    expect(passos).not.toContain('instalar')
+    terminar(true)
+    await reiniciando
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'relancar', 'sair'])
+    expect(saida.emCurso()).toBe(true)
+  })
+
   it('o serviço não confirma o encerramento: sai assim mesmo, com as sessões marcadas', async () => {
     const { saida, passos } = montar({ encerrarTodos: () => Promise.reject(new Error('o serviço não respondeu')) })
     await saida.sair('encerrar')

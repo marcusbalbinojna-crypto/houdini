@@ -648,6 +648,8 @@ app.whenReady().then(async () => {
     // U3 (D-016): a pergunta do "Reiniciar o Houdini". A U4 troca este ponto pela regra dela.
     antesDeInstalar: () => (bandejaCriada ? bandejaCriada.confirmarReinicio('instalar') : Promise.resolve(false)),
     sairParaInstalar: () => (bandejaCriada ? bandejaCriada.reiniciar('instalar', true) : Promise.resolve(false)),
+    // "Sair" ou "Reiniciar o Houdini" já em curso: o clique não grava o registro nem fica em instalando.
+    saidaEmCurso: () => saida.emCurso(),
     notificar: (titulo, corpo) => {
       if (!Notification.isSupported()) return
       const n = new Notification({ title: titulo, body: corpo, silent: true })

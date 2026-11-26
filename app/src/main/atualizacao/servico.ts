@@ -40,6 +40,8 @@ export type DepsDaAtualizacao = {
   antesDeInstalar(): Promise<boolean>
   /** `bandeja.reiniciar('instalar', true)` → `saida.sair('manter', 'instalar')`. Falso: o instalador não disparou. */
   sairParaInstalar(): Promise<boolean>
+  /** "Sair" ou "Reiniciar o Houdini" já em curso: o clique não grava nem dispara nada (revisão da U3, achado 3). */
+  saidaEmCurso?(): boolean
   /** Notificação do Windows (S2), só com a janela escondida, uma vez por versão. */
   notificar?(titulo: string, corpo: string): void
   janelaVisivel?(): boolean
@@ -62,7 +64,8 @@ const RECUSA = {
   semVersao: 'não há versão nova para baixar',
   naoPronta: 'não há atualização pronta para instalar',
   semInstalador: 'O instalador baixado não está mais no disco; baixe de novo',
-  naoIniciou: 'O instalador não iniciou'
+  naoIniciou: 'O instalador não iniciou',
+  saindo: 'o Houdini já está saindo; a atualização fica para quando ele abrir de novo'
 } as const
 
 export function criarAtualizacao(deps: DepsDaAtualizacao) {
@@ -192,7 +195,9 @@ export function criarAtualizacao(deps: DepsDaAtualizacao) {
       aplicar({ tipo: 'falha', etapa: 'download', motivo: RECUSA.semInstalador })
       return { ok: false, motivo: RECUSA.semInstalador }
     }
+    if (deps.saidaEmCurso?.()) return { ok: false, motivo: RECUSA.saindo }
     if (!(await deps.antesDeInstalar())) return { ok: false, motivo: null }
+    if (deps.saidaEmCurso?.()) return { ok: false, motivo: RECUSA.saindo }
     // A pergunta é assíncrona: o estado pode ter mudado enquanto o Marcus decidia.
     if (situacao() !== 'pronta' || !m.estado.nova) return { ok: false, motivo: RECUSA.naoPronta }
     const para = m.estado.nova

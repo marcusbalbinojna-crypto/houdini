@@ -1573,6 +1573,25 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect(m.processos).toHaveLength(3)
   })
 
+  it('saída preparada e desfeita com uma sessão no meio da retomada: a marca dela volta ao que era (revisão da U3, achado 9)', async () => {
+    const d = daemonFalso()
+    let liberar: (lista: AgenteDoDaemon[] | null) => void = () => undefined
+    d.daemon.agentes = () => new Promise((r) => (liberar = r))
+    const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
+    const gravada = (id: string) => (JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]).find((r) => r.id === id)
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    m.processos[0].sair(0)
+    expect(gravada(sessao)).toMatchObject({ viviaAoSair: false })
+    const retomando = m.app.retomarConferindo(sessao)
+    await new Promise((r) => setTimeout(r, 0))
+    m.app.prepararSaida()
+    expect(gravada(sessao)).toMatchObject({ viviaAoSair: true, estadoAoSair: 'done' })
+    m.app.desfazerSaida()
+    expect(gravada(sessao)).toMatchObject({ viviaAoSair: false, estadoAoSair: null })
+    liberar([])
+    await retomando
+  })
+
   it('retomado que sai logo com status 1: o painel diz que a conversa roda em segundo plano, com a tela, em vez de terminal mudo', async () => {
     const d = daemonFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })

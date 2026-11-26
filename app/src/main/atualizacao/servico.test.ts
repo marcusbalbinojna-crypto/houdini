@@ -253,6 +253,30 @@ describe('reiniciar para atualizar (Decisão 110, contrato para a U4)', () => {
     expect(s.estado()).toMatchObject({ situacao: 'erro', etapa: 'download' })
   })
 
+  it('com outra saída já em curso ("Sair" ou "Reiniciar o Houdini"), o clique não pergunta, não grava nem fica em instalando (revisão, achado 3)', async () => {
+    let saindo = true
+    const { s, passos } = await pronta({ saidaEmCurso: () => saindo })
+    const r = await s.instalar()
+    expect(r.ok).toBe(false)
+    expect(r.motivo).toMatch(/já está saindo/)
+    expect(passos).toEqual([])
+    expect(s.estado().situacao).toBe('pronta')
+    // A saída começa enquanto o Marcus responde a pergunta: nada é gravado depois dela.
+    saindo = false
+    const durante = await pronta({
+      saidaEmCurso: () => saindo,
+      antesDeInstalar: async () => {
+        durante.passos.push('perguntar')
+        saindo = true
+        return true
+      }
+    })
+    const r2 = await durante.s.instalar()
+    expect(r2.ok).toBe(false)
+    expect(durante.passos).toEqual(['perguntar'])
+    expect(durante.s.estado().situacao).toBe('pronta')
+  })
+
   it('fora de pronta, recusa sem efeito', async () => {
     const { s, passos } = montar(updaterFalso())
     expect(await s.instalar()).toEqual({ ok: false, motivo: 'não há atualização pronta para instalar' })

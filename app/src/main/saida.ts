@@ -78,7 +78,8 @@ export function criarSaida(deps: DepsDaSaida) {
      * desistiu, ou quando o instalador não disparou (o app não sai).
      */
     async sair(modo: ModoDeSaida, depois?: DepoisDeSair): Promise<boolean> {
-      if (saindo) return true
+      // Outra saída já em curso: ela segue. O instalador não é disparado por esta chamada (revisão da U3, achado 3).
+      if (saindo) return depois !== 'instalar'
       const servico = modo === 'encerrar' ? deps.servico() : null
       const semContato = modo === 'encerrar' && !servico ? (deps.semContato?.() ?? null) : null
       if (semContato) {
@@ -120,7 +121,9 @@ export function criarSaida(deps: DepsDaSaida) {
       return true
     },
     /** O modo com que a saída foi preparada; nulo enquanto ninguém pediu para sair. */
-    preparada: (): ModoDeSaida | null => preparada
+    preparada: (): ModoDeSaida | null => preparada,
+    /** Há uma saída em curso (pedida e ainda esperando os comandos, ou já preparada). */
+    emCurso: (): boolean => saindo || preparada !== null
   }
 }
 
