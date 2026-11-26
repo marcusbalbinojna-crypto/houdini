@@ -1028,6 +1028,10 @@ async function reabertoPeloInstalador(pidAntigo, t0, versao, tmp, rotulo) {
   // terminais do serviço sobrevivem a isso (AT-S02 da U1).
   process.kill(novo.pid)
   await esperar('o app reaberto sair', () => !pidVivo(novo.pid), 30_000, 250)
+  // Os processos filhos dele (tela, GPU) seguram a trava de instância única um instante depois: reaberto antes disso,
+  // o app novo sai como segunda instância (visto no ensaio do retrabalho).
+  const doExe = () => processos().filter((x) => resolve(x.caminho ?? 'x').toLowerCase() === resolve(EXE_INSTALADO).toLowerCase())
+  await esperar('os processos do app reaberto saírem', () => doExe().length === 0, 30_000, 500)
   const a = await abrirApp(EXE_INSTALADO, `${rotulo}-${versao}`, tmp)
   await estadoQue(a, `o app na ${versao}`, (x) => x.versao === versao, 60_000)
   return { a, novo, segundos }
