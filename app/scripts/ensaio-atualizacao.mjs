@@ -961,7 +961,8 @@ async function interceptarCaixas(a, arquivo, respostas = []) {
 const responderCaixas = (a, respostas) => a.avaliar(`(() => { globalThis.__respostasDoEnsaio = ${JSON.stringify(respostas)}; return true })()`)
 const caixas = (arquivo) => (existsSync(arquivo) ? readFileSync(arquivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
 
-const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]/g, '')
+// O avanço do cursor (ESC[nC) é como o Claude Code às vezes desenha os espaços: vira espaços antes de tirar o resto.
+export const semAnsi = (t) => String(t ?? '').replace(/\x1b\[(\d*)C/g, (_, n) => ' '.repeat(Number(n || 1))).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]/g, '')
 const linhasDaTela = (t) => semAnsi(t).split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim())
 /** A tela de um terminal, do jeito que a janela a recebe (anexar e desanexar no mesmo tamanho). */
 const telaDe = (a, id) => a.naJanela(`window.orq.anexarTerminal(${JSON.stringify(id)}, 120, 40).then(async (t) => { await window.orq.desanexarTerminal(${JSON.stringify(id)}); return t })`)
@@ -1114,7 +1115,7 @@ async function ensaioC(tmp, build1, build2, build3) {
         if (/trust (the files in )?this folder|Do you trust/i.test(tela)) await a.naJanela(`window.orq.escreverNoTerminal(${JSON.stringify(workerId)}, '\\r')`)
         // O Claude Code mostra o comando em andamento (a saída do ping só aparece no fim); o ping.exe vivo confirma.
         const pingVivo = processos().some((p) => /^ping\.exe$/i.test(p.nome ?? '') && /-n 200 127\.0\.0\.1/.test(p.linha ?? ''))
-        if (o?.estado === 'working' && w?.estado === 'working' && /ping -n 200/.test(tela) && pingVivo && o.claudeSessionId && w.claudeSessionId) return { o, w }
+        if (o?.estado === 'working' && w?.estado === 'working' && /ping\s*-n\s*200/.test(tela) && pingVivo && o.claudeSessionId && w.claudeSessionId) return { o, w }
         throw new Error(`orquestrador ${o?.estado}, worker ${w?.estado}, ping ${pingVivo ? 'vivo' : 'não'}; fim da tela do worker: ${linhasDaTela(tela).slice(-6).join(' | ').slice(-400)}`)
       },
       5 * 60_000,
@@ -1187,7 +1188,7 @@ async function ensaioC(tmp, build1, build2, build3) {
     const mudou = (x) => (x.faltam.length ? `; mudaram ${x.faltam.length}, todas na área viva: ${x.faltam.map((l) => `"${l.trim().slice(0, 50)}"`).join(', ')}` : '')
     exigir(
       'U4 telas inteiras',
-      inteira.orq.ok && inteira.worker.ok && linhasDaTela(telaDepois.worker).some((l) => /ping -n 200/.test(l)),
+      inteira.orq.ok && inteira.worker.ok && linhasDaTela(telaDepois.worker).some((l) => /ping\s*-n\s*200/.test(l)),
       `orquestrador: ${inteira.orq.presentes} de ${inteira.orq.linhas} linhas de antes${mudou(inteira.orq)}${inteira.orq.historico.length ? `; FALTAM do histórico: ${inteira.orq.historico.join(' | ')}` : ''}. Worker: ${inteira.worker.presentes} de ${inteira.worker.linhas}${mudou(inteira.worker)}${inteira.worker.historico.length ? `; FALTAM do histórico: ${inteira.worker.historico.join(' | ')}` : ''}; o comando do ping segue na tela`
     )
     const fimDoOrq = await esperar('o worker terminar e o orquestrador receber o fim pelo "worker esperar"', () => (existsSync(join(PROJETO, 'ensaio-orq-fim.json')) ? lerJson(join(PROJETO, 'ensaio-orq-fim.json')) : null), 8 * 60_000, 3_000)

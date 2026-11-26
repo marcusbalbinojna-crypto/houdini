@@ -98,3 +98,10 @@ describe('U4: a limpeza só pega o que os agentes do ensaio abriram (revisão, a
     assert.deepEqual(d.map((x) => x.pid), [11, 12])
   })
 })
+
+describe('U4: a tela sem os códigos do terminal', () => {
+  it('o avanço do cursor vira espaço (o Claude Code às vezes desenha os espaços assim)', () => {
+    const ESC = String.fromCharCode(27)
+    assert.equal(ensaio.semAnsi(`Bash(ping${ESC}[1C-n${ESC}[1C200${ESC}[2C127.0.0.1)${ESC}[38;2;1;2;3m!`), 'Bash(ping -n 200  127.0.0.1)!')
+  })
+})
