@@ -1,5 +1,6 @@
 // Janela, ciclo de vida e ligação entre motor, ponte e notificações. Sobe ou adota o serviço de terminais (Decisões
-// 87 a 102): os agentes rodam nele e sobrevivem ao app; a saída passa por `saida.ts`.
+// 87 a 102): os agentes rodam nele e sobrevivem ao app; a saída passa por `saida.ts`. A atualização do app (U3,
+// Decisões 103 a 115) mora em `atualizacao/`; aqui ela só é ligada à saída, à bandeja, ao motor e à ponte.
 import { writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -8,6 +9,11 @@ import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
 import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
+import { ARQUIVO_LOCAL, lerLocal, resolverFeed } from './atualizacao/config'
+import { DONO, REPOSITORIO } from './atualizacao/feed'
+import { ARQUIVO_PENDENTE, criarPendente } from './atualizacao/pendente'
+import { criarAtualizacao } from './atualizacao/servico'
+import { ARQUIVO_DO_DIARIO, criarDiario, criarUpdater } from './atualizacao/updater'
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
@@ -614,6 +620,54 @@ app.whenReady().then(async () => {
       ambiente: (id) => cliente.ambiente(id)
     }
   }
+  // ---- atualização do app (U3, Decisões 103 a 115) ----
+  // O token de leitura vem do build (app/.env.local → out/main, Decisão 106) e só é lido aqui; o arquivo local da pasta
+  // de dados o troca (renovação) ou aponta o feed para um servidor de ensaio em 127.0.0.1 (Decisão 113). Nunca vai para
+  // process.env, para o retrato nem para a tela.
+  const feed = resolverFeed({
+    empacotado: app.isPackaged,
+    captura: Boolean(process.env.ORQ_CAPTURA),
+    dono: DONO,
+    repo: REPOSITORIO,
+    tokenDoBuild: import.meta.env.MAIN_VITE_ATUALIZACAO_TOKEN ?? null,
+    local: app.isPackaged ? lerLocal(join(dados, ARQUIVO_LOCAL)) : null
+  })
+  const tokensDoFeed = feed.tipo === 'github' ? [feed.token] : []
+  const diario = criarDiario(join(dados, ARQUIVO_DO_DIARIO), tokensDoFeed)
+  if (feed.tipo !== 'desligada') diario(`app ${app.getVersion()}: ${feed.tipo === 'erro' ? `atualização sem consulta: ${feed.motivo}` : `feed ${feed.tipo}`}`)
+  // Só com um feed consultável o electron-updater é configurado: desligada e erro não fazem nenhuma chamada (M16).
+  const atualizador = feed.tipo === 'github' || feed.tipo === 'local' ? criarUpdater(feed, diario) : null
+  let bandejaCriada: ReturnType<typeof criarBandeja> | null = null
+  const atualizacao = criarAtualizacao({
+    versao: app.getVersion(),
+    feed,
+    atualizador,
+    pendente: criarPendente(join(dados, ARQUIVO_PENDENTE)),
+    contexto: { origem: feed.tipo === 'local' ? 'local' : 'github', dono: DONO, repo: REPOSITORIO, tokens: tokensDoFeed },
+    aoMudar: () => motorCriado?.marcarApp(),
+    // U3 (D-016): a pergunta do "Reiniciar o Houdini". A U4 troca este ponto pela regra dela.
+    antesDeInstalar: () => (bandejaCriada ? bandejaCriada.confirmarReinicio('instalar') : Promise.resolve(false)),
+    sairParaInstalar: () => (bandejaCriada ? bandejaCriada.reiniciar('instalar', true) : Promise.resolve(false)),
+    notificar: (titulo, corpo) => {
+      if (!Notification.isSupported()) return
+      const n = new Notification({ title: titulo, body: corpo, silent: true })
+      notificacoes.add(n)
+      n.on('click', () => {
+        notificacoes.delete(n)
+        navegar({ tela: 'conversas', sessao: null, task: null })
+      })
+      n.on('close', () => notificacoes.delete(n))
+      n.show()
+    },
+    janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
+    log: (mensagem) => {
+      log(mensagem)
+      diario(mensagem)
+    }
+  })
+  /** Só na captura de teste: `ORQ_CAPTURA_ATUALIZACAO` sobrepõe campos do estado, para fotografar o item do topo. */
+  const capturaDaAtualizacao = process.env.ORQ_CAPTURA && process.env.ORQ_CAPTURA_ATUALIZACAO ? (JSON.parse(process.env.ORQ_CAPTURA_ATUALIZACAO) as object) : null
+
   const saida = criarSaida({
     terminais: () => terminais,
     // Só com um serviço conectado: sair nunca sobe um serviço para encerrá-lo.
@@ -625,6 +679,8 @@ app.whenReady().then(async () => {
     avisar: async (mensagem, detalhe) => void (await perguntar({ tipo: 'warning', mensagem, detalhe, botoes: ['OK'] })),
     sairDoApp: () => app.quit(),
     relancar: () => app.relaunch(),
+    // U3: o desfecho "instalar" (Decisão 110). Sem atualizador, o instalador não dispara e a saída é desfeita.
+    instalar: () => atualizador?.instalar() ?? false,
     log
   })
   // Tracker de uso (frente 6): lê transcrições e arquivos de sessão do Codex numa thread; nada de rede (M14), salvo a
@@ -664,6 +720,7 @@ app.whenReady().then(async () => {
     escolherPasta,
     // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
     servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
+    atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
   motorCriado = motor
@@ -673,7 +730,7 @@ app.whenReady().then(async () => {
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
-  registrarPonte(motor, guarda)
+  registrarPonte(motor, guarda, atualizacao)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
@@ -694,12 +751,15 @@ app.whenReady().then(async () => {
       motor.marcarApp()
     }
   })
+  bandejaCriada = bandeja
   // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" encerra; "Reiniciar o Houdini" mantém.
   janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
   // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura (D-003). O Windows leva o
   // serviço junto; na volta, as sessões retomam por --resume.
   janela.on('session-end', () => saida.prepararSaida('manter'))
   motor.iniciar()
+  // A primeira consulta às releases sai 10 s depois, e a cada 6 h de relógio de parede (Decisão 108).
+  atualizacao.iniciar()
   // Onda 2: os comandos de worker que esperavam o app voltar são atendidos agora, depois da fila e das saídas (já
   // aplicadas na conferência) e com o retrato do motor, que diz quem é orquestrador de qual task; antes da retomada.
   terminais?.liberarComandos()
@@ -716,6 +776,7 @@ app.whenReady().then(async () => {
     bandeja.marcarSaida()
     // Quem não pediu para encerrar não encerra (instalador, captura de teste, o app fechando por outro caminho).
     saida.prepararSaida('manter')
+    atualizacao.fechar()
     motor.parar()
     terminais?.encerrarOsDoApp()
     terminais?.fechar()

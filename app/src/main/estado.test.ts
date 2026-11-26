@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Estado, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
+import type { Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
@@ -1149,6 +1149,48 @@ describe('troca do modo de gasto no meio da conversa (U4 de MODOS_DE_GASTO)', ()
     await expect(c.motor.trocarGasto('outro', CONVERSA, 'economico')).rejects.toThrow('Este projeto não está na lista do app')
     expect(JSON.stringify(c.json())).toBe(antes)
     expect(c.digitados).toEqual([])
+  })
+})
+
+describe('atualização no retrato (Decisão 109, M10, AT-A01)', () => {
+  it('o retrato leva a versão e o estado da atualização, e reenvia quando ele muda; sem a dependência, o campo não vem', async () => {
+    let atualizacao: EstadoDaAtualizacao = {
+      versao: '0.2.0',
+      situacao: 'sem-novidade',
+      nova: null,
+      progresso: null,
+      motivo: null,
+      etapa: null,
+      consultadaEm: 1,
+      proximaConsultaEm: 2,
+      origem: 'github',
+      atualizadaDe: null
+    }
+    const emitidos: Estado[] = []
+    const base = {
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [], gravar: () => undefined }
+    }
+    const motor = criarMotor({ ...base, atualizacao: () => atualizacao, emitirEstado: (e) => emitidos.push(e) })
+    await motor.ciclo()
+    expect(motor.estado().atualizacao).toEqual(atualizacao)
+    expect(emitidos.at(-1)?.atualizacao?.versao).toBe('0.2.0')
+    const antes = emitidos.length
+    atualizacao = { ...atualizacao, situacao: 'baixando', nova: '0.3.0', progresso: 42 }
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(emitidos.length).toBe(antes + 1)
+    expect(emitidos.at(-1)?.atualizacao).toMatchObject({ situacao: 'baixando', progresso: 42 })
+    const sem = criarMotor({ ...base, emitirEstado: () => undefined })
+    await sem.ciclo()
+    expect(sem.estado()).not.toHaveProperty('atualizacao')
   })
 })
 

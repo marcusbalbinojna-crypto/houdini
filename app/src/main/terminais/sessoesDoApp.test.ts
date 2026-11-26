@@ -658,6 +658,20 @@ describe('sessões do app', () => {
     expect(m.processos[0].escritas[0]).toBe(m.aviso)
   })
 
+  it('saída preparada e desfeita (U3: o instalador não disparou): o worker que sai volta a gerar worker-terminou e aviso', async () => {
+    const m = await comWorker()
+    const gravadas = (x: { projeto: Projeto }) => JSON.parse(readFileSync(join(x.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]
+    m.app.prepararSaida()
+    expect(gravadas(m).find((r) => r.id === m.w)).toMatchObject({ viviaAoSair: true, estadoAoSair: expect.any(String) })
+    m.app.desfazerSaida()
+    expect(gravadas(m).find((r) => r.id === m.w)).toMatchObject({ viviaAoSair: true, estadoAoSair: null })
+    m.processos[1].sair(1)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.encerrada).toBe(true)
+    expect(m.terminou()).toBe(1)
+    await m.entregar()
+    expect(m.processos[0].escritas[0]).toBe(m.aviso)
+  })
+
   it('processo do worker que sai sozinho (crash, /exit): grava worker-terminou e avisa o orquestrador', async () => {
     const m = await comWorker()
     m.processos[1].sair(1)

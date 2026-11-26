@@ -1,7 +1,7 @@
 // A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao Orca ou ao disco.
 // Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
 import { clipboard, ipcMain, shell } from 'electron'
-import type { AlvoDeDecisao } from '@shared/protocolo'
+import type { AlvoDeDecisao, Resultado } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
@@ -53,7 +53,10 @@ function tratar<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>) {
   }
 }
 
-export function registrarPonte(motor: Motor, guarda: Guarda): void {
+/** As três ações da atualização (Decisão 109): o processo principal valida a transição; a tela só pede. */
+export type AcoesDaAtualizacao = { procurar(): Promise<Resultado>; baixar(): Promise<Resultado>; instalar(): Promise<Resultado> }
+
+export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesDaAtualizacao | null = null): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
   ipcMain.handle('conversa.fechar', tratar(() => motor.fecharConversa()))
@@ -193,6 +196,12 @@ export function registrarPonte(motor: Motor, guarda: Guarda): void {
   ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
   // Sem argumento: a tela só pede; o token fica no leitor do Fable e a resposta é só o resultado.
   ipcMain.handle('cota.recarregar', tratar(() => motor.recarregarCota()))
+
+  // ---- atualização (U3): sem argumento, como a cota; a entrada da instalação é uma só (Decisão 110) ----
+  const semAtualizacao = async (): Promise<Resultado> => ({ ok: false, motivo: 'a atualização não está disponível neste app' })
+  ipcMain.handle('atualizacao.procurar', tratar(() => (atualizacao ? atualizacao.procurar() : semAtualizacao())))
+  ipcMain.handle('atualizacao.baixar', tratar(() => (atualizacao ? atualizacao.baixar() : semAtualizacao())))
+  ipcMain.handle('atualizacao.instalar', tratar(() => (atualizacao ? atualizacao.instalar() : semAtualizacao())))
 
   ipcMain.handle(
     'link.abrir',

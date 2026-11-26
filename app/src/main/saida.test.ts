@@ -73,6 +73,51 @@ describe('saída do app (Decisão 96, M9)', () => {
     expect(passos).toEqual(['preparar', 'encerrar-os-do-app'])
   })
 
+  it('instalar (U3, Decisão 110): espera os comandos, prepara manter e dispara o instalador; nada encerra, nada relança (AT-A08)', async () => {
+    const passos: string[] = []
+    const terminais = {
+      prepararSaida: () => passos.push('preparar'),
+      encerrarOsDoApp: () => passos.push('encerrar-os-do-app'),
+      esperarComandosComEfeito: async () => (passos.push('esperar-comandos'), true),
+      desfazerSaida: () => passos.push('desfazer')
+    }
+    const saida = criarSaida({
+      terminais: () => terminais,
+      servico: () => ({ encerrarTodos: async () => (passos.push('encerrar-servico'), 0) }),
+      sairDoApp: () => passos.push('sair'),
+      relancar: () => passos.push('relancar'),
+      instalar: () => (passos.push('instalar'), true)
+    })
+    expect(await saida.sair('manter', 'instalar')).toBe(true)
+    expect(passos).toEqual(['esperar-comandos', 'preparar', 'instalar'])
+    expect(saida.preparada()).toBe('manter')
+    // O before-quit que vem depois (o updater chama app.quit()) acha a saída preparada e não refaz nada.
+    saida.prepararSaida('manter')
+    expect(passos).toEqual(['esperar-comandos', 'preparar', 'instalar'])
+  })
+
+  it('o instalador não dispara: a saída é desfeita, o app não sai, e um sair depois funciona (AT-A12)', async () => {
+    const passos: string[] = []
+    const logs: string[] = []
+    const terminais = {
+      prepararSaida: () => passos.push('preparar'),
+      encerrarOsDoApp: () => passos.push('encerrar-os-do-app'),
+      desfazerSaida: () => passos.push('desfazer')
+    }
+    const saida = criarSaida({ terminais: () => terminais, servico: () => null, sairDoApp: () => passos.push('sair'), relancar: () => passos.push('relancar'), instalar: () => false, log: (m) => logs.push(m) })
+    expect(await saida.sair('manter', 'instalar')).toBe(false)
+    expect(passos).toEqual(['preparar', 'desfazer'])
+    expect(saida.preparada()).toBeNull()
+    expect(logs.join(' | ')).toMatch(/instalador não iniciou/)
+    passos.length = 0
+    expect(await saida.sair('manter', 'reabrir')).toBe(true)
+    expect(passos).toEqual(['preparar', 'encerrar-os-do-app', 'relancar', 'sair'])
+    // Sem quem instale, o desfecho instalar também não sai.
+    const semInstalar = criarSaida({ terminais: () => null, servico: () => null, sairDoApp: () => passos.push('nao-devia'), relancar: () => undefined })
+    expect(await semInstalar.sair('manter', 'instalar')).toBe(false)
+    expect(passos).not.toContain('nao-devia')
+  })
+
   it('o serviço não confirma o encerramento: sai assim mesmo, com as sessões marcadas', async () => {
     const { saida, passos } = montar({ encerrarTodos: () => Promise.reject(new Error('o serviço não respondeu')) })
     await saida.sair('encerrar')

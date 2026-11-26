@@ -1572,6 +1572,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     catalogo.gravarAgora()
   }
 
+  /**
+   * A saída foi preparada e não aconteceu (U3: o instalador não disparou, Decisão 110): desliga `saindo`, e os avisos
+   * de worker parado voltam a sair. A marca de quem estava vivo fica (é a de todo terminal aberto); o estado gravado
+   * para a volta, não.
+   */
+  function desfazerSaida(): void {
+    saindo = false
+    for (const id of vivos.keys()) catalogo.mudar(id, { estadoAoSair: null })
+    catalogo.gravarAgora()
+  }
+
   // A conferência roda antes de o motor emitir o primeiro retrato e antes de qualquer retomada (Decisão 94).
   if (deps.conferencia) await aplicarConferencia(deps.conferencia)
 
@@ -1877,6 +1888,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * também conta como viva. Os terminais do serviço seguem; os de dentro do app morrem com ele.
      */
     prepararSaida,
+    desfazerSaida,
     /** Encerra os terminais de dentro do app (modo "app"); os do serviço seguem. */
     encerrarOsDoApp(): void {
       gerente.encerrarLocais()
