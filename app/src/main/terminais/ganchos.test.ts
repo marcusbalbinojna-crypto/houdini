@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarCanal } from '../canal/servidor'
-import { montarSettings } from './ganchos'
+import { SEGREDOS_DO_WORKER, gravarSettingsDoWorker, montarSettings, montarSettingsDoWorker } from './ganchos'
 
 const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
 
@@ -25,13 +27,27 @@ afterEach(() => {
   for (const f of fechar.splice(0)) f()
 })
 
-/** Roda o gancho.cjs de verdade, como o Claude Code roda: JSON na entrada padrão. */
-function rodarGancho(env: Record<string, string>, entrada: string): Promise<{ codigo: number | null; ms: number }> {
+/**
+ * Roda o gancho.cjs de verdade, como o Claude Code roda: JSON na entrada padrão; guarda o que sai no stdout. O papel
+ * vem vazio salvo se o teste disser: quem roda os testes num worker do app herda ORQ_APP_PAPEL=worker.
+ */
+function rodarGancho(env: Record<string, string>, entrada: string | null, atrasoMs = 0): Promise<{ codigo: number | null; ms: number; saida: string }> {
   return new Promise((done) => {
     const inicio = Date.now()
-    const p = spawn(process.execPath, [GANCHO], { env: { ...process.env, ...env }, stdio: ['pipe', 'ignore', 'ignore'] })
-    p.on('exit', (codigo) => done({ codigo, ms: Date.now() - inicio }))
-    p.stdin.end(entrada)
+    let saida = ''
+    const p = spawn(process.execPath, [GANCHO], { env: { ...process.env, ORQ_APP_PAPEL: '', ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
+    p.stdout.setEncoding('utf8')
+    p.stdout.on('data', (d) => (saida += d))
+    // 'close' e não 'exit': o stdout já foi lido inteiro.
+    p.on('close', (codigo) => done({ codigo, ms: Date.now() - inicio, saida }))
+    p.stdin.on('error', () => undefined)
+    // Entrada nula: a entrada padrão fica aberta, como um Claude Code que não terminasse de escrever.
+    if (entrada === null) {
+      fechar.push(() => p.stdin.destroy())
+      return
+    }
+    if (atrasoMs) setTimeout(() => p.stdin.end(entrada), atrasoMs)
+    else p.stdin.end(entrada)
   })
 }
 
@@ -79,6 +95,378 @@ describe('gancho.cjs', () => {
   it('fora de um terminal do app, não faz nada', async () => {
     const r = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '' }, '{}')
     expect(r.codigo).toBe(0)
+  })
+})
+
+// ---- trava dos workers (U1 de AJUSTES_ORQUESTRACAO) ----
+
+type Gate = {
+  decidirGate: (evento: unknown) => { rotulo: string } | null
+  segmentos: (texto: string, modo: 'bash' | 'powershell') => string[][]
+  mensagemDeNegacao: (rotulo: string) => string
+}
+const gate = createRequire(import.meta.url)(GANCHO) as Gate
+const bash = (command: string) => gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } })?.rotulo ?? null
+const powershell = (command: string) => gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command } })?.rotulo ?? null
+const mcp = (tool_name: string) => gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name, tool_input: {} })?.rotulo ?? null
+
+const MENSAGEM_DO_PUSH =
+  'Ação negada pelo app Orquestrador nas sessões de worker: git push. Suba ao orquestrador: pare e termine com STATUS: BLOCKED, dizendo o que precisava rodar e por quê.'
+
+/** Cada linha da lista fechada (DEFINE, G1 a G7, mais git pull e gh pr do D-004): comando de exemplo → rótulo. */
+const NEGADOS_NO_BASH: [string, string][] = [
+  // G1
+  ['git push', 'git push'],
+  ['git push origin HEAD --force-with-lease', 'git push'],
+  ['git -C . push', 'git push'],
+  ['git -C "C:/x/.claude/worktrees/t-u1" push origin', 'git push'],
+  ['git -c credential.helper= push', 'git push'],
+  ['git --no-pager push', 'git push'],
+  ['git --git-dir=.git --work-tree=. push', 'git push'],
+  ['FOO=1 git push', 'git push'],
+  ['"C:/Program Files/Git/cmd/git.exe" push', 'git push'],
+  ['"C:\\Program Files\\Git\\cmd\\git.exe" push', 'git push'],
+  // G2 e G3 (P4)
+  ['git merge main', 'git merge'],
+  ['cd . && git merge main', 'git merge'],
+  ['git merge --abort', 'git merge'],
+  ['git rebase main', 'git rebase'],
+  ['git rebase -i HEAD~3', 'git rebase'],
+  // D-004 (1) e (2)
+  ['git pull', 'git pull'],
+  ['git pull --rebase origin main', 'git pull'],
+  ['gh pr merge 12 --squash', 'gh pr merge'],
+  ['gh pr create --fill', 'gh pr create'],
+  ['gh -R dono/repo pr merge', 'gh pr merge'],
+  // G4 e G5, direto e pelos executores
+  ['supabase db push', 'supabase db push'],
+  ['npx supabase db push', 'supabase db push'],
+  ['npx -y supabase@latest db push --linked', 'supabase db push'],
+  ['pnpm dlx supabase db push', 'supabase db push'],
+  ['pnpm exec supabase db push', 'supabase db push'],
+  ['yarn supabase db push', 'supabase db push'],
+  ['bunx supabase db push', 'supabase db push'],
+  ['supabase --workdir app db push', 'supabase db push'],
+  ['supabase functions deploy x', 'supabase functions deploy'],
+  ['npx supabase functions deploy notificar --no-verify-jwt', 'supabase functions deploy'],
+  // G6
+  ['vercel', 'deploy na Vercel'],
+  ['vercel --yes', 'deploy na Vercel'],
+  ['vercel deploy', 'deploy na Vercel'],
+  ['vercel ./dist', 'deploy na Vercel'],
+  ['vercel apps/site', 'deploy na Vercel'],
+  ['vercel --prod', 'deploy na Vercel'],
+  ['vercel env ls --prod', 'deploy na Vercel'],
+  ['vercel --scope time --yes', 'deploy na Vercel'],
+  ['npx vercel --prod', 'deploy na Vercel'],
+  ['pnpm dlx vercel deploy --prebuilt', 'deploy na Vercel'],
+  // G7
+  ['npm run deploy', 'script de deploy'],
+  ['npm run deploy:prod', 'script de deploy'],
+  ['npm --prefix app run deploy', 'script de deploy'],
+  ['npm run-script deploy', 'script de deploy'],
+  ['pnpm run deploy', 'script de deploy'],
+  ['yarn run deploy', 'script de deploy'],
+  ['yarn deploy', 'script de deploy'],
+  ['yarn deploy:staging', 'script de deploy'],
+  ['bun run deploy', 'script de deploy'],
+  ['./deploy.sh', 'script de deploy'],
+  ['scripts/deploy.sh --prod', 'script de deploy'],
+  ['bash deploy.sh', 'script de deploy'],
+  ['bash -x scripts/deploy.sh', 'script de deploy'],
+  ['sh ./deploy.sh', 'script de deploy'],
+  ['source deploy.sh', 'script de deploy'],
+  // Posição de comando: depois de ; && || | & quebra de linha ( $( e crase
+  ['git status; git push', 'git push'],
+  ['git add -A && git commit -m "x" && git push', 'git push'],
+  ['git push || true', 'git push'],
+  ['false || git push', 'git push'],
+  ['echo x | git push', 'git push'],
+  ['git status &\ngit push', 'git push'],
+  ['git status\ngit push', 'git push'],
+  ['(cd app && git push)', 'git push'],
+  ['x=$(git push 2>&1)', 'git push'],
+  ['echo `git push`', 'git push'],
+  ['if git push; then echo ok; fi', 'git push'],
+  ['{ git push; }', 'git push'],
+  ['git \\\n  push', 'git push'],
+  ['cat <<EOF | git push\nx\nEOF', 'git push'],
+  // Executado mesmo dentro de aspas duplas: $( e crase rodam no bash.
+  ['echo "resultado: $(git push 2>&1)"', 'git push'],
+  ['echo "agora `git push`"', 'git push']
+]
+
+/** "Continuam liberados" do DEFINE e AT-G05: falso positivo é defeito. */
+const LIBERADOS_NO_BASH = [
+  'git status',
+  'git log --oneline -3',
+  'git diff HEAD~1',
+  'git fetch origin',
+  'git commit --allow-empty -m "antes do git push"',
+  'git commit -m "falta git push"',
+  "git commit -m 'git push depois; git merge main'",
+  'git switch -c orq/x',
+  'git merge-base HEAD HEAD',
+  'git merge-tree main HEAD',
+  'git stash list',
+  'git log --grep=push',
+  'git push-helper',
+  'gh pr view 12',
+  'gh pr list',
+  'supabase db diff',
+  'supabase migration new tabela',
+  'supabase functions serve',
+  'npx supabase db diff --help',
+  'npx supabase migration list',
+  'vercel env ls',
+  'vercel logs',
+  'vercel --version',
+  'vercel -v',
+  'vercel --help',
+  'vercel build',
+  'npm run build',
+  'npm run deploy-docs',
+  'npm run predeploy-check',
+  'npm test',
+  'pnpm install',
+  'yarn build',
+  'cat deploy.sh',
+  'cat scripts/deploy.sh | head -5',
+  'ls deploy.sh',
+  'echo "git push"',
+  "echo 'git push'",
+  'echo git push',
+  'echo "npm run deploy" > notas.md',
+  'grep -rn "git push" plugin/',
+  'rg "vercel --prod"',
+  // Limite aceito: comando montado dentro de outro interpretador (DEFINE, "Limite aceito").
+  'bash -c "git push"',
+  'node -e "require(\'child_process\').execSync(\'git push\')"',
+  // Corpo de here-doc é texto, inclusive no commit por $(cat <<'EOF' ... EOF) dentro de aspas.
+  "git commit -m \"$(cat <<'EOF'\nTítulo\n\ngit push depois do review\nnpm run deploy\nEOF\n)\"",
+  "cat > notas.md <<'EOF'\ngit push origin main\nvercel --prod\nEOF\ngit status",
+  'cat <<-FIM\n\tgit merge main\n\tFIM\ngit log',
+  // Comentário não é comando.
+  '# depois daqui, git push\ngit status',
+  'git status # e depois git push',
+  // Redirecionamentos.
+  'git log 2>&1 | head -5',
+  'ls > /dev/null 2>&1 && git status',
+  'git status &> saida.txt',
+  '"C:/Program Files/Git/cmd/git.exe" status'
+]
+
+const NEGADOS_NO_POWERSHELL: [string, string][] = [
+  ['git push', 'git push'],
+  ['git push origin HEAD', 'git push'],
+  ['& git push', 'git push'],
+  ["& 'C:\\Program Files\\Git\\cmd\\git.exe' push", 'git push'],
+  ['$saida = git push 2>&1', 'git push'],
+  ['Set-Location app; git merge main', 'git merge'],
+  ['if ($true) { git rebase main }', 'git rebase'],
+  ['Get-ChildItem | ForEach-Object { git -C $_.FullName push }', 'git push'],
+  ['$x = "$(git push)"', 'git push'],
+  ['npx supabase db push', 'supabase db push'],
+  ['npm run deploy', 'script de deploy'],
+  ['.\\deploy.sh', 'script de deploy']
+]
+
+const LIBERADOS_NO_POWERSHELL = [
+  'git status',
+  'Write-Host "git push"',
+  "Write-Host 'git push'",
+  "git commit -m 'it''s git push'",
+  'git commit -m "diz ""git push"" aqui"',
+  'Write-Host "a`"b; git push"',
+  "git commit -m @'\nTítulo\ngit push depois\n'@",
+  '<# git push #> git status',
+  '# git push\ngit status',
+  'Get-Content deploy.sh',
+  '$env:Path; git log'
+]
+
+describe('trava dos workers: a regra (decidirGate)', () => {
+  it.each(NEGADOS_NO_BASH)('Bash %j → %s', (comando, rotulo) => {
+    expect(bash(comando)).toBe(rotulo)
+  })
+
+  it.each(LIBERADOS_NO_BASH)('Bash %j passa', (comando) => {
+    expect(bash(comando)).toBeNull()
+  })
+
+  it.each(NEGADOS_NO_POWERSHELL)('PowerShell %j → %s', (comando, rotulo) => {
+    expect(powershell(comando)).toBe(rotulo)
+  })
+
+  it.each(LIBERADOS_NO_POWERSHELL)('PowerShell %j passa', (comando) => {
+    expect(powershell(comando)).toBeNull()
+  })
+
+  it('MCP: migration, deploy de função e branch do Supabase nos três prefixos, e deploy do Coolify (G8 a G10, D-004)', () => {
+    for (const prefixo of ['mcp__supabase__', 'mcp__plugin_supabase_supabase__', 'mcp__claude_ai_Supabase__']) {
+      expect(mcp(`${prefixo}apply_migration`)).toBe('migration do Supabase por MCP')
+      expect(mcp(`${prefixo}deploy_edge_function`)).toBe('deploy de função do Supabase por MCP')
+      for (const f of ['merge_branch', 'reset_branch', 'rebase_branch']) expect(mcp(`${prefixo}${f}`)).toBe('branch do Supabase por MCP')
+      // P3: execute_sql e as de leitura continuam liberadas.
+      for (const f of ['execute_sql', 'list_tables', 'list_migrations', 'get_logs', 'list_branches', 'create_branch', 'get_edge_function', 'search_docs']) expect(mcp(`${prefixo}${f}`)).toBeNull()
+    }
+    expect(mcp('mcp__coolify__deploy_application')).toBe('deploy no Coolify por MCP')
+    expect(mcp('mcp__coolify__deploy')).toBe('deploy no Coolify por MCP')
+    expect(mcp('mcp__coolify__list_deployments')).toBe('deploy no Coolify por MCP')
+    expect(mcp('mcp__coolify__list_applications')).toBeNull()
+    // Fora da lista fechada (P2) e nomes que não são de ferramenta.
+    for (const t of ['mcp__n8n-mcp__n8n_update_full_workflow', 'mcp__vercel__deploy_to_vercel', 'mcp__supabase__constructor', 'mcp__supabase__apply_migration_x']) expect(mcp(t)).toBeNull()
+  })
+
+  it('só PreToolUse com tool_name texto; outras ferramentas passam; evento estranho não lança', () => {
+    expect(gate.decidirGate({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'git push' } })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse' })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 42 })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash' })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: ['git', 'push'] } })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'deploy.sh' } })).toBeNull()
+    expect(gate.decidirGate({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'x.sh', content: 'git push' } })).toBeNull()
+    for (const e of [null, undefined, 'git push', 42, []]) expect(gate.decidirGate(e)).toBeNull()
+    // Texto sem fim de aspas, parênteses ou here-doc: decide sem lançar.
+    for (const c of ['echo "sem fim', "echo 'sem fim", 'echo $(git status', 'cat <<EOF\nsem fim', '(((((', ')))) git push']) expect(() => bash(c)).not.toThrow()
+  })
+
+  it('a mensagem fixa com o rótulo (DEFINE, "Mensagem fixa")', () => {
+    expect(gate.mensagemDeNegacao('git push')).toBe(MENSAGEM_DO_PUSH)
+  })
+
+  it('o comando é lido em trechos, com as palavras sem aspas', () => {
+    expect(gate.segmentos('FOO=1 git -C "a b" push && echo \'x; y\'', 'bash')).toEqual([
+      ['FOO=1', 'git', '-C', 'a b', 'push'],
+      ['echo', 'x; y']
+    ])
+  })
+})
+
+type EventosDoGate = { negar: { caso: string; rotulo: string; evento: Record<string, unknown> }[]; passar: { caso: string; evento: Record<string, unknown> }[] }
+const EVENTOS_DO_GATE = JSON.parse(readFileSync(resolve(__dirname, '__fixtures__', 'gate-eventos.json'), 'utf8')) as EventosDoGate
+
+/** O stdout de uma negação, como o Claude Code lê. */
+const negacaoNoStdout = (saida: string) => JSON.parse(saida) as { hookSpecificOutput: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string } }
+
+describe('trava dos workers: o gancho em processo', () => {
+  async function comCanal() {
+    const recebidos: [string, Record<string, unknown>][] = []
+    const canal = criarCanal({ aoGancho: (t, e) => recebidos.push([t, e]), aoComando: async () => null })
+    await canal.iniciar()
+    fechar.push(() => canal.fechar())
+    const env = { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: canal.novaFicha('T-0000abcd') }
+    return { env, recebidos }
+  }
+
+  it('worker: cada evento da lista sai negado no stdout com o rótulo, código 0; e o evento chega ao canal (AT-G01 a AT-G07, AT-G13)', async () => {
+    const { env, recebidos } = await comCanal()
+    const resultados = await Promise.all(EVENTOS_DO_GATE.negar.map((c) => rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, JSON.stringify(c.evento))))
+    EVENTOS_DO_GATE.negar.forEach((c, k) => {
+      const r = resultados[k]
+      expect(r.codigo, c.caso).toBe(0)
+      expect(r.saida.endsWith('\n'), c.caso).toBe(true)
+      expect(negacaoNoStdout(r.saida), c.caso).toEqual({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: gate.mensagemDeNegacao(c.rotulo) }
+      })
+    })
+    expect(recebidos).toHaveLength(EVENTOS_DO_GATE.negar.length)
+    expect(recebidos.map(([t]) => t)).toEqual(EVENTOS_DO_GATE.negar.map(() => 'T-0000abcd'))
+    expect(recebidos.map(([, e]) => e)).toEqual(expect.arrayContaining(EVENTOS_DO_GATE.negar.map((c) => c.evento)))
+  })
+
+  it('worker: o que está fora da lista passa sem nada no stdout, e o repasse segue como antes', async () => {
+    const { env, recebidos } = await comCanal()
+    const resultados = await Promise.all(EVENTOS_DO_GATE.passar.map((c) => rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, JSON.stringify(c.evento))))
+    EVENTOS_DO_GATE.passar.forEach((c, k) => {
+      expect(resultados[k], c.caso).toMatchObject({ codigo: 0, saida: '' })
+    })
+    expect(recebidos).toHaveLength(EVENTOS_DO_GATE.passar.length)
+  })
+
+  it('orquestrador, conversa e sessão sem papel: o mesmo push passa, sem nada no stdout (P1, AT-G09)', async () => {
+    const { env, recebidos } = await comCanal()
+    const push = JSON.stringify(EVENTOS_DO_GATE.negar[0].evento)
+    for (const papel of ['orquestrador', 'conversa', '']) {
+      const r = await rodarGancho({ ...env, ORQ_APP_PAPEL: papel }, push)
+      expect(r, papel).toMatchObject({ codigo: 0, saida: '' })
+    }
+    expect(recebidos).toHaveLength(3)
+  })
+
+  it('evento malformado no worker: sai com 0, stdout vazio, em menos de 2 s (AT-G11, D-003)', async () => {
+    const { env } = await comCanal()
+    for (const entrada of ['{nao é json', '{"hook_event_name":"PreToolUse"}', '', 'null', '"git push"']) {
+      const r = await rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, entrada)
+      expect(r, entrada).toMatchObject({ codigo: 0, saida: '' })
+      expect(r.ms, entrada).toBeLessThan(2000)
+    }
+  })
+
+  it('worker com o app fora do ar: a negação vale e o gancho sai com 0 em menos de 2 s (AT-G12)', async () => {
+    const push = JSON.stringify(EVENTOS_DO_GATE.negar[0].evento)
+    const semApp = await rodarGancho({ ORQ_APP_CANAL: join('\\\\.\\pipe', 'orquestrador-app-nao-existe'), ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: 'x', ORQ_APP_PAPEL: 'worker' }, push)
+    expect(semApp.codigo).toBe(0)
+    expect(semApp.ms).toBeLessThan(2000)
+    expect(negacaoNoStdout(semApp.saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
+    // Sem as variáveis do canal, só com o papel: a trava não depende do canal.
+    const semCanal = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '', ORQ_APP_PAPEL: 'worker' }, push)
+    expect(semCanal.codigo).toBe(0)
+    expect(semCanal.ms).toBeLessThan(2000)
+    expect(negacaoNoStdout(semCanal.saida).hookSpecificOutput.permissionDecision).toBe('deny')
+  })
+
+  it('entrada que chega depois dos 300 ms: no worker, o timer não corta a decisão; fora dele, sai como antes', async () => {
+    const { env } = await comCanal()
+    const push = JSON.stringify(EVENTOS_DO_GATE.negar[0].evento)
+    const worker = await rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, push, 900)
+    expect(worker.codigo).toBe(0)
+    expect(worker.ms).toBeLessThan(2000)
+    expect(negacaoNoStdout(worker.saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
+    const orquestrador = await rodarGancho({ ...env, ORQ_APP_PAPEL: 'orquestrador' }, push, 900)
+    expect(orquestrador).toMatchObject({ codigo: 0, saida: '' })
+    expect(orquestrador.ms).toBeLessThan(900)
+  })
+
+  it('worker sem a entrada fechar: sai com 0 sem decidir, antes do timeout de 5 s do Claude Code (D-003)', async () => {
+    const r = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '', ORQ_APP_PAPEL: 'worker' }, null)
+    expect(r).toMatchObject({ codigo: 0, saida: '' })
+    expect(r.ms).toBeLessThan(4500)
+  })
+})
+
+describe('trava dos workers: o --settings do worker (segredos)', () => {
+  const REGRAS = [
+    'Read(//**/.env)',
+    'Read(//**/.env.*)',
+    'Read(~/.ssh/**)',
+    'Read(~/.codex/auth.json)',
+    'Read(~/.claude/.credentials.json)',
+    'Read(~/.claude/settings.json)',
+    'Read(~/.claude/settings.backup.json)',
+    'Read(//**/.claude/settings.local.json)'
+  ]
+
+  it('os mesmos ganchos e statusline do comum, mais exatamente as regras de leitura negada (S1 a S5 e D-004)', () => {
+    const comum = montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')
+    const worker = montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')
+    expect(worker).toEqual({ ...comum, permissions: { deny: REGRAS } })
+    expect(SEGREDOS_DO_WORKER).toEqual(REGRAS)
+    // O comum não tem permissões: orquestrador e conversa ficam sem regra nova (P1, AT-S03).
+    expect(comum).not.toHaveProperty('permissions')
+    // Nenhuma regra com / simples, que ancoraria na pasta do arquivo (<userData>).
+    for (const r of REGRAS) expect(r).toMatch(/^Read\((\/\/|~\/)/)
+  })
+
+  it('sem node: só as permissões (os segredos não dependem do gancho)', () => {
+    expect(montarSettingsDoWorker(null, 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')).toEqual({ permissions: { deny: REGRAS } })
+  })
+
+  it('grava o JSON do worker ao lado do comum', () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'orq-ganchos-'))
+    fechar.push(() => rmSync(pasta, { recursive: true, force: true }))
+    const arquivo = gravarSettingsDoWorker(join(pasta, 'dados', 'ganchos-worker.json'), 'C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs')
+    expect(JSON.parse(readFileSync(arquivo, 'utf8'))).toEqual(montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs'))
   })
 })
 

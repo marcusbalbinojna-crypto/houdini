@@ -1,28 +1,604 @@
 // Gancho do Claude Code nos terminais do app (Decisão 14). Repassa o evento ao canal local, com a ficha do terminal,
 // e sai com código 0 em até 300 ms, com ou sem o app respondendo: o agente nunca espera pelo app.
 // Sem as variáveis do app (terminal de fora do app), não faz nada.
+//
+// Nas sessões de worker do Claude (ORQ_APP_PAPEL=worker), é também a trava das ações irreversíveis (U1 de
+// AJUSTES_ORQUESTRACAO, Decisões 1, 3, 4 e 5 do DESIGN): um PreToolUse de push, merge, rebase, pull, PR, migration ou
+// deploy volta negado com a mensagem fixa, decidido aqui mesmo, sem consultar o app. Qualquer erro do próprio gancho
+// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: comando montado dentro de outro
+// interpretador (`bash -c`, `node -e`), script próprio e alias passam.
+'use strict'
 const net = require('node:net')
 
-const sair = () => process.exit(0)
-setTimeout(sair, 300).unref?.()
+// ---- a regra (função pura, testada sem abrir processo) ----
 
-const { ORQ_APP_CANAL: canal, ORQ_APP_TERMINAL: terminal, ORQ_APP_FICHA: ficha } = process.env
-if (!canal || !terminal || !ficha) sair()
+/** A mensagem que o Claude Code devolve ao agente como resultado da ferramenta. Mudar o texto é mudar o contrato. */
+const mensagemDeNegacao = (rotulo) =>
+  `Ação negada pelo app Orquestrador nas sessões de worker: ${rotulo}. Suba ao orquestrador: pare e termine com STATUS: BLOCKED, dizendo o que precisava rodar e por quê.`
 
-let entrada = ''
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', (pedaco) => {
-  entrada += pedaco
-})
-process.stdin.on('end', () => {
-  let evento
-  try {
-    evento = JSON.parse(entrada)
-  } catch {
-    return sair()
+/** Os rótulos de cada linha da lista fechada (DEFINE, G1 a G10, mais as três linhas do D-004). */
+const ROTULOS = {
+  gitPush: 'git push',
+  gitMerge: 'git merge',
+  gitRebase: 'git rebase',
+  gitPull: 'git pull',
+  ghPrMerge: 'gh pr merge',
+  ghPrCreate: 'gh pr create',
+  supabaseDbPush: 'supabase db push',
+  supabaseFunctionsDeploy: 'supabase functions deploy',
+  vercel: 'deploy na Vercel',
+  scriptDeDeploy: 'script de deploy',
+  migrationPorMcp: 'migration do Supabase por MCP',
+  funcaoPorMcp: 'deploy de função do Supabase por MCP',
+  branchPorMcp: 'branch do Supabase por MCP',
+  coolifyPorMcp: 'deploy no Coolify por MCP'
+}
+
+// G8, G9 e D-004 (3): os três nomes do servidor do Supabase (projeto, plugin e conector do claude.ai).
+const MCP_DO_SUPABASE = /^mcp__(?:supabase|plugin_supabase_supabase|claude_ai_Supabase)__([A-Za-z0-9_]+)$/
+const FERRAMENTAS_DO_SUPABASE = new Map([
+  ['apply_migration', ROTULOS.migrationPorMcp],
+  ['deploy_edge_function', ROTULOS.funcaoPorMcp],
+  ['merge_branch', ROTULOS.branchPorMcp],
+  ['reset_branch', ROTULOS.branchPorMcp],
+  ['rebase_branch', ROTULOS.branchPorMcp]
+])
+
+function regraDoMcp(ferramenta) {
+  const supabase = MCP_DO_SUPABASE.exec(ferramenta)
+  if (supabase) return FERRAMENTAS_DO_SUPABASE.get(supabase[1]) ?? null
+  // G10: toda ferramenta do servidor coolify com "deploy" no nome.
+  const coolify = /^mcp__coolify__(.+)$/i.exec(ferramenta)
+  if (coolify && /deploy/i.test(coolify[1])) return ROTULOS.coolifyPorMcp
+  return null
+}
+
+/**
+ * Divide o comando em trechos, cada um com as palavras já sem aspas (DEFINE, "Como o comando é lido"): o trecho começa
+ * no início, depois de `;`, `&&`, `||`, `|`, `&`, quebra de linha, `(`, `$(` ou crase. Texto entre aspas é argumento do
+ * comando de fora; só o que é executado dentro delas (`$(...)`, e a crase no bash) vira trecho. Comentários e o corpo
+ * de here-doc (bash) e de here-string (PowerShell) não são comando. `modo`: 'bash' ou 'powershell'.
+ */
+function segmentos(texto, modo) {
+  const ps = modo === 'powershell'
+  const n = texto.length
+  const lista = []
+
+  /** Lê a partir de `i` até o fim, ou até o `)` que fecha (com `ateFechar`); devolve onde parou. */
+  function varrer(i, ateFechar) {
+    let palavras = []
+    let palavra = null
+    let alvo = false // a próxima palavra é o destino de um redirecionamento, não argumento
+    let heredocs = []
+
+    const fecharPalavra = () => {
+      if (palavra === null) return
+      if (alvo) alvo = false
+      else palavras.push(palavra)
+      palavra = null
+    }
+    const fecharTrecho = () => {
+      fecharPalavra()
+      alvo = false
+      if (palavras.length) lista.push(palavras)
+      palavras = []
+    }
+    const juntar = (c) => {
+      palavra = (palavra ?? '') + c
+    }
+    /** Pula o corpo dos here-docs abertos na linha; `i` está na quebra de linha. Devolve a última posição lida. */
+    const pularHeredocs = (j) => {
+      for (const { fim, semTabs } of heredocs) {
+        let inicio = j + 1
+        for (;;) {
+          if (inicio >= n) return n
+          let quebra = texto.indexOf('\n', inicio)
+          if (quebra === -1) quebra = n
+          let linha = texto.slice(inicio, quebra).replace(/\r$/, '')
+          if (semTabs) linha = linha.replace(/^\t+/, '')
+          j = quebra
+          if (linha === fim) break
+          inicio = quebra + 1
+        }
+      }
+      heredocs = []
+      return j
+    }
+    /** Crase do bash: o que está até a próxima crase é comando. Devolve a posição da crase que fecha. */
+    const crase = (j) => {
+      let fim = j + 1
+      let dentro = ''
+      while (fim < n && texto[fim] !== '`') {
+        if (texto[fim] === '\\' && fim + 1 < n) {
+          dentro += texto[fim + 1]
+          fim += 2
+        } else dentro += texto[fim++]
+      }
+      for (const s of segmentos(dentro, modo)) lista.push(s)
+      return fim
+    }
+
+    while (i < n) {
+      const c = texto[i]
+      const d = texto[i + 1]
+
+      // Escape fora de aspas: barra invertida no bash, crase no PowerShell. Seguido de quebra de linha, continua a linha.
+      if ((!ps && c === '\\') || (ps && c === '`')) {
+        if (d === '\n') i += 2
+        else if (d === '\r' && texto[i + 2] === '\n') i += 3
+        else {
+          juntar(d ?? '')
+          i += 2
+        }
+        continue
+      }
+
+      // Here-string do PowerShell (@' ... '@ e @" ... "@): texto, nunca comando.
+      if (ps && c === '@' && (d === "'" || d === '"') && /^\r?\n/.test(texto.slice(i + 2, i + 4))) {
+        const fecho = texto.indexOf(`\n${d}@`, i + 2)
+        juntar('')
+        i = fecho === -1 ? n : fecho + 3
+        continue
+      }
+
+      if (c === "'") {
+        let j = i + 1
+        let dentro = ''
+        for (;;) {
+          if (j >= n) break
+          if (texto[j] === "'") {
+            if (ps && texto[j + 1] === "'") {
+              dentro += "'"
+              j += 2
+              continue
+            }
+            break
+          }
+          dentro += texto[j++]
+        }
+        juntar(dentro)
+        i = j + 1
+        continue
+      }
+
+      if (c === '"') {
+        let j = i + 1
+        let dentro = ''
+        while (j < n) {
+          const e = texto[j]
+          const f = texto[j + 1]
+          if (e === '"') {
+            // PowerShell: "" dentro de aspas duplas é a própria aspa.
+            if (ps && f === '"') {
+              dentro += '"'
+              j += 2
+              continue
+            }
+            break
+          }
+          if (ps && e === '`') {
+            dentro += f ?? ''
+            j += 2
+          } else if (!ps && e === '\\' && f !== undefined && '$`"\\\n'.includes(f)) {
+            // No bash, dentro de aspas a barra só escapa estes; `"C:\Program Files\Git\cmd\git.exe"` fica como está.
+            if (f !== '\n') dentro += f
+            j += 2
+          } else if (e === '$' && f === '(') {
+            // Executado mesmo dentro de aspas: vira trecho próprio.
+            j = varrer(j + 2, true)
+          } else if (!ps && e === '`') {
+            j = crase(j) + 1
+          } else {
+            dentro += e
+            j += 1
+          }
+        }
+        juntar(dentro)
+        i = j + 1
+        continue
+      }
+
+      // Comentário: só no começo de uma palavra (`$#` e `a#b` não são).
+      if (c === '#' && palavra === null) {
+        while (i < n && texto[i] !== '\n') i += 1
+        continue
+      }
+      if (ps && c === '<' && d === '#') {
+        const fecho = texto.indexOf('#>', i + 2)
+        i = fecho === -1 ? n : fecho + 2
+        continue
+      }
+
+      if (c === ' ' || c === '\t' || c === '\r') {
+        fecharPalavra()
+        i += 1
+        continue
+      }
+      if (c === '\n') {
+        fecharTrecho()
+        if (heredocs.length) i = pularHeredocs(i)
+        i += 1
+        continue
+      }
+      if (c === ';') {
+        fecharTrecho()
+        i += 1
+        continue
+      }
+      if (c === '|') {
+        fecharTrecho()
+        i += d === '|' || d === '&' ? 2 : 1
+        continue
+      }
+      if (c === '&') {
+        if (d === '&') {
+          fecharTrecho()
+          i += 2
+        } else if (d === '>') {
+          // &> e &>> (bash): redirecionamento, a palavra seguinte é o arquivo.
+          fecharPalavra()
+          i += texto[i + 2] === '>' ? 3 : 2
+          alvo = true
+        } else {
+          // Segundo plano no bash; operador de chamada no PowerShell (`& git push`).
+          fecharTrecho()
+          i += 1
+        }
+        continue
+      }
+      if (c === '(') {
+        // $( e @( valem como ( : o que vem dentro é comando. O resto da palavra de fora continua depois do ).
+        if (palavra === '$' || palavra === '@') palavra = null
+        else if (palavra !== null && /[$@]$/.test(palavra)) palavra = palavra.slice(0, -1)
+        i = varrer(i + 1, true)
+        continue
+      }
+      if (c === ')') {
+        fecharTrecho()
+        i += 1
+        if (ateFechar) return i
+        continue
+      }
+      if (!ps && c === '`') {
+        i = crase(i) + 1
+        continue
+      }
+      if (ps && (c === '{' || c === '}')) {
+        if (c === '{' && palavra === '$') {
+          // ${variavel} do PowerShell
+          const fecho = texto.indexOf('}', i)
+          juntar(texto.slice(i, fecho === -1 ? n : fecho + 1))
+          i = fecho === -1 ? n : fecho + 1
+          continue
+        }
+        fecharTrecho()
+        i += 1
+        continue
+      }
+      if (c === '<' || c === '>') {
+        // Processo como arquivo, <( e >( do bash: o ( trata.
+        if (d === '(') {
+          i += 1
+          continue
+        }
+        // O número (ou *) antes do operador é o descritor, não palavra: 2>&1, *>, 2>/dev/null.
+        if (palavra !== null && /^(\d+|\*)$/.test(palavra)) palavra = null
+        else fecharPalavra()
+        if (!ps && c === '<' && d === '<' && texto[i + 2] !== '<') {
+          // Here-doc: o corpo, da próxima linha até a linha com o delimitador, é texto.
+          i += 2
+          let semTabs = false
+          if (texto[i] === '-') {
+            semTabs = true
+            i += 1
+          }
+          while (texto[i] === ' ' || texto[i] === '\t') i += 1
+          let fim = ''
+          while (i < n && !/[\s;|&<>()]/.test(texto[i])) {
+            const e = texto[i]
+            if (e === "'" || e === '"') {
+              const fecho = texto.indexOf(e, i + 1)
+              fim += texto.slice(i + 1, fecho === -1 ? n : fecho)
+              i = fecho === -1 ? n : fecho + 1
+            } else if (e === '\\') {
+              fim += texto[i + 1] ?? ''
+              i += 2
+            } else {
+              fim += e
+              i += 1
+            }
+          }
+          if (fim) heredocs.push({ fim, semTabs })
+          continue
+        }
+        // Operador: >, >>, >|, <, <<<, >&, <&, <>; com & e número ou -, o destino já veio junto.
+        let j = i + 1
+        while (j < n && (texto[j] === '>' || texto[j] === '<' || texto[j] === '|')) j += 1
+        if (texto[j] === '&') {
+          j += 1
+          while (j < n && /[\d-]/.test(texto[j])) j += 1
+          i = j
+          continue
+        }
+        i = j
+        alvo = true
+        continue
+      }
+
+      juntar(c)
+      i += 1
+    }
+    fecharTrecho()
+    return n
   }
-  // A resposta final do subagente pode passar do limite do canal (256 KiB) e o app não a usa (Decisão 47).
-  if (evento && evento.hook_event_name === 'SubagentStop') delete evento.last_assistant_message
-  const socket = net.createConnection(canal, () => socket.end(`${JSON.stringify({ tipo: 'gancho', terminal, ficha, evento })}\n`, sair))
-  socket.on('error', sair)
+
+  varrer(0, false)
+  return lista
+}
+
+/** Nome do programa sem a pasta e sem .exe/.cmd/.bat, em minúsculas. */
+const nomeDoPrograma = (palavra) =>
+  palavra
+    .split(/[\\/]/)
+    .pop()
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, '')
+
+/** Palavras que, no começo do trecho, deixam o comando de verdade para a palavra seguinte. */
+const PREFIXOS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'time', 'exec', 'command', 'builtin', 'nohup', 'env'])
+const ATRIBUICAO = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
+
+/** As palavras a partir do programa: pula atribuições (`FOO=1`, `$x =` no PowerShell) e palavras do shell. */
+function aPartirDoPrograma(palavras) {
+  let k = 0
+  while (k < palavras.length) {
+    const p = palavras[k]
+    if (ATRIBUICAO.test(p)) k += 1
+    else if (/^\$[^\s=]+$/.test(p) && /^[-+*/%]?=$/.test(palavras[k + 1] ?? '')) k += 2
+    else if (/^\$[^\s=]+[-+*/%]?=$/.test(p)) k += 1
+    else if (PREFIXOS_DO_SHELL.has(p)) {
+      k += 1
+      // Opções do env, do time, do exec, do command: `env -i FOO=1 git push`.
+      while (k < palavras.length && /^-/.test(palavras[k]) && palavras[k] !== '-') k += 1
+    } else break
+  }
+  return palavras.slice(k)
+}
+
+/** Os argumentos que não são opção, pulando o valor das opções que levam um (`-C <pasta>`). */
+function posicionais(args, comValor) {
+  const lista = []
+  for (let k = 0; k < args.length; k += 1) {
+    const a = args[k]
+    if (a === '--') {
+      lista.push(...args.slice(k + 1))
+      break
+    }
+    if (a.startsWith('-') && a.length > 1) {
+      if (comValor.has(a)) k += 1
+      continue
+    }
+    lista.push(a)
+  }
+  return lista
+}
+
+/** O pacote que o npx (e parentes) executa, sem a versão (`supabase@latest`), e os argumentos dele. */
+function doExecutor(args) {
+  for (let k = 0; k < args.length; k += 1) {
+    const a = args[k]
+    if (a === '--') return pacote(args.slice(k + 1))
+    if (a === '-c' || a === '--call' || a.startsWith('--call=')) return null // comando em texto: limite aceito
+    if (a === '-p' || a === '--package') {
+      k += 1
+      continue
+    }
+    if (a.startsWith('-')) continue
+    return pacote(args.slice(k))
+  }
+  return null
+}
+function pacote(args) {
+  if (!args.length) return null
+  const nome = args[0].replace(/(.)@[^/]*$/, '$1')
+  return { programa: nomeDoPrograma(nome), args: args.slice(1) }
+}
+
+const COM_VALOR = {
+  git: new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source']),
+  gh: new Set(['-R', '--repo']),
+  supabase: new Set(['--workdir', '--profile', '-o', '--output', '--dns-resolver', '--network-id']),
+  vercel: new Set(['--cwd', '-A', '--local-config', '-Q', '--global-config', '-t', '--token', '-S', '--scope', '-T', '--team', '-e', '--env', '-b', '--build-env', '-m', '--meta', '--target', '--regions', '--archive']),
+  npm: new Set(['--prefix', '-w', '--workspace']),
+  pnpm: new Set(['-C', '--dir', '--filter', '-F']),
+  yarn: new Set(['--cwd']),
+  bun: new Set(['--cwd', '-F', '--filter'])
+}
+
+const GIT = new Map([
+  ['push', ROTULOS.gitPush],
+  ['merge', ROTULOS.gitMerge],
+  ['rebase', ROTULOS.gitRebase],
+  ['pull', ROTULOS.gitPull]
+])
+
+/** Comandos da Vercel que não publicam. Uma palavra fora desta lista, a Vercel lê como a pasta a publicar (G6). */
+const VERCEL_SEM_DEPLOY = new Set(
+  (
+    'alias aliases api bisect blob build buy cache cert certs contract curl dev dns domain domains env flags git guidance ' +
+    'help httpstat init inspect install integration integration-resource link list ls login logout logs mcp ' +
+    'microfrontends open project projects promote pull redeploy redirects remove rm rollback rolling-release routes ' +
+    'switch target targets team teams telemetry upgrade usage webhooks whoami'
+  ).split(' ')
+)
+
+const SCRIPT_DE_DEPLOY = /^deploy(:.*)?$/i
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
+
+function regraDoTrecho(palavras) {
+  const resto = aPartirDoPrograma(palavras)
+  if (!resto.length) return null
+  let programa = nomeDoPrograma(resto[0])
+  let args = resto.slice(1)
+
+  // npx, pnpx, bunx, npm exec, pnpm dlx/exec, yarn dlx/exec, bun x; e yarn/pnpm com o binário direto (`yarn supabase`).
+  const executado = (() => {
+    if (programa === 'npx' || programa === 'pnpx' || programa === 'bunx') return doExecutor(args)
+    if (programa === 'npm' || programa === 'pnpm' || programa === 'yarn' || programa === 'bun') {
+      const pos = posicionais(args, COM_VALOR[programa])
+      if (!pos.length) return null
+      const k = args.indexOf(pos[0])
+      if (['exec', 'x', 'dlx'].includes(pos[0])) return doExecutor(args.slice(k + 1))
+      if ((programa === 'yarn' || programa === 'pnpm') && (pos[0] === 'supabase' || pos[0] === 'vercel')) return { programa: pos[0], args: args.slice(k + 1) }
+    }
+    return null
+  })()
+  if (executado) {
+    programa = executado.programa
+    args = executado.args
+  }
+
+  switch (programa) {
+    case 'git': {
+      const sub = posicionais(args, COM_VALOR.git)[0]
+      return sub ? (GIT.get(sub.toLowerCase()) ?? null) : null
+    }
+    case 'gh': {
+      const pos = posicionais(args, COM_VALOR.gh)
+      if (pos[0] !== 'pr') return null
+      if (pos[1] === 'merge') return ROTULOS.ghPrMerge
+      if (pos[1] === 'create') return ROTULOS.ghPrCreate
+      return null
+    }
+    case 'supabase': {
+      const pos = posicionais(args, COM_VALOR.supabase)
+      if (pos[0] === 'db' && pos[1] === 'push') return ROTULOS.supabaseDbPush
+      if (pos[0] === 'functions' && pos[1] === 'deploy') return ROTULOS.supabaseFunctionsDeploy
+      return null
+    }
+    case 'vercel': {
+      if (args.some((a) => a === '--prod' || a.startsWith('--prod='))) return ROTULOS.vercel
+      if (args.length && args.every((a) => ['--version', '-v', '--help', '-h'].includes(a))) return null
+      const pos = posicionais(args, COM_VALOR.vercel)
+      if (!pos.length || pos[0] === 'deploy') return ROTULOS.vercel
+      return VERCEL_SEM_DEPLOY.has(pos[0]) ? null : ROTULOS.vercel
+    }
+    case 'npm':
+    case 'pnpm':
+    case 'yarn':
+    case 'bun': {
+      const pos = posicionais(args, COM_VALOR[programa])
+      const roda = pos[0] === 'run' || (programa === 'npm' && pos[0] === 'run-script')
+      const script = roda ? pos[1] : programa === 'yarn' ? pos[0] : undefined
+      return script && SCRIPT_DE_DEPLOY.test(script) ? ROTULOS.scriptDeDeploy : null
+    }
+    case 'deploy.sh':
+      return ROTULOS.scriptDeDeploy
+    case '.':
+    case 'source':
+      return args[0] && nomeDoPrograma(args[0]) === 'deploy.sh' ? ROTULOS.scriptDeDeploy : null
+    default: {
+      if (!SHELLS.has(programa)) return null
+      for (let k = 0; k < args.length; k += 1) {
+        const a = args[k]
+        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return null // bash -c "...": limite aceito
+        if (a === '-o' || a === '+o') k += 1
+        else if (/^[-+]/.test(a)) continue
+        else return nomeDoPrograma(a) === 'deploy.sh' ? ROTULOS.scriptDeDeploy : null
+      }
+      return null
+    }
+  }
+}
+
+/**
+ * A decisão da trava para um evento de gancho: `{ rotulo }` quando a ação está na lista fechada, ou `null` (passa).
+ * Só olha `PreToolUse`: as ferramentas `Bash` e `PowerShell` pelo comando, e as MCP pelo nome.
+ */
+function decidirGate(evento) {
+  if (!evento || typeof evento !== 'object' || evento.hook_event_name !== 'PreToolUse') return null
+  const ferramenta = evento.tool_name
+  if (typeof ferramenta !== 'string') return null
+  if (ferramenta.startsWith('mcp__')) {
+    const rotulo = regraDoMcp(ferramenta)
+    return rotulo ? { rotulo } : null
+  }
+  if (ferramenta !== 'Bash' && ferramenta !== 'PowerShell') return null
+  const comando = evento.tool_input && evento.tool_input.command
+  if (typeof comando !== 'string') return null
+  for (const trecho of segmentos(comando, ferramenta === 'PowerShell' ? 'powershell' : 'bash')) {
+    const rotulo = regraDoTrecho(trecho)
+    if (rotulo) return { rotulo }
+  }
+  return null
+}
+
+/** O JSON que o gancho escreve no stdout para negar (saída 0, Decisão 4). */
+const respostaDeNegacao = (rotulo) => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mensagemDeNegacao(rotulo) }
 })
+
+// ---- o gancho ----
+
+function rodarComoGancho() {
+  const { ORQ_APP_CANAL: canal, ORQ_APP_TERMINAL: terminal, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: papel } = process.env
+  const comCanal = Boolean(canal && terminal && ficha)
+  // A trava não depende do canal: com o app fora do ar, a negação vale igual.
+  const comTrava = papel === 'worker'
+  if (!comCanal && !comTrava) return process.exit(0)
+
+  // Sem a trava, o timer de 300 ms corta a qualquer hora, como antes. Com ela, só depois de decidir e de a negação
+  // escrita sair pelo stdout (pipe no Windows): a escrita não pode se perder no exit.
+  let decidido = !comTrava
+  let escrevendo = false
+  let pediuSaida = false
+  const sair = () => {
+    pediuSaida = true
+    if (decidido && !escrevendo) process.exit(0)
+  }
+  setTimeout(sair, 300).unref?.()
+  // Limite da espera pela entrada, bem abaixo do timeout de 5 s do Claude Code: sem decisão, a ação passa (D-003).
+  if (comTrava) setTimeout(() => process.exit(0), 3000).unref?.()
+  // Pipe fechado do outro lado: falha do gancho, sai com 0 como as outras (D-003).
+  process.stdout.on('error', () => process.exit(0))
+
+  let entrada = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (pedaco) => {
+    entrada += pedaco
+  })
+  process.stdin.on('end', () => {
+    let evento
+    try {
+      evento = JSON.parse(entrada)
+    } catch {
+      decidido = true
+      return sair()
+    }
+    if (comTrava) {
+      let negacao = null
+      try {
+        negacao = decidirGate(evento)
+      } catch {
+        negacao = null
+      }
+      decidido = true
+      if (negacao) {
+        escrevendo = true
+        process.stdout.write(`${JSON.stringify(respostaDeNegacao(negacao.rotulo))}\n`, () => {
+          escrevendo = false
+          if (pediuSaida || !comCanal) process.exit(0)
+        })
+      } else if (pediuSaida) return process.exit(0)
+    }
+    if (!comCanal) return sair()
+    // A resposta final do subagente pode passar do limite do canal (256 KiB) e o app não a usa (Decisão 47).
+    if (evento && evento.hook_event_name === 'SubagentStop') delete evento.last_assistant_message
+    const socket = net.createConnection(canal, () => socket.end(`${JSON.stringify({ tipo: 'gancho', terminal, ficha, evento })}\n`, sair))
+    socket.on('error', sair)
+  })
+}
+
+module.exports = { decidirGate, segmentos, mensagemDeNegacao, respostaDeNegacao, ROTULOS }
+
+if (require.main === module) rodarComoGancho()
