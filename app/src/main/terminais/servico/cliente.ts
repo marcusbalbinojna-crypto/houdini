@@ -521,13 +521,26 @@ export function criarClienteDoServico(deps: DepsDoCliente) {
     p.partirDe(0)
     processos.set(id, p)
     pendentes.set(id, p)
+    // Encerrado antes de abrir (esperando a troca ou a conexão; revisão final, A3): sai na hora, para o app, e o
+    // `abrir` não sai depois. Já aberto (o `abrir` saiu), o kill de sempre, pelo serviço.
+    const matarNoServico = p.kill.bind(p)
+    p.kill = () => {
+      if (pendentes.get(id) !== p) return matarNoServico()
+      pendentes.delete(id)
+      if (processos.get(id) === p) processos.delete(id)
+      p.falhar('[serviço de terminais] encerrado antes de abrir')
+    }
     void (async () => {
       try {
         // U4: terminal novo não abre no serviço que está saindo; espera a troca e abre no desta versão.
         await deps.antesDeAbrir?.()
         const c = await ligadaAgora()
-        // O app desistiu dele enquanto esperava (fechou, ou outro terminal tomou o id): não abre nada.
-        if (processos.get(id) !== p || p.saiu()) return
+        // Encerrado enquanto esperava (o kill acima já o tirou do mapa e o fez sair para o app), ou o id passou a outro
+        // terminal: o `abrir` dele não sai.
+        if (processos.get(id) !== p || p.saiu()) {
+          if (processos.get(id) === p) processos.delete(id)
+          return
+        }
         if (pendentes.get(id) === p) pendentes.delete(id)
         if (c.soNucleo) throw new Error(`o serviço de terminais vivo é de outra versão (protocolo ${c.ola.protocolo}); encerre os terminais dele para abrir novos`)
         // Com a capacidade `canal` (onda 2), o serviço gera a ficha e põe ORQ_APP_* por cima das do app (Decisão 98);
