@@ -329,6 +329,14 @@ async function sairDoApp(a, relancarNaPorta = null) {
   await esperar(`o app (pid ${a.pid}) sair`, () => !pidVivo(a.pid), 30_000)
 }
 
+/**
+ * "Procurar agora" pela ponte da janela (o mesmo do clique na versão). O retrato do motor chega um ciclo depois do
+ * serviço: se a consulta é recusada porque o serviço ainda está ocupado, tenta de novo.
+ */
+async function procurar(a) {
+  await esperar('a consulta ser aceita', async () => (await a.naJanela('window.orq.procurarAtualizacao()'))?.ok === true, 30_000, 250)
+}
+
 async function estadoQue(a, descricao, cond, prazo = 60_000) {
   return esperar(descricao, async () => {
     const e = await a.estado()
@@ -524,7 +532,7 @@ async function ensaioA(tmp, build1) {
     await esperar('a consulta automática com o feed fora do ar', () => diario().slice(d3).includes('consulta automática falhou'), 60_000, 500)
     const quieta = await a.estado()
     registrar('AT-A11 (rede, quieta)', quieta.atualizacao.situacao !== 'erro', `feed fora do ar na consulta automática: segue "${quieta.atualizacao.situacao}", próxima tentativa às ${new Date(quieta.atualizacao.proximaConsultaEm).toISOString()}`)
-    await a.naJanela('window.orq.procurarAtualizacao()')
+    await procurar(a)
     const casos = []
     let e = await estadoQue(a, 'erro sem conexão', (x) => x.situacao === 'erro', 30_000)
     casos.push(['feed fora do ar', e.atualizacao.motivo, /Sem conexão com o feed local/.test(e.atualizacao.motivo)])
@@ -533,7 +541,7 @@ async function ensaioA(tmp, build1) {
     e = await estadoQue(a, 'disponível depois do Tentar de novo', (x) => x.situacao === 'disponivel', 30_000)
     casos.push(['Tentar de novo (consulta)', e.atualizacao.situacao, true])
     feed.modo = '401'
-    await a.naJanela('window.orq.procurarAtualizacao()')
+    await procurar(a)
     e = await estadoQue(a, 'erro 401', (x) => x.situacao === 'erro' && /recusou/.test(x.motivo), 30_000)
     casos.push(['token recusado (401)', e.atualizacao.motivo, /recusou o token de leitura/.test(e.atualizacao.motivo)])
     feed.modo = 'normal'
@@ -548,13 +556,14 @@ async function ensaioA(tmp, build1) {
     await a.botao('Baixar')
     e = await estadoQue(a, 'erro no download', (x) => x.situacao === 'erro' && /não confere/.test(x.motivo), 60_000)
     casos.push(['arquivo com sha512 diferente', e.atualizacao.motivo, /não confere/.test(e.atualizacao.motivo) && e.atualizacao.etapa === 'download'])
-    const baixadas = feed.chamadas().filter((c) => c.endsWith('.exe')).length
+    // O retrato do motor chega um ciclo depois do serviço: a volta ao mesmo erro é conferida pelo diário, escrito na hora.
+    const d6 = diario().length
     await a.botao('Tentar de novo')
-    await esperar('o download refeito', () => feed.chamadas().filter((c) => c.endsWith('.exe')).length > baixadas, 30_000, 100)
+    await esperar('o download refeito falhar de novo', () => /baixando a 9\.9\.9[\s\S]*download falhou: O arquivo baixado não confere/.test(diario().slice(d6)), 60_000, 100)
     e = await estadoQue(a, 'erro no download de novo', (x) => x.situacao === 'erro' && /não confere/.test(x.motivo), 60_000)
     casos.push(['Tentar de novo (download) refaz o download', e.atualizacao.etapa, e.atualizacao.etapa === 'download'])
     publicarNoFeed(feedDir, join(feedDir, NOME_9), '9.9.9', { nome: NOME_9 })
-    await a.naJanela('window.orq.procurarAtualizacao()')
+    await procurar(a)
     await estadoQue(a, 'disponível', (x) => x.situacao === 'disponivel', 30_000)
     await a.botao('Baixar')
     await estadoQue(a, 'pronta', (x) => x.situacao === 'pronta', 60_000)
@@ -739,7 +748,7 @@ async function ensaioB(tmp, build1, build2) {
     a = await abrirApp(EXE_INSTALADO, 'b2', tmp)
     e = await estadoQue(a, 'S reanexado', (_x, est) => est.sessoes.some((y) => y.id === s.id && !y.encerrada), 60_000)
     const conversaA = await abrirConversa(a, projetoId, 'A (dentro do app)')
-    await a.naJanela('window.orq.procurarAtualizacao()')
+    await procurar(a)
     await estadoQue(a, 'v0.0.2 disponível', (x) => x.situacao === 'disponivel' && x.nova === '0.0.2', 60_000)
     await a.botao('Baixar')
     await estadoQue(a, 'v0.0.2 baixada', (x) => x.situacao === 'pronta', 180_000)
