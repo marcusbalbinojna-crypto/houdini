@@ -3,6 +3,7 @@
 // deslocamento. Só lê até o último fim de linha: a linha sendo gravada fica para a próxima leitura (AT-U03). Uma linha
 // maior que a leitura é atravessada na mesma leitura, nunca prende o deslocamento (R5).
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { type Formato, faltasNaRespostaDoClaude, faltasNoRateLimitsDoCodex, faltasNoTokenCount, faltasNoTurnContext } from '@shared/formatos'
 import { chaveDePreco } from '@shared/precos'
 import {
   type LeituraDeCota,
@@ -177,7 +178,11 @@ export type LeituraFeita = PercursoDeLinhas & {
   modeloCodex: string | null
   /** Codex: o `rate_limits` mais recente deste trecho. */
   cota: LeituraDeCota | null
+  /** Linhas de uso em formato não reconhecido (U4): por formato, os campos que faltaram e quantas linhas. */
+  formatos: FormatoNaoReconhecido[]
 }
+
+export type FormatoNaoReconhecido = { formato: Formato; campos: string[]; vezes: number }
 
 export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
   const respostas: RespostaLida[] = []
@@ -185,6 +190,14 @@ export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
   let base = p.baseCodex ?? null
   let modelo = p.modeloCodex ?? null
   let cota = null as LeituraDeCota | null
+  const estranhos = new Map<Formato, FormatoNaoReconhecido>()
+  const anotar = (formato: Formato, campos: string[]) => {
+    if (!campos.length) return
+    const a = estranhos.get(formato) ?? { formato, campos: [], vezes: 0 }
+    a.campos = [...new Set([...a.campos, ...campos])]
+    a.vezes += 1
+    estranhos.set(formato, a)
+  }
   const percurso = percorrerLinhas(p.caminho, p.deslocamento, (linha, inicio) => {
     // Só chegam aqui as linhas com a marca do tipo (o filtro barato, antes do JSON.parse).
     let j: Record<string, unknown>
@@ -195,16 +208,20 @@ export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
       return
     }
     if (p.tipo === 'claude') {
+      if (j?.type === 'assistant') anotar('transcricao-claude', faltasNaRespostaDoClaude(j))
       const r = respostaDoClaude(j)
       if (r) respostas.push(r)
       return
     }
     const payload = (j?.payload ?? {}) as Record<string, unknown>
-    if (j?.type === 'turn_context' && typeof payload.model === 'string') {
-      modelo = payload.model
+    if (j?.type === 'turn_context') {
+      anotar('turn-context-codex', faltasNoTurnContext(j.payload))
+      if (typeof payload.model === 'string') modelo = payload.model
       return
     }
     if (j?.type !== 'event_msg' || payload.type !== 'token_count') return
+    anotar('token-count-codex', faltasNoTokenCount(j.payload))
+    anotar('rate-limits-codex', faltasNoRateLimitsDoCodex(j.payload))
     const ts = Date.parse(String(j.timestamp)) || 0
     const lida = cotaDoCodex(payload.rate_limits, ts, p.conta ?? 'codex:~/.codex', p.caminho)
     if (lida && (!cota || lida.lidaEm >= cota.lidaEm)) cota = lida
@@ -223,5 +240,5 @@ export function lerArquivo(p: PedidoDeLeitura): LeituraFeita {
   if (percurso.trocado && p.tipo === 'codex' && p.baseCodex) {
     return { ...lerArquivo({ ...p, deslocamento: 0, baseCodex: null, modeloCodex: null }), trocado: true }
   }
-  return { ...percurso, tipo: p.tipo, caminho: p.caminho, respostas, ruins, baseCodex: base, modeloCodex: modelo, cota }
+  return { ...percurso, tipo: p.tipo, caminho: p.caminho, respostas, ruins, baseCodex: base, modeloCodex: modelo, cota, formatos: [...estranhos.values()] }
 }

@@ -1,10 +1,12 @@
 // Leitura dos subagentes na transcrição do Claude Code (F7, F8 e passo 0 do build): ao lado de <sessão>.jsonl fica
 // <sessão>/subagents/agent-<id>.meta.json, e os agentes de Workflow ficam em subagents/workflows/wf_<run>/, com um
 // journal.jsonl que diz quais terminaram (o .meta.json deles não ganha "finished"). Só leitura; qualquer erro vira
-// "nada" (Decisão 43: formato interno, pode mudar).
+// "nada" (Decisão 43: formato interno, pode mudar). Campo que o app usa e sumiu vira aviso no rodapé (U4).
 import { type Dirent, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { faltasNaLinhaDoJournal, faltasNoMetaDoSubagente } from '@shared/formatos'
 import type { MetaDoSubagente, SubagenteNaTranscricao } from '@shared/subagentes'
+import { anotarFormato } from '../uso/formatos'
 
 const MAX_ARQUIVOS = 200
 const MAX_META_BYTES = 64 * 1024
@@ -25,6 +27,7 @@ function lerJson(arquivo: string): { meta: MetaDoSubagente; criadoEm: number; mu
     const info = statSync(arquivo)
     if (!info.isFile() || info.size > MAX_META_BYTES) return null
     const meta = JSON.parse(readFileSync(arquivo, 'utf8')) as unknown
+    anotarFormato('meta-subagente', faltasNoMetaDoSubagente(meta), arquivo)
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null
     return { meta: meta as MetaDoSubagente, criadoEm: info.birthtimeMs || info.mtimeMs, mudadoEm: info.mtimeMs }
   } catch {
@@ -56,6 +59,7 @@ function terminadosDoWorkflow(pastaDoRun: string): Set<string> {
       if (!linha.trim()) continue
       try {
         const j = JSON.parse(linha) as { type?: string; agentId?: string }
+        anotarFormato('journal-workflow', faltasNaLinhaDoJournal(j), arquivo)
         if (j.type === 'result' && typeof j.agentId === 'string') feitos.add(j.agentId)
       } catch {
         // linha quebrada: ignora

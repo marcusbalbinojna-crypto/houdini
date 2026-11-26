@@ -3,6 +3,7 @@
 import { GitBranch, ListOrdered, Play, Repeat, Workflow } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/fila'
+import { type AvisoDeFormato, avisosDoConsumo, dicaDosAvisos } from '@shared/formatos'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
 import {
@@ -192,10 +193,17 @@ function LinhaDoPapel({ nome, tokens, consumo, nota }: { nome: string; tokens: T
  * subagentes; "conversa, sem task" à parte), por modelo, e os workers do Orca. "lendo…" na primeira leitura;
  * "parcial" quando falta transcrição ou preço (Decisão 57).
  */
-function BlocoDeConsumo({ consumo, parado }: { consumo: ConsumoDaTask | undefined; parado: boolean }) {
+function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask | undefined; parado: boolean; formatos: AvisoDeFormato[] }) {
+  // Formato não reconhecido (U4): o número pode estar menor ou zerado; a dica diz qual formato e qual campo.
+  const estranhos = avisosDoConsumo(formatos)
+  const etiquetaDoFormato = estranhos.length ? (
+    <span className="etiqueta atencao" title={dicaDosAvisos(estranhos)}>
+      formato desconhecido
+    </span>
+  ) : null
   if (!consumo) {
     return (
-      <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo">
+      <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo" extra={etiquetaDoFormato}>
         <p className="dica">{parado ? 'Leitura de uso parada: a thread de leitura caiu três vezes.' : 'Nenhuma transcrição ligada a esta task.'}</p>
       </SecaoDoPainel>
     )
@@ -205,7 +213,7 @@ function BlocoDeConsumo({ consumo, parado }: { consumo: ConsumoDaTask | undefine
   const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
   const linhaDoTotal = linhaDeConsumo({ ...total, parcial: false })
   const etiquetas =
-    consumo.lendo || total.parcial || parado ? (
+    consumo.lendo || total.parcial || parado || etiquetaDoFormato ? (
       <span className="consumo-etiquetas">
         {consumo.lendo && <span className="etiqueta">lendo…</span>}
         {total.parcial && (
@@ -214,6 +222,7 @@ function BlocoDeConsumo({ consumo, parado }: { consumo: ConsumoDaTask | undefine
           </span>
         )}
         {parado && <span className="etiqueta erro">leitura de uso parada</span>}
+        {etiquetaDoFormato}
       </span>
     ) : null
   return (
@@ -385,7 +394,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         )}
       </SecaoDoPainel>
 
-      {estado?.uso && <BlocoDeConsumo consumo={consumo} parado={estado.uso.parado} />}
+      {estado?.uso && <BlocoDeConsumo consumo={consumo} parado={estado.uso.parado} formatos={estado.uso.formatos ?? []} />}
 
       <SecaoDoPainel
         secao="workers"

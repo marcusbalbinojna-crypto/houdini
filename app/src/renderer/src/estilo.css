@@ -359,6 +359,12 @@ button:disabled {
   border-color: var(--esperando-borda);
   background: var(--esperando-fundo);
 }
+/* Formato não reconhecido (U4): à esquerda do rodapé, longe dos chips de cota, na cor de atenção. */
+.chip-cota.aviso-formato {
+  margin-right: auto;
+  color: var(--esperando);
+  cursor: help;
+}
 
 /* A cota na janela Nova conversa: os mesmos chips da faixa, no mesmo desenho (Decisão 84). */
 .cota-da-janela {

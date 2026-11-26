@@ -2,7 +2,7 @@
 import { CircleAlert, Plus, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
-import { ChipDeCota, ChipDoFable } from './componentes/Cota'
+import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
@@ -96,6 +96,7 @@ function BotaoDeRecarregar() {
 function Rodape() {
   return (
     <footer className="rodape" aria-label="Cota dos provedores">
+      <AvisoDeFormato />
       <ChipDeCota provedor="claude" nome="Claude" />
       <ChipDoFable />
       <ChipDeCota provedor="codex" nome="Codex" />

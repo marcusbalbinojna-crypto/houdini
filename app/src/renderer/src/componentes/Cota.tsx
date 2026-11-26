@@ -1,4 +1,7 @@
-// Chips de cota (tracker de uso): o mesmo chip na faixa do rodapé e na janela Nova conversa (Decisão 84).
+// Chips de cota (tracker de uso): o mesmo chip na faixa do rodapé e na janela Nova conversa (Decisão 84). E o aviso
+// de formato não reconhecido (U4), no mesmo desenho de chip, à esquerda do rodapé.
+import { TriangleAlert } from 'lucide-react'
+import { dicaDosAvisos } from '@shared/formatos'
 import { ALERTA_DE_COTA, type Provedor, cotaDoAgyNaTela, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
 import { useAgora, useOrq } from '../estado'
 
@@ -40,6 +43,23 @@ export function ChipDeCota({ provedor, nome }: { provedor: Provedor; nome: strin
           </span>
         </>
       )}
+    </span>
+  )
+}
+
+/**
+ * Aviso de formato não reconhecido (U4, P7): o Claude Code ou o Codex mudou um arquivo que o app lê, e os números que
+ * saem dele podem estar errados (consumo menor, cota sem dado). Some quando nada foi estranhado desde que o app abriu.
+ */
+export function AvisoDeFormato() {
+  const { estado } = useOrq()
+  const avisos = estado?.uso?.formatos ?? []
+  if (!avisos.length) return null
+  const dica = dicaDosAvisos(avisos)
+  return (
+    <span className="chip-cota alerta aviso-formato" role="status" title={dica} aria-label={dica.replace(/\n/g, '; ')}>
+      <TriangleAlert size={11} aria-hidden />
+      {avisos.length === 1 ? 'formato desconhecido' : `${avisos.length} formatos desconhecidos`}
     </span>
   )
 }
