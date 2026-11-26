@@ -279,6 +279,11 @@ app.whenReady().then(async () => {
   /** O protocolo do serviço adotado (U4: o aviso antes de atualizar compara com o da versão nova). */
   let protocoloDoServico: number | null = null
   let conexaoAtual: Promise<Conexao> | null = null
+  /**
+   * U4 (revisão final, A4): a troca soltou a conexão com o serviço anterior e ele ainda está saindo. Até o fim dela,
+   * quem pede conexão espera o portão: subir agora readotaria o serviço que sai.
+   */
+  let trocaSemConexao = false
   let vivoInalcancavel: VivoJson | null = null
   /** Uma caixa do serviço de cada vez. */
   let emCaixa = false
@@ -371,6 +376,10 @@ app.whenReady().then(async () => {
    */
   function conexao(): Promise<Conexao> {
     if (conexaoAtual) return conexaoAtual
+    if (trocaSemConexao) {
+      const saindo = troca.aposentando()
+      if (saindo) return saindo.then(() => conexao())
+    }
     if (servico.situacao === 'inalcancavel' || servico.situacao === 'outra-versao') {
       return Promise.reject(new Error(servico.motivo ?? 'há um serviço de terminais vivo com o qual o app não consegue falar'))
     }
@@ -441,6 +450,7 @@ app.whenReady().then(async () => {
     soltar: () => {
       cliente.soltar()
       conexaoAtual = null
+      trocaSemConexao = true
     },
     // Só com a linha de comando do serviço desta pasta de dados (um PID reaproveitado nunca é morto).
     encerrarProcesso: (pid) => encerrarAForca(dados, { ...(lerVivo(dados) ?? { protocolo: 0, pipe: '', token: '', iniciadoEm: 0, geracao: '' }), pid }),
@@ -452,7 +462,12 @@ app.whenReady().then(async () => {
     // aperto de mão e a procura dá "sem resposta" em vez de "ausente" (visto no ensaio do retrabalho). Espera ele
     // sumir; se ainda assim ficar sem resposta, a caixa do serviço aparece, com "Tentar de novo".
     procurarDeNovo: async () => {
-      await esperarPipeDoAnteriorSumir()
+      // A trava do conexao() sai só com o pipe do anterior já sumido (sondado antes, ele daria "sem resposta").
+      try {
+        await esperarPipeDoAnteriorSumir()
+      } finally {
+        trocaSemConexao = false
+      }
       await procurarDeNovo(false)
       if (servico.situacao === 'inalcancavel') void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
     },
@@ -467,8 +482,11 @@ app.whenReady().then(async () => {
     destino: () => ondeRodam(),
     confirmar: async (p) => (await perguntar({ tipo: 'warning', mensagem: p.mensagem, detalhe: p.detalhe, botoes: p.botoes, padrao: 1 })) === 0,
     // Fim da troca: nunca fica em "trocando" (o procurarDeNovo, logo depois, diz a situação de verdade).
-    aoMudar: (trocando, motivo) =>
-      mudarServico(trocando ? { situacao: 'trocando', motivo } : servico.situacao === 'trocando' ? { situacao: conexaoAtual ? 'ligado' : 'ausente', motivo } : { motivo }),
+    aoMudar: (trocando, motivo) => {
+      // Começo de uma troca: nenhuma trava de uma troca anterior sobra (a troca nunca espera o próprio portão).
+      if (trocando) trocaSemConexao = false
+      mudarServico(trocando ? { situacao: 'trocando', motivo } : servico.situacao === 'trocando' ? { situacao: conexaoAtual ? 'ligado' : 'ausente', motivo } : { motivo })
+    },
     log
   })
   /** A troca automática cabe agora? (serviço anterior, ou de outra versão, sem terminal deste app nele). */
@@ -543,8 +561,10 @@ app.whenReady().then(async () => {
    * lugar da conexão do app (um cliente por vez).
    */
   async function esperarPipeDoAnteriorSumir(): Promise<void> {
-    if (identidade && pidVivo(identidade.pid)) return
     for (let i = 0; i < 25; i += 1) {
+      // A cada volta (revisão final, A5): com o processo anterior vivo, ou com uma conexão do app viva (alguém subiu ou
+      // adotou um serviço nesse meio-tempo), não sonda.
+      if ((identidade && pidVivo(identidade.pid)) || conexaoAtual) return
       const p = await situacaoDoServico(dados).catch(() => null)
       if (p && (p.situacao === 'ligado' || p.situacao === 'nucleo')) {
         p.conexao.fechar()
@@ -750,6 +770,8 @@ app.whenReady().then(async () => {
     avisar: async (mensagem, detalhe) => void (await perguntar({ tipo: 'warning', mensagem, detalhe, botoes: ['OK'] })),
     sairDoApp: () => app.quit(),
     relancar: () => app.relaunch(),
+    // "Sair" durante a troca de serviço espera ela terminar e encerra o que ficou (revisão final, A4).
+    esperarTroca: () => troca.fim(),
     // U3: o desfecho "instalar" (Decisão 110). Sem atualizador, o instalador não dispara e a saída é desfeita.
     instalar: () => atualizador?.instalar() ?? false,
     log

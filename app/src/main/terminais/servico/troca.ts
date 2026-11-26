@@ -238,6 +238,8 @@ export function criarTroca(deps: DepsDaTroca) {
     /** Do "Trocar agora" ao fim do `procurarDeNovo`: o portão dos terminais novos (nulo fora disso). */
     aposentando: (): Promise<void> | null => aposentando,
     emCurso: (): boolean => emCurso !== null,
+    /** Espera a troca em curso terminar (o "Sair" encerra o que restou depois dela, revisão final A4); sem troca, na hora. */
+    fim: (): Promise<void> => (emCurso ? emCurso.then(() => undefined) : Promise.resolve()),
     fechar(): void {
       if (agendada) clearTimeout(agendada)
       agendada = null

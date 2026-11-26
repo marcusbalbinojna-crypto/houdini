@@ -205,3 +205,42 @@ describe('saída do app (Decisão 96, M9)', () => {
     expect(passos).toEqual(['sair'])
   })
 })
+
+describe('"Sair" durante a troca de serviço (U4, revisão final A4)', () => {
+  it('espera a troca terminar e só então decide o que encerrar: o serviço de depois dela, com a pergunta de sempre', async () => {
+    const passos: string[] = []
+    let terminarTroca: () => void = () => undefined
+    let servicoDeAgora: 'nenhum' | 'novo' = 'nenhum'
+    const saida = criarSaida({
+      terminais: () => ({ prepararSaida: () => passos.push('preparar'), encerrarOsDoApp: () => passos.push('encerrar-os-do-app') }),
+      servico: () => {
+        passos.push(`servico:${servicoDeAgora}`)
+        return servicoDeAgora === 'novo' ? { encerrarTodos: async () => (passos.push('encerrar-servico-novo'), 1) } : null
+      },
+      esperarTroca: () =>
+        new Promise<void>((r) => {
+          passos.push('esperar-troca')
+          terminarTroca = r
+        }),
+      sairDoApp: () => passos.push('sair'),
+      relancar: () => passos.push('relancar')
+    })
+    const saindo = saida.sair('encerrar')
+    await new Promise((r) => setTimeout(r, 10))
+    expect(passos).toEqual(['esperar-troca'])
+    expect(saida.emCurso()).toBe(true)
+    // Outra saída no meio não dispara nada.
+    expect(await saida.sair('manter', 'instalar')).toBe(false)
+    servicoDeAgora = 'novo'
+    terminarTroca()
+    expect(await saindo).toBe(true)
+    expect(passos).toEqual(['esperar-troca', 'servico:novo', 'preparar', 'encerrar-servico-novo', 'encerrar-os-do-app', 'sair'])
+  })
+
+  it('manter (reiniciar, atualizar) não espera a troca', async () => {
+    let esperou = false
+    const saida = criarSaida({ terminais: () => null, servico: () => null, esperarTroca: async () => void (esperou = true), sairDoApp: () => undefined, relancar: () => undefined })
+    await saida.sair('manter', 'reabrir')
+    expect(esperou).toBe(false)
+  })
+})

@@ -58,32 +58,32 @@ export function criarBandeja(deps: DepsDaBandeja) {
   }
 
   /**
-   * A pergunta do "Reiniciar o Houdini" (D-006 opção a), também a do clique de atualizar na U3 (D-016): os terminais de
-   * dentro do app (modo "app") morrem e voltam por --resume, parados; com agente trabalhando neles, pergunta antes.
-   * Verdadeiro para seguir.
+   * A pergunta do "Reiniciar o Houdini" (D-006 opção a): os terminais de dentro do app (modo "app") morrem e voltam por
+   * --resume, parados; com agente trabalhando neles, pergunta antes. Verdadeiro para seguir. (O clique de atualizar tem
+   * a pergunta dele, `atualizacao/antes.ts`, U4.)
    */
-  async function confirmarReinicio(para: DepoisDeSair): Promise<boolean> {
+  async function confirmarReinicio(): Promise<boolean> {
     const dentro = deps.trabalhandoDentroDoApp()
     if (dentro <= 0) return true
-    const atualizar = para === 'instalar'
     return confirmar({
       type: 'warning',
-      buttons: [atualizar ? 'Atualizar mesmo assim' : 'Reiniciar mesmo assim', 'Cancelar'],
+      buttons: ['Reiniciar mesmo assim', 'Cancelar'],
       defaultId: 1,
       cancelId: 1,
       title: 'Houdini',
       message: `${dentro} ${dentro === 1 ? 'agente está trabalhando' : 'agentes estão trabalhando'} em terminais de dentro do app.`,
-      detail: `Os terminais de dentro do app (fora do serviço) não sobrevivem ${atualizar ? 'à atualização' : 'ao reinício'}: os agentes deles param e voltam por --resume, parados. Os do serviço seguem trabalhando.`
+      detail: 'Os terminais de dentro do app (fora do serviço) não sobrevivem ao reinício: os agentes deles param e voltam por --resume, parados. Os do serviço seguem trabalhando.'
     })
   }
 
   /**
    * "Reiniciar o Houdini": fecha e reabre mantendo os terminais do serviço (D-006 opção a). Com `instalar` (U3), sai
-   * do mesmo jeito e dispara o instalador no lugar do relançamento. `jaConfirmado`: quem chamou já fez a pergunta.
+   * do mesmo jeito e dispara o instalador no lugar do relançamento. `jaConfirmado`: quem chamou já fez a pergunta (o
+   * clique de atualizar sempre faz a dele antes).
    * Falso quando o Marcus desistiu ou o instalador não disparou: o app segue aberto, e a janela volta a esconder ao fechar.
    */
   async function reiniciar(depois: DepoisDeSair = 'reabrir', jaConfirmado = false): Promise<boolean> {
-    if (!jaConfirmado && !(await confirmarReinicio(depois))) return false
+    if (!jaConfirmado && !(await confirmarReinicio())) return false
     saindo = true
     if (await deps.sair('manter', depois)) return true
     saindo = false
@@ -128,7 +128,6 @@ export function criarBandeja(deps: DepsDaBandeja) {
     },
     sair,
     reiniciar,
-    confirmarReinicio,
     /** A preferência mudou por outro caminho: a marca do menu acompanha. */
     atualizarMenu: montarMenu,
     /** O app está saindo por outro caminho (fim do processo, captura de teste): a janela pode fechar. */

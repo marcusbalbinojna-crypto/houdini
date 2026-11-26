@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TerminalNoServico } from '../../../servico/protocolo'
 import { type Conexao, criarClienteDoServico } from './cliente'
+import { criarGerente } from '../gerente'
 import { criarTroca, esperarATroca } from './troca'
 
 type Pedido = { t: string; dados: Record<string, unknown> }
@@ -148,5 +149,34 @@ describe('a troca de serviço com o cliente de verdade (revisão da U4)', () => 
     await espera(10)
     expect(saiu).toBe(-1)
     expect(m.caiu).toEqual(['T-ligado'])
+  })
+})
+
+describe('encerrar um terminal que espera a troca (revisão final, A3)', () => {
+  it('sai na hora para o app e não abre depois, no serviço novo', async () => {
+    let soltarEncerrar: () => void = () => undefined
+    const m = montar({ encerrarTodos: () => new Promise((r) => (soltarEncerrar = () => r({ encerrados: 1 }))) })
+    const encerrados: { id: string; codigo: number }[] = []
+    const gerente = criarGerente({ spawn: m.cliente.spawn as never, aoProduzir: () => undefined, aoEncerrar: (id, codigo) => void encerrados.push({ id, codigo }), ambiente: {} })
+    const troca = m.troca.trocar()
+    await espera(10)
+    expect(m.troca.aposentando()).not.toBeNull()
+    gerente.abrir({ id: 'T-novo', comando: 'claude.exe', argumentos: ['--session-id', 'abc', 'pedido'], pasta: 'C:/', cols: 80, rows: 24, variaveis: {} } as never)
+    await espera(10)
+    // O Marcus desiste dele: "Encerrar" na sessão que ainda não abriu.
+    gerente.encerrar('T-novo')
+    await espera(10)
+    expect(gerente.vivo('T-novo')).toBe(false)
+    expect(encerrados.map((e) => e.id)).toEqual(['T-novo'])
+    soltarEncerrar()
+    expect((await troca).ok).toBe(true)
+    await espera(30)
+    expect(m.nova.pedidos.filter((x) => x.t === 'abrir' || x.t === 'encerrar')).toEqual([])
+    expect(m.velha.pedidos.filter((x) => x.t === 'abrir')).toEqual([])
+    expect(m.cliente.vivos()).toBe(0)
+    // O mesmo id volta a servir (um Retomar): abre normalmente, no serviço desta versão.
+    gerente.abrir({ id: 'T-novo', comando: 'claude.exe', argumentos: ['--resume', 'abc'], pasta: 'C:/', cols: 80, rows: 24, variaveis: {} } as never)
+    await espera(30)
+    expect(m.nova.pedidos.filter((x) => x.t === 'abrir').map((x) => x.dados.id)).toEqual(['T-novo'])
   })
 })

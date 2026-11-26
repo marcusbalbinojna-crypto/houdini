@@ -51,6 +51,11 @@ export type DepsDaSaida = {
   confirmar?(mensagem: string, detalhe: string): Promise<boolean>
   /** Avisa o Marcus (caixa nativa) e espera ele fechar. */
   avisar?(mensagem: string, detalhe: string): Promise<void>
+  /**
+   * U4 (revisão final, A4): a troca de serviço em curso termina antes de o "Sair" decidir o que encerrar; depois dela, o
+   * serviço de agora (o desta versão, ou o anterior que ficou) é o que o "Sair" encerra, com a pergunta de sempre.
+   */
+  esperarTroca?(): Promise<void>
   log?(mensagem: string): void
 }
 
@@ -80,6 +85,14 @@ export function criarSaida(deps: DepsDaSaida) {
     async sair(modo: ModoDeSaida, depois?: DepoisDeSair): Promise<boolean> {
       // Outra saída já em curso: ela segue. O instalador não é disparado por esta chamada (revisão da U3, achado 3).
       if (saindo) return depois !== 'instalar'
+      if (modo === 'encerrar' && deps.esperarTroca) {
+        saindo = true
+        try {
+          await deps.esperarTroca()
+        } finally {
+          saindo = false
+        }
+      }
       const servico = modo === 'encerrar' ? deps.servico() : null
       const semContato = modo === 'encerrar' && !servico ? (deps.semContato?.() ?? null) : null
       if (semContato) {
