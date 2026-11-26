@@ -66,6 +66,6 @@ Os dois builds orquestrados de outubro (método v3.2, revertido em 08/10) mostra
 ## O que não se aplica aqui
 
 - O cookbook roda tudo num processo, com o orquestrador vendo o contexto dos executores; aqui cada unidade é um worker do app em worktree própria, e você sabe dele só o que ele relata e o que o git mostra.
-- Medição de custo por thread: não há medição de custo aqui (é a frente 6), então não prometa economia. O modelo por unidade existe: é o `--modelo` do passo 4.
+- Medição de custo por thread: o app mede o custo e os tokens da task e grava ao concluí-la (`task concluir`), mas por task, não por thread; não prometa economia por conta disso. O modelo por unidade existe: é o `--modelo` do passo 4.
 - O `budget` contra fan-out sem fim: o limite é o teto de 3 escritores ao mesmo tempo e os 8 workers por task do app.
 - A fase `/plan`, o LEDGER, o TASK_BRIEF e o TASK_REVIEW da v3.2: foram revertidos. A quebra mora no BRAINSTORM, as ondas no manifesto do DESIGN, e o registro é o `registro.md` da task.

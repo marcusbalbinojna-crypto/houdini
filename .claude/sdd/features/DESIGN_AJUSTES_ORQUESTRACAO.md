@@ -23,7 +23,7 @@ U1: gate e segredos (sessões do Claude abertas pelo app)
   sessoesDoApp.iniciarProcesso(registro)            abertura e retomada passam por aqui
     │  env:  ORQ_APP_CANAL, ORQ_APP_TERMINAL, ORQ_APP_FICHA, ORQ_APP_PAPEL=<registro.papel>   (novo: PAPEL)
     │  args: --settings <ganchos.json>         papel orquestrador / conversa
-    │        --settings <ganchos-worker.json>  papel worker (mesmos ganchos + permissions.deny S1..S5)   (novo)
+    │        --settings <ganchos-worker.json>  papel worker (mesmos ganchos + permissions.deny S1..S7)   (novo)
     ▼
   claude ──PreToolUse──► gancho.cjs
                            1. lê o stdin até o fim
@@ -55,9 +55,9 @@ U2: custo na conclusão
 | Componente | O que faz | Onde |
 |---|---|---|
 | Papel no ambiente do gancho | `ORQ_APP_PAPEL` com o papel do registro da sessão | `app/src/main/terminais/sessoesDoApp.ts` (`iniciarProcesso`) |
-| Settings do worker | Segundo arquivo de `--settings`: os mesmos ganchos e statusline do comum, mais `permissions.deny` com S1 a S5 | `app/src/main/terminais/ganchos.ts`, gravado em `app/src/main/index.ts` |
+| Settings do worker | Segundo arquivo de `--settings`: os mesmos ganchos e statusline do comum, mais `permissions.deny` com S1 a S7 | `app/src/main/terminais/ganchos.ts`, gravado em `app/src/main/index.ts` |
 | Escolha do settings por papel | Worker abre e retoma com o do worker; os outros papéis com o comum | `sessoesDoApp.ts` (`argumentosDoClaude` e quem o chama) |
-| Regra do gate | Função pura que recebe o evento do `PreToolUse` e devolve o rótulo da linha G1 a G10, ou nada | `app/scripts/gancho.cjs` (ver Decisão 3) |
+| Regra do gate | Função pura que recebe o evento do `PreToolUse` e devolve o rótulo da linha G1 a G18, ou nada | `app/scripts/gancho.cjs` (ver Decisão 3) |
 | Saída do gancho | Escreve a negação no stdout e sai no callback; repasse ao canal como hoje | `app/scripts/gancho.cjs` |
 | Comando `consumo` do canal | Devolve o consumo da task ao orquestrador dela | `app/src/main/canal/workers.ts` |
 | Consumo na conclusão | Função pura: `ConsumoDaTask` → `ConsumoNaConclusao` | `app/src/shared/uso.ts` |
@@ -139,7 +139,7 @@ Sessão com papel `worker` abre e retoma com `--settings <ganchos-worker.json>`;
 
 **Contexto:** o gancho roda no node do sistema, fora do asar, e o `electron-builder.yml` lista os scripts um a um (`app/electron-builder.yml:10-11`). O brief pede teste do `gancho.cjs` alimentado com eventos de exemplo.
 
-**Escolha:** a decisão é uma função pura `decidirGate(evento) → { rotulo } | null` exportada pelo próprio `gancho.cjs` (`module.exports`), com o comportamento de gancho só quando o arquivo roda como programa (`require.main === module`). A lista G1 a G10, os rótulos e a mensagem fixa ficam no mesmo arquivo. Se o build preferir um arquivo à parte em `app/scripts/`, ele entra no `electron-builder.yml` no mesmo commit.
+**Escolha:** a decisão é uma função pura `decidirGate(evento) → { rotulo } | null` exportada pelo próprio `gancho.cjs` (`module.exports`), com o comportamento de gancho só quando o arquivo roda como programa (`require.main === module`). A lista G1 a G18, os rótulos e a mensagem fixa ficam no mesmo arquivo. Se o build preferir um arquivo à parte em `app/scripts/`, ele entra no `electron-builder.yml` no mesmo commit.
 
 **Por quê:** um arquivo só não muda o empacotamento; a tabela de casos testa a função sem abrir processo, e o teste de processo prova o gancho inteiro.
 
@@ -254,10 +254,10 @@ Sem banco, sem dependência nova. U1 e U2 não dependem uma da outra: as duas na
 
 | # | Arquivo | Ação | Função | Agente | Depende de | Unidade | Onda | Contrato |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `app/scripts/gancho.cjs` | Alterar | `decidirGate` (G1 a G10, rótulos, mensagem fixa), saída JSON no callback da escrita, repasse ao canal como hoje, exportação para teste | (geral) | - | U1 | 1 | Entrega a mensagem fixa e os rótulos que a skill pode citar |
+| 1 | `app/scripts/gancho.cjs` | Alterar | `decidirGate` (G1 a G18, rótulos, mensagem fixa), saída JSON no callback da escrita, repasse ao canal como hoje, exportação para teste | (geral) | - | U1 | 1 | Entrega a mensagem fixa e os rótulos que a skill pode citar |
 | 2 | `app/src/main/terminais/__fixtures__/gate-eventos.json` | Criar | Eventos `PreToolUse` de exemplo: os casos de AT-G01 a AT-G07 (negar e passar), um com `agent_id`, um de PowerShell, um MCP de cada prefixo, um JSON sem `tool_name`; o malformado fica como texto no próprio teste | (geral) | - | U1 | 1 | - |
 | 3 | `app/src/main/terminais/ganchos.test.ts` | Alterar | Tabela de casos de `decidirGate` (negar e passar, com o rótulo); gancho em processo com papel `worker`, `orquestrador` e sem papel; evento malformado; canal fora do ar; canal recebendo o evento negado; JSON do settings do worker | (geral) | 1, 2, 4 | U1 | 1 | - |
-| 4 | `app/src/main/terminais/ganchos.ts` | Alterar | `montarSettings` com variante do worker (`permissions.deny` S1 a S5; sem node, só `permissions`); `gravarSettings` dos dois arquivos | (geral) | - | U1 | 1 | Entrega a lista de regras S1 a S5 |
+| 4 | `app/src/main/terminais/ganchos.ts` | Alterar | `montarSettings` com variante do worker (`permissions.deny` S1 a S7; sem node, só `permissions`); `gravarSettings` dos dois arquivos | (geral) | - | U1 | 1 | Entrega a lista de regras S1 a S7 |
 | 5 | `app/src/main/index.ts` | Alterar | Grava `ganchos.json` e `ganchos-worker.json` e passa os dois a `criarSessoesDoApp` (U1); liga `consumoDaTask` ao `uso.retrato()` (U2) | (geral) | 4, 9 | U1 e U2 | 1 | - |
 | 6 | `app/src/main/terminais/sessoesDoApp.ts` | Alterar | `ORQ_APP_PAPEL` em `iniciarProcesso`; settings por papel em `argumentosDoClaude` e nas chamadas (abertura e retomadas) (U1); repassa `consumoDaTask` a `criarWorkers` (U2) | (geral) | 4, 8 | U1 e U2 | 1 | - |
 | 7 | `app/src/main/terminais/sessoesDoApp.test.ts` | Alterar | Worker aberto e retomado com `ORQ_APP_PAPEL=worker` e o settings do worker; orquestrador e conversa com o papel deles e o settings comum; o pedido continua o último argumento | (geral) | 6 | U1 | 1 | - |
@@ -364,7 +364,7 @@ Nenhum.
 
 | Critério / AT | Prova automática | Prova manual |
 |---|---|---|
-| G1 a G10 negados com rótulo (AT-G01 a AT-G04, AT-G06) | `ganchos.test.ts`: tabela de `decidirGate`, uma linha por exemplo do DEFINE, e o gancho em processo com os eventos da fixture conferindo o JSON do stdout | AT-G01 a AT-G04, AT-G06 num worker real |
+| G1 a G18 negados com rótulo (AT-G01 a AT-G04, AT-G06) | `ganchos.test.ts`: tabela de `decidirGate`, uma linha por exemplo do DEFINE, e o gancho em processo com os eventos da fixture conferindo o JSON do stdout | AT-G01 a AT-G04, AT-G06 num worker real |
 | 0 falso positivo (AT-G05) | Tabela: cada exemplo de "continuam liberados" devolve `null`; em processo, stdout vazio | AT-G05 |
 | Subagente (AT-G07) | Evento da fixture com `agent_id` negado | AT-G07 |
 | Qualquer modo (AT-G08) | — (é comportamento do Claude Code, A-001) | AT-G08 em `auto` e `bypassPermissions` |
@@ -373,7 +373,7 @@ Nenhum.
 | Erro do gancho deixa passar (AT-G11) | Gancho com `{nao é json` e com JSON sem `tool_name`: código 0, stdout vazio, < 2 s | — |
 | App fora do ar (AT-G12) | Gancho com canal inexistente e evento de push: stdout com a negação, código 0, < 2 s | — |
 | Estado e Fluxo intactos (AT-G13) | Testes de hoje do gancho (repasse, `SubagentStop` grande) passam; o evento negado chega ao canal falso | AT-G13 |
-| Segredos S1 a S5 (AT-S01, AT-S02) | `ganchos.test.ts`: JSON do settings do worker tem exatamente as 6 regras; o comum não tem `permissions` | AT-S01, AT-S02 (A-003, A-004) |
+| Segredos S1 a S7 (AT-S01, AT-S02) | `ganchos.test.ts`: JSON do settings do worker tem exatamente as 8 regras; o comum não tem `permissions` | AT-S01, AT-S02 (A-003, A-004) |
 | Consumo igual ao painel (AT-C01) | `uso.test.ts` (`consumoNaConclusao` sobre um `ConsumoDaTask` montado) e `workers.test.ts` (o canal devolve o da dependência) | AT-C01 com captura do painel |
 | Parcial (AT-C02) | `uso.test.ts` e `registro.test.mjs` | AT-C02 |
 | Fora do app, app antigo, sem resposta (AT-C03, AT-C04) | `canal.test.mjs` | — |
