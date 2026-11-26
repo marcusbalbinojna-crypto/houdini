@@ -448,7 +448,14 @@ app.whenReady().then(async () => {
     apagarVivo: async (pid) => {
       if (lerVivo(dados)?.pid === pid) await apagarVivo(dados)
     },
-    procurarDeNovo: () => procurarDeNovo(false),
+    // O pipe do serviço que acabou de sair some um instante depois do processo; procurado antes disso, ele fecha no
+    // aperto de mão e a procura dá "sem resposta" em vez de "ausente" (visto no ensaio do retrabalho). Espera ele
+    // sumir; se ainda assim ficar sem resposta, a caixa do serviço aparece, com "Tentar de novo".
+    procurarDeNovo: async () => {
+      await esperarPipeDoAnteriorSumir()
+      await procurarDeNovo(false)
+      if (servico.situacao === 'inalcancavel') void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
+    },
     sessoes: () => terminais,
     descrever: (vivos) => {
       const sessoes = terminais?.sessoes() ?? []
@@ -528,6 +535,25 @@ app.whenReady().then(async () => {
     void terminais?.retomarOQueEstavaAberto().catch((erro) => log(`retomada: ${(erro as Error).message}`))
     avaliarTroca()
     if (comCaixas) await caixasDoServico()
+  }
+
+  /**
+   * U4 (troca): o processo do serviço anterior saiu, mas o pipe dele some um instante depois; enquanto existe, ele fecha
+   * no aperto de mão ("sem resposta"). Espera até 5 s ele sumir. Só com o processo morto: vivo, uma sonda tomaria o
+   * lugar da conexão do app (um cliente por vez).
+   */
+  async function esperarPipeDoAnteriorSumir(): Promise<void> {
+    if (identidade && pidVivo(identidade.pid)) return
+    for (let i = 0; i < 25; i += 1) {
+      const p = await situacaoDoServico(dados).catch(() => null)
+      if (p && (p.situacao === 'ligado' || p.situacao === 'nucleo')) {
+        p.conexao.fechar()
+        return
+      }
+      if (p?.situacao === 'ausente') return
+      await pausa(200)
+    }
+    log('troca de serviço: o pipe do serviço anterior não sumiu em 5 s')
   }
 
   async function caixaDeInalcancavel(recusou: string | null = null): Promise<void> {
