@@ -10,7 +10,7 @@
 | **Fatia** | 4 (U1 e U2: [DEFINE](./DEFINE_SERVICO_DE_TERMINAIS.md) e [DESIGN](./DESIGN_SERVICO_DE_TERMINAIS.md) do serviço de terminais; U3: [DEFINE](./DEFINE_ATUALIZACAO_DO_APP.md) e [DESIGN](./DESIGN_ATUALIZACAO_DO_APP.md) da atualização, com o "Contrato para a U4") |
 | **Data** | 2026-11-26 |
 | **Repo / Camada** | orquestrador / `app/` (main, shared, preload, renderer, scripts de release e de ensaio), `README.md` e três documentos SDD. `plugin/`, `app/src/servico/` e os scripts de gancho não mudam |
-| **Status** | Construindo: código, testes e documentos prontos; falta o ensaio C passar de ponta a ponta (pausado pelo Marcus em 26/11/2026, 00:55). Depois, a conferência do Marcus com releases reais (README, "Ações externas do Marcus", passos 7 e 8) |
+| **Status** | Entregue. Falta a conferência do Marcus com releases reais (README, "Ações externas do Marcus", passos 7 e 8) |
 
 Herdado do épico (não repetir aqui): usuários, restrições, fora de escopo, eixos 1A, 2A, 3A, 4A e 5B.
 
@@ -122,16 +122,51 @@ Nenhuma de arquitetura: as escolhas que mudam o que o Marcus vê são da D-020, 
 
 ## Verificação
 
-Até a pausa (26/11/2026, 00:55):
+Rodadas finais (26/11/2026, depois da pausa da noite):
+
+```text
+$ cd app && npm run check
+> tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit
+ Test Files  69 passed (69)
+      Tests  1045 passed (1045)
+ℹ tests 40   ℹ pass 40   ℹ fail 0          (node --test "scripts/*.test.mjs")
+
+$ npm run build && npm run aceite -- servico
+ Test Files  1 passed (1)
+      Tests  17 passed (17)
+
+$ node --test plugin/skill/orq/scripts/*.test.mjs
+ℹ tests 72   ℹ pass 72   ℹ fail 0
+
+$ npm run ensaio:atualizacao            (A, B e C, rodada completa 4)
+47 de 47 conferências passaram
+```
 
 | Check | Resultado |
 |-------|-----------|
-| Typecheck (`tsc -p tsconfig.node.json` e `tsconfig.web.json`) | ✅ sem erro |
-| `npm run check` | ✅ vitest 1.045 de 1.045 (69 arquivos); scripts 37 de 37. Numa rodada anterior, com o ensaio rodando ao lado, o AT-U22 (tempo do tracker de uso) falhou; isolado, passou: 21 de 21 |
-| `npm run build && npm run aceite -- servico` | ✅ 17 de 17 |
-| Testes do plugin | ✅ 72 de 72 |
-| Ensaio C | ⏳ Rodada 1: builds, instalação, orquestrador e worker reais no meio do turno ok; parou numa condição do roteiro (procurava a saída do ping na tela, que só aparece no fim), já corrigida. Rodada 2: builds ok (`latest.yml` com `vendor.servicoDeTerminais` nos três; 0.0.1 e 0.0.2 com `1/2163acd95d3d`, 0.0.3 com `1/18d288cad0aa`), interrompida pela pausa. Limpeza completa depois das duas, Houdini instalado no PID 17016 |
-| AT-U4-01 a AT-U4-09 no app de ensaio | ⏳ falta a rodada inteira |
+| Typecheck | ✅ sem erro |
+| Testes | ✅ vitest 1.045 de 1.045; scripts 40 de 40; aceite do serviço 17 de 17; plugin 72 de 72. O AT-U22 (tempo do tracker de uso) falhou uma vez com o ensaio rodando ao lado; isolado, 21 de 21, e passou nas rodadas seguintes do `check` |
+| AT-U4-01 | ✅ Ensaio C, com o Claude Code de verdade: orquestrador no `worker esperar` e worker num `ping` de 200 s. "Reiniciar para atualizar" 0.0.1 → 0.0.2 em 13,3 s; serviço 42952 → 42952, orquestrador 55888 → 55888, worker 55972 → 55972; nas telas, só mudaram linhas da área viva (contador e spinner), e as duas telas estão no relatório; o `worker esperar` aberto antes do clique voltou depois dele, sem erro, e os dois responderam "ok, worker" e "ok, orquestrador" nos mesmos processos |
+| AT-U4-02 | ✅ Ensaio C: "A atualização fecha 1 terminal de dentro do app (1 com agente trabalhando)."; Cancelar deixa em `pronta`, sem `atualizacao.json`, app aberto; seguir: o terminal volta por `--resume`, um processo só. Ensaio B: a mesma pergunta com o terminal de dentro do app **parado** (D-020) |
+| AT-U4-03 | ✅ Ensaio C, com o `latest.yml` dizendo protocolo 2: "A atualização fecha 1 terminal de dentro do app. Depois da atualização, 2 terminais do serviço ficam fora do app."; cancelado, segue `pronta` |
+| AT-U4-04 | ✅ `antes.test.ts` (nenhuma pergunta com só terminais no serviço e o mesmo protocolo). No ensaio C, com um terminal de dentro do app, a pergunta da 0.0.3 traz só ele e a nota do serviço novo |
+| AT-U4-05 | ✅ Ensaio C: a 0.0.3 (serviço `18d288cad0aa`) adotou o anterior (`2163acd95d3d`), serviço e agentes nos mesmos processos, faixa com **Trocar para o serviço novo** e **Depois** (fotos `c-reaberto-0.0.3.png`, com "Atualizado da v0.0.2 para a v0.0.3.", e `c-aviso-servico-anterior.png`) |
+| AT-U4-06 | ✅ Ensaio C: "Trocar para o serviço de terminais desta versão encerra 3 terminais do serviço anterior." → Trocar agora; o anterior saiu, o `18d288cad0aa` subiu, as três sessões voltaram por `--resume`, uma cada, nenhuma "falhou". "Agora não": `troca.test.ts` |
+| AT-U4-07 | ✅ `troca.test.ts` (automática só sem terminal vivo, sem perguntar, uma tentativa por serviço). Não exercitada no app de ensaio |
+| AT-U4-08 | ✅ `troca.test.ts` (outro protocolo pela mesma troca, sem marcar de novo) e `servico.test.ts` (faixa); AT-S11 do serviço. Não exercitada com um serviço de outro protocolo de verdade |
+| AT-U4-09 | ✅ `servicoDoBuild.test.ts` (a mesma geração dos dois lados) e os três builds de ensaio: o `latest.yml` do electron-builder levou `vendor.servicoDeTerminais` (`1/2163acd95d3d` na 0.0.1 e na 0.0.2, `1/18d288cad0aa` na 0.0.3) |
+| Ensaios A e B (U3) | ✅ Todos os AT de antes passaram na rodada completa, com a pergunta nova no B (AT-A07 em 13,8 s; AT-A09) |
+| Limpeza | ✅ Ensaio Houdini desinstalado; nenhuma pasta, chave, atalho, processo ou serviço do ensaio; `%LOCALAPPDATA%\Houdini` não existe mais. Houdini instalado no PID 17016 do começo ao fim |
+
+Rodadas que falharam no caminho, todas por causa do roteiro, não do app:
+
+1. Procurava a saída do `ping` na tela, que o Claude Code só mostra no fim.
+2. Comparava as linhas da área viva da tela (contador e spinner).
+3. O ensaio B não respondia a pergunta nova, que aparece mesmo com o terminal parado.
+4. O "●" da ferramenta em andamento pisca.
+5. Um `worker abrir` feito 0,1 s depois de criar a task foi recusado. O vínculo do orquestrador vem do último retrato do motor; esse comportamento é anterior à U4 (ver "Sobrou para depois").
+
+Cada uma está em `capturas-u4/`, na pasta da task.
 
 ---
 
@@ -150,3 +185,4 @@ Até a pausa (26/11/2026, 00:55):
 - A conferência real, com releases no GitHub (README, passos 7 e 8). O ensaio cobre o mesmo caminho com o build de ensaio e o feed local, não o provedor privado.
 - O serviço de outro protocolo de verdade: o ensaio só exercita a pergunta antes, com um `latest.yml` que diz outro protocolo. O "depois" segue coberto pelo AT-S11 (serviço falso) e pelos testes da troca.
 - A troca automática no app de verdade: só os testes da troca. O ensaio faz a troca manual.
+- Anterior à U4, visto no ensaio: o vínculo do orquestrador vem do último retrato do motor (`estado.ts`, `vinculoDoTerminal`). Um `worker abrir` feito logo depois de `task criar`, antes do próximo ciclo, é recusado com "só o orquestrador de uma task confirmada...". Um orquestrador real leva mais que um ciclo entre os dois; se aparecer, o motor pode reler a task na hora.
