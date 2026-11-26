@@ -1220,3 +1220,106 @@ test('fila junto: recusa sem conversa, sem branch registrada, com branch que nã
   assert.match(junto('--task', solta.id).stderr, /a task solta não está ligada a uma conversa/)
   assert.match(junto().stderr, /falta --task/)
 })
+
+// ---- fila arquivos: o que as tasks em andamento já tocaram, antes de escolher paralelo (SKILL, "Fila ou paralelo") ----
+
+const arquivos = (...args) => spawnSync(process.execPath, [ORQ, 'fila', 'arquivos', ...args, '--projeto', projeto], { encoding: 'utf8' })
+const arquivosOk = (...args) => {
+  const saida = arquivos(...args)
+  assert.equal(saida.status, 0, saida.stderr)
+  return JSON.parse(saida.stdout)
+}
+
+test('fila arquivos: task com worker e commits lista o que a branch dele mudou desde que saiu, e o que está sem commit na worktree', () => {
+  const r = repositorioDaConversa()
+  const a = tarefa('a')
+  const b = tarefa('b', { modo: 'paralelo', motivo: 'arquivos diferentes' })
+  tarefa('c', { modo: 'fila', motivo: 'depende de a' })
+  // A entrega a1 (já juntado na branch da conversa) e segue com a2: os dois são dela.
+  const wa = r.worker(a.id, 'w')
+  r.commit(wa, 'a1.txt')
+  r.juntar(wa)
+  r.commit(wa, 'a2.txt')
+  // O worker de B sai da branch da conversa já com a1: a1 não é dele. Ele tem b1 e um rascunho sem commit na worktree.
+  const wb = r.worker(b.id, 'w')
+  r.commit(wb, 'b1.txt')
+  r.g('switch', '-q', 'main')
+  const pastaDeB = join(projeto, '.claude', 'wt-b')
+  r.g('worktree', 'add', '-q', pastaDeB, wb)
+  writeFileSync(join(pastaDeB, 'rascunho.txt'), 'ainda sem commit\n')
+
+  // C está pendente: não entra. Nenhuma das duas tem motivo nem aviso.
+  assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE), {
+    conversa: CONVERSA_DO_MERGE,
+    base: 'main',
+    tasks: [
+      { id: 'a', titulo: 'a', workers: 1, branches: [{ branch: wa, arquivos: ['a1.txt', 'a2.txt'] }], arquivos: ['a1.txt', 'a2.txt'] },
+      {
+        id: 'b',
+        titulo: 'b',
+        workers: 1,
+        branches: [{ branch: wb, arquivos: ['b1.txt'], semCommit: ['rascunho.txt'] }],
+        arquivos: ['b1.txt', 'rascunho.txt']
+      }
+    ]
+  })
+})
+
+test('fila arquivos: lista vazia diz se é task sem worker ou worker sem branch própria (aberto sem --worktree)', () => {
+  const r = repositorioDaConversa()
+  const a = tarefa('a')
+  const b = tarefa('b', { modo: 'paralelo', motivo: 'arquivos diferentes' })
+  // Worker de B aberto sem worktree: o evento não traz branch e o commit dele cai na branch da conversa.
+  acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', resumo: 'w', workerApp: 'T-0000000b' })
+  r.commit(BRANCH_DA_CONVERSA, 'b-na-conversa.txt')
+
+  const [deA, deB] = arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks
+  assert.deepEqual(deA, { id: 'a', titulo: 'a', workers: 0, branches: [], arquivos: [], motivo: 'sem worker: a task ainda não abriu worker' })
+  assert.equal(deB.workers, 1)
+  assert.deepEqual([deB.branches, deB.arquivos], [[], []])
+  assert.match(deB.motivo, /^worker sem branch própria: /)
+  assert.match(deB.aviso, /^1 worker sem branch própria no registro \(T-0000000b\): aberto sem --worktree/)
+
+  // Com um worker de verdade ao lado, a lista de B vem cheia, mas o aviso do worker sem worktree continua.
+  const wb = r.worker(b.id, 'w2')
+  r.commit(wb, 'b1.txt')
+  const deBDepois = arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks[1]
+  assert.deepEqual([deBDepois.workers, deBDepois.arquivos, deBDepois.motivo], [2, ['b1.txt'], undefined])
+  assert.match(deBDepois.aviso, /\(T-0000000b\)/)
+})
+
+test('fila arquivos: branch orq/<task>/* explica o evento sem branch; worker que saiu da task não conta; sem reflog, conta desde a base', () => {
+  const r = repositorioDaConversa()
+  r.commit(BRANCH_DA_CONVERSA, 'antes.txt')
+  const a = tarefa('a')
+  const b = tarefa('b', { modo: 'paralelo', motivo: 'arquivos diferentes' })
+  const wa = r.worker(a.id, 'w', { gravarBranch: false })
+  r.commit(wa, 'a1.txt')
+  // Um worker que passou por B e foi para outra task sai da conta de B.
+  acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000c' })
+  acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-0000000c', para: a.id })
+
+  const [deA, deB] = arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks
+  assert.deepEqual(deA, { id: 'a', titulo: 'a', workers: 1, branches: [{ branch: wa, arquivos: ['a1.txt'] }], arquivos: ['a1.txt'] })
+  assert.equal(deB.workers, 0)
+  assert.match(deB.motivo, /^sem worker/)
+
+  // Sem o reflog, não há como saber de onde a branch saiu: o que a conversa tinha desde a base também entra.
+  r.g('reflog', 'expire', '--expire=now', '--all')
+  assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks[0].arquivos, ['a1.txt', 'antes.txt'])
+  assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE, '--base', BRANCH_DA_CONVERSA).tasks[0].arquivos, ['a1.txt'])
+})
+
+test('fila arquivos: recusa sem conversa, base que não existe e branch sem reflog numa conversa sem branchBase', () => {
+  const r = repositorioDaConversa({ registrarBranch: false })
+  const a = tarefa('a')
+  assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks[0].motivo, 'sem worker: a task ainda não abriu worker')
+  assert.match(arquivos().stderr, /falta --conversa/)
+  assert.match(arquivos('--conversa', CONVERSA_DO_MERGE, '--base', 'nao-existe').stderr, /--base nao-existe não existe no repositório do projeto/)
+  r.commit(r.worker(a.id, 'w'), 'a1.txt')
+  r.g('reflog', 'expire', '--expire=now', '--all')
+  const semBase = arquivos('--conversa', CONVERSA_DO_MERGE)
+  assert.equal(semBase.status, 1)
+  assert.match(semBase.stderr, /não guarda de onde saiu e a conversa C-junto1 não registra a branchBase: passe --base/)
+  assert.deepEqual(arquivosOk('--conversa', CONVERSA_DO_MERGE, '--base', 'main').tasks[0].arquivos, ['a1.txt'])
+})

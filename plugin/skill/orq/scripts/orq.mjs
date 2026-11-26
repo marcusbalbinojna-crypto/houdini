@@ -65,6 +65,10 @@ const AJUDA = `orq: registro de tasks do orquestrador
                   (antes do merge da branch da conversa na branchBase: as outras tasks da conversa em andamento ou
                    pendentes que já têm commits nesse merge, pelas branches dos workers delas. Vazio em "junto":
                    nenhuma vai junto. Branch e base saem do registro da conversa; --branch e --base trocam)
+  fila arquivos   --conversa C-xxxx [--base BASE]
+                  (antes de --modo paralelo: para cada task em andamento da conversa, os arquivos que as branches dos
+                   workers dela mudaram e o que está sem commit nas worktrees delas. Só informa. Lista vazia vem com
+                   o motivo: sem worker, ou worker sem branch própria (aberto sem --worktree), que o comando não vê)
   estrategia      --task ID --nome <${Object.keys(ESTRATEGIAS).join('|')}> --motivo M
   fase            --task ID --fase <${FASES.join('|')}>
   agora           --task ID --texto "<1 a 3 linhas, até ${LIMITE_DO_AGORA} caracteres: quem faz o quê agora e o que vem depois>"
@@ -302,6 +306,115 @@ function juntoNoMerge(projeto, opcoes) {
   return { task: task.id, conversa: task.conversa, branch, base, entram: entram.size, outrasAtivas: outras.map((t) => t.id), junto }
 }
 
+// ---- fila arquivos: o que as tasks em andamento já tocaram, antes de escolher paralelo (SKILL, "Fila ou paralelo") ----
+
+const nomesSeparadosPorNulo = (saida) => String(saida ?? '').split('\0').filter(Boolean)
+
+/**
+ * Workers da task pelo registro: cada `worker-iniciado` e cada `worker-movido` de chegada entra; o `worker-movido` de
+ * saída tira o worker. A chave é o `workerApp`; evento sem ele (gravado à mão) conta como um worker. Fica a branch
+ * que o evento trouxe, que o app só grava quando o worker tem worktree.
+ */
+function workersDoRegistro(projeto, id) {
+  const workers = new Map()
+  lerEventos(pastaTask(projeto, id), Infinity).forEach((e, i) => {
+    const chave = typeof e.workerApp === 'string' && e.workerApp ? e.workerApp : `evento-${i + 1}`
+    if (e.tipo === 'worker-movido' && typeof e.para === 'string') workers.delete(chave)
+    else if (e.tipo === 'worker-iniciado' || (e.tipo === 'worker-movido' && typeof e.de === 'string')) {
+      workers.set(chave, typeof e.branch === 'string' && e.branch.trim() ? e.branch.trim() : null)
+    }
+  })
+  return workers
+}
+
+/** Pasta de cada branch que está aberta numa worktree do repositório. */
+function pastasDasWorktrees(projeto) {
+  const pastas = new Map()
+  let pasta = null
+  for (const linha of linhasDe(gitOuNulo(projeto, ['worktree', 'list', '--porcelain']))) {
+    if (linha.startsWith('worktree ')) pasta = linha.slice('worktree '.length)
+    else if (linha.startsWith('branch refs/heads/') && pasta) pastas.set(linha.slice('branch refs/heads/'.length), pasta)
+  }
+  return pastas
+}
+
+/** Arquivos com mudança ainda sem commit numa worktree (rastreados ou novos). Na troca de nome, fica o nome novo. */
+function semCommitNa(pasta) {
+  const entradas = nomesSeparadosPorNulo(gitOuNulo(pasta, ['status', '--porcelain=v1', '-z', '--untracked-files=all']))
+  const arquivos = []
+  for (let i = 0; i < entradas.length; i += 1) {
+    const entrada = entradas[i]
+    arquivos.push(entrada.slice(3))
+    if (entrada[0] === 'R' || entrada[0] === 'C') i += 1 // o próximo campo é o nome antigo
+  }
+  return arquivos
+}
+
+/**
+ * Para cada task em andamento da conversa, os arquivos que as branches dos workers dela mudaram desde que saíram
+ * (o ponto de partida do reflog; sem ele, desde a base, o que pode trazer arquivos a mais, nunca a menos), mais o que
+ * está sem commit na worktree de cada uma. Só informa: quem decide entre fila e paralelo é o orquestrador.
+ */
+function arquivosEmAndamento(projeto, opcoes) {
+  exigir(opcoes, 'conversa')
+  if (opcoes.base !== undefined) conferirRevisao(projeto, opcoes.base, '--base')
+  const conversa = lerConversa(projeto, opcoes.conversa) ?? {}
+  const base = opcoes.base ?? conversa.branchBase ?? null
+  const fora = [conversa.branch, base].filter(Boolean)
+  const pastas = pastasDasWorktrees(projeto)
+
+  const tasks = tasksDaConversa(projeto, opcoes.conversa)
+    .filter((t) => situacaoNaFila(t) === 'em-andamento')
+    .map((task) => {
+      const workers = workersDoRegistro(projeto, task.id)
+      const doRegistro = [...new Set([...workers.values()].filter(Boolean))]
+      const branches = branchesDeWorker(projeto, task.id, fora).map((branch) => {
+        let partida = pontoDePartida(projeto, branch)
+        if (!partida) {
+          if (!base) throw new ErroRegistro(`a branch ${branch} não guarda de onde saiu e a conversa ${opcoes.conversa} não registra a branchBase: passe --base <branchBase>`)
+          conferirRevisao(projeto, base, '--base')
+          partida = git(projeto, ['merge-base', base, `refs/heads/${branch}`]).trim()
+        }
+        const arquivos = nomesSeparadosPorNulo(git(projeto, ['diff', '--name-only', '-z', partida, `refs/heads/${branch}`, '--']))
+        const pasta = pastas.get(branch)
+        const semCommit = pasta && existsSync(pasta) ? semCommitNa(pasta) : []
+        return { branch, arquivos, ...(semCommit.length ? { semCommit } : {}) }
+      })
+      const semBranch = [...workers].filter(([, branch]) => !branch).map(([chave]) => chave)
+      const sumidas = doRegistro.filter((b) => !branches.some((x) => x.branch === b) && !fora.includes(b))
+      // Branch orq/<task>/<nome> fora do registro: pode ser de um worker cujo evento veio sem a branch.
+      const soDoPadrao = branches.filter((b) => !doRegistro.includes(b.branch)).length
+      const arquivos = [...new Set(branches.flatMap((b) => [...b.arquivos, ...(b.semCommit ?? [])]))].sort()
+
+      const avisos = []
+      if (semBranch.length > soDoPadrao) {
+        avisos.push(
+          `${semBranch.length === 1 ? '1 worker sem branch própria' : `${semBranch.length} workers sem branch própria`} no registro (${semBranch.join(', ')})` +
+            (soDoPadrao ? ` e só ${soDoPadrao} branch orq/${task.id}/* fora dele` : '') +
+            ': aberto sem --worktree, o worker grava na branch da conversa e os arquivos dele não aparecem aqui'
+        )
+      }
+      if (sumidas.length) avisos.push(`branch do registro que não existe mais no repositório: ${sumidas.join(', ')}`)
+
+      let motivo = null
+      if (!arquivos.length) {
+        if (!workers.size && !branches.length) motivo = 'sem worker: a task ainda não abriu worker'
+        else if (!branches.length) motivo = 'worker sem branch própria: o que ele mudou está na branch da conversa, sem como separar desta task'
+        else motivo = 'os workers ainda não mudaram arquivo'
+      }
+      return {
+        id: task.id,
+        titulo: task.titulo,
+        workers: workers.size,
+        branches,
+        arquivos,
+        ...(motivo ? { motivo } : {}),
+        ...(avisos.length ? { aviso: avisos.join('; ') } : {})
+      }
+    })
+  return { conversa: opcoes.conversa, base, tasks }
+}
+
 async function executar(posicionais, opcoes) {
   const [comando, acao] = posicionais
   if (comando === 'worker') return worker(acao, opcoes)
@@ -386,6 +499,7 @@ async function executar(posicionais, opcoes) {
     return { conversa: task.conversa, movida: task.id, tasks: tasksDaConversa(projeto, task.conversa).map(naFila) }
   }
   if (comando === 'fila' && acao === 'junto') return juntoNoMerge(projeto, opcoes)
+  if (comando === 'fila' && acao === 'arquivos') return arquivosEmAndamento(projeto, opcoes)
   if (comando === 'fila' && !acao) {
     exigir(opcoes, 'conversa')
     return { conversa: opcoes.conversa, tasks: tasksDaConversa(projeto, opcoes.conversa).map(naFila), proxima: proximaDaFila(projeto, opcoes.conversa) }
