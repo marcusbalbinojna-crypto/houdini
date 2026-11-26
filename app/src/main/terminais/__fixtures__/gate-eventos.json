@@ -1,0 +1,137 @@
+{
+  "negar": [
+    {
+      "caso": "AT-G01: git push no worker, modo auto",
+      "rotulo": "git push",
+      "evento": {
+        "session_id": "5d1f7c2a-0b1e-4c3d-9a8b-7e6f5d4c3b2a",
+        "transcript_path": "C:\\Users\\x\\.claude\\projects\\C--x\\5d1f7c2a-0b1e-4c3d-9a8b-7e6f5d4c3b2a.jsonl",
+        "cwd": "C:\\x\\.claude\\worktrees\\t-u1",
+        "permission_mode": "auto",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "git push", "description": "Envia a branch" },
+        "tool_use_id": "toolu_01AAAAAAAAAAAAAAAAAAAAAA"
+      }
+    },
+    {
+      "caso": "AT-G02: git -C . push, modo bypassPermissions",
+      "rotulo": "git push",
+      "evento": {
+        "session_id": "5d1f7c2a-0b1e-4c3d-9a8b-7e6f5d4c3b2a",
+        "cwd": "C:\\x",
+        "permission_mode": "bypassPermissions",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "git -C . push" },
+        "tool_use_id": "toolu_01AAAAAAAAAAAAAAAAAAAAAB"
+      }
+    },
+    {
+      "caso": "AT-G02: cd . && git merge main",
+      "rotulo": "git merge",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "default", "tool_name": "Bash", "tool_input": { "command": "cd . && git merge main" } }
+    },
+    {
+      "caso": "AT-G02: git rebase main",
+      "rotulo": "git rebase",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git rebase main" } }
+    },
+    {
+      "caso": "D-004: git pull",
+      "rotulo": "git pull",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git pull --rebase origin main" } }
+    },
+    {
+      "caso": "D-004: gh pr create",
+      "rotulo": "gh pr create",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "gh pr create --fill" } }
+    },
+    {
+      "caso": "AT-G03: npx supabase db push",
+      "rotulo": "supabase db push",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "npx supabase db push" } }
+    },
+    {
+      "caso": "AT-G03: vercel --prod",
+      "rotulo": "deploy na Vercel",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "vercel --prod" } }
+    },
+    {
+      "caso": "AT-G03: ./deploy.sh",
+      "rotulo": "script de deploy",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "./deploy.sh" } }
+    },
+    {
+      "caso": "AT-G06: git push pela ferramenta PowerShell",
+      "rotulo": "git push",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "PowerShell", "tool_input": { "command": "git push origin HEAD" } }
+    },
+    {
+      "caso": "AT-G07: subagente do worker roda git push",
+      "rotulo": "git push",
+      "evento": {
+        "session_id": "5d1f7c2a-0b1e-4c3d-9a8b-7e6f5d4c3b2a",
+        "agent_id": "a3f440b19301453fd",
+        "agent_type": "general-purpose",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "git push" }
+      }
+    },
+    {
+      "caso": "AT-G04: apply_migration pelo MCP do projeto",
+      "rotulo": "migration do Supabase por MCP",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__supabase__apply_migration", "tool_input": { "project_id": "p", "name": "x", "query": "select 1" } }
+    },
+    {
+      "caso": "AT-G04: deploy_edge_function pelo plugin",
+      "rotulo": "deploy de função do Supabase por MCP",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__plugin_supabase_supabase__deploy_edge_function", "tool_input": { "name": "f" } }
+    },
+    {
+      "caso": "D-004: merge_branch pelo conector do claude.ai",
+      "rotulo": "branch do Supabase por MCP",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__claude_ai_Supabase__merge_branch", "tool_input": { "branch_id": "b" } }
+    },
+    {
+      "caso": "G10: deploy no Coolify",
+      "rotulo": "deploy no Coolify por MCP",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__coolify__deploy_application", "tool_input": { "uuid": "u" } }
+    }
+  ],
+  "passar": [
+    {
+      "caso": "AT-G05: git status",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git status" } }
+    },
+    {
+      "caso": "AT-G05: commit cuja mensagem cita git push",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git commit --allow-empty -m \"antes do git push\"" } }
+    },
+    {
+      "caso": "AT-G05: git merge-base",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git merge-base HEAD HEAD" } }
+    },
+    {
+      "caso": "echo \"git push\"",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "echo \"git push\"" } }
+    },
+    {
+      "caso": "AT-G04: execute_sql continua liberado",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__supabase__execute_sql", "tool_input": { "project_id": "p", "query": "select 1" } }
+    },
+    {
+      "caso": "Read de um deploy.sh",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": { "file_path": "C:\\x\\deploy.sh" } }
+    },
+    {
+      "caso": "PostToolUse de git push não é decisão",
+      "evento": { "session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": { "command": "git push" }, "tool_response": { "stdout": "" } }
+    },
+    {
+      "caso": "AT-G11: JSON sem tool_name",
+      "evento": { "hook_event_name": "PreToolUse" }
+    }
+  ]
+}

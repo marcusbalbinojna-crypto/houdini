@@ -47,6 +47,11 @@ export type DepsDasSessoesDoApp = {
   catalogo: Catalogo
   /** Arquivo do --settings com os ganchos. Nulo: sem node para rodar o gancho; o estado vem da tela. */
   settings: string | null
+  /**
+   * Arquivo do --settings dos workers do Claude: os ganchos do comum mais a leitura de segredos negada (U1 de
+   * AJUSTES_ORQUESTRACAO). Ausente ou nulo: o worker abre com o comum.
+   */
+  settingsDoWorker?: string | null
   /** Dados da tela, só da sessão anexada à janela. */
   emitirDados(sessao: string, dados: string): void
   /** Algo mudou nas sessões do app: o motor refaz o retrato. */
@@ -541,9 +546,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * Linha do `claude`. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com dois na
    * linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem aqui.
    */
-  function argumentosDoClaude(sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
+  function argumentosDoClaude(papel: PapelNoApp, sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
-    if (deps.settings) args.push('--settings', deps.settings)
+    // Worker abre e retoma com o settings dele (segredos negados); orquestrador e conversa, com o comum (P1).
+    const settings = papel === 'worker' ? (deps.settingsDoWorker ?? deps.settings) : deps.settings
+    if (settings) args.push('--settings', settings)
     args.push(...deps.argumentosExtras())
     if (escolha.modelo) args.push('--model', escolha.modelo)
     // --effort não persiste no --resume (A-M9): a retomada sempre repassa o gravado.
@@ -571,7 +578,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         pasta: registro.pasta,
         cols: COLUNAS,
         rows: LINHAS,
-        variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha }
+        // O papel diz ao gancho se a trava dos workers vale nesta sessão (U1 de AJUSTES_ORQUESTRACAO, Decisão 1).
+        variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: registro.papel }
       })
     } catch (erro) {
       canal.esquecer(registro.id)
@@ -627,7 +635,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude({ nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha)
+      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha)
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -992,11 +1000,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (r.papel === 'orquestrador' && r.conversa) {
       const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
       // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
-      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, escolha), false, true)
+      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, { retomar: r.claudeSessionId }, null, escolha), false, true)
       catalogo.mudar(id, comoAbriu(escolha), true)
       return
     }
-    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude({ retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
+    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
   }
 
   /**
@@ -1013,7 +1021,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude({ retomar: claudeSessionId }, null, escolha), false, true)
+      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude(dono.papel, { retomar: claudeSessionId }, null, escolha), false, true)
       // Só depois que o processo abriu (M7), como em `retomarDireto`.
       catalogo.mudar(dono.id, comoAbriu(escolha), true)
       return dono.id
@@ -1035,7 +1043,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: destino.worktree,
       ...comoAbriu(escolha)
     })
-    iniciarProcesso(registro, argumentosDoClaude({ retomar: claudeSessionId }, null, escolha), false, true)
+    iniciarProcesso(registro, argumentosDoClaude(registro.papel, { retomar: claudeSessionId }, null, escolha), false, true)
     void titulos?.daConversa(id)
     return id
   }
@@ -1129,7 +1137,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: naBranch?.catalogo ?? null,
         ...comoAbriu(escolha)
       })
-      iniciarProcesso(registro, argumentosDoClaude({ nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, { nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
@@ -1267,7 +1275,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: null,
         ...(t.papel === 'orquestrador' ? comoAbriu(escolha) : {})
       })
-      iniciarProcesso(registro, argumentosDoClaude({ retomar: t.claudeSessionId }, null, escolha), false)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, { retomar: t.claudeSessionId }, null, escolha), false)
       return id
     },
 

@@ -8,7 +8,7 @@ import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
-import { gravarSettings, localizarNode } from './terminais/ganchos'
+import { gravarSettings, gravarSettingsDoWorker, localizarNode } from './terminais/ganchos'
 import { type Spawn, localizarAgente } from './terminais/gerente'
 import { criarCatalogoDeModelos } from './terminais/modelosDosAgentes'
 import { criarDaemon } from './terminais/segundoPlano'
@@ -163,10 +163,19 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
   const statusline = join(pastaDosScripts, 'statusline.cjs')
   const settings = node ? gravarSettings(join(dados, 'ganchos.json'), node, gancho, statusline) : null
   if (!node) console.log('[orquestrador] node não encontrado no PATH: o estado das sessões do app virá da tela')
+  // Workers do Claude: os mesmos ganchos e a leitura de segredos negada (U1 de AJUSTES_ORQUESTRACAO). Sem o arquivo, o
+  // worker abre com o comum: a trava de comandos continua (vem do gancho), a dos segredos não. Nunca impede a abertura.
+  let settingsDoWorker: string | null = null
+  try {
+    settingsDoWorker = gravarSettingsDoWorker(join(dados, 'ganchos-worker.json'), node, gancho, statusline)
+  } catch (erro) {
+    console.log(`[orquestrador] não gravei o ganchos-worker.json (${(erro as Error).message}): os workers abrem sem a leitura de segredos negada`)
+  }
   return criarSessoesDoApp({
     spawn: pty.spawn as unknown as Spawn,
     catalogo,
     settings,
+    settingsDoWorker,
     aoStatusline: (terminal, _claudeSessionId, conta, dadosDaStatusline) => uso.lerStatusline(conta, dadosDaStatusline, terminal),
     aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),

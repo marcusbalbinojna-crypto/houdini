@@ -73,6 +73,7 @@ async function montar(
     spawn,
     catalogo: criarCatalogo(join(caminho, 'dados', 'sessoes.json')),
     settings: join(caminho, 'dados', 'ganchos.json'),
+    settingsDoWorker: join(caminho, 'dados', 'ganchos-worker.json'),
     emitirDados: (_, d) => emitidos.push(d),
     aoMudar: () => {
       mudancas += 1
@@ -650,6 +651,58 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0]).toMatchObject({ id, encerrada: true, claudeSessionId: claude })
     m.app.retomar(id)
     expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', claude])
+  })
+})
+
+describe('trava dos workers: papel e --settings por sessão (U1 de AJUSTES_ORQUESTRACAO)', () => {
+  const comum = (caminho: string) => join(caminho, 'dados', 'ganchos.json')
+  const doWorker = (caminho: string) => join(caminho, 'dados', 'ganchos-worker.json')
+  const settingsDe = (args: string[]) => (args.includes('--settings') ? args[args.indexOf('--settings') + 1] : null)
+  const ultimo = <T,>(lista: T[]): T => lista[lista.length - 1]
+
+  it('worker abre com ORQ_APP_PAPEL=worker e o settings do worker; o orquestrador, com o papel dele e o comum (Decisões 1 e 2)', async () => {
+    const m = await comWorker()
+    const [orquestrador, worker] = m.processos
+    expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker', ORQ_APP_TERMINAL: m.w })
+    expect(settingsDe(worker.args)).toBe(doWorker(m.projeto.caminho))
+    // O pedido continua o último argumento: o --settings não o engole.
+    expect(ultimo(worker.args)).toContain('Leia o brief em')
+    expect(orquestrador.env).toMatchObject({ ORQ_APP_PAPEL: 'orquestrador', ORQ_APP_TERMINAL: m.orq })
+    expect(settingsDe(orquestrador.args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('worker retomado ganha o papel e o settings do worker; o orquestrador retomado segue com o comum (AT-G10)', async () => {
+    const m = await comWorker()
+    m.app.encerrarTodos()
+    m.app.retomar(m.w)
+    const worker = ultimo(m.processos)
+    expect(worker.args[0]).toBe('--resume')
+    expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker', ORQ_APP_TERMINAL: m.w })
+    expect(settingsDe(worker.args)).toBe(doWorker(m.projeto.caminho))
+    m.app.retomar(m.orq)
+    const orquestrador = ultimo(m.processos)
+    expect(orquestrador.env).toMatchObject({ ORQ_APP_PAPEL: 'orquestrador', ORQ_APP_TERMINAL: m.orq })
+    expect(settingsDe(orquestrador.args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('conversa trazida do Orca: papel conversa e o settings comum (P1)', async () => {
+    const m = await montar()
+    m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
+    expect(m.processos[0].env).toMatchObject({ ORQ_APP_PAPEL: 'conversa' })
+    expect(settingsDe(m.processos[0].args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('sem o settings do worker (arquivo não gravado), o worker abre com o comum e mantém o papel (a trava de comandos vem do gancho)', async () => {
+    const m = await comWorker(undefined, { settingsDoWorker: null })
+    const worker = m.processos[1]
+    expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker' })
+    expect(settingsDe(worker.args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('sem node (settings comum nulo), o worker ainda abre com o settings dele: os segredos não dependem do gancho', async () => {
+    const m = await comWorker(undefined, { settings: null })
+    expect(settingsDe(m.processos[1].args)).toBe(doWorker(m.projeto.caminho))
+    expect(settingsDe(m.processos[0].args)).toBeNull()
   })
 })
 
