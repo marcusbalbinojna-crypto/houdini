@@ -38,6 +38,10 @@ const ponte: PonteOrq = {
   trazer: (sessao, claudeSessionId) => ipcRenderer.invoke('sessao.trazer', { sessao, claudeSessionId }),
   instalarSkill: () => ipcRenderer.invoke('skill.instalar'),
   recarregarCota: () => ipcRenderer.invoke('cota.recarregar'),
+  // Sem argumento: quem valida a transição é o processo principal (Decisão 109).
+  procurarAtualizacao: () => ipcRenderer.invoke('atualizacao.procurar'),
+  baixarAtualizacao: () => ipcRenderer.invoke('atualizacao.baixar'),
+  reiniciarParaAtualizar: () => ipcRenderer.invoke('atualizacao.instalar'),
   abrirLink: (url) => ipcRenderer.invoke('link.abrir', url),
   preferencias: () => ipcRenderer.invoke('preferencias.obter'),
   salvarPreferencias: (preferencias) => ipcRenderer.invoke('preferencias.salvar', preferencias),

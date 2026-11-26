@@ -1,0 +1,124 @@
+// O adaptador com o módulo electron-updater trocado por um falso (AT-A06: o updater nunca instala ao sair).
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const falso = vi.hoisted(() => {
+  const { EventEmitter } = require('node:events') as typeof import('node:events')
+  const u = Object.assign(new EventEmitter(), {
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
+    disableDifferentialDownload: false,
+    disableWebInstaller: false,
+    allowPrerelease: true,
+    allowDowngrade: true,
+    logger: null as unknown,
+    quitAndInstallCalled: false,
+    setFeedURL: vi.fn(),
+    checkForUpdates: vi.fn(),
+    downloadUpdate: vi.fn(),
+    quitAndInstall: vi.fn()
+  })
+  return u
+})
+vi.mock('electron-updater', () => ({ autoUpdater: falso }))
+
+import { criarDiario, criarUpdater } from './updater'
+
+const TOKEN = 'github_pat_11ABCDEF_segredo0123456789'
+const pasta = mkdtempSync(join(tmpdir(), 'orq-atualizacao-updater-'))
+afterAll(() => rmSync(pasta, { recursive: true, force: true }))
+
+beforeEach(() => {
+  falso.removeAllListeners()
+  falso.setFeedURL.mockReset()
+  falso.checkForUpdates.mockReset()
+  falso.downloadUpdate.mockReset()
+  falso.quitAndInstall.mockReset()
+  falso.quitAndInstallCalled = false
+})
+
+describe('adaptador do electron-updater (Decisão 104)', () => {
+  it('consulta sozinho, baixa e instala só por pedido: nada de baixar nem de instalar ao sair (M7, AT-A06)', () => {
+    criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
+    expect(falso).toMatchObject({ autoDownload: false, autoInstallOnAppQuit: false, disableDifferentialDownload: true, disableWebInstaller: true, allowPrerelease: false, allowDowngrade: false })
+    expect(falso.setFeedURL).toHaveBeenCalledWith({ provider: 'generic', url: 'http://127.0.0.1:5000/' })
+    // Um 'error' emitido sem ouvinte derrubaria o processo: o adaptador sempre ouve.
+    expect(() => falso.emit('error', new Error('x'))).not.toThrow()
+  })
+
+  it('github: o token vai nas opções do feed, sem `private` (o updater não lê GH_TOKEN), e nunca no diário', async () => {
+    const linhas: string[] = []
+    criarUpdater({ tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini', token: TOKEN }, (l) => linhas.push(l))
+    expect(falso.setFeedURL).toHaveBeenCalledWith({ provider: 'github', owner: 'marcusbalbinojna-crypto', repo: 'houdini', token: TOKEN })
+    expect(falso.setFeedURL.mock.calls[0][0]).not.toHaveProperty('private')
+    const logger = falso.logger as { info(m: unknown): void; error(m: unknown): void }
+    logger.info(`Checking with authorization: token ${TOKEN}`)
+    logger.error(new Error(`falhou ${TOKEN}`))
+    falso.emit('error', new Error(`evento ${TOKEN}`))
+    expect(linhas.join('\n')).not.toContain(TOKEN)
+    expect(linhas.join('\n')).toContain('[token]')
+  })
+
+  it('consultar devolve a versão maior ou nulo; baixar devolve a versão baixada e guarda o instalador', async () => {
+    const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
+    falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: false, updateInfo: { version: '0.2.0' } })
+    expect(await u.consultar()).toBeNull()
+    await expect(u.baixar()).rejects.toThrow(/nenhuma versão achada/)
+    falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: '9.9.9' } })
+    expect(await u.consultar()).toBe('9.9.9')
+    const exe = join(pasta, 'Ensaio-Houdini-Setup-9.9.9.exe')
+    writeFileSync(exe, 'x')
+    falso.downloadUpdate.mockResolvedValueOnce([exe])
+    expect(await u.baixar()).toBe('9.9.9')
+    expect(u.instaladorExiste()).toBe(true)
+    rmSync(exe)
+    expect(u.instaladorExiste()).toBe(false)
+    falso.checkForUpdates.mockResolvedValueOnce(null)
+    await expect(u.consultar()).rejects.toThrow(/não está ativo/)
+  })
+
+  it('instalar chama quitAndInstall(true, true); falso quando o updater emite erro durante a chamada ou desliga a marca', () => {
+    const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
+    falso.quitAndInstall.mockImplementationOnce(() => {
+      falso.quitAndInstallCalled = true
+    })
+    expect(u.instalar()).toBe(true)
+    expect(falso.quitAndInstall).toHaveBeenCalledWith(true, true)
+    falso.quitAndInstall.mockImplementationOnce(() => {
+      falso.emit('error', new Error("No update filepath provided, can't quit and install"))
+      falso.quitAndInstallCalled = false
+    })
+    expect(u.instalar()).toBe(false)
+    falso.quitAndInstall.mockImplementationOnce(() => {
+      falso.quitAndInstallCalled = false
+    })
+    expect(u.instalar()).toBe(false)
+    expect(falso.listenerCount('error')).toBe(1)
+  })
+
+  it('o progresso do download chega como percentual e para de chegar ao desligar', () => {
+    const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
+    const vistos: number[] = []
+    const parar = u.aoProgresso((p) => vistos.push(p))
+    falso.emit('download-progress', { percent: 12.5 })
+    parar()
+    falso.emit('download-progress', { percent: 50 })
+    expect(vistos).toEqual([12.5])
+  })
+})
+
+describe('diário (S3)', () => {
+  it('grava com hora, sem token, e vira .1 depois de 1 MB', () => {
+    const arquivo = join(pasta, 'd', 'atualizacao.log')
+    const diario = criarDiario(arquivo, ['meu-token-de-teste'])
+    diario(`linha com meu-token-de-teste e ${TOKEN}`)
+    const texto = readFileSync(arquivo, 'utf8')
+    expect(texto).toMatch(/^\d{4}-\d{2}-\d{2}T.* linha com \[token\] e \[token\]\n$/)
+    writeFileSync(arquivo, 'x'.repeat(1024 * 1024 + 1))
+    diario('depois')
+    expect(readFileSync(`${arquivo}.1`, 'utf8').length).toBe(1024 * 1024 + 1)
+    expect(readFileSync(arquivo, 'utf8')).toMatch(/ depois\n$/)
+  })
+})

@@ -324,12 +324,45 @@ export type EstadoDoServico = {
   orfaos: number
 }
 
+/**
+ * Versão e atualização do app (Decisão 109, contrato para a U4). A tela lê; quem muda é o processo principal.
+ * - desligada: em desenvolvimento ou em captura de teste (`motivo` diz por quê); nenhuma chamada de rede;
+ * - sem-novidade, consultando, disponivel (há `nova`), baixando (`progresso`), pronta (baixada e conferida),
+ *   instalando (o app está saindo para o instalador), erro (`motivo` e `etapa`).
+ * Não traz token, caminho de arquivo nem endereço.
+ */
+export type SituacaoDaAtualizacao = 'desligada' | 'sem-novidade' | 'consultando' | 'disponivel' | 'baixando' | 'pronta' | 'instalando' | 'erro'
+export type EtapaDaAtualizacao = 'consulta' | 'download' | 'instalacao'
+
+export type EstadoDaAtualizacao = {
+  /** A versão deste app (`app.getVersion()`). */
+  versao: string
+  situacao: SituacaoDaAtualizacao
+  /** A versão achada: em disponivel, baixando, pronta e instalando; em erro, a que falhou, se havia. */
+  nova: string | null
+  /** 0 a 100, inteiro; só em baixando. */
+  progresso: number | null
+  /** Em erro e em desligada: a frase para o Marcus, já sem token. */
+  motivo: string | null
+  /** Em erro: o que "Tentar de novo" refaz. */
+  etapa: EtapaDaAtualizacao | null
+  /** Última consulta que terminou e a próxima prevista (ms); nulos em desligada. */
+  consultadaEm: number | null
+  proximaConsultaEm: number | null
+  /** De onde vem o feed: o repositório no GitHub ou o arquivo local de ensaio. */
+  origem: 'github' | 'local' | null
+  /** Primeira execução depois de uma atualização: a versão de antes. Nulo nas outras. */
+  atualizadaDe: string | null
+}
+
 export type Estado = {
   agora: number
   /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
   terminaisDoApp: boolean
   /** Serviço de terminais (Decisão 102). Opcional: retrato de formato antigo, ou motor sem o serviço (testes). */
   servico?: EstadoDoServico | null
+  /** Versão e atualização (Decisão 109). Opcional: retrato antigo, ou motor sem o serviço (testes). */
+  atualizacao?: EstadoDaAtualizacao | null
   orca: { aberto: boolean; versao: string | null; motivo: string | null }
   skill: { estado: EstadoDaSkill; aviso: string | null }
   projetos: ProjetoNaTela[]
@@ -479,6 +512,12 @@ export type PonteOrq = {
   instalarSkill(): Promise<{ ok: boolean; mensagem: string }>
   /** Botão do rodapé: passada local na hora e consulta do Fable fora do ciclo, sem furar os limites dele. */
   recarregarCota(): Promise<ResultadoDoRecarregar>
+  /** Consulta agora, fora do ciclo de 6 h. Também é o "Tentar de novo" da etapa de consulta (Decisão 109). */
+  procurarAtualizacao(): Promise<Resultado>
+  /** Baixa a versão achada. Só em `disponivel`, ou em `erro` na etapa de download. */
+  baixarAtualizacao(): Promise<Resultado>
+  /** "Reiniciar para atualizar". Só em `pronta`. `ok` falso com motivo nulo: o Marcus cancelou a pergunta. */
+  reiniciarParaAtualizar(): Promise<Resultado>
   abrirLink(url: string): Promise<void>
   preferencias(): Promise<Preferencias>
   salvarPreferencias(preferencias: Preferencias): Promise<void>
