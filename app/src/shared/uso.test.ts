@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type ConsumoDaTask,
   chaveDaResposta,
+  consumoNaConclusao,
   contaDoClaude,
   contaDoCodex,
   cotaDoCodex,
@@ -13,6 +15,7 @@ import {
   formatarTokens,
   hashCurto,
   idade,
+  linhaDeConsumo,
   janelaNaTela,
   lerStatusline,
   paraTela,
@@ -21,6 +24,7 @@ import {
   taskEmFoco,
   textoDaJanela,
   textoDoCusto,
+  textoDosTokens,
   zero
 } from './uso'
 
@@ -210,6 +214,67 @@ describe('consumo na tela (S1, AT-U23)', () => {
     expect(formatarTokens(412)).toBe('412')
     expect(formatarTokens(12_345)).toBe('12 mil')
     expect(formatarTokens(4_100_000)).toBe('4,1 mi')
+  })
+})
+
+describe('consumo na conclusão (U2, Decisão 6, AT-C01, AT-C02)', () => {
+  const t = { ...zero(), entrada: 215_000, saida: 12_300, cacheLido: 4_000_000, cacheGravado5m: 50_000, cacheGravado1h: 50_000, raciocinio: 7 }
+  const daTask = (porModelo: Record<string, typeof t>, extra: { parcial?: boolean; lendo?: boolean } = {}): ConsumoDaTask => ({
+    total: paraTela(porModelo, extra.parcial ?? false),
+    orquestrador: null,
+    orquestradorOrigem: null,
+    workers: zero(),
+    subagentes: zero(),
+    semTask: null,
+    porWorker: {},
+    lendo: extra.lendo ?? false
+  })
+  const agora = new Date('2026-11-26T15:04:00.000Z')
+
+  it('completo: custo, tokens e a linha com os mesmos textos do painel', () => {
+    const c = daTask({ 'claude-opus-5-5': t })
+    const r = consumoNaConclusao(c, agora)
+    expect(r).toEqual({
+      custo: c.total.custo,
+      semPreco: false,
+      tokens: t,
+      parcial: false,
+      motivoParcial: null,
+      lidoEm: '2026-11-26T15:04:00.000Z',
+      linha: `${textoDosTokens(c.total.tokens)} · ${textoDoCusto(c.total)}`
+    })
+    expect(r?.custo).toBeGreaterThan(0)
+    expect(r?.linha).toBe('12 mil saída · 215 mil entrada · 4,1 mi cache · ' + textoDoCusto(c.total))
+    // Sem a parte "parcial", a linha é a mesma do painel.
+    expect(r?.linha).toBe(linhaDeConsumo(c.total))
+  })
+
+  it('parcial por parte sem transcrição, pela primeira leitura e pelos dois', () => {
+    expect(consumoNaConclusao(daTask({ 'claude-opus-5-5': t }, { parcial: true }), agora)).toMatchObject({ parcial: true, motivoParcial: 'há parte sem transcrição' })
+    expect(consumoNaConclusao(daTask({ 'claude-opus-5-5': t }, { lendo: true }), agora)).toMatchObject({ parcial: true, motivoParcial: 'a primeira leitura não terminou' })
+    const dois = consumoNaConclusao(daTask({ 'claude-opus-5-5': t }, { parcial: true, lendo: true }), agora)
+    expect(dois).toMatchObject({ parcial: true, motivoParcial: 'há parte sem transcrição; a primeira leitura não terminou' })
+    expect(dois?.linha).not.toContain('parcial (')
+  })
+
+  it('modelo sem preço: semPreco e o texto do painel; nenhum com preço: custo nulo', () => {
+    const misto = consumoNaConclusao(daTask({ 'claude-opus-5-5': t, 'modelo-novo-9': t }), agora)
+    expect(misto?.semPreco).toBe(true)
+    expect(misto?.linha).toContain('parcial: há modelo sem preço')
+    const semNenhum = consumoNaConclusao(daTask({ 'modelo-novo-9': t }), agora)
+    expect(semNenhum).toMatchObject({ custo: null, semPreco: true })
+    expect(semNenhum?.linha.endsWith('sem preço')).toBe(true)
+  })
+
+  it('task sem consumo no tracker: nulo', () => {
+    expect(consumoNaConclusao(undefined, agora)).toBeNull()
+  })
+
+  it('os tokens gravados não mudam quando o tracker segue somando', () => {
+    const c = daTask({ 'claude-opus-5-5': t })
+    const r = consumoNaConclusao(c, agora)
+    c.total.tokens.saida += 1
+    expect(r?.tokens.saida).toBe(12_300)
   })
 })
 

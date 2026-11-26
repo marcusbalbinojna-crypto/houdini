@@ -650,6 +650,43 @@ export function linhaDeConsumo(c: ConsumoNaTela): string {
   return [textoDosTokens(c.tokens), textoDoCusto(c), ...(c.parcial ? ['parcial (há parte sem transcrição)'] : [])].join(' · ')
 }
 
+// ---- consumo na conclusão (U2 de AJUSTES_ORQUESTRACAO, Decisão 6) ----
+
+/** O que o `task concluir` grava no evento `task-concluida` (sem `linha`) e no `registro.md`. */
+export type ConsumoNaConclusao = {
+  /** `total.custo` do tracker: US$ pelo preço de API; nulo quando nenhum modelo tem preço. */
+  custo: number | null
+  /** Algum modelo sem preço: o custo é menor que o real. */
+  semPreco: boolean
+  tokens: Tokens
+  /** O tracker não leu tudo: parte sem transcrição achada, ou a primeira leitura ainda não terminou. */
+  parcial: boolean
+  /** 'há parte sem transcrição', 'a primeira leitura não terminou' ou os dois separados por '; '. Nulo sem `parcial`. */
+  motivoParcial: string | null
+  /** Quando o app respondeu (ISO). */
+  lidoEm: string
+  /** Tokens e custo do total da task com os textos do painel, sem a parte "parcial". */
+  linha: string
+}
+
+export const MOTIVO_SEM_TRANSCRICAO = 'há parte sem transcrição'
+export const MOTIVO_LENDO = 'a primeira leitura não terminou'
+
+/** Retrato do consumo da task no momento da conclusão: o mesmo `total` que o painel mostra. Sem consumo, nulo. */
+export function consumoNaConclusao(c: ConsumoDaTask | undefined, agora: Date): ConsumoNaConclusao | null {
+  if (!c) return null
+  const motivos = [...(c.total.parcial ? [MOTIVO_SEM_TRANSCRICAO] : []), ...(c.lendo ? [MOTIVO_LENDO] : [])]
+  return {
+    custo: c.total.custo,
+    semPreco: c.total.semPreco,
+    tokens: { ...c.total.tokens },
+    parcial: motivos.length > 0,
+    motivoParcial: motivos.length ? motivos.join('; ') : null,
+    lidoEm: agora.toISOString(),
+    linha: `${textoDosTokens(c.total.tokens)} · ${textoDoCusto(c.total)}`
+  }
+}
+
 /** Consumo de um worker da task: o do app pelo terminal (`dispatch` = `workerApp`); o do Orca não tem chave no evento. */
 export function consumoDoWorker(c: ConsumoDaTask | undefined, worker: { dispatch: string | null }): ConsumoDoWorker | null {
   if (!c || !worker.dispatch) return null

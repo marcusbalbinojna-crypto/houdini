@@ -15,6 +15,7 @@ import {
   ehNivelDeEffort
 } from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
+import type { ConsumoNaConclusao } from '@shared/uso'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { MensagemDoCanal } from './servidor'
 
@@ -95,6 +96,11 @@ export type DepsDosWorkers = {
    * leitura falhar). Ausente: a lista fixa.
    */
   catalogoDe?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
+  /**
+   * Consumo da task agora, pelo mesmo retrato do tracker que o painel lê (U2, Decisão 6). Nulo: o tracker não tem
+   * nada da task. Ausente: o app não ligou o tracker ao canal; o comando `consumo` recusa e a conclusão segue sem ele.
+   */
+  consumoDaTask?: (projetoId: string, task: string) => ConsumoNaConclusao | null
 }
 
 export const ESPERA_PADRAO_S = 540
@@ -424,6 +430,12 @@ export function criarWorkers(deps: DepsDosWorkers) {
         case 'listar': {
           const vinculo = exigirOrquestrador(terminal, m.task, false)
           return deps.workersDaTask(vinculo.projetoId, vinculo.task).map(leitura)
+        }
+        // Leitura para o `task concluir` gravar o custo da task (U2): só o orquestrador dela pergunta.
+        case 'consumo': {
+          const vinculo = exigirOrquestrador(terminal, m.task, false)
+          if (!deps.consumoDaTask) throw new RecusaDeWorker('o app não tem o tracker de uso ligado ao canal')
+          return deps.consumoDaTask(vinculo.projetoId, vinculo.task)
         }
         default:
           throw new RecusaDeWorker(`comando desconhecido: ${String(m.comando)}`)

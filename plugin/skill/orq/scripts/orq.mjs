@@ -37,6 +37,7 @@ import {
   pastaTask,
   proporTask,
   proximaDaFila,
+  recusaDeConcluir,
   situacaoNaFila,
   tasksDaConversa
 } from './registro.mjs'
@@ -302,6 +303,32 @@ function juntoNoMerge(projeto, opcoes) {
   return { task: task.id, conversa: task.conversa, branch, base, entram: entram.size, outrasAtivas: outras.map((t) => t.id), junto }
 }
 
+/** O app respondeu um consumo que dá para gravar? Protege o registro de uma resposta torta. */
+const consumoLegivel = (c) =>
+  Boolean(c) &&
+  typeof c === 'object' &&
+  typeof c.linha === 'string' &&
+  typeof c.lidoEm === 'string' &&
+  typeof c.parcial === 'boolean' &&
+  typeof c.tokens === 'object' &&
+  c.tokens !== null
+
+/**
+ * Consumo da task para gravar na conclusão (U2, Decisão 6): num terminal do app, pergunta ao tracker pelo canal.
+ * Nunca impede a conclusão: sem resposta, recusa ou app antigo, volta um aviso. Fora do app, nem pergunta.
+ */
+async function consumoParaConclusao(task) {
+  if (!noApp()) return { consumo: null, aviso: null }
+  try {
+    const consumo = await pedir('consumo', { task }, 15_000)
+    if (!consumo) return { consumo: null, aviso: 'consumo não gravado: o tracker não tem consumo desta task' }
+    if (!consumoLegivel(consumo)) return { consumo: null, aviso: 'consumo não gravado: a resposta do app não trouxe um consumo legível' }
+    return { consumo, aviso: null }
+  } catch (erro) {
+    return { consumo: null, aviso: `consumo não gravado: ${erro.message}` }
+  }
+}
+
 async function executar(posicionais, opcoes) {
   const [comando, acao] = posicionais
   if (comando === 'worker') return worker(acao, opcoes)
@@ -377,8 +404,18 @@ async function executar(posicionais, opcoes) {
   }
   if (comando === 'task' && acao === 'concluir') {
     exigir(opcoes, 'task')
-    const task = concluirTask(projeto, opcoes.task)
-    return { ...task, situacao: situacaoNaFila(task), proxima: proximaDaFila(projeto, task.conversa) }
+    // A recusa sai antes de qualquer pedido ao app (Decisão 7).
+    const recusa = recusaDeConcluir(projeto, opcoes.task)
+    if (recusa) throw new ErroRegistro(recusa)
+    const { consumo, aviso } = await consumoParaConclusao(opcoes.task)
+    const { aviso: avisoDoRegistro, ...task } = concluirTask(projeto, opcoes.task, consumo)
+    const avisos = [aviso, avisoDoRegistro].filter(Boolean)
+    return {
+      ...task,
+      situacao: situacaoNaFila(task),
+      proxima: proximaDaFila(projeto, task.conversa),
+      ...(avisos.length ? { aviso: avisos.join('; ') } : {})
+    }
   }
   if (comando === 'fila' && acao === 'mover') {
     exigir(opcoes, 'task', 'motivo')

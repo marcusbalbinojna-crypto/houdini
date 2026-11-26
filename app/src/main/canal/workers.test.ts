@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { CatalogoDoAgente } from '@shared/modelos'
+import type { ConsumoNaConclusao } from '@shared/uso'
 import { type PedidoDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
 
 const pastas: string[] = []
@@ -11,7 +12,17 @@ afterEach(() => {
   for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 
-function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Partial<VinculoDoOrquestrador> | null; catalogos?: Partial<Record<'codex' | 'agy', CatalogoDoAgente>> } = {}) {
+type OpcoesDoCenario = {
+  confirmada?: boolean
+  limite?: number
+  destino?: Partial<VinculoDoOrquestrador> | null
+  catalogos?: Partial<Record<'codex' | 'agy', CatalogoDoAgente>>
+  /** Consumo por `projetoId/task` que o tracker devolveria; `semTracker`: o app não ligou a dependência. */
+  consumos?: Record<string, ConsumoNaConclusao>
+  semTracker?: boolean
+}
+
+function cenario(opcoes: OpcoesDoCenario = {}) {
   const projeto = mkdtempSync(join(tmpdir(), 'orq-workers-'))
   pastas.push(projeto)
   mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'importar'), { recursive: true })
@@ -31,6 +42,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Part
   const worktrees: WorktreeDoWorker[] = []
   let proximo = 1
   let telaComPedido = false
+  const consultasDeConsumo: [string, string][] = []
   const w = criarWorkers({
     vinculoDoTerminal: (t, task) => (t !== 'T-0000000a' ? null : task === 'importar' ? orquestrador : task === 'dividida' ? destino : null),
     abrirTerminal: async (p) => {
@@ -71,7 +83,15 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Part
     },
     limitePorTask: opcoes.limite ?? 8,
     pausa: () => new Promise((r) => setImmediate(r)),
-    ...(opcoes.catalogos ? { catalogoDe: async (agente: 'codex' | 'agy') => opcoes.catalogos?.[agente] ?? { agente, modelos: [], fonte: 'fixo' as const } } : {})
+    ...(opcoes.catalogos ? { catalogoDe: async (agente: 'codex' | 'agy') => opcoes.catalogos?.[agente] ?? { agente, modelos: [], fonte: 'fixo' as const } } : {}),
+    ...(opcoes.semTracker
+      ? {}
+      : {
+          consumoDaTask: (projetoId: string, task: string) => {
+            consultasDeConsumo.push([projetoId, task])
+            return opcoes.consumos?.[`${projetoId}/${task}`] ?? null
+          }
+        })
   })
   const pedir = (comando: string, dados: Record<string, unknown> = {}, terminal = 'T-0000000a') => w.executar(terminal, { tipo: 'worker', comando, ...dados })
   const concluir = () => {
@@ -92,6 +112,7 @@ function cenario(opcoes: { confirmada?: boolean; limite?: number; destino?: Part
     brief,
     projeto,
     concluir,
+    consultasDeConsumo,
     comPedido: (v: boolean) => (telaComPedido = v),
     falharEvento: (task: string | null) => (falharEventoEm = task)
   }
@@ -522,5 +543,52 @@ describe('task pendente na fila (M15, AT-F10)', () => {
   it('a mensagem de task pendente não vaza para quem não é o orquestrador dela', async () => {
     const c = cenario({ destino: pendente })
     await expect(c.pedir('abrir', { task: 'dividida', papel: 'a', brief: c.brief }, 'T-0000000b')).rejects.toThrow(/só o orquestrador/)
+  })
+})
+
+describe('consumo da task para o task concluir (U2, Decisão 6)', () => {
+  const consumo: ConsumoNaConclusao = {
+    custo: 4.2,
+    semPreco: false,
+    tokens: { entrada: 215_000, saida: 12_300, cacheLido: 4_000_000, cacheGravado5m: 0, cacheGravado1h: 0, raciocinio: 0 },
+    parcial: false,
+    motivoParcial: null,
+    lidoEm: '2026-11-26T15:04:00.000Z',
+    linha: '12 mil saída · 215 mil entrada · 4 mi cache · ≈ US$ 4,20 (preço de API)'
+  }
+
+  it('o orquestrador da task recebe o consumo da dependência, pela chave projeto/task (AT-C01)', async () => {
+    const c = cenario({ consumos: { 'r1/importar': consumo } })
+    expect(await c.pedir('consumo', { task: 'importar' })).toEqual(consumo)
+    expect(c.consultasDeConsumo).toEqual([['r1', 'importar']])
+    // Leitura: não grava evento nem mexe em worker.
+    expect(c.eventos).toEqual([])
+  })
+
+  it('vale também na task já concluída (a conclusão pode ser repetida) e na pendente', async () => {
+    const c = cenario({ consumos: { 'r1/importar': consumo, 'r1/dividida': consumo }, destino: { confirmada: false, pendente: true } })
+    c.concluir()
+    expect(await c.pedir('consumo', { task: 'importar' })).toEqual(consumo)
+    expect(await c.pedir('consumo', { task: 'dividida' })).toEqual(consumo)
+  })
+
+  it('task sem consumo no tracker: nulo', async () => {
+    const c = cenario()
+    expect(await c.pedir('consumo', { task: 'importar' })).toBeNull()
+  })
+
+  it('worker, outro terminal e task de outro orquestrador são recusados sem consultar o tracker (AT-C07)', async () => {
+    const c = cenario({ consumos: { 'r1/importar': consumo } })
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    await expect(c.pedir('consumo', { task: 'importar' }, id)).rejects.toThrow(/só o orquestrador/)
+    await expect(c.pedir('consumo', { task: 'importar' }, 'T-0000000b')).rejects.toThrow(/só o orquestrador/)
+    await expect(c.pedir('consumo', { task: 'outra' })).rejects.toThrow(/só o orquestrador/)
+    await expect(c.pedir('consumo', {})).rejects.toThrow(/falta --task/)
+    expect(c.consultasDeConsumo).toEqual([])
+  })
+
+  it('sem o tracker ligado, recusa com o motivo (o script conclui com aviso)', async () => {
+    const c = cenario({ semTracker: true })
+    await expect(c.pedir('consumo', { task: 'importar' })).rejects.toThrow(/não tem o tracker de uso ligado/)
   })
 })

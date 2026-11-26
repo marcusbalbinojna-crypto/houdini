@@ -177,6 +177,8 @@ Depois **encerre o turno**; o plugin avisa quando o Marcus responder. Não tome 
 
 Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs task concluir --task <task>`, e diga ao Marcus em poucas linhas o que foi entregue e o que ficou pendente. A resposta traz `proxima`, a primeira pendente da conversa: siga a fila (seção "Fila da conversa") antes de encerrar o turno.
 
+No app, o `task concluir` grava sozinho o consumo da task (custo e tokens, os mesmos do painel naquele momento) no evento `task-concluida` e numa linha da seção `## Consumo` do `registro.md`; com `parcial (...)` no fim, o tracker não tinha lido tudo. Não escreva o consumo à mão. Se a resposta trouxer `aviso` (`consumo não gravado: ...`), a task foi concluída do mesmo jeito: repita o aviso ao Marcus na mensagem de fechamento.
+
 Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as cinco condições abaixo valem; fora delas, ele sobe como decisão.
 
 1. **Pasta principal na `branchBase`:** `git -C <projeto> branch --show-current` devolve a `branchBase`.
