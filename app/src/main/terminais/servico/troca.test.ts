@@ -267,3 +267,20 @@ describe('ao abrir: a troca automática antes da retomada (revisão da U4, achad
     }
   })
 })
+
+describe('o fim da troca (revisão final, A4)', () => {
+  it('fim() resolve quando a troca em curso termina; sem troca, na hora', async () => {
+    const c = cenario()
+    await c.troca.fim()
+    let liberar: () => void = () => undefined
+    c.deps.procurarDeNovo = () => new Promise((r) => (liberar = () => r()))
+    const t = c.troca.trocar()
+    let acabou = false
+    void c.troca.fim().then(() => (acabou = true))
+    await vi.waitFor(() => expect(c.passos).toContain('apagarVivo 77'))
+    expect(acabou).toBe(false)
+    liberar()
+    await t
+    await vi.waitFor(() => expect(acabou).toBe(true))
+  })
+})
