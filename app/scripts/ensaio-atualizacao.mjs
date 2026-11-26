@@ -200,24 +200,32 @@ function construir(versao, token, saida) {
   const principal = readFileSync(join(app, 'out', 'main', 'index.js'), 'utf8')
   // (Um valor de token, não o padrão do semToken, que também está no out/main.)
   if (token ? !principal.includes(token) : /github_pat_[A-Za-z0-9]{10}|gh[pousr]_[A-Za-z0-9]{20}/.test(principal)) throw new Error(`guarda: o out/main do build ${versao} não tem o token esperado`)
+  const argumentos = [
+    '--win',
+    '--publish',
+    'never',
+    `-c.appId=${APP_ID}`,
+    `-c.productName=${PRODUTO}`,
+    `-c.extraMetadata.name=${NOME}`,
+    `-c.extraMetadata.version=${versao}`,
+    `-c.directories.output=${saida}`,
+    '-c.nsis.artifactName=Ensaio-Houdini-Setup-${version}.${ext}',
+    `-c.nsis.shortcutName=${PRODUTO}`,
+    `-c.nsis.uninstallDisplayName=${PRODUTO}`,
+    '-c.nsis.createDesktopShortcut=false'
+  ]
+  // O electron-builder só grava o builder-effective-config.yaml (a configuração que ele de fato usou, que a guarda do
+  // appId lê antes de qualquer instalador) quando a saída é um terminal (packager.js: `!isCI && process.stdout.isTTY`).
+  // Aqui a saída é um pipe: o CLI dele roda com o isTTY ligado e os métodos de cursor como no-ops (a barra de
+  // progresso do download do Electron os chama), com os mesmos argumentos.
+  const cli = join(app, 'node_modules', 'electron-builder', 'cli.js')
+  const comoTerminal =
+    'const o = process.stdout; o.isTTY = true; o.columns = o.columns || 120; for (const f of ["moveCursor", "cursorTo", "clearLine", "clearScreenDown"]) if (typeof o[f] !== "function") o[f] = () => true; ' +
+    'process.argv = [process.execPath, process.env.ENSAIO_CLI].concat(JSON.parse(process.env.ENSAIO_ARGUMENTOS)); require(process.env.ENSAIO_CLI)'
   rodar(
     process.execPath,
-    [
-      join(app, 'node_modules', 'electron-builder', 'cli.js'),
-      '--win',
-      '--publish',
-      'never',
-      `-c.appId=${APP_ID}`,
-      `-c.productName=${PRODUTO}`,
-      `-c.extraMetadata.name=${NOME}`,
-      `-c.extraMetadata.version=${versao}`,
-      `-c.directories.output=${saida}`,
-      '-c.nsis.artifactName=Ensaio-Houdini-Setup-${version}.${ext}',
-      `-c.nsis.shortcutName=${PRODUTO}`,
-      `-c.nsis.uninstallDisplayName=${PRODUTO}`,
-      '-c.nsis.createDesktopShortcut=false'
-    ],
-    { env }
+    ['-e', comoTerminal],
+    { env: { ...env, ENSAIO_CLI: cli, ENSAIO_ARGUMENTOS: JSON.stringify(argumentos), CI: 'false' } }
   )
   const unpacked = join(saida, 'win-unpacked')
   const instalador = join(saida, `Ensaio-Houdini-Setup-${versao}.exe`)
@@ -249,8 +257,10 @@ export function conferirConfigDoBuild(yaml) {
 /** A-A7 e o appId (achado 4), antes de abrir ou instalar: o build é o de ensaio. */
 function guardasDoBuild(unpacked, versao) {
   const efetiva = join(dirname(unpacked), 'builder-effective-config.yaml')
-  const problemas = conferirConfigDoBuild(existsSync(efetiva) ? readFileSync(efetiva, 'utf8') : '')
-  if (problemas.length) throw new Error(`guarda: o build não é o de ensaio (${problemas.join('; ')})`)
+  const textoDaEfetiva = existsSync(efetiva) ? readFileSync(efetiva, 'utf8') : ''
+  const problemas = conferirConfigDoBuild(textoDaEfetiva)
+  if (problemas.length) throw new Error(`guarda: o build não é o de ensaio (${existsSync(efetiva) ? problemas.join('; ') : 'o electron-builder não gravou o builder-effective-config.yaml'})`)
+  registrar('appId do build', true, `builder-effective-config.yaml: ${textoDaEfetiva.split(/\r?\n/).filter((l) => /^(appId|productName):|^\s+(shortcutName|uninstallDisplayName):/.test(l)).map((l) => l.trim()).join('; ')}`)
   const pacote = lerPackageDoAsar(unpacked)
   const yml = readFileSync(join(unpacked, 'resources', 'app-update.yml'), 'utf8')
   const cache = /^updaterCacheDirName:\s*(\S+)/m.exec(yml)?.[1]
