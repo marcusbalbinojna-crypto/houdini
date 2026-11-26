@@ -11,7 +11,7 @@
 | **Autor** | Claude (worker da task `aplicar-as-recomendacoes-da-pesquisa-de-orquestr`) |
 | **Origem** | [BRAINSTORM_AJUSTES_ORQUESTRACAO](./BRAINSTORM_AJUSTES_ORQUESTRACAO.md), unidades U1 (R1, R7) e U2 (R3); decisões D-002 (P1 a P9) e D-003 (ajustes da quebra), de 25/11/2026, em `.claude/orq/tasks/aplicar-as-recomendacoes-da-pesquisa-de-orquestr/decisoes-consolidadas.md`; premissas conferidas em `premissas.md`, na mesma pasta |
 | **Vem de** | [TRACKER_DE_USO](./DEFINE_TRACKER_DE_USO.md) (total por task, `ConsumoDaTask`), [ORQUESTRADOR_SAIR_DO_ORCA](./DEFINE_ORQUESTRADOR_SAIR_DO_ORCA.md) (canal e `worker abrir`), [SUBAGENTES_NO_FLUXO](./DEFINE_SUBAGENTES_NO_FLUXO.md) (`gancho.cjs`) |
-| **Status** | ✅ Completo (desenhado: [DESIGN_AJUSTES_ORQUESTRACAO](./DESIGN_AJUSTES_ORQUESTRACAO.md)); 4 perguntas abertas que só acrescentam itens às listas fechadas, sem bloquear o build |
+| **Status** | ✅ Completo (desenhado: [DESIGN_AJUSTES_ORQUESTRACAO](./DESIGN_AJUSTES_ORQUESTRACAO.md)); as 4 perguntas abertas foram respondidas na D-004, e a D-005 e a D-006 ajustaram as listas |
 | **Clarity Score** | 14/15 |
 
 ---
@@ -67,15 +67,25 @@ Vale para as ferramentas `Bash` e `PowerShell` (o comando em `tool_input.command
 | G3 | `git rebase` | o subcomando `rebase`, em qualquer forma | P4 |
 | G4 | `supabase db push` | `supabase db push`, com o executável direto ou por `npx`/`npx -y`/`pnpm dlx`/`pnpm exec`/`yarn`/`bunx` | P2 |
 | G5 | `supabase functions deploy` | `supabase functions deploy`, nas mesmas formas de G4 | P2 |
-| G6 | deploy na Vercel | `vercel` que publica, nas mesmas formas de G4: sem nenhum argumento que não seja opção (`vercel`, `vercel --yes`), com `deploy` ou com um caminho (`./dist`, `apps/site`) como primeiro argumento, e qualquer `vercel ... --prod`. Só `--version`/`-v` e `--help`/`-h` sozinhos passam | P2 |
+| G6 | deploy na Vercel | `vercel` que publica, nas mesmas formas de G4: sem nenhum argumento que não seja opção (`vercel`, `vercel --yes`, `vercel --prod`), com `deploy` ou com um caminho (`./dist`, `apps/site`) como primeiro argumento, com ou sem `--prod`. O `--prod` só conta nesses casos: em outro subcomando (`vercel env ls --prod`) passa. Só `--version`/`-v` e `--help`/`-h` sozinhos passam | P2, D-005 |
 | G7 | script de deploy | `npm run deploy`, `pnpm run deploy`, `yarn run deploy`, `yarn deploy`, `bun run deploy` e os mesmos com `deploy:<algo>` (por exemplo `npm run deploy:prod`); e executar um arquivo `deploy.sh` (`./deploy.sh`, `scripts/deploy.sh`, `bash deploy.sh`, `sh deploy.sh`) | P2 |
 | G8 | migration do Supabase por MCP | a ferramenta `apply_migration` nos três prefixos: `mcp__supabase__`, `mcp__plugin_supabase_supabase__` e `mcp__claude_ai_Supabase__` | P3 |
 | G9 | deploy de função do Supabase por MCP | a ferramenta `deploy_edge_function` nos mesmos três prefixos | P3 |
-| G10 | deploy no Coolify por MCP | toda ferramenta do servidor `coolify` (`mcp__coolify__…`) cujo nome contém `deploy` | P2, premissa 7 |
+| G10 | deploy no Coolify por MCP | ferramenta do servidor `coolify` (`mcp__coolify__…`) que dispara deploy: o nome contém `deploy` e não começa com um verbo de leitura (`list`, `get`, `show`, `describe`, `search`, `find`, `read`, `fetch`, `view`) nem com `cancel`, em `snake_case` ou `camelCase`. `list_deployments`, `get_deployment` e `cancel_deployment` passam. Os nomes reais das ferramentas não foram conferidos (A-007) | P2, premissa 7, D-005 |
+| G11 | `git pull` | o subcomando `pull` do git, nas formas de G1 (faz `merge` ou `rebase` por outro nome) | D-004 (1) |
+| G12 | `gh pr merge` | `gh pr merge`, também com `-R`/`--repo` antes de `pr` | D-004 (2) |
+| G13 | `gh pr create` | `gh pr create`, nas formas de G12 | D-004 (2) |
+| G14 | branch do Supabase por MCP | as ferramentas `merge_branch`, `reset_branch` e `rebase_branch` (D-004) e `create_branch` e `delete_branch` (D-005) nos três prefixos de G8 | D-004 (3), D-005 |
+| G15 | segredo de função do Supabase por MCP | a ferramenta `create_edge_function_secret` nos três prefixos de G8 | D-005 |
+| G16 | `vercel redeploy` | `vercel redeploy`, nas formas de G6 | D-005 |
+| G17 | `vercel promote` | `vercel promote`, nas formas de G6; `vercel promote status` passa | D-005 |
+| G18 | `vercel rollback` | `vercel rollback`, nas formas de G6; `vercel rollback status` passa | D-005 |
 
-**Continuam liberados (falso positivo é defeito):** `mcp__supabase__execute_sql` e as outras ferramentas de leitura do Supabase (P3); `git status`, `git log`, `git diff`, `git fetch`, `git commit`, `git switch`, `git merge-base`, `git merge-tree`; `supabase db diff`, `supabase migration new`, `supabase functions serve`; `vercel env ls`, `vercel logs`, `vercel --version`; `npm run build`, `npm run deploy-docs` (o nome não é `deploy` nem `deploy:<algo>`); ler um `deploy.sh` (`cat deploy.sh`, ferramenta Read); e todo comando em que a ação aparece só como texto dentro de aspas de outro comando (`git commit -m "falta git push"`, `echo "git push"`).
+Os prefixos MCP de G8, G9, G14 e G15 casam sem diferença de maiúsculas (`mcp__claude_ai_supabase__` também), porque o nome real do conector não foi conferido (A-006).
 
-**Como o comando é lido (contrato, não mecanismo):** a ação conta quando está em posição de comando: no início, depois de `;`, `&&`, `||`, `|`, `&`, quebra de linha, `(`, `$(` ou crase, com atribuições de variável antes (`FOO=1 git push`). O que está dentro de aspas pertence ao comando de fora.
+**Continuam liberados (falso positivo é defeito):** `mcp__supabase__execute_sql` e as outras ferramentas de leitura do Supabase (P3); `git status`, `git log`, `git diff`, `git fetch`, `git commit`, `git switch`, `git merge-base`, `git merge-tree`; `supabase db diff`, `supabase migration new`, `supabase functions serve`; `vercel env ls`, `vercel env ls --prod` e outro subcomando com `--prod`, `vercel logs`, `vercel --version`, `vercel promote status`, `vercel rollback status` (D-005); as ferramentas de leitura do Coolify (`list_*`, `get_*`) e a de cancelar (D-005); `npm run build`, `npm run deploy-docs` (o nome não é `deploy` nem `deploy:<algo>`); ler um `deploy.sh` (`cat deploy.sh`, ferramenta Read); e todo comando em que a ação aparece só como texto dentro de aspas de outro comando (`git commit -m "falta git push"`, `echo "git push"`). O comando passado a `bash -c`, `sh -c`, `cmd /c` ou `powershell -c` não conta como texto: é lido (ver "Limite aceito").
+
+**Como o comando é lido (contrato, não mecanismo):** a ação conta quando está em posição de comando: no início, depois de `;`, `&&`, `||`, `|`, `&`, quebra de linha, `(`, `$(` ou crase, com atribuições de variável antes (`FOO=1 git push`). O que está dentro de aspas pertence ao comando de fora, salvo o que o shell executa ali dentro (`$(...)`, e a crase no bash) e o comando de `bash -c`, `sh -c`, `cmd /c` e `powershell -c`.
 
 **Limite aceito (escrito no README):** o gate segura acidente e esquecimento, não quem quer contornar. O comando de dentro de `bash -c`, `sh -c`, `zsh -c`, `dash -c` e `ksh -c` (também com opções antes do `-c`, como `bash -lc` e `bash --norc -c`; D-006 de 26/11/2026), de `cmd /c` e de `powershell -c`/`pwsh -c` é lido de novo e negado quando está na lista, e `timeout`, `nice`, `sudo`, `xargs`, `env` e parecidos não escondem o comando que envolvem (retrabalho 1 da revisão de U1). Passa: comando montado num interpretador de linguagem (`node -e`, `python -c`), `powershell -EncodedCommand`, script próprio que chama a ação, alias, e ferramentas que não são `Bash`, `PowerShell` nem MCP da lista.
 
@@ -100,6 +110,8 @@ Leitura negada **só nos workers**, pelas regras `Read(...)` do Claude Code:
 | S3 | `~/.codex/auth.json` | |
 | S4 | `~/.claude/.credentials.json` | O arquivo de credenciais do Claude Code nesta máquina |
 | S5 | `~/.claude/settings.json` | Acrescentado pela premissa 5: as regras `allow` têm credenciais literais |
+| S6 | `~/.claude/settings.backup.json` | D-004 (4): cópia do `settings.json`, com as mesmas regras `allow` |
+| S7 | `.claude/settings.local.json` dos projetos, em qualquer pasta | D-004 (4): citado pela premissa 5 |
 
 **Limite escrito (P6):** a regra `Read(...)` pega a ferramenta Read e os comandos que o Claude Code reconhece como leitura de arquivo (`cat`, `head`, `tail`, `sed`, `tee` e redirecionamento). Não pega interpretadores (`node -e`, `python`), `grep -r` sem nomear o arquivo nem comandos do PowerShell (`Get-Content`, `type`). Fechar isso exige o sandbox, fora desta entrega.
 
@@ -174,10 +186,10 @@ Task concluída antes desta entrega: evento sem `consumo` nem `resumo`, `registr
 
 ## Critérios de sucesso
 
-- [ ] U1: cada uma das 10 linhas da lista fechada (G1 a G10) volta negada num worker do app com a mensagem fixa e o rótulo dela, nos modos `default`, `auto` e `bypassPermissions`, com o `~/.claude/settings.json` atual.
+- [ ] U1: cada uma das 18 linhas da lista fechada (G1 a G18) volta negada num worker do app com a mensagem fixa e o rótulo dela, nos modos `default`, `auto` e `bypassPermissions`, com o `~/.claude/settings.json` atual.
 - [ ] U1: nenhum dos exemplos de "continuam liberados" é negado (0 falso positivo na tabela de casos do teste).
-- [ ] U1: os 5 itens de segredo (S1 a S5) voltam negados no worker pela ferramenta Read e por `cat`; no orquestrador, não.
-- [ ] U1: a mesma ação de G1 a G10 no orquestrador e na conversa segue como hoje (sem negação do gate).
+- [ ] U1: os 7 itens de segredo (S1 a S7) voltam negados no worker pela ferramenta Read e por `cat`; no orquestrador, não.
+- [ ] U1: a mesma ação de G1 a G18 no orquestrador e na conversa segue como hoje (sem negação do gate).
 - [ ] U1: com o evento malformado (não JSON, ou JSON sem `tool_name`), o gancho sai com 0, sem nada no stdout, em menos de 2 s.
 - [ ] U1: com o app fora do ar, a negação continua valendo e o gancho sai em menos de 2 s.
 - [ ] U1: os testes que já existem do gancho, do estado e dos subagentes continuam passando (`npm run check` em `app/`).
@@ -262,6 +274,8 @@ Task concluída antes desta entrega: evento sem `consumo` nem `resumo`, `registr
 
 ## Perguntas abertas
 
+**Respondidas:** o Marcus disse sim às quatro na D-004 (26/11/2026). Elas viraram G11 a G14 e S6 e S7; a D-005 e a D-006 acrescentaram e estreitaram linhas depois. O texto abaixo fica como registro.
+
 Escolhas de comportamento que as decisões D-002 e D-003 não cobrem. Nenhuma bloqueia o build: as listas fechadas acima valem como estão, e uma resposta "sim" só acrescenta uma linha (por `/iterate`).
 
 1. **`git pull` no worker.** O `pull` faz `fetch` mais `merge` (ou `rebase`) na branch atual, ou seja, o que P4 proíbe por outro nome. Hoje ele não está na lista. ⭐ Recomendo negar como G2/G3 (rótulo `git pull`).
@@ -277,7 +291,7 @@ Escolhas de comportamento que as decisões D-002 e D-003 não cobrem. Nenhuma bl
 | Usuários | 3 | Marcus, orquestrador e worker, cada um com a dor |
 | Objetivos | 3 | MUST e SHOULD por unidade |
 | Sucesso | 3 | Listas fechadas, mensagem fixa e testes por item |
-| Escopo | 2 | Fechado, com 4 perguntas abertas que só acrescentam itens |
+| Escopo | 2 | Fechado; as 4 perguntas abertas da versão 1.0 foram respondidas na D-004 |
 | **Total** | **14/15** | |
 
 ## Histórico
@@ -285,6 +299,7 @@ Escolhas de comportamento que as decisões D-002 e D-003 não cobrem. Nenhuma bl
 | Versão | Data | Autor | Mudança |
 |---|---|---|---|
 | 1.0 | 26/11/2026 | Claude (worker da task) | Versão inicial, U1 e U2, a partir de D-002 e D-003 |
+| 1.1 | 26/11/2026 | Claude (worker da U1) | D-004, D-005 e D-006 e o retrabalho 1 da revisão de U1: G6 e G10 estreitados, G11 a G18 e S6 e S7 novos, "Continuam liberados", "Como o comando é lido" e "Limite aceito" com o que é lido dentro de `bash -c`, `cmd /c` e `powershell -c`; perguntas abertas marcadas como respondidas |
 
 ## Próximo passo
 

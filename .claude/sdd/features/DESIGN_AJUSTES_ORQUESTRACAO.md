@@ -187,7 +187,7 @@ Contrato da ordem:
 
 **Alternativa rejeitada:** expressão regular sobre o texto inteiro: ou nega texto entre aspas, ou não vê `git -C x push`.
 
-**Consequências:** `bash -c "git push"` e `pwsh -c "..."` passam: limite escrito no DEFINE e no README.
+**Consequências:** o comando passado a `bash -c`, `sh -c`, `zsh -c`, `dash -c` e `ksh -c` (também com opções antes do `-c`, como `bash -lc`; D-006), a `cmd /c` e a `powershell -c`/`pwsh -c` (retrabalho 1 da revisão de U1) é lido de novo, nas regras do shell dele, e negado quando está na lista; envoltórios como `timeout`, `nice`, `sudo` e `xargs` são pulados até o comando que envolvem. Continuam passando o comando montado num interpretador de linguagem (`node -e`, `python -c`) e `powershell -EncodedCommand`: limite escrito no DEFINE e no README.
 
 ### Decisão 6: o custo chega ao script por um comando novo do canal, `consumo`
 
@@ -406,6 +406,7 @@ Nenhum.
 | Versão | Data | Autor | Mudança |
 |---|---|---|---|
 | 1.0 | 26/11/2026 | Claude (worker da task) | Versão inicial |
+| 1.1 | 26/11/2026 | Claude (worker da U1) | Consequência da Decisão 5: `bash -c` (D-006), `cmd /c` e `powershell -c` (retrabalho 1 da U1) passam a ser lidos |
 
 ## Próximo passo
 
