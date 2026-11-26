@@ -79,6 +79,24 @@ describe('adaptador do electron-updater (Decisão 104)', () => {
     await expect(u.consultar()).rejects.toThrow(/não está ativo/)
   })
 
+  it('feed local: o latest.yml não aponta o instalador para fora do feed; um endereço de fora recusa a consulta (revisão da U3, achado 8)', async () => {
+    const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
+    const info = (url: string) => ({ isUpdateAvailable: true, updateInfo: { version: '9.9.9', path: url, files: [{ url, sha512: 'x', size: 1 }] } })
+    for (const fora of ['http://exemplo.com/Ensaio-Houdini-Setup-9.9.9.exe', 'http://127.0.0.1:6000/x.exe', 'https://127.0.0.1:5000/x.exe', '//exemplo.com/x.exe']) {
+      falso.checkForUpdates.mockResolvedValueOnce(info(fora))
+      await expect(u.consultar()).rejects.toThrow(/aponta o instalador para fora do feed local/)
+      await expect(u.baixar()).rejects.toThrow(/nenhuma versão achada/)
+    }
+    for (const dentro of ['Ensaio-Houdini-Setup-9.9.9.exe', 'http://127.0.0.1:5000/sub/x.exe']) {
+      falso.checkForUpdates.mockResolvedValueOnce(info(dentro))
+      expect(await u.consultar()).toBe('9.9.9')
+    }
+    // No GitHub os arquivos vêm da API, de outro endereço: a regra é só do feed local.
+    const g = criarUpdater({ tipo: 'github', dono: 'd', repo: 'r', token: TOKEN }, () => undefined)
+    falso.checkForUpdates.mockResolvedValueOnce(info('https://github.com/d/r/releases/download/v9.9.9/x.exe'))
+    expect(await g.consultar()).toBe('9.9.9')
+  })
+
   it('instalar chama quitAndInstall(true, true); falso quando o updater emite erro durante a chamada ou desliga a marca', () => {
     const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
     falso.quitAndInstall.mockImplementationOnce(() => {

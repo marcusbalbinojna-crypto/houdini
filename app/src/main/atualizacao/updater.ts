@@ -26,6 +26,23 @@ export function criarDiario(arquivo: string, tokens: readonly (string | null | u
 
 type FeedConsultavel = Extract<FeedResolvido, { tipo: 'github' | 'local' }>
 
+/**
+ * Feed local (Decisão 113): o provedor `generic` aceita no `latest.yml` um `url` absoluto, que levaria o download para
+ * fora do 127.0.0.1. Todo arquivo da versão tem de estar no mesmo endereço do feed (revisão da U3, achado 8).
+ */
+function conferirArquivosDoFeedLocal(info: { path?: string; files?: { url: string }[] }, base: string): void {
+  const origem = new URL(base).origin
+  for (const u of [...(info.files ?? []).map((f) => f.url), info.path].filter((x): x is string => typeof x === 'string' && x !== '')) {
+    let alvo: string
+    try {
+      alvo = new URL(u, base).origin
+    } catch {
+      alvo = ''
+    }
+    if (alvo !== origem) throw new Error(`o latest.yml aponta o instalador para fora do feed local (${u}); só ${origem} vale`)
+  }
+}
+
 /** Configura o autoUpdater do electron-updater e o devolve como `Atualizador`. Só com um feed que permite consultar. */
 export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => void): Atualizador {
   const tokens = feed.tipo === 'github' ? [feed.token] : []
@@ -54,8 +71,10 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
 
   return {
     async consultar() {
+      achada = null
       const r = await autoUpdater.checkForUpdates()
       if (!r) throw new Error('o updater não está ativo neste app')
+      if (feed.tipo === 'local') conferirArquivosDoFeedLocal(r.updateInfo, feed.url)
       achada = r.isUpdateAvailable ? r.updateInfo.version : null
       return achada
     },
