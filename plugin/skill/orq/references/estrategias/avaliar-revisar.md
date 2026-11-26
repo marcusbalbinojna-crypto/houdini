@@ -24,7 +24,9 @@
 
 ## Passo a passo
 
-1. Escreva a rubrica a partir dos critérios de aceite da task, mais específica que o pedido. Cada critério é checável: o que conta como prova (um número, um arquivo e linha, um comando que passa). Descreva o objetivo, não o comando exato: se o comando faltar, a checagem não roda e ninguém percebe. Se não houver rubrica, peça a um worker que analise um exemplo bom e proponha critérios, e revise.
+1. Escreva a rubrica a partir dos critérios de aceite da task, mais específica que o pedido. Cada critério é checável: o que conta como prova (um número, um arquivo e linha, um comando que passa). Descreva o objetivo, não o comando exato: se o comando faltar, a checagem não roda e ninguém percebe. Se não houver rubrica, peça a um worker que analise um exemplo bom e proponha critérios, e revise. Junte à rubrica dois casos de calibração, um que deve dar `FAIL` e um que deve dar `PASS`, para o avaliador não ser leniente:
+   - `FAIL` (armadilha "O que o pedido deixa passar", desta estratégia): a entrega cita um URL do `sec.gov`, mas o avaliador abre e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL.
+   - `PASS` (armadilha "Acreditar no relato do worker", de `corrigir-ate-passar`): o avaliador reexecuta as asserções por conta própria, lê o arquivo final e confirma que nenhum teste foi editado. Cada critério com evidência dele e `NOT CHECKED: nada`.
 2. Exija que o avaliador mereça o `PASS`: cada critério com evidência produzida por ele (abriu, rodou, rastreou), não leitura por cima. Antecipe atalhos do autor e proíba-os na rubrica.
 3. Fixe o formato do relato: uma linha de placar, depois uma linha por falha com o que está errado e o que fazer. Inclua uma lista do que ignorar (estilo, problemas anteriores, fora do escopo) e peça que o avaliador confira cada achado contra ela antes de levantá-lo.
 4. Garanta que a descrição do autor e a rubrica concordem (local e formato da entrega). Se se contradisserem, a rodada falha em vez de convergir.

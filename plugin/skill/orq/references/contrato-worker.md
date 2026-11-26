@@ -143,4 +143,9 @@ NOT CHECKED: <critérios que ninguém demonstrou, ou nada>
 
 `PASS` exige cada critério demonstrado e nada sem checar. `FAIL` significa que uma falha foi mostrada. `NOT_PROVEN` significa que falta evidência: rode a checagem que faltou antes de corrigir qualquer coisa.
 
+Inclua no brief dois casos de calibração, um que deve dar `FAIL` e um que deve dar `PASS`, escritos para o trabalho em questão e com o que o avaliador faz para chegar ao veredito. Sem eles o avaliador tende a ser leniente. Dois exemplos, tirados das armadilhas das estratégias:
+
+- **Deve dar `FAIL`** (de `avaliar-revisar`, "O que o pedido deixa passar"): a entrega cita um URL do `sec.gov` e o pedido pareceria atendido, mas o avaliador abre o endereço e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL.
+- **Deve dar `PASS`** (de `corrigir-ate-passar`, "Acreditar no relato do worker"): o avaliador reexecuta por conta própria as asserções, lê o arquivo final, confirma que nenhum teste foi editado e que nada além da causa mudou. Cada critério com evidência dele e `NOT CHECKED: nada`.
+
 O revisor roda em sessão nova, nunca retomando a do autor: quem escreveu tende a aprovar o que escreveu. Depois de uma correção, a nova revisão olha só o diff da correção e marca cada achado anterior como resolvido ou não.
