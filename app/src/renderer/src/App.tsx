@@ -1,7 +1,8 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
 import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { EstadoDoServico } from '@shared/protocolo'
+import { useEffect, useRef, useState } from 'react'
+import { type AcaoDaAtualizacao, textoDaAtualizacao } from '@shared/atualizacao'
+import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
@@ -39,6 +40,52 @@ function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefine
   )
 }
 
+/**
+ * A versão e a atualização (Decisão 111, D-013): o último item da faixa de status do topo, onde aparece o Orca. Não
+ * encolhe nem some na janela estreita: a faixa corta pela esquerda, e o botão fica sempre à vista.
+ */
+function ItemDaAtualizacao({ atualizacao }: { atualizacao: EstadoDaAtualizacao | null | undefined }) {
+  const { avisar } = useOrq()
+  const [ocupado, setOcupado] = useState(false)
+  if (!atualizacao) return null
+  const t = textoDaAtualizacao(atualizacao)
+  async function fazer(faz: AcaoDaAtualizacao) {
+    if (ocupado) return
+    setOcupado(true)
+    try {
+      const r = faz === 'procurar' ? await window.orq.procurarAtualizacao() : faz === 'baixar' ? await window.orq.baixarAtualizacao() : await window.orq.reiniciarParaAtualizar()
+      // Motivo nulo: o Marcus cancelou a pergunta. O resultado de cada etapa aparece no próprio item.
+      if (!r.ok && r.motivo) avisar(r.motivo, 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <span className={`item-atualizacao ${t.tom}`} title={t.dica}>
+      {t.procurarNoClique ? (
+        <button type="button" className="versao" onClick={() => void fazer('procurar')} disabled={ocupado} aria-label={`Houdini ${t.texto}: procurar atualização agora`}>
+          {t.texto}
+        </button>
+      ) : (
+        t.texto && (
+          <span className="texto">
+            <span className={t.textoCurto ? 'longo' : undefined}>{t.texto}</span>
+            {t.textoCurto && <span className="curto">{t.textoCurto}</span>}
+          </span>
+        )
+      )}
+      {t.feedLocal && <span className="feed-local">feed local</span>}
+      {t.acao && (
+        <button type="button" className={`botao pequeno${t.tom === 'destaque' ? ' primario' : ''}`} onClick={() => t.acao && void fazer(t.acao.faz)} disabled={ocupado}>
+          {t.acao.rotulo}
+        </button>
+      )}
+    </span>
+  )
+}
+
 function FaixaDeStatus() {
   const { estado } = useOrq()
   if (!estado) return <div className="faixa-status">conectando…</div>
@@ -61,6 +108,7 @@ function FaixaDeStatus() {
       <span className={esperando ? 'alerta' : undefined}>
         <b>{esperando}</b> esperando você
       </span>
+      <ItemDaAtualizacao atualizacao={estado.atualizacao} />
     </div>
   )
 }
@@ -177,8 +225,22 @@ function Toasts() {
   )
 }
 
+/** Na primeira abertura depois de uma atualização, diz de qual versão veio (S4). Uma vez por execução. */
+function useAvisoDeAtualizado(): void {
+  const { estado, avisar } = useOrq()
+  const avisado = useRef(false)
+  const de = estado?.atualizacao?.atualizadaDe
+  const versao = estado?.atualizacao?.versao
+  useEffect(() => {
+    if (!de || !versao || avisado.current) return
+    avisado.current = true
+    avisar(`Houdini atualizado da v${de} para a v${versao}.`, 'ok')
+  }, [de, versao, avisar])
+}
+
 export function App() {
   const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos } = useOrq()
+  useAvisoDeAtualizado()
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {
