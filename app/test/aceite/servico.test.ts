@@ -26,6 +26,19 @@ const GANCHO = join(APP, 'scripts', 'gancho.cjs')
 const STATUSLINE = join(APP, 'scripts', 'statusline.cjs')
 const CANAL_MJS = resolve(APP, '..', 'plugin', 'skill', 'orq', 'scripts', 'canal.mjs')
 const CMD = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'
+/**
+ * O terminal do Houdini real em que este teste pode rodar (o orquestrador o roda) tem o canal, a ficha e as marcas do
+ * Claude Code no ambiente. Nenhum filho deste teste (serviço, cmd.exe, scripts, canal.mjs) as herda: saem do ambiente do
+ * processo do teste na carga, e o `rodar` só aceita o canal do serviço do teste (revisão final, A6). Os valores reais
+ * ficam guardados só para conferir que nada os usou.
+ */
+const DO_TERMINAL_REAL = /^(ORQ_APP_.*|CLAUDECODE)$/i
+const doTerminalReal: Record<string, string> = {}
+for (const [chave, valor] of Object.entries(process.env)) {
+  if (!DO_TERMINAL_REAL.test(chave)) continue
+  if (valor) doTerminalReal[chave] = valor
+  delete process.env[chave]
+}
 const servicos: number[] = []
 const pastas: string[] = []
 const medicoes: Record<string, number | string> = {}
@@ -108,18 +121,35 @@ function app(conexao: Conexao) {
   return { conexao, cliente, gerente, saidas, saiu, processos, canal, abrir, saida, fechar: () => cliente.fechar() }
 }
 
-/** Roda um script de verdade com o ambiente do canal de um terminal (o do serviço) e espera ele sair. */
+/** O canal é o de um serviço de terminais (`houdini-canal-<chave>-<aleatório>`), nunca o do app real (`orquestrador-app-`). */
+const CANAL_DE_SERVICO = /^\\\\\.\\pipe\\houdini-canal-[0-9a-f]{12}-[0-9a-f]{12}$/
+
+/** O ambiente de um filho do teste: o deste processo (já sem o do terminal real) e só o canal dado pelo serviço. */
+function ambienteDoFilho(ambiente: AmbienteDoCanal): NodeJS.ProcessEnv {
+  if (!ambiente || !CANAL_DE_SERVICO.test(ambiente.ORQ_APP_CANAL ?? '') || !ambiente.ORQ_APP_TERMINAL || !ambiente.ORQ_APP_FICHA) {
+    throw new Error(`o teste só roda scripts com o canal do serviço do teste; veio ${JSON.stringify(ambiente)}`)
+  }
+  const env: NodeJS.ProcessEnv = {}
+  for (const [chave, valor] of Object.entries(process.env)) if (!DO_TERMINAL_REAL.test(chave)) env[chave] = valor
+  return { ...env, ORQ_APP_CANAL: ambiente.ORQ_APP_CANAL, ORQ_APP_TERMINAL: ambiente.ORQ_APP_TERMINAL, ORQ_APP_FICHA: ambiente.ORQ_APP_FICHA }
+}
+
+/**
+ * Roda um script de verdade com o ambiente do canal de um terminal (o do serviço) e espera ele sair. Resolve quando a
+ * saída fecha (`close`), não no `exit`: a última linha do stdout pode chegar depois do fim do processo (revisão final, A6).
+ */
 function rodar(argumentos: string[], ambiente: AmbienteDoCanal, entrada?: string): Promise<{ codigo: number | null; saida: string }> {
   return new Promise((resolver, rejeitar) => {
-    // O ambiente deste teste pode ter o canal do app real (ele roda dentro do Houdini): as três variáveis vêm do serviço.
-    const filho = spawn(process.execPath, argumentos, { env: { ...process.env, ...ambiente }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const filho = spawn(process.execPath, argumentos, { env: ambienteDoFilho(ambiente), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     let saida = ''
+    let codigo: number | null = null
     filho.stdout.setEncoding('utf8')
     filho.stdout.on('data', (d: string) => (saida += d))
     filho.stderr.setEncoding('utf8')
     filho.stderr.on('data', (d: string) => (saida += d))
     filho.on('error', rejeitar)
-    filho.on('exit', (codigo) => resolver({ codigo, saida }))
+    filho.on('exit', (c) => (codigo = c))
+    filho.on('close', (c) => resolver({ codigo: codigo ?? c, saida }))
     filho.stdin.end(entrada ?? '')
   })
 }
@@ -136,7 +166,11 @@ async function terminalComCanal(a: ReturnType<typeof app>, id: string, argumento
   a.abrir(id, argumentos)
   await ate('o pid', () => a.gerente.pid(id))
   expect(a.processos.get(id)?.canal, 'o serviço abriu o terminal com o canal dele').toBeTruthy()
-  return (await a.cliente.ambiente(id)) as AmbienteDoCanal
+  const ambiente = await a.cliente.ambiente(id)
+  // Sem o ambiente do serviço, o rodar recusa: o canal.mjs nunca cai no canal do app real (revisão final, A6).
+  expect(ambiente, 'o serviço deu o ambiente do canal ao terminal').toBeTruthy()
+  expect(ambiente?.ORQ_APP_CANAL).toMatch(CANAL_DE_SERVICO)
+  return ambiente as AmbienteDoCanal
 }
 
 const prompt = (texto: string) => />\s*$/.test(texto.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd())
@@ -373,7 +407,14 @@ describe('canal do serviço com os scripts reais, com o cliente fora (onda 2)', 
     // Este sai sozinho logo depois: os ganchos dele ficam guardados mesmo assim.
     const breve = await terminalComCanal(a, 'T-00000002', ['/d', '/c', 'ping -n 3 127.0.0.1 >nul & exit 0'])
     expect(vivo.ORQ_APP_CANAL).toMatch(/^\\\\\.\\pipe\\houdini-canal-[0-9a-f]{12}-[0-9a-f]{12}$/)
-    expect(vivo.ORQ_APP_FICHA).not.toBe(process.env.ORQ_APP_FICHA)
+    // Nada do terminal real chegou aqui: o processo do teste não tem o canal dele, e o do serviço é outro.
+    expect(Object.keys(process.env).filter((k) => DO_TERMINAL_REAL.test(k))).toEqual([])
+    if (doTerminalReal.ORQ_APP_FICHA) expect(vivo.ORQ_APP_FICHA).not.toBe(doTerminalReal.ORQ_APP_FICHA)
+    if (doTerminalReal.ORQ_APP_CANAL) expect(vivo.ORQ_APP_CANAL).not.toBe(doTerminalReal.ORQ_APP_CANAL)
+    // Um filho do teste vê só o canal do serviço, sem CLAUDECODE nem o canal do terminal real.
+    const visto = await rodar(['-e', 'console.log(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ORQ_APP_|CLAUDECODE$)/i.test(k)))))'], vivo)
+    expect(JSON.parse(visto.saida.trim())).toEqual({ ORQ_APP_CANAL: vivo.ORQ_APP_CANAL, ORQ_APP_TERMINAL: vivo.ORQ_APP_TERMINAL, ORQ_APP_FICHA: vivo.ORQ_APP_FICHA })
+    expect(() => ambienteDoFilho({ ORQ_APP_CANAL: String.raw`\\.\pipe\orquestrador-app-abc`, ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'x' })).toThrow(/só roda scripts com o canal do serviço/)
     a.fechar()
 
     const evento = (nome: string, extra: Record<string, unknown> = {}) => JSON.stringify({ hook_event_name: nome, session_id: 's1', ...extra })
