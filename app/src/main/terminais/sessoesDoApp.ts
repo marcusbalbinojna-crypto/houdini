@@ -12,6 +12,7 @@ import { REGUA, menuAberto } from '@shared/menu'
 import type { Agente, CatalogoDoAgente } from '@shared/modelos'
 import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
+import { type UsoNoRetrato, consumoNaConclusao } from '@shared/uso'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
@@ -82,6 +83,11 @@ export type DepsDasSessoesDoApp = {
   aoStatusline?(terminal: string, claudeSessionId: string | null, conta: string, dados: Record<string, unknown>): void
   /** Stop ou SubagentStop de uma sessão do app: o consumo dela é relido em até 1 s (S3). */
   aoParar?(claudeSessionId: string | null): void
+  /**
+   * Retrato do tracker de uso, o mesmo que o painel da task lê. Dá ao comando `consumo` do canal o consumo da task na
+   * hora do `task concluir` (U2 de AJUSTES_ORQUESTRACAO, Decisão 6). Ausente: o comando recusa e a conclusão segue sem ele.
+   */
+  retratoDoUso?(): UsoNoRetrato
   agora?: () => number
   log?: (mensagem: string) => void
   /** Modelos que o Codex ou o agy instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
@@ -662,9 +668,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
   }
 
+  const retratoDoUso = deps.retratoDoUso
   const workers = criarWorkers({
     vinculoDoTerminal: (terminal, task) => deps.vinculoDoTerminal(terminal, task),
     ...(deps.catalogoDeModelos ? { catalogoDe: deps.catalogoDeModelos } : {}),
+    // O total da task pela chave do painel (`projetoId/task`), no momento do pedido (U2, Decisão 6).
+    ...(retratoDoUso ? { consumoDaTask: (projetoId: string, task: string) => consumoNaConclusao(retratoDoUso().tasks[`${projetoId}/${task}`], new Date(agora())) } : {}),
     async abrirTerminal(p) {
       const projeto = deps.projeto(p.projetoId)
       if (!projeto) throw new RecusaDeWorker('projeto desconhecido')

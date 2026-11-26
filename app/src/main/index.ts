@@ -178,6 +178,8 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     settingsDoWorker,
     aoStatusline: (terminal, _claudeSessionId, conta, dadosDaStatusline) => uso.lerStatusline(conta, dadosDaStatusline, terminal),
     aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
+    // O mesmo retrato que o painel da task lê (estado.ts): o `task concluir` grava o consumo que o painel mostra (U2).
+    retratoDoUso: () => uso.retrato(),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
     aoMudar: () => motor().marcarApp(),
     projeto: (id) => motor().projetos().find((p) => p.id === id),

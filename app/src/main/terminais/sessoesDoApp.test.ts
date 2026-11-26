@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import { type ConsumoDaTask, type UsoNoRetrato, linhaDeConsumo, paraTela, zero } from '@shared/uso'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import { type VinculoDoOrquestrador, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado } from '../canal/workers'
 import { INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
@@ -651,6 +652,70 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0]).toMatchObject({ id, encerrada: true, claudeSessionId: claude })
     m.app.retomar(id)
     expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', claude])
+  })
+})
+
+describe('consumo da task pelo canal, ligado ao retrato do tracker (U2 de AJUSTES_ORQUESTRACAO, Decisão 6)', () => {
+  const tokens = { ...zero(), entrada: 215_000, saida: 12_300, cacheLido: 4_000_000, cacheGravado5m: 50_000 }
+  const daTask = (extra: { parcial?: boolean; lendo?: boolean } = {}): ConsumoDaTask => ({
+    total: paraTela({ 'claude-opus-5-5': tokens }, extra.parcial ?? false),
+    orquestrador: null,
+    orquestradorOrigem: null,
+    workers: zero(),
+    subagentes: zero(),
+    semTask: null,
+    porWorker: {},
+    lendo: extra.lendo ?? false
+  })
+  const AGORA = Date.parse('2026-11-26T15:04:00.000Z')
+
+  /** O tracker como o app o tem: o painel e o comando leem o mesmo retrato, que muda entre os pedidos. */
+  function comTracker() {
+    let tasks: Record<string, ConsumoDaTask> = {}
+    const retratoDoUso = (): UsoNoRetrato => ({ cotas: [], semNode: false, tasks, parado: false })
+    return { retratoDoUso, mudar: (novas: Record<string, ConsumoDaTask>) => (tasks = novas) }
+  }
+
+  it('o orquestrador da task recebe o total que o painel mostra; sem dado da task no tracker, nulo', async () => {
+    const tracker = comTracker()
+    const m = await comWorker(() => AGORA, { retratoDoUso: tracker.retratoDoUso })
+    // Tracker sem nada da task (ou só de outra): nulo, e o `task concluir` avisa e conclui sem consumo.
+    tracker.mudar({ 'r1/outra': daTask(), 'r2/importar': daTask() })
+    expect(await m.comando({ comando: 'consumo', task: 'importar' })).toEqual({ ok: true, resultado: null })
+    // Com dado: o mesmo total do painel (chave `projetoId/task`), lido na hora do pedido.
+    const daImportar = daTask()
+    tracker.mudar({ 'r1/importar': daImportar })
+    const r = await m.comando({ comando: 'consumo', task: 'importar' })
+    expect(r.ok, r.motivo).toBe(true)
+    expect(r.resultado).toEqual({
+      custo: daImportar.total.custo,
+      semPreco: false,
+      tokens,
+      parcial: false,
+      motivoParcial: null,
+      lidoEm: '2026-11-26T15:04:00.000Z',
+      linha: linhaDeConsumo(daImportar.total)
+    })
+    expect((r.resultado as { custo: number }).custo).toBeGreaterThan(0)
+  })
+
+  it('a primeira leitura em curso e a parte sem transcrição chegam como parcial (AT-C02)', async () => {
+    const tracker = comTracker()
+    const m = await comWorker(() => AGORA, { retratoDoUso: tracker.retratoDoUso })
+    tracker.mudar({ 'r1/importar': daTask({ parcial: true, lendo: true }) })
+    const r = await m.comando({ comando: 'consumo', task: 'importar' })
+    expect(r.resultado).toMatchObject({ parcial: true, motivoParcial: 'há parte sem transcrição; a primeira leitura não terminou' })
+  })
+
+  it('o worker não lê o consumo da task; sem o tracker ligado, o comando recusa (AT-C04, AT-C07)', async () => {
+    const tracker = comTracker()
+    tracker.mudar({ 'r1/importar': daTask() })
+    const m = await comWorker(() => AGORA, { retratoDoUso: tracker.retratoDoUso })
+    const env = m.app.ambienteDoTerminal(m.w)!
+    const doWorker = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', comando: 'consumo', terminal: m.w, ficha: env.ORQ_APP_FICHA, task: 'importar' })
+    expect(doWorker.ok).toBe(false)
+    const semTracker = await comWorker(() => AGORA)
+    expect(await semTracker.comando({ comando: 'consumo', task: 'importar' })).toMatchObject({ ok: false, motivo: expect.stringContaining('tracker de uso') })
   })
 })
 
