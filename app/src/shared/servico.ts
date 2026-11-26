@@ -65,7 +65,7 @@ export function avisoDoServico(s: EstadoDoServico | null | undefined, a: EstadoD
       tom: 'info',
       chave: `anterior:${s.geracao ?? ''}`,
       acao: 'Trocar para o serviço novo',
-      texto: `${depois}${s.vivos === 1 ? 'O terminal aberto segue' : `Os ${s.vivos} terminais abertos seguem`} no serviço de terminais de uma versão anterior do Houdini, trabalhando, e os novos também abrem nele. Para passar ao serviço desta versão, use "Trocar para o serviço novo": os terminais do anterior são encerrados e voltam por --resume, parados. Quando não houver nenhum terminal aberto, a troca é feita sozinha.`
+      texto: `${depois}${s.vivos === 1 ? 'O terminal aberto segue vivo' : `Os ${s.vivos} terminais abertos seguem vivos`} no serviço de terminais de uma versão anterior do Houdini, e os novos também abrem nele. Para passar ao serviço desta versão, use "Trocar para o serviço novo": os terminais do anterior são encerrados e voltam por --resume, parados. Quando não houver nenhum terminal aberto, a troca é feita sozinha.`
     }
   }
   return null

@@ -929,12 +929,29 @@ const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\]
 const linhasDaTela = (t) => semAnsi(t).split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim())
 /** A tela de um terminal, do jeito que a janela a recebe (anexar e desanexar no mesmo tamanho). */
 const telaDe = (a, id) => a.naJanela(`window.orq.anexarTerminal(${JSON.stringify(id)}, 120, 40).then(async (t) => { await window.orq.desanexarTerminal(${JSON.stringify(id)}); return t })`)
-/** Quanto da tela de antes está na de depois, na mesma ordem relativa (as linhas que o agente escreveu depois somam). */
+/**
+ * As últimas linhas da tela do Claude Code são a área viva: o contador do comando em andamento, o spinner, a caixa de
+ * texto e o rodapé, que mudam sozinhos a cada segundo.
+ */
+const AREA_VIVA = 8
+/**
+ * A tela de antes está na de depois: toda linha acima da área viva tem de estar lá (o histórico e a rolagem); as da
+ * área viva podem ter mudado com o tempo. Devolve as que faltam, para o relatório.
+ */
 function telaInteira(antes, depois) {
   const a = linhasDaTela(antes)
   const d = new Set(linhasDaTela(depois))
-  const presentes = a.filter((l) => d.has(l)).length
-  return { linhas: a.length, presentes, fracao: a.length ? presentes / a.length : 0 }
+  const faltam = a.map((l, i) => ({ l, i })).filter((x) => !d.has(x.l))
+  const historico = faltam.filter((x) => x.i < a.length - AREA_VIVA)
+  return { linhas: a.length, presentes: a.length - faltam.length, faltam: faltam.map((x) => x.l), ok: a.length > AREA_VIVA && historico.length === 0, historico: historico.map((x) => x.l) }
+}
+/** Guarda as duas telas no relatório (evidência de "telas inteiras"). */
+function guardarTelas(tmp, nome, antes, depois) {
+  for (const [sufixo, t] of [['antes', antes], ['depois', depois]]) {
+    const arquivo = join(tmp, `tela-${nome}-${sufixo}.txt`)
+    writeFileSync(arquivo, linhasDaTela(t).join('\n'))
+    if (arquivoDoRelatorio) copyFileSync(arquivo, join(dirname(arquivoDoRelatorio), basename(arquivo)))
+  }
 }
 
 /** O texto final do agente depois de um instante, lido da transcrição dele (o turno seguiu e terminou). */
@@ -1123,10 +1140,13 @@ async function ensaioC(tmp, build1, build2, build3) {
       mesmos(servicoAntes, servicoDepois) && mesmos(pid.orq, depois.orq) && mesmos(pid.worker, depois.worker) && dentroDepois.length === 1 && !pid.dentro.some((p) => pidVivo(p.pid) && p.pid !== dentroDepois[0].pid),
       `atualizado da 0.0.1 para a 0.0.2 em ${r1.segundos.toFixed(1)} s; serviço ${servicoAntes[0].pid} → ${servicoDepois.map((p) => p.pid)}; orquestrador ${pid.orq[0].pid} → ${depois.orq.map((p) => p.pid)}; worker ${pid.worker[0].pid} → ${depois.worker.map((p) => p.pid)}; o de dentro do app ${pid.dentro.map((p) => p.pid)} → ${dentroDepois.map((p) => p.pid)} (--resume)`
     )
+    guardarTelas(tmp, 'orquestrador', telaAntes.orq, telaDepois.orq)
+    guardarTelas(tmp, 'worker', telaAntes.worker, telaDepois.worker)
+    const mudou = (x) => (x.faltam.length ? `; mudaram ${x.faltam.length}, todas na área viva: ${x.faltam.map((l) => `"${l.trim().slice(0, 50)}"`).join(', ')}` : '')
     exigir(
       'U4 telas inteiras',
-      inteira.orq.fracao >= 0.9 && inteira.worker.fracao >= 0.9 && linhasDaTela(telaDepois.worker).some((l) => /ping -n 200/.test(l)),
-      `orquestrador: ${inteira.orq.presentes} de ${inteira.orq.linhas} linhas de antes; worker: ${inteira.worker.presentes} de ${inteira.worker.linhas}, com o ping na tela`
+      inteira.orq.ok && inteira.worker.ok && linhasDaTela(telaDepois.worker).some((l) => /ping -n 200/.test(l)),
+      `orquestrador: ${inteira.orq.presentes} de ${inteira.orq.linhas} linhas de antes${mudou(inteira.orq)}${inteira.orq.historico.length ? `; FALTAM do histórico: ${inteira.orq.historico.join(' | ')}` : ''}. Worker: ${inteira.worker.presentes} de ${inteira.worker.linhas}${mudou(inteira.worker)}${inteira.worker.historico.length ? `; FALTAM do histórico: ${inteira.worker.historico.join(' | ')}` : ''}; o comando do ping segue na tela`
     )
     const fimDoOrq = await esperar('o worker terminar e o orquestrador receber o fim pelo "worker esperar"', () => (existsSync(join(PROJETO, 'ensaio-orq-fim.json')) ? lerJson(join(PROJETO, 'ensaio-orq-fim.json')) : null), 8 * 60_000, 3_000)
     const respostas = await esperar(
@@ -1200,7 +1220,7 @@ async function ensaioC(tmp, build1, build2, build3) {
     // inspetor: fica na foto c-reaberto-0.0.3.png); este app é o reaberto depois dela.
     exigir(
       'U4 depois (D-009 a)',
-      mesmosDepois3 && mesmos(servicoAntes3, processosDoServico()) && /terminais abertos seguem no serviço de terminais de uma versão anterior do Houdini, trabalhando, e os novos também abrem nele/.test(faixa.texto) && faixa.botoes.includes('Trocar para o serviço novo'),
+      mesmosDepois3 && mesmos(servicoAntes3, processosDoServico()) && /terminais abertos seguem vivos no serviço de terminais de uma versão anterior do Houdini, e os novos também abrem nele/.test(faixa.texto) && faixa.botoes.includes('Trocar para o serviço novo'),
       `a 0.0.3 (serviço ${g3}) adotou o anterior (${e3.servico.geracao}); serviço e agentes nos mesmos processos; aviso: "${faixa.texto}" [${faixa.botoes.join(' | ')}]`
     )
 

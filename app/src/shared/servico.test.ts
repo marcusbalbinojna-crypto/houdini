@@ -33,10 +33,10 @@ describe('o aviso depois de uma atualização que traz um serviço de terminais 
   it('serviço anterior com terminais: seguem nele, os novos também; o que fazer e a ação; diz de qual versão veio', () => {
     const a = avisoDoServico(servico({ anterior: true }), atualizacao({ atualizadaDe: '0.2.0' }), 0)
     expect(a).toMatchObject({ tom: 'info', acao: 'Trocar para o serviço novo', chave: 'anterior:aaaaaaaaaaaa' })
-    expect(a?.texto).toMatch(/^Atualizado da v0\.2\.0 para a v0\.3\.0\. Os 2 terminais abertos seguem no serviço de terminais de uma versão anterior/)
+    expect(a?.texto).toMatch(/^Atualizado da v0\.2\.0 para a v0\.3\.0\. Os 2 terminais abertos seguem vivos no serviço de terminais de uma versão anterior/)
     expect(a?.texto).toContain('voltam por --resume, parados')
     expect(a?.texto).toContain('a troca é feita sozinha')
-    expect(avisoDoServico(servico({ anterior: true, vivos: 1 }), null, 0)?.texto).toMatch(/^O terminal aberto segue/)
+    expect(avisoDoServico(servico({ anterior: true, vivos: 1 }), null, 0)?.texto).toMatch(/^O terminal aberto segue vivo no serviço/)
   })
 
   it('serviço anterior sem terminal deste app: nada a dizer (a troca é sozinha)', () => {
