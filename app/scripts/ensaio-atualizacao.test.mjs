@@ -42,3 +42,24 @@ describe('configuração efetiva do build de ensaio (achado 4)', () => {
     assert.match(ensaio.conferirConfigDoBuild('').join(), /appId/)
   })
 })
+
+describe('U4: as telas inteiras depois de atualizar', () => {
+  const historico = ['Claude Code v2.1.332', '> ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4)', 'Vou rodar o ping.', 'linha 4', 'linha 5', 'linha 6', 'linha 7', 'linha 8']
+  const viva = (s) => [`⎿  Running… (${s}s · timeout 10m)`, `✶ Recombobulating… (${s}s · ↓ 343 tokens)`, '─────', '❯', '─────', 'Opus 5.5 · ensaio-u4', '? for shortcuts', '']
+  it('a área viva (contador, spinner, rodapé) e o marcador que pisca podem mudar; o histórico, não', () => {
+    const antes = [...historico, '● Bash(ping -n 200 127.0.0.1)', ...viva(7)].join('\r\n')
+    const depois = [...historico, '  Bash(ping -n 200 127.0.0.1)', ...viva(31), 'Resposta de 127.0.0.1'].join('\r\n')
+    const r = ensaio.telaInteira(antes, depois)
+    assert.equal(r.ok, true, JSON.stringify(r))
+    assert.ok(r.faltam.length >= 2)
+    // Sem tirar o marcador, a linha da ferramenta (no histórico) reprovaria.
+    assert.ok(!r.faltam.some((l) => l.includes('Bash(ping')))
+  })
+  it('uma linha do histórico que some reprova', () => {
+    const antes = [...historico, '● Bash(ping -n 200 127.0.0.1)', ...viva(7)].join('\n')
+    const depois = [historico[0], ...historico.slice(2), '● Bash(ping -n 200 127.0.0.1)', ...viva(9)].join('\n')
+    const r = ensaio.telaInteira(antes, depois)
+    assert.equal(r.ok, false)
+    assert.deepEqual(r.historico, ['> ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4)'])
+  })
+})

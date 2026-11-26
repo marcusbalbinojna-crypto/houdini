@@ -811,13 +811,16 @@ async function ensaioB(tmp, build1, build2) {
     const sAntes = processosDaConversa(s.claudeSessionId)
     const aAntes = processosDaConversa(conversaA.claudeSessionId)
     log(`antes: app ${a.pid}; serviço ${servicoAntes.map((p) => p.pid).join(',')}; S ${sAntes.map((p) => p.pid).join(',')}; A ${aAntes.map((p) => p.pid).join(',')}`)
-    const trabalhando = (await a.estado()).sessoes.filter((y) => y.estado === 'working' && !y.encerrada)
-    if (trabalhando.length) throw new Error(`um agente voltou a trabalhar antes do clique (${trabalhando.map((y) => y.id).join(', ')}): a pergunta do Reiniciar apareceria`)
+    // U4 (D-020): com um terminal de dentro do app, mesmo parado, o clique pergunta antes; "Atualizar mesmo assim".
+    const arquivoDeCaixas = join(tmp, 'caixas-b.jsonl')
+    await interceptarCaixas(a, arquivoDeCaixas, [0])
 
     // O clique.
     const t0 = Date.now()
     const pidAntigo = a.pid
     await a.botao('Reiniciar para atualizar')
+    const caixaB = await esperar('a pergunta antes de atualizar', () => caixas(arquivoDeCaixas)[0], 20_000, 200)
+    exigir('U4 aviso antes (B)', /^A atualização fecha 1 terminal de dentro do app/.test(caixaB.mensagem) && caixaB.resposta === 0, `"${caixaB.mensagem}": Atualizar mesmo assim`)
     // Solta o inspetor já: com ele conectado o app não termina sozinho, e o instalador o fecharia à força.
     a.fechar()
     const janelasDoInstalador = []
@@ -938,9 +941,11 @@ const AREA_VIVA = 8
  * A tela de antes está na de depois: toda linha acima da área viva tem de estar lá (o histórico e a rolagem); as da
  * área viva podem ter mudado com o tempo. Devolve as que faltam, para o relatório.
  */
-function telaInteira(antes, depois) {
-  const a = linhasDaTela(antes)
-  const d = new Set(linhasDaTela(depois))
+export function telaInteira(antes, depois) {
+  // O marcador do começo da linha de uma ferramenta em andamento ("●") pisca: compara o texto sem ele.
+  const semMarcador = (l) => l.replace(/^[\s●○◯⏺•·✶✻✳✢✽*]+/u, '').trim()
+  const a = linhasDaTela(antes).map(semMarcador).filter(Boolean)
+  const d = new Set(linhasDaTela(depois).map(semMarcador))
   const faltam = a.map((l, i) => ({ l, i })).filter((x) => !d.has(x.l))
   const historico = faltam.filter((x) => x.i < a.length - AREA_VIVA)
   return { linhas: a.length, presentes: a.length - faltam.length, faltam: faltam.map((x) => x.l), ok: a.length > AREA_VIVA && historico.length === 0, historico: historico.map((x) => x.l) }
