@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import * as efeitos from './release-efeitos.mjs'
 import { criarApiDoGitHub, lerArgumentos, lerPublish, nomesDaRelease, recusaDoNpm, rodarRelease } from './release-util.mjs'
+import { argumentoDoBuilder, servicoDoBuild, servicoNoLatest } from './servico-do-build.mjs'
 
 // Antes de tudo (antes de qualquer git ou gh): `npm run release --ensaio`, sem o "--", chegaria aqui como uma release
 // de verdade, sem argumento nenhum (revisão da U3, achado 2).
@@ -149,9 +150,16 @@ const deps = {
     rodar('npm', ['run', 'build'], { shell, mostrar: true, env: ambienteDoBuilder(false) })
     // O token de leitura tem de estar no out/main antes de empacotar (achado 7).
     efeitos.conferirTokenNoBuild(app, efeitos.tokenDeLeituraEsperado(app, process.env))
-    rodar('npx', ['electron-builder', '--win', '--publish', publicar ? 'always' : 'never'], { shell, mostrar: true, env: ambienteDoBuilder(publicar) })
+    // U4: o serviço de terminais que esta versão leva vai no latest.yml; o Houdini instalado o lê antes de instalar e
+    // avisa se a versão nova traz o serviço de outro protocolo (os terminais ficariam fora do app).
+    const servico = servicoDoBuild(app)
+    log(`serviço de terminais desta versão: protocolo ${servico.protocolo}, geração ${servico.geracao}`)
+    rodar('npx', ['electron-builder', '--win', '--publish', publicar ? 'always' : 'never', argumentoDoBuilder(servico.valor)], { shell, mostrar: true, env: ambienteDoBuilder(publicar) })
     const faltam = nomesDaRelease(nova).filter((n) => !existsSync(join(dist, n)))
     if (faltam.length) throw new Error(`o electron-builder não gerou ${faltam.join(', ')} em dist/`)
+    // Ainda rascunho: se o campo não foi, a release não é promovida e o Houdini instalado não a vê.
+    const noLatest = servicoNoLatest(readFileSync(join(dist, 'latest.yml'), 'utf8'))
+    if (noLatest !== servico.valor) throw new Error(`o latest.yml não levou o serviço de terminais da versão (esperado ${servico.valor}, veio ${noLatest ?? 'nada'})`)
     efeitos.gravarCommitDoBuild(app, nova, commit)
   },
   commitDoBuild: (versao) => efeitos.commitDoBuild(app, versao),

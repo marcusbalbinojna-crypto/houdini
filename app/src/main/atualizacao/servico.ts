@@ -3,6 +3,7 @@
 // de "Reiniciar para atualizar", que é a entrada única da instalação (contrato para a U4). Não importa o Electron
 // nem o electron-updater: os dois chegam por `deps`, e os testes rodam com um updater e um relógio falsos.
 import type { EstadoDaAtualizacao, Resultado } from '@shared/protocolo'
+import type { ServicoDaVersao } from './antes'
 import type { FeedResolvido } from './config'
 import { type EventoDaMaquina, type Maquina, desligada, inicial, nascidaEmErro, reduzir } from './maquina'
 import { type Contexto, ehFalhaDeRede, motivoDe } from './motivos'
@@ -16,6 +17,8 @@ export type Atualizador = {
   baixar(): Promise<string>
   /** O instalador baixado ainda está no disco. */
   instaladorExiste(): boolean
+  /** U4: o serviço de terminais que a versão achada traz (do latest.yml); nulo quando a release não diz. */
+  servicoDaVersao?(): ServicoDaVersao | null
   /** `quitAndInstall(true, true)`: dispara o instalador e agenda o `app.quit()`. Falso se não disparou. */
   instalar(): boolean
   /** O percentual do download, 0 a 100. Devolve a função que para de ouvir. */
@@ -34,10 +37,11 @@ export type DepsDaAtualizacao = {
   /** O retrato mudou (`motor.marcarApp()`). */
   aoMudar(): void
   /**
-   * Ponto de extensão da U4: chamado em `pronta`, antes de qualquer efeito. Na U3 é a pergunta do "Reiniciar o
-   * Houdini" quando há agente trabalhando num terminal de dentro do app (D-016). Falso: nada muda, segue `pronta`.
+   * Ponto de extensão: chamado em `pronta`, antes de qualquer efeito, com a versão que vai ser instalada. Na U3 era a
+   * pergunta do "Reiniciar o Houdini" (D-016); na U4, a pergunta única do que fecha mesmo assim (`antes.ts`, D-020).
+   * Falso: nada muda, segue `pronta`.
    */
-  antesDeInstalar(): Promise<boolean>
+  antesDeInstalar(versao: string): Promise<boolean>
   /** `bandeja.reiniciar('instalar', true)` → `saida.sair('manter', 'instalar')`. Falso: o instalador não disparou. */
   sairParaInstalar(): Promise<boolean>
   /** "Sair" ou "Reiniciar o Houdini" já em curso: o clique não grava nem dispara nada (revisão da U3, achado 3). */
@@ -196,7 +200,7 @@ export function criarAtualizacao(deps: DepsDaAtualizacao) {
       return { ok: false, motivo: RECUSA.semInstalador }
     }
     if (deps.saidaEmCurso?.()) return { ok: false, motivo: RECUSA.saindo }
-    if (!(await deps.antesDeInstalar())) return { ok: false, motivo: null }
+    if (!(await deps.antesDeInstalar(m.estado.nova))) return { ok: false, motivo: null }
     if (deps.saidaEmCurso?.()) return { ok: false, motivo: RECUSA.saindo }
     // A pergunta é assíncrona: o estado pode ter mudado enquanto o Marcus decidia.
     if (situacao() !== 'pronta' || !m.estado.nova) return { ok: false, motivo: RECUSA.naoPronta }
@@ -275,6 +279,11 @@ export function criarAtualizacao(deps: DepsDaAtualizacao) {
     },
     /** "Reiniciar para atualizar": a entrada única da instalação (Decisão 110). */
     instalar,
+    /**
+     * U4: o serviço de terminais que a versão achada (disponível, baixando ou pronta) traz, para o aviso antes de
+     * instalar. Nulo sem versão achada, ou quando a release não diz.
+     */
+    servicoDaNova: (): ServicoDaVersao | null => (m.estado.nova && atualizador?.servicoDaVersao ? atualizador.servicoDaVersao() : null),
     /** Para os testes e para a saída: espera o download em andamento, se houver. */
     esperarDownload: (): Promise<void> => download ?? Promise.resolve(),
     fechar(): void {

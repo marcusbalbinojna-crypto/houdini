@@ -3,6 +3,7 @@ import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, X } from 'lucide-r
 import { useEffect, useRef, useState } from 'react'
 import { type AcaoDaAtualizacao, textoDaAtualizacao } from '@shared/atualizacao'
 import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
+import { avisoDoServico, textoDoServico } from '@shared/servico'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
@@ -12,22 +13,6 @@ import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Quadro } from './telas/Quadro'
-
-/**
- * Onde os terminais rodam e como está o serviço deles (S1, Decisão 102): só leitura. `alerta` quando o Marcus precisa
- * saber (o serviço não responde, é de outra versão, não subiu).
- */
-export function textoDoServico(s: EstadoDoServico): { texto: string; alerta: boolean; dica: string } {
-  const detalhes = [s.motivo, s.vivos ? `${s.vivos} ${s.vivos === 1 ? 'terminal' : 'terminais'} no serviço` : null, s.orfaos ? `${s.orfaos} sem sessão no catálogo` : null]
-  const dica = detalhes.filter(Boolean).join('\n')
-  if (s.situacao === 'inalcancavel') return { texto: 'serviço de terminais sem resposta', alerta: true, dica }
-  if (s.situacao === 'outra-versao') return { texto: 'serviço de terminais de outra versão', alerta: true, dica }
-  if (s.modo === 'app') return { texto: 'terminais no app', alerta: false, dica: dica || 'Os terminais novos rodam dentro do app e morrem com ele.' }
-  if (s.situacao === 'indisponivel') return { texto: 'serviço de terminais indisponível', alerta: true, dica }
-  if (s.situacao === 'subindo') return { texto: 'serviço de terminais subindo…', alerta: false, dica }
-  if (s.anterior) return { texto: 'serviço de terminais de uma versão anterior', alerta: false, dica: dica || 'Os terminais seguem no serviço que já estava vivo; o deste build sobe quando ele ficar sem terminais.' }
-  return { texto: 'terminais no serviço', alerta: false, dica: dica || 'Os terminais sobrevivem a reiniciar o app.' }
-}
 
 function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefined }) {
   if (!servico) return null
@@ -182,6 +167,48 @@ function Rodape() {
   )
 }
 
+/**
+ * U4 (D-009 a, D-020): os terminais seguem num serviço que não é o desta versão (anterior, ou de outro protocolo), e o
+ * que fazer. A ação pergunta no processo principal; "Depois" esconde até a situação mudar.
+ */
+function AvisoDoServico() {
+  const { estado, avisar } = useOrq()
+  const [escondido, setEscondido] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState(false)
+  const emOutroServico = estado?.sessoes.filter((s) => s.retomada?.tipo === 'em-outro-servico').length ?? 0
+  const aviso = avisoDoServico(estado?.servico, estado?.atualizacao, emOutroServico)
+  if (!aviso || aviso.chave === escondido) return null
+  async function trocar() {
+    if (ocupado) return
+    setOcupado(true)
+    try {
+      const r = await window.orq.trocarServicoDeTerminais()
+      // Motivo nulo: o Marcus disse "Agora não" na pergunta.
+      if (!r.ok && r.motivo) avisar(r.motivo, 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <div className={`faixa ${aviso.tom}`} role="status">
+      <Server size={15} aria-hidden />
+      <span className="faixa-texto">{aviso.texto}</span>
+      {aviso.acao && (
+        <button type="button" className="botao pequeno" onClick={() => void trocar()} disabled={ocupado}>
+          {aviso.acao}
+        </button>
+      )}
+      {aviso.acao && (
+        <button type="button" className="botao pequeno fantasma" onClick={() => setEscondido(aviso.chave)}>
+          Depois
+        </button>
+      )}
+    </div>
+  )
+}
+
 function AvisosGlobais() {
   const { estado, avisar } = useOrq()
   if (!estado) return <div className="avisos-globais" />
@@ -195,6 +222,7 @@ function AvisosGlobais() {
   }
   return (
     <div className="avisos-globais">
+      <AvisoDoServico />
       {estado.skill.aviso && (
         <div className="faixa atencao" role="status">
           <TriangleAlert size={15} aria-hidden />

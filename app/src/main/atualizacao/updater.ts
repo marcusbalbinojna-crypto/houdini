@@ -4,6 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { autoUpdater } from 'electron-updater'
+import { type ServicoDaVersao, lerServicoDaVersao } from './antes'
 import type { FeedResolvido } from './config'
 import { semToken } from './motivos'
 import type { Atualizador } from './servico'
@@ -64,6 +65,8 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
   // Sem ouvinte, um 'error' emitido pelo updater derrubaria o processo principal. As falhas chegam pelas promessas.
   autoUpdater.on('error', (erro) => diario(`updater evento de erro: ${semToken(String((erro as Error)?.message ?? erro), tokens)}`))
   let achada: string | null = null
+  /** O serviço de terminais que a versão achada traz (`vendor` do latest.yml, U4); nulo quando a release não diz. */
+  let servicoDaAchada: ServicoDaVersao | null = null
   let arquivo: string | null = null
   autoUpdater.on('update-downloaded', (evento) => {
     arquivo = evento.downloadedFile
@@ -72,10 +75,13 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
   return {
     async consultar() {
       achada = null
+      servicoDaAchada = null
       const r = await autoUpdater.checkForUpdates()
       if (!r) throw new Error('o updater não está ativo neste app')
       if (feed.tipo === 'local') conferirArquivosDoFeedLocal(r.updateInfo, feed.url)
       achada = r.isUpdateAvailable ? r.updateInfo.version : null
+      servicoDaAchada = achada ? lerServicoDaVersao((r.updateInfo as { vendor?: unknown }).vendor) : null
+      if (achada) diario(`updater: a ${achada} traz o serviço de terminais ${servicoDaAchada ? `${servicoDaAchada.protocolo}/${servicoDaAchada.geracao}` : '(a release não diz)'}`)
       return achada
     },
     async baixar() {
@@ -86,6 +92,7 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
       return versao
     },
     instaladorExiste: () => Boolean(arquivo && existsSync(arquivo)),
+    servicoDaVersao: () => servicoDaAchada,
     /**
      * Silencioso e reabre (P11; NsisUpdater.js:107-113): dispara o instalador e agenda o `app.quit()`. Falso se não
      * disparou: o updater emite `error` durante a chamada (BaseUpdater.js:50-53) e desliga a marca de chamado (:24-26).

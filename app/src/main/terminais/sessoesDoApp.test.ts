@@ -2332,6 +2332,49 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual(['T-0000abcd'])
   })
 
+  it('U4: os terminais vivos de cada lado, com título e quem trabalha, para o aviso antes de atualizar', async () => {
+    const s = servicoFalso()
+    let modo: 'servico' | 'app' = 'servico'
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
+    const noServico = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    modo = 'app'
+    const dentro = m.app.novaConversa(m.projeto, 'dentro do app').sessao
+    expect(m.app.terminaisVivos('servico').map((t) => t.id)).toEqual([noServico])
+    expect(m.app.terminaisVivos('app')).toEqual([{ id: dentro, titulo: expect.any(String), trabalhando: true }])
+    m.processos[0].sair(0)
+    expect(m.app.terminaisVivos('app')).toEqual([])
+  })
+
+  it('U4, "Trocar para o serviço novo": os terminais do serviço saem com a marca de retomada, sem aviso, e voltam por --resume no serviço novo', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => 'servico' } })
+    const a = m.app.novaConversa(m.projeto, 'no serviço anterior').sessao
+    const sid = m.app.sessoes().find((x) => x.id === a)?.claudeSessionId
+    expect(m.app.prepararTroca()).toEqual([a])
+    expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: true, estadoAoSair: 'working' })
+    // encerrarTodos no serviço anterior: o processo sai.
+    s.controles.get(a)?.sair(1)
+    expect(m.app.sessoes().find((x) => x.id === a)).toMatchObject({ encerrada: true })
+    expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: true, codigoSaida: 1 })
+    expect(m.app.sessoes().find((x) => x.id === a)?.retomada ?? null).toBeNull()
+    // O serviço anterior se foi; o novo está no lugar: a sessão volta por --resume, uma só.
+    await m.app.conferirServico({ situacao: 'ausente', lista: [] })
+    expect((await m.app.retomarOQueEstavaAberto()).retomadas).toEqual([a])
+    expect(s.abertos.at(-1)?.args.slice(0, 2)).toEqual(['--resume', sid])
+    expect(s.abertos.filter((c) => c.id === a)).toHaveLength(2)
+  })
+
+  it('U4: a troca desfeita (o serviço anterior não saiu) deixa a saída do terminal como antes: encerrado de fato não volta sozinho', async () => {
+    const s = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => 'servico' } })
+    const a = m.app.novaConversa(m.projeto, 'no serviço anterior').sessao
+    m.app.prepararTroca()
+    m.app.desfazerTroca()
+    expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: true, estadoAoSair: null })
+    s.controles.get(a)?.sair(0)
+    expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: false })
+  })
+
   it('serviço ausente (caiu, Windows reiniciou, catálogo de antes desta entrega): as marcadas voltam por --resume, como hoje (AT-S04, AT-S05, AT-S14, M13)', async () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { sessoesGravadas: (pasta) => [viva(pasta, { viviaAoSair: true })], deps: { servico: s.servico, conferencia: { situacao: 'ausente', lista: [] } } })

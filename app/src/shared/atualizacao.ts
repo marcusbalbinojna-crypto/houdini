@@ -71,7 +71,7 @@ export function textoDaAtualizacao(a: EstadoDaAtualizacao, hora: (ms: number) =>
         acao: { rotulo: 'Reiniciar para atualizar', faz: 'instalar' },
         dica: junta(
           `Instala a ${v(a.nova)} (você está na v${a.versao}) e reabre o Houdini, sem assistente.`,
-          'Os terminais do serviço seguem trabalhando; os de dentro do app voltam parados, pelo --resume.',
+          'Os terminais do serviço seguem trabalhando; os de dentro do app voltam parados, pelo --resume. Se algo fecha mesmo assim, o Houdini pergunta antes de seguir.',
           origem
         )
       }

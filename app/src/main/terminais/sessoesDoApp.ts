@@ -292,6 +292,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const saidasSemAviso = new Set<string>()
   /** O app está saindo e leva todos os terminais junto: nenhuma saída gera aviso. */
   let saindo = false
+  /**
+   * U4, "Trocar para o serviço novo": terminais do serviço anterior que vão ser encerrados para voltar por --resume no
+   * serviço desta versão. A saída deles guarda a marca de retomada e não gera aviso de parada (o aviso de interrompido,
+   * se for o caso, sai na retomada, como num reinício).
+   */
+  const emTroca = new Set<string>()
   /** Subagentes de cada terminal, em memória (Decisão 45): nada é gravado. */
   const subagentes = new Map<string, EstadoDosSubagentes>()
   /** Sessões encerradas sem nada em memória (app reaberto): lidas uma vez da transcrição, por sessão do Claude Code. */
@@ -448,7 +454,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * worker que não tinha parado.
    */
   function processarSaida(id: string, codigo: number, antes: EstadoSessao | null | undefined, quando: number): void {
-    const semAviso = saidasSemAviso.delete(id)
+    // Encerrado pela troca de serviço (U4): sai como num reinício, com a marca para voltar e sem aviso de parada.
+    const naTroca = emTroca.delete(id)
+    const semAviso = saidasSemAviso.delete(id) || naTroca
     const retomadaEm = retomadas.get(id)
     retomadas.delete(id)
     vivos.delete(id)
@@ -466,7 +474,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     remotos.delete(id)
     ambientes.delete(id)
     // Encerrou com o app aberto (/exit, Encerrar, crash): não volta sozinha. Com o app saindo, a marca fica.
-    const fimDaMarca = saindo ? {} : { viviaAoSair: false, estadoAoSair: null }
+    const fimDaMarca = saindo || naTroca ? {} : { viviaAoSair: false, estadoAoSair: null }
     catalogo.mudar(id, { encerradaEm: new Date(quando || agora()).toISOString(), codigoSaida: codigo, estado: 'done', ...fimDaMarca }, true)
     const encerrado = catalogo.obter(id)
     if (encerrado?.papel === 'orquestrador') apagarPastaVaziaAoEncerrar(encerrado.worktree, deps.projeto(encerrado.projetoId)?.caminho, log)
@@ -1604,6 +1612,34 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
     /** Agentes trabalhando em terminais de dentro do app (modo "app"): morrem se o app reiniciar. */
     trabalhandoDentroDoApp: (): number => [...vivos].filter(([id, v]) => v.estado === 'working' && !gerente.remoto(id)).length,
+    /**
+     * U4: os terminais vivos de um lado, com o título e se o agente trabalha, para o aviso antes de atualizar e a
+     * pergunta da troca de serviço. `app`: os de dentro do app (morrem com ele); `servico`: os que rodam no serviço.
+     */
+    terminaisVivos(onde: 'app' | 'servico'): { id: string; titulo: string; trabalhando: boolean }[] {
+      return [...vivos]
+        .filter(([id]) => gerente.vivo(id) && gerente.remoto(id) === (onde === 'servico'))
+        .map(([id, v]) => ({ id, titulo: catalogo.obter(id)?.titulo ?? id, trabalhando: v.estado === 'working' }))
+    },
+    /**
+     * U4, "Trocar para o serviço novo": marca os terminais vivos no serviço para voltar por --resume (como num reinício)
+     * e faz a saída deles não avisar parada. Grava o catálogo na hora. Devolve os ids marcados.
+     */
+    prepararTroca(): string[] {
+      const ids = [...vivos.keys()].filter((id) => gerente.vivo(id) && gerente.remoto(id))
+      for (const id of ids) {
+        emTroca.add(id)
+        catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivos.get(id)?.estado ?? 'done' })
+      }
+      catalogo.gravarAgora()
+      return ids
+    },
+    /** A troca não aconteceu: quem segue vivo volta a sair como antes (sem a marca do estado para a volta). */
+    desfazerTroca(): void {
+      for (const id of emTroca) if (vivos.has(id)) catalogo.mudar(id, { estadoAoSair: null })
+      emTroca.clear()
+      catalogo.gravarAgora()
+    },
     atualizarAproximados,
     atualizarSubagentes,
     digitarAviso,

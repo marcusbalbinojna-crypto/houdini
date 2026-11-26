@@ -564,8 +564,19 @@ button:disabled {
   background: var(--esperando-fundo);
   color: #ffe3b8;
 }
+.faixa.info {
+  background: var(--orq-fundo);
+  color: var(--texto);
+}
 .faixa .botao {
   margin-left: auto;
+}
+/* U4: o aviso do serviço de terminais tem dois botões; o segundo fica colado ao primeiro. */
+.faixa .botao + .botao {
+  margin-left: 0;
+}
+.faixa .faixa-texto {
+  min-width: 0;
 }
 
 /* ---------- lâmpada de estado ---------- */

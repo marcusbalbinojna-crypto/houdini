@@ -277,6 +277,18 @@ describe('reiniciar para atualizar (Decisão 110, contrato para a U4)', () => {
     expect(durante.s.estado().situacao).toBe('pronta')
   })
 
+  it('U4: a pergunta recebe a versão que vai ser instalada, e o serviço que ela traz fica à mão (D-020)', async () => {
+    const versoes: string[] = []
+    const u = updaterFalso({ respostas: ['0.3.0'] })
+    u.servicoDaVersao = () => ({ protocolo: 1, geracao: 'abcdefabcdef' })
+    const { s } = await pronta({ antesDeInstalar: async (v) => (versoes.push(v), false) }, u)
+    expect(s.servicoDaNova()).toEqual({ protocolo: 1, geracao: 'abcdefabcdef' })
+    await s.instalar()
+    expect(versoes).toEqual(['0.3.0'])
+    // Sem versão achada, nada: o aviso não supõe serviço nenhum.
+    expect(montar(updaterFalso()).s.servicoDaNova()).toBeNull()
+  })
+
   it('fora de pronta, recusa sem efeito', async () => {
     const { s, passos } = montar(updaterFalso())
     expect(await s.instalar()).toEqual({ ok: false, motivo: 'não há atualização pronta para instalar' })

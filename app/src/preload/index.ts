@@ -42,6 +42,7 @@ const ponte: PonteOrq = {
   procurarAtualizacao: () => ipcRenderer.invoke('atualizacao.procurar'),
   baixarAtualizacao: () => ipcRenderer.invoke('atualizacao.baixar'),
   reiniciarParaAtualizar: () => ipcRenderer.invoke('atualizacao.instalar'),
+  trocarServicoDeTerminais: () => ipcRenderer.invoke('servico.trocar'),
   abrirLink: (url) => ipcRenderer.invoke('link.abrir', url),
   preferencias: () => ipcRenderer.invoke('preferencias.obter'),
   salvarPreferencias: (preferencias) => ipcRenderer.invoke('preferencias.salvar', preferencias),

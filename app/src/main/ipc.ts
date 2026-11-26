@@ -56,7 +56,7 @@ function tratar<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>) {
 /** As três ações da atualização (Decisão 109): o processo principal valida a transição; a tela só pede. */
 export type AcoesDaAtualizacao = { procurar(): Promise<Resultado>; baixar(): Promise<Resultado>; instalar(): Promise<Resultado> }
 
-export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesDaAtualizacao | null = null): void {
+export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesDaAtualizacao | null = null, trocarServico: (() => Promise<Resultado>) | null = null): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
   ipcMain.handle('conversa.fechar', tratar(() => motor.fecharConversa()))
@@ -202,6 +202,8 @@ export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesD
   ipcMain.handle('atualizacao.procurar', tratar(() => (atualizacao ? atualizacao.procurar() : semAtualizacao())))
   ipcMain.handle('atualizacao.baixar', tratar(() => (atualizacao ? atualizacao.baixar() : semAtualizacao())))
   ipcMain.handle('atualizacao.instalar', tratar(() => (atualizacao ? atualizacao.instalar() : semAtualizacao())))
+  // U4: a troca para o serviço de terminais desta versão. Sem argumento; a pergunta é do processo principal.
+  ipcMain.handle('servico.trocar', tratar(() => (trocarServico ? trocarServico() : Promise.resolve<Resultado>({ ok: false, motivo: 'o serviço de terminais não está disponível neste app' }))))
 
   ipcMain.handle(
     'link.abrir',

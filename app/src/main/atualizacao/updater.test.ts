@@ -79,6 +79,23 @@ describe('adaptador do electron-updater (Decisão 104)', () => {
     await expect(u.consultar()).rejects.toThrow(/não está ativo/)
   })
 
+  it('U4: o serviço de terminais da versão achada vem do vendor do latest.yml; release sem ele, nulo', async () => {
+    const linhas: string[] = []
+    const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, (l) => linhas.push(l))
+    expect(u.servicoDaVersao?.()).toBeNull()
+    falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: '9.9.9', vendor: { servicoDeTerminais: '2/0123456789ab' } } })
+    await u.consultar()
+    expect(u.servicoDaVersao?.()).toEqual({ protocolo: 2, geracao: '0123456789ab' })
+    expect(linhas.join(' | ')).toContain('a 9.9.9 traz o serviço de terminais 2/0123456789ab')
+    falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: '9.9.10' } })
+    await u.consultar()
+    expect(u.servicoDaVersao?.()).toBeNull()
+    expect(linhas.join(' | ')).toContain('a 9.9.10 traz o serviço de terminais (a release não diz)')
+    falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: false, updateInfo: { version: '0.0.1', vendor: { servicoDeTerminais: '1/0123456789ab' } } })
+    await u.consultar()
+    expect(u.servicoDaVersao?.()).toBeNull()
+  })
+
   it('feed local: o latest.yml não aponta o instalador para fora do feed; um endereço de fora recusa a consulta (revisão da U3, achado 8)', async () => {
     const u = criarUpdater({ tipo: 'local', url: 'http://127.0.0.1:5000/' }, () => undefined)
     const info = (url: string) => ({ isUpdateAvailable: true, updateInfo: { version: '9.9.9', path: url, files: [{ url, sha512: 'x', size: 1 }] } })

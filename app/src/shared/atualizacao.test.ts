@@ -31,7 +31,7 @@ describe('o item da versão na faixa de cima (Decisão 111, M1, M4, AT-A01 a AT-
     const pronta = texto({ situacao: 'pronta', nova: '0.3.0' })
     expect(pronta).toMatchObject({ texto: '', tom: 'destaque', acao: { rotulo: 'Reiniciar para atualizar', faz: 'instalar' } })
     expect(pronta.dica).toMatch(/Instala a v0\.3\.0.*reabre o Houdini/)
-    expect(pronta.dica).toMatch(/terminais do serviço seguem.*de dentro do app voltam parados/s)
+    expect(pronta.dica).toMatch(/terminais do serviço seguem.*de dentro do app voltam parados.*pergunta antes de seguir/s)
     expect(texto({ situacao: 'instalando', nova: '0.3.0' }).texto).toBe('reiniciando para instalar a v0.3.0…')
   })
 

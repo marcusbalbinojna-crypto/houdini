@@ -9,6 +9,7 @@ import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
 import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
+import { oQueFecha, perguntaAntesDeAtualizar } from './atualizacao/antes'
 import { ARQUIVO_LOCAL, lerLocal, resolverFeed } from './atualizacao/config'
 import { DONO, REPOSITORIO } from './atualizacao/feed'
 import { ARQUIVO_PENDENTE, criarPendente } from './atualizacao/pendente'
@@ -25,6 +26,7 @@ import { criarDaemon } from './terminais/segundoPlano'
 import { type ConferenciaDoServico, type ServicoDasSessoes, type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { type ClienteDoServico, type Conexao, type Reconexao, criarClienteDoServico } from './terminais/servico/cliente'
 import { type Fontes, type Garantido, type Procura, apagarVivo, encerrarAForca, garantir, geracaoDe, lerVivo, podarBasesOrfas, situacaoDoServico } from './terminais/servico/lancador'
+import { criarTroca } from './terminais/servico/troca'
 import { executarProcesso } from './terminais/titulos'
 import { comandoCurto } from './comandoCurto'
 import { registrarPonte } from './ipc'
@@ -184,7 +186,7 @@ const modelosDosAgentes = criarCatalogoDeModelos({ comando: comandoCurto, locali
 /** O serviço de terminais como as sessões o recebem: o cliente, onde rodam os terminais novos e a conferência. */
 type ServicoParaAsSessoes = { servico: ServicoDasSessoes; ondeRodam: () => OndeRodam; conferencia: ConferenciaDoServico }
 
-async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso, servico: ServicoParaAsSessoes) {
+async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso, servico: ServicoParaAsSessoes, aoMudarSessoes: () => void = () => undefined) {
   const dados = app.getPath('userData')
   const gancho = join(pastaDosScripts, 'gancho.cjs')
   const statusline = join(pastaDosScripts, 'statusline.cjs')
@@ -201,7 +203,10 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     aoStatusline: (terminal, _claudeSessionId, conta, dadosDaStatusline) => uso.lerStatusline(conta, dadosDaStatusline, terminal),
     aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
-    aoMudar: () => motor().marcarApp(),
+    aoMudar: () => {
+      motor().marcarApp()
+      aoMudarSessoes()
+    },
     projeto: (id) => motor().projetos().find((p) => p.id === id),
     vinculoDoTerminal: (terminal, task) => motor().vinculoDoTerminal(terminal, task),
     registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
@@ -225,8 +230,8 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
  * Caixa nativa presa à janela (Decisão 102): as situações que pedem escolha. Devolve o botão. Esc e fechar a caixa
  * valem o último botão, que nunca repete a pergunta: nenhuma caixa fica em laço sem saída.
  */
-async function perguntar(opcoes: { tipo: 'warning' | 'error' | 'question'; mensagem: string; detalhe: string; botoes: string[] }): Promise<number> {
-  const o: Electron.MessageBoxOptions = { type: opcoes.tipo, title: 'Houdini', message: opcoes.mensagem, detail: opcoes.detalhe.slice(0, 2_000), buttons: opcoes.botoes, defaultId: 0, cancelId: opcoes.botoes.length - 1, noLink: true }
+async function perguntar(opcoes: { tipo: 'warning' | 'error' | 'question'; mensagem: string; detalhe: string; botoes: string[]; padrao?: number }): Promise<number> {
+  const o: Electron.MessageBoxOptions = { type: opcoes.tipo, title: 'Houdini', message: opcoes.mensagem, detail: opcoes.detalhe.slice(0, 2_000), buttons: opcoes.botoes, defaultId: opcoes.padrao ?? 0, cancelId: opcoes.botoes.length - 1, noLink: true }
   const { response } = janela && !janela.isDestroyed() ? await dialog.showMessageBox(janela, o) : await dialog.showMessageBox(o)
   return response
 }
@@ -271,6 +276,8 @@ app.whenReady().then(async () => {
   /** A pasta da geração do serviço vivo (onde ficam os scripts e o --settings dos terminais dele). */
   let pastaDoServico: string | null = null
   let identidade: { pid: number; iniciadoEm: number } | null = null
+  /** O protocolo do serviço adotado (U4: o aviso antes de atualizar compara com o da versão nova). */
+  let protocoloDoServico: number | null = null
   let conexaoAtual: Promise<Conexao> | null = null
   let vivoInalcancavel: VivoJson | null = null
   /** Uma caixa do serviço de cada vez. */
@@ -284,6 +291,7 @@ app.whenReady().then(async () => {
   /** O app passa a falar com este serviço (de qualquer geração, Decisão 90). */
   function adotar(c: Conexao): void {
     identidade = { pid: c.ola.servico.pid, iniciadoEm: c.ola.servico.iniciadoEm }
+    protocoloDoServico = c.ola.protocolo
     pastaDoServico = c.ola.servico.pasta || (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
     // O --settings dos terminais novos existe antes de o primeiro `abrir` sair (Decisão 97).
     if (!c.soNucleo && node && pastaDoServico) {
@@ -340,6 +348,7 @@ app.whenReady().then(async () => {
     if (r.situacao === 'subiu' || r.situacao === 'ligado' || r.situacao === 'nucleo') {
       adotar(r.conexao)
       log(`serviço de terminais: ${r.situacao === 'subiu' ? 'no ar' : 'adotado'} (pid ${r.conexao.ola.servico.pid}, geração ${r.conexao.ola.servico.geracao})`)
+      avaliarTroca()
       if (r.situacao === 'nucleo') void caixasDoServico()
       // Onda 2: sem conferência por esta via, o canal do serviço já passa a entregar ao app (Decisão 99).
       else void cliente.entregarCanal(r.conexao).catch((erro) => log(`canal do serviço: ${(erro as Error).message}`))
@@ -362,6 +371,9 @@ app.whenReady().then(async () => {
    */
   function conexao(): Promise<Conexao> {
     if (conexaoAtual) return conexaoAtual
+    // U4: o serviço anterior está saindo (troca): o terminal novo espera e abre no desta versão, nunca no que sai.
+    const saindoDoAnterior = troca.aposentando()
+    if (saindoDoAnterior) return saindoDoAnterior.then(() => conexao())
     if (servico.situacao === 'inalcancavel' || servico.situacao === 'outra-versao') {
       return Promise.reject(new Error(servico.motivo ?? 'há um serviço de terminais vivo com o qual o app não consegue falar'))
     }
@@ -420,6 +432,37 @@ app.whenReady().then(async () => {
     aoPerderContato: perderContato,
     log
   })
+
+  // ---- troca para o serviço desta versão (U4, D-009 a, D-020): um serviço por vez ----
+  const troca = criarTroca({
+    servico: () => ({ situacao: servico.situacao, anterior: servico.anterior, pid: identidade?.pid ?? null, iniciadoEm: identidade?.iniciadoEm ?? null }),
+    listar: () => cliente.listar(),
+    encerrarTodos: () => cliente.encerrarTodos(),
+    soltar: () => {
+      cliente.soltar()
+      conexaoAtual = null
+    },
+    // Só com a linha de comando do serviço desta pasta de dados (um PID reaproveitado nunca é morto).
+    encerrarProcesso: (pid) => encerrarAForca(dados, { ...(lerVivo(dados) ?? { protocolo: 0, pipe: '', token: '', iniciadoEm: 0, geracao: '' }), pid }),
+    pidVivo,
+    apagarVivo: async (pid) => {
+      if (lerVivo(dados)?.pid === pid) await apagarVivo(dados)
+    },
+    procurarDeNovo: () => procurarDeNovo(false),
+    sessoes: () => terminais,
+    descrever: (vivos) => {
+      const sessoes = terminais?.sessoes() ?? []
+      return vivos.map((t) => {
+        const s = sessoes.find((x) => x.id === t.id)
+        return { id: t.id, titulo: s?.titulo || 'terminal sem sessão no catálogo', trabalhando: s?.estado === 'working' }
+      })
+    },
+    confirmar: async (p) => (await perguntar({ tipo: 'warning', mensagem: p.mensagem, detalhe: p.detalhe, botoes: p.botoes, padrao: 1 })) === 0,
+    aoMudar: (trocando, motivo) => mudarServico(trocando ? { situacao: 'trocando', motivo } : { motivo }),
+    log
+  })
+  /** A troca automática cabe agora? (serviço anterior, ou de outra versão, sem terminal deste app nele). */
+  const avaliarTroca = () => troca.avaliar(() => (terminais?.terminaisVivos('servico').length ?? 0) === 0)
 
   async function caixaDeIndisponivel(): Promise<void> {
     if (emCaixa || process.env.ORQ_CAPTURA) return
@@ -480,6 +523,7 @@ app.whenReady().then(async () => {
       await terminais?.conferirServico({ situacao: 'inalcancavel', lista: [] })
     }
     void terminais?.retomarOQueEstavaAberto().catch((erro) => log(`retomada: ${(erro as Error).message}`))
+    avaliarTroca()
     if (comCaixas) await caixasDoServico()
   }
 
@@ -510,28 +554,15 @@ app.whenReady().then(async () => {
     return despachar()
   }
 
+  /**
+   * Serviço de outro protocolo (D-009 a, D-020): seguem vivos lá, e o app só lista e encerra. A troca pergunta ("Encerrar
+   * os terminais do serviço antigo" ou "Deixar"), encerra os terminais e o processo dele, e o desta versão sobe; as
+   * sessões voltam por --resume, paradas.
+   */
   async function caixaDeOutraVersao(): Promise<void> {
-    const r = await perguntar({
-      tipo: 'warning',
-      mensagem: 'O serviço de terminais vivo é de outra versão do Houdini.',
-      detalhe:
-        'O app só consegue listar e encerrar os terminais dele. As sessões que rodam lá seguem vivas, não foram reanexadas nem retomadas, e os terminais novos não abrem no serviço enquanto ele estiver vivo. Encerrar fecha os terminais dele; depois as sessões voltam por --resume.',
-      botoes: ['Encerrar os terminais do serviço antigo', 'Deixar']
-    })
-    if (r !== 0) return
-    const antigo = identidade
-    try {
-      await cliente.encerrarTodos()
-    } catch (erro) {
-      log(`serviço antigo: encerrarTodos falhou (${(erro as Error).message})`)
-    }
-    // Sem cliente, o serviço antigo sai sozinho em até 60 s; só então este sobe o dele (um vivo por vez).
-    cliente.soltar()
-    conexaoAtual = null
-    mudarServico({ motivo: 'terminais do serviço antigo encerrados; esperando ele sair (até 60 s)' })
-    for (let i = 0; i < 90 && antigo && pidVivo(antigo.pid); i += 1) await pausa(1_000)
-    await procurarDeNovo(false)
-    return despachar()
+    const r = await troca.trocar()
+    if (r.ok) return despachar()
+    if (r.motivo) log(`serviço de outra versão: ${r.motivo}`)
   }
 
   async function caixaDeOrfaos(ids: string[]): Promise<void> {
@@ -645,8 +676,17 @@ app.whenReady().then(async () => {
     pendente: criarPendente(join(dados, ARQUIVO_PENDENTE)),
     contexto: { origem: feed.tipo === 'local' ? 'local' : 'github', dono: DONO, repo: REPOSITORIO, tokens: tokensDoFeed },
     aoMudar: () => motorCriado?.marcarApp(),
-    // U3 (D-016): a pergunta do "Reiniciar o Houdini". A U4 troca este ponto pela regra dela.
-    antesDeInstalar: () => (bandejaCriada ? bandejaCriada.confirmarReinicio('instalar') : Promise.resolve(false)),
+    // U4 (D-016, D-020): a pergunta única do que fecha mesmo assim, só quando algo fecha: os terminais de dentro do app
+    // e, se a versão nova traz o serviço de outro protocolo, os do serviço (ficam vivos, mas fora do app). Cancelar é o
+    // padrão e o Esc.
+    antesDeInstalar: async (versao) => {
+      if (!bandejaCriada) return false
+      const noServico = servico.situacao === 'ligado' && protocoloDoServico !== null ? { protocolo: protocoloDoServico, geracao: servico.geracao, terminais: terminais?.terminaisVivos('servico') ?? [] } : null
+      const p = perguntaAntesDeAtualizar(oQueFecha({ dentroDoApp: terminais?.terminaisVivos('app') ?? [], servico: noServico, daNova: atualizacao.servicoDaNova() }), versao)
+      if (!p) return true
+      log(`atualização: perguntando antes de instalar a ${versao}: ${p.mensagem}`)
+      return (await perguntar({ tipo: 'warning', mensagem: p.mensagem, detalhe: p.detalhe, botoes: p.botoes, padrao: 1 })) === 0
+    },
     sairParaInstalar: () => (bandejaCriada ? bandejaCriada.reiniciar('instalar', true) : Promise.resolve(false)),
     // "Sair" ou "Reiniciar o Houdini" já em curso: o clique não grava o registro nem fica em instalando.
     saidaEmCurso: () => saida.emCurso(),
@@ -728,11 +768,11 @@ app.whenReady().then(async () => {
   motorCriado = motor
   try {
     // A conferência com o serviço roda aqui dentro: reanexa o que está vivo antes do primeiro retrato (Decisão 94).
-    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia })
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, avaliarTroca)
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
-  registrarPonte(motor, guarda, atualizacao)
+  registrarPonte(motor, guarda, atualizacao, () => troca.trocar())
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
@@ -771,6 +811,8 @@ app.whenReady().then(async () => {
     void terminais.retomarOQueEstavaAberto().catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
   }
   void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
+  // U4: serviço anterior (ou de outra versão) sem nenhum terminal: troca sozinho para o desta versão, sem perder nada.
+  avaliarTroca()
   if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
   app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
@@ -779,6 +821,7 @@ app.whenReady().then(async () => {
     // Quem não pediu para encerrar não encerra (instalador, captura de teste, o app fechando por outro caminho).
     saida.prepararSaida('manter')
     atualizacao.fechar()
+    troca.fechar()
     motor.parar()
     terminais?.encerrarOsDoApp()
     terminais?.fechar()

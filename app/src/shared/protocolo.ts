@@ -313,9 +313,14 @@ export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
  * - geracao: a do serviço vivo (nula sem serviço); geracaoDoApp: a deste build; anterior: o vivo é de outra geração;
  * - vivos: terminais deste app no serviço; orfaos: vivos no serviço sem sessão no catálogo.
  */
+/**
+ * Onde os terminais rodam e como está o serviço (Decisão 102). `anterior`: o serviço vivo é de outra geração deste
+ * build (U4: os terminais novos também abrem nele até "Trocar para o serviço novo"). `trocando` (U4): a troca está
+ * encerrando o serviço anterior (ou de outra versão); os terminais novos esperam o desta versão subir.
+ */
 export type EstadoDoServico = {
   modo: 'servico' | 'app'
-  situacao: 'ligado' | 'subindo' | 'indisponivel' | 'outra-versao' | 'inalcancavel' | 'ausente'
+  situacao: 'ligado' | 'subindo' | 'indisponivel' | 'outra-versao' | 'inalcancavel' | 'ausente' | 'trocando'
   motivo: string | null
   geracao: string | null
   geracaoDoApp: string | null
@@ -518,6 +523,11 @@ export type PonteOrq = {
   baixarAtualizacao(): Promise<Resultado>
   /** "Reiniciar para atualizar". Só em `pronta`. `ok` falso com motivo nulo: o Marcus cancelou a pergunta. */
   reiniciarParaAtualizar(): Promise<Resultado>
+  /**
+   * U4: "Trocar para o serviço novo" (serviço anterior) ou "Encerrar os terminais do serviço antigo" (outro
+   * protocolo). Pergunta antes, no processo principal. `ok` falso com motivo nulo: o Marcus disse "Agora não".
+   */
+  trocarServicoDeTerminais(): Promise<Resultado>
   abrirLink(url: string): Promise<void>
   preferencias(): Promise<Preferencias>
   salvarPreferencias(preferencias: Preferencias): Promise<void>
