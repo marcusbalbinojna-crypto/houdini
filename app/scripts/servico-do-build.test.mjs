@@ -44,3 +44,10 @@ test('o argumento do electron-builder e a leitura do latest.yml', () => {
   assert.equal(servicoNoLatest('version: 0.0.3\n'), null)
   assert.equal(servicoNoLatest('vendor:\n  servicoDeTerminais: lixo\n'), null)
 })
+
+test('a release não segue sem o serviço da versão no latest.yml gerado (AT-U4-09)', async () => {
+  const { exigirServicoNoLatest } = await import('./servico-do-build.mjs')
+  assert.throws(() => exigirServicoNoLatest('version: 0.2.1\n', '1/0123456789ab'), /não levou o serviço de terminais da versão \(esperado 1\/0123456789ab, veio nada\)/)
+  assert.throws(() => exigirServicoNoLatest('version: 0.2.1\nvendor:\n  servicoDeTerminais: 1/abcdefabcdef\n', '1/0123456789ab'), /veio 1\/abcdefabcdef/)
+  assert.doesNotThrow(() => exigirServicoNoLatest('version: 0.2.1\nvendor:\n  servicoDeTerminais: 1/0123456789ab\n', '1/0123456789ab'))
+})

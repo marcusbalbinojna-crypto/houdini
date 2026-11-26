@@ -2,6 +2,8 @@
 // rede chega por `deps`, e os testes (`release-util.test.mjs`) rodam com uma API do GitHub falsa. Quem roda de
 // verdade é `release.mjs`, e só o Marcus o roda sem `--ensaio`.
 
+import { servicoNoLatest } from './servico-do-build.mjs'
+
 const VERSAO = /^(\d+)\.(\d+)\.(\d+)$/
 
 export const ehVersao = (v) => typeof v === 'string' && VERSAO.test(v)
@@ -127,7 +129,7 @@ export function lerLatestYml(texto) {
  * Passo 4: o rascunho tem os três arquivos, enviados e com o tamanho dos locais, e o `latest.yml` dele traz a versão
  * nova e o sha512 do instalador local. Uma lista vazia: pode promover.
  */
-export function conferirRascunho({ release, nova, locais, latestYmlRemoto, sha512Local }) {
+export function conferirRascunho({ release, nova, locais, latestYmlRemoto, sha512Local, servicoEsperado }) {
   const p = []
   if (!release) return [`não há release v${nova} no GitHub`]
   if (!release.draft) p.push(`a release v${nova} já não é rascunho`)
@@ -143,6 +145,11 @@ export function conferirRascunho({ release, nova, locais, latestYmlRemoto, sha51
     if (y.version !== nova) p.push(`o latest.yml do rascunho diz ${y.version ?? '(nada)'}, não ${nova}`)
     if (y.path !== `Houdini-Setup-${nova}.exe`) p.push(`o latest.yml do rascunho aponta para ${y.path ?? '(nada)'}`)
     if (y.sha512 !== sha512Local) p.push('o sha512 do latest.yml do rascunho não é o do instalador gerado aqui')
+    // U4: o serviço de terminais da versão (o Houdini instalado avisa antes de instalar uma versão de outro protocolo).
+    if (servicoEsperado !== undefined) {
+      const servico = servicoNoLatest(latestYmlRemoto)
+      if (!servicoEsperado || servico !== servicoEsperado) p.push(`o latest.yml do rascunho não leva o serviço de terminais da versão (vendor.servicoDeTerminais: ${servico ?? 'nada'}; esperado ${servicoEsperado ?? 'o do build'})`)
+    }
   }
   return p
 }
@@ -252,7 +259,7 @@ async function depoisDoRascunho(nova, deps, log, parar) {
   try {
     release = await deps.api.releasePorTag(`v${nova}`)
     const yml = release?.assets?.find((a) => a.name === 'latest.yml')
-    const problemas = conferirRascunho({ release, nova, locais: deps.locais(nova), latestYmlRemoto: yml ? await deps.api.textoDoAsset(yml) : null, sha512Local: deps.sha512Local(nova) })
+    const problemas = conferirRascunho({ release, nova, locais: deps.locais(nova), latestYmlRemoto: yml ? await deps.api.textoDoAsset(yml) : null, sha512Local: deps.sha512Local(nova), servicoEsperado: deps.servicoLocal?.(nova) })
     if (problemas.length) throw new Error(`o rascunho não confere:\n  - ${problemas.join('\n  - ')}`)
   } catch (erro) {
     return parar(4, erro, `Nada foi promovido: o rascunho segue invisível para o app. ${RETOMAR}`)

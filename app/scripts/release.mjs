@@ -12,7 +12,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import * as efeitos from './release-efeitos.mjs'
 import { criarApiDoGitHub, lerArgumentos, lerPublish, nomesDaRelease, recusaDoNpm, rodarRelease } from './release-util.mjs'
-import { argumentoDoBuilder, servicoDoBuild, servicoNoLatest } from './servico-do-build.mjs'
+import { argumentoDoBuilder, exigirServicoNoLatest, servicoDoBuild, servicoNoLatest } from './servico-do-build.mjs'
 
 // Antes de tudo (antes de qualquer git ou gh): `npm run release --ensaio`, sem o "--", chegaria aqui como uma release
 // de verdade, sem argumento nenhum (revisão da U3, achado 2).
@@ -158,13 +158,17 @@ const deps = {
     const faltam = nomesDaRelease(nova).filter((n) => !existsSync(join(dist, n)))
     if (faltam.length) throw new Error(`o electron-builder não gerou ${faltam.join(', ')} em dist/`)
     // Ainda rascunho: se o campo não foi, a release não é promovida e o Houdini instalado não a vê.
-    const noLatest = servicoNoLatest(readFileSync(join(dist, 'latest.yml'), 'utf8'))
-    if (noLatest !== servico.valor) throw new Error(`o latest.yml não levou o serviço de terminais da versão (esperado ${servico.valor}, veio ${noLatest ?? 'nada'})`)
+    exigirServicoNoLatest(readFileSync(join(dist, 'latest.yml'), 'utf8'), servico.valor)
     efeitos.gravarCommitDoBuild(app, nova, commit)
   },
   commitDoBuild: (versao) => efeitos.commitDoBuild(app, versao),
   locaisExistem: (versao) => nomesDaRelease(versao).every((n) => existsSync(join(dist, n))),
   locais: (versao) => nomesDaRelease(versao).map((nome) => ({ nome, tamanho: statSync(join(dist, nome)).size })),
+  // U4: o serviço de terminais que o latest.yml gerado aqui leva; o passo 4 exige o mesmo no rascunho.
+  servicoLocal: (versao) => {
+    const local = existsSync(join(dist, 'latest.yml')) ? readFileSync(join(dist, 'latest.yml'), 'utf8') : ''
+    return local.includes(`version: ${versao}`) ? servicoNoLatest(local) : null
+  },
   sha512Local: (versao) => createHash('sha512').update(readFileSync(join(dist, `Houdini-Setup-${versao}.exe`))).digest('base64'),
   get api() {
     return api()

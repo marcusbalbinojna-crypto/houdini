@@ -61,3 +61,9 @@ export function servicoNoLatest(texto) {
   const v = new RegExp(`^[ \\t]+${CAMPO}:[ \\t]*['"]?([^'"\\r\\n]+?)['"]?[ \\t]*$`, 'm').exec(bloco)?.[1] ?? null
   return v && /^\d+\/[0-9a-f]{12}$/.test(v) ? v : null
 }
+
+/** O `latest.yml` gerado tem de levar o serviço da versão; sem ele (ou outro), a release não segue para promover. */
+export function exigirServicoNoLatest(texto, esperado) {
+  const noLatest = servicoNoLatest(texto)
+  if (noLatest !== esperado) throw new Error(`o latest.yml não levou o serviço de terminais da versão (esperado ${esperado}, veio ${noLatest ?? 'nada'})`)
+}

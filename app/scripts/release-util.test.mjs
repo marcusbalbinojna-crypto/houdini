@@ -352,3 +352,43 @@ describe('revisão da U3: npm sem "--", confirmação, token vazio, HEAD e ensai
     assert.deepEqual(passos, ['restaurar ensaio interrompido', 'check', 'marcar ensaio 0.1.0->0.1.1', 'subir 0.1.1', 'gerar 0.1.1', 'devolver', 'desmarcar ensaio'])
   })
 })
+
+describe('o serviço de terminais da versão no rascunho (U4, AT-U4-09)', () => {
+  const SERVICO = '1/0123456789ab'
+  const release = (versao, assets) => ({ id: 7, draft: true, tag_name: `v${versao}`, assets })
+  const completos = (versao) => locais(versao).map((l, i) => ({ id: i + 1, name: l.nome, size: l.tamanho, state: 'uploaded' }))
+  const comVendor = (texto) => texto.replace('releaseDate:', `vendor:\n  servicoDeTerminais: ${SERVICO}\nreleaseDate:`)
+
+  it('conferirRascunho: sem o campo (ou outro valor) no latest.yml do rascunho, um problema; com ele, nenhum', () => {
+    const base = { release: release('0.2.0', completos('0.2.0')), nova: '0.2.0', locais: locais('0.2.0'), sha512Local: SHA }
+    assert.deepEqual(conferirRascunho({ ...base, latestYmlRemoto: comVendor(yml('0.2.0')), servicoEsperado: SERVICO }), [])
+    assert.match(conferirRascunho({ ...base, latestYmlRemoto: yml('0.2.0'), servicoEsperado: SERVICO })[0], /não leva o serviço de terminais da versão/)
+    assert.match(conferirRascunho({ ...base, latestYmlRemoto: comVendor(yml('0.2.0')), servicoEsperado: '1/abcdefabcdef' })[0], /não leva o serviço de terminais/)
+    // O latest.yml local também sem o campo: recusa do mesmo jeito.
+    assert.equal(conferirRascunho({ ...base, latestYmlRemoto: yml('0.2.0'), servicoEsperado: null }).length, 1)
+  })
+
+  it('a release com o rascunho sem o campo para no passo 4 e não promove; com o campo, promove', async () => {
+    const gh = githubFalso()
+    const { deps } = depsFalsas(gh)
+    deps.servicoLocal = () => SERVICO
+    const r = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false }, deps)
+    assert.equal(r.ok, false)
+    assert.equal(r.parouEm, 4)
+    assert.match(r.mensagem, /não leva o serviço de terminais da versão/)
+    assert.ok(!gh.estado.pedidos.some((p) => p.startsWith('PATCH')))
+    assert.equal(gh.estado.releases[0].draft, true)
+
+    const gh2 = githubFalso()
+    const d2 = depsFalsas(gh2).deps
+    d2.servicoLocal = () => SERVICO
+    const gerar = d2.gerar
+    d2.gerar = async (nova, publicar) => {
+      await gerar(nova, publicar)
+      for (const a of gh2.estado.releases.flatMap((x) => x.assets)) if (a.name === 'latest.yml') a.conteudo = comVendor(a.conteudo)
+    }
+    const r2 = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false }, d2)
+    assert.equal(r2.ok, true, r2.mensagem)
+    assert.equal(gh2.estado.releases[0].draft, false)
+  })
+})
