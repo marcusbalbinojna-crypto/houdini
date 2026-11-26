@@ -173,7 +173,18 @@ export function criarApiDoGitHub({ dono, repo, token, buscar = fetch }) {
     /** Rascunhos só aparecem na lista (com o token de escrita); não há busca de rascunho pela tag. */
     async releasePorTag(tag) {
       const lista = await (await pedir(`${base}/releases?per_page=100`)).json()
-      return lista.find((r) => r.tag_name === tag) ?? null
+      const daTag = lista.filter((r) => r.tag_name === tag)
+      if (daTag.length > 1) throw new Error(`há ${daTag.length} releases ${tag} no GitHub (rascunhos duplicados); apague as que sobram e rode de novo`)
+      return daTag[0] ?? null
+    },
+    /**
+     * O rascunho da tag antes do electron-builder: sem ele, os envios em paralelo criam um rascunho cada (visto na
+     * release 0.2.0). Com ele, o electron-builder reaproveita o rascunho da mesma tag.
+     */
+    async garantirRascunho(tag) {
+      const existente = await this.releasePorTag(tag)
+      if (existente) return existente
+      return (await pedir(`${base}/releases`, { method: 'POST', body: JSON.stringify({ tag_name: tag, name: tag.replace(/^v/, ''), draft: true }) })).json()
     },
     async textoDoAsset(asset) {
       return (await pedir(`${base}/releases/assets/${asset.id}`, { aceita: 'application/octet-stream' })).text()
@@ -245,6 +256,7 @@ export async function rodarRelease(opcoes, deps) {
     }
   }
   try {
+    await deps.api.garantirRascunho(`v${nova}`)
     await deps.gerar(nova, true)
   } catch (erro) {
     return parar(3, erro, `O rascunho v${nova} pode ter ficado no GitHub, invisível para o app, e o package.json está na ${nova}. ${RETOMAR}`)
@@ -328,6 +340,7 @@ async function retomar(versao, opcoes, deps, log, parar) {
   if (!completo || !doMesmoCommit) {
     try {
       // O electron-builder reaproveita o rascunho da mesma tag e substitui os arquivos que já existem.
+      await deps.api.garantirRascunho(`v${versao}`)
       await deps.gerar(versao, true)
     } catch (erro) {
       return parar(3, erro, RETOMAR)

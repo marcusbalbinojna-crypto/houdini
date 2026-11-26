@@ -105,6 +105,12 @@ function githubFalso() {
       const a = estado.releases.flatMap((r) => r.assets).find((x) => x.id === Number(asset[1]))
       return a ? resposta(200, a.conteudo) : resposta(404, {})
     }
+    if (metodo === 'POST' && url.endsWith('/releases')) {
+      const corpo = JSON.parse(init.body)
+      const r = { id: estado.proximoId++, tag_name: corpo.tag_name, draft: corpo.draft, assets: [] }
+      estado.releases.push(r)
+      return resposta(201, structuredClone(r))
+    }
     const promover = /\/releases\/(\d+)$/.exec(url)
     if (metodo === 'PATCH' && promover) {
       const r = estado.releases.find((x) => x.id === Number(promover[1]))
@@ -390,5 +396,36 @@ describe('o serviço de terminais da versão no rascunho (U4, AT-U4-09)', () => 
     const r2 = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false }, d2)
     assert.equal(r2.ok, true, r2.mensagem)
     assert.equal(gh2.estado.releases[0].draft, false)
+  })
+})
+
+describe('o rascunho nasce antes do electron-builder (release 0.2.0: dois rascunhos da mesma tag)', () => {
+  it('a release cria o rascunho da tag antes de gerar, e o electron-builder o reaproveita: um rascunho só', async () => {
+    const gh = githubFalso()
+    const { deps } = depsFalsas(gh)
+    let rascunhosAoGerar = null
+    const gerar = deps.gerar
+    deps.gerar = async (nova, publicar) => {
+      rascunhosAoGerar = gh.estado.releases.filter((x) => x.tag_name === `v${nova}`).length
+      await gerar(nova, publicar)
+    }
+    await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false }, deps)
+    assert.equal(rascunhosAoGerar, 1)
+    assert.equal(gh.estado.releases.filter((x) => x.tag_name === 'v0.1.1').length, 1)
+    assert.ok(gh.estado.pedidos.indexOf('POST /releases') >= 0)
+  })
+
+  it('dois rascunhos da mesma tag: a conferência recusa e diz para apagar os que sobram, sem promover', async () => {
+    const gh = githubFalso()
+    const { deps } = depsFalsas(gh)
+    const gerar = deps.gerar
+    deps.gerar = async (nova, publicar) => {
+      await gerar(nova, publicar)
+      gh.estado.releases.push({ id: 999, tag_name: `v${nova}`, draft: true, assets: [] })
+    }
+    const r = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: false }, deps)
+    assert.equal(r.ok, false)
+    assert.match(r.mensagem, /rascunhos duplicados/)
+    assert.ok(!gh.estado.pedidos.some((p) => p.startsWith('PATCH')))
   })
 })

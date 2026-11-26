@@ -78,9 +78,6 @@ function FaixaDeStatus() {
   return (
     <div className="faixa-status" aria-live="polite">
       <ChipDoServico servico={estado.servico} />
-      <span className="opcional">
-        ORCA <b>{estado.orca.aberto ? (estado.orca.versao ?? 'aberto') : 'fechado'}</b>
-      </span>
       <span className="opcional-media">
         <b>{estado.sessoes.length}</b> sessões
       </span>
