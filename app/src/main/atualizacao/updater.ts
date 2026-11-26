@@ -74,9 +74,12 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
 
   return {
     async consultar() {
+      // Uma consulta que falha (rede, 401) não apaga o que se sabia da versão achada: o updater também segue com a
+      // informação da consulta anterior (AppUpdater.doCheckForUpdates só a troca no sucesso), e o aviso antes de
+      // instalar continua sabendo o serviço que ela traz (revisão da U4, achado 4).
+      const r = await autoUpdater.checkForUpdates()
       achada = null
       servicoDaAchada = null
-      const r = await autoUpdater.checkForUpdates()
       if (!r) throw new Error('o updater não está ativo neste app')
       if (feed.tipo === 'local') conferirArquivosDoFeedLocal(r.updateInfo, feed.url)
       achada = r.isUpdateAvailable ? r.updateInfo.version : null

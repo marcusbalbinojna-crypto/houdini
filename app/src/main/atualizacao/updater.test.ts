@@ -87,6 +87,10 @@ describe('adaptador do electron-updater (Decisão 104)', () => {
     await u.consultar()
     expect(u.servicoDaVersao?.()).toEqual({ protocolo: 2, geracao: '0123456789ab' })
     expect(linhas.join(' | ')).toContain('a 9.9.9 traz o serviço de terminais 2/0123456789ab')
+    // Uma consulta que falha por rede não apaga o serviço da versão achada (revisão da U4, achado 4).
+    falso.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_INTERNET_DISCONNECTED'))
+    await expect(u.consultar()).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/)
+    expect(u.servicoDaVersao?.()).toEqual({ protocolo: 2, geracao: '0123456789ab' })
     falso.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version: '9.9.10' } })
     await u.consultar()
     expect(u.servicoDaVersao?.()).toBeNull()
