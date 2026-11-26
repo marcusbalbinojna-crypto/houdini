@@ -317,7 +317,7 @@ O serviço chama `motor.marcarApp()` a cada mudança, como o serviço de termina
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita (D-006 a; P13; contrato da Decisão 96) |
+| **Status** | Aceita (D-006 a; P13; contrato da Decisão 96; D-016, do Marcus: o clique faz a mesma pergunta do "Reiniciar o Houdini" quando há agente trabalhando num terminal de dentro do app) |
 | **Data** | 25/11/2026 |
 
 **Contexto:**
@@ -378,7 +378,7 @@ O que é **fato lido** e o que é **fato rodado:** que o instalador não alcanç
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita (D-008; questão 1 do DEFINE) |
+| **Status** | Aceita (D-008; D-013, do Marcus: na faixa de status do topo, como último item à direita, onde hoje aparece "ORCA fechado") |
 | **Data** | 25/11/2026 |
 
 **Contexto:** a resposta do Marcus foi "na faixa de cima onde está informando que o orca está fechado". Hoje isso é o item `ORCA fechado` de `FaixaDeStatus` (`app/src/renderer/src/App.tsx:49-51`, `:42-66`), dentro da barra do topo (`:202-217`). A faixa larga "O Orca não está aberto" saiu em 24/11/2026 (commit `9055886`). `FaixaDeStatus` alinha à direita e corta o que não cabe (`app/src/renderer/src/estilo.css:286-298`): com a janela estreita, quem some é o que está à esquerda. Os itens `.opcional` somem até 1.600 px (`estilo.css:2852-2857`), e a janela chega a 960 px (`app/src/main/index.ts:67`).
@@ -430,7 +430,7 @@ Com o feed vindo do arquivo local (ensaio), o item mostra também `feed local`, 
 | 6 | Promove: `PATCH` na release com `draft: false` e `make_latest: true`. A partir daqui o app enxerga a versão | Rodar de novo com `--retomar` |
 | 7 | Mostra o endereço da release e avisa que o Houdini instalado a acha em até 6 h, ou em "Procurar atualização agora" | - |
 
-- **Token de escrita, fora do repositório:** o comando usa `GITHUB_RELEASE_TOKEN` ou `GH_TOKEN`, se existirem; senão, pede ao GitHub CLI (`gh auth token`; o `gh` 2.92.0 está instalado nesta máquina). Não grava nem imprime o valor. Ele não tem o prefixo `MAIN_VITE_`, então o electron-vite não o põe no build.
+- **Token de escrita, fora do repositório (D-018, do Marcus):** o comando usa `GITHUB_RELEASE_TOKEN`, se ela existir; senão, pede ao GitHub CLI (`gh auth token`; o `gh` 2.92.0 está instalado nesta máquina). Não grava nem imprime o valor. Ele não tem o prefixo `MAIN_VITE_`, então o electron-vite não o põe no build.
 - **`--ensaio`:** faz os passos 1 a 3 com `--publish never`, sem exigir remote nem token de escrita, mostra o que foi gerado em `dist/` e devolve `package.json` e `package-lock.json` à versão anterior. Nunca cria commit, tag ou release. É o que um worker pode rodar.
 - **`--retomar`:** para uma parada depois do passo 3: se há rascunho da versão do `package.json`, reenvia o que faltar (o electron-builder substitui um arquivo que já existe, `gitHubPublisher.js:114-125`, `:153-154`) e segue do passo 4.
 - `npm run dist` ganha `--publish never` explícito: com `publish` no YAML, gerar o instalador local nunca publica por engano.
@@ -443,7 +443,7 @@ Com o feed vindo do arquivo local (ensaio), o item mostra também `feed local`, 
 2. GitHub Actions ao criar a tag: fora do escopo (D-005).
 3. Token de escrita num arquivo do projeto: um segredo a mais no disco, com escrita.
 
-**Consequências:** o commit de versão vai para a `main` do Marcus e para o remoto pelo comando; por isso ele recusa rodar fora da `main` limpa e sincronizada (questão 5 do DEFINE).
+**Consequências:** o commit de versão vai para a `main` do Marcus e para o remoto pelo comando; por isso ele recusa rodar fora da `main` limpa e sincronizada (D-017, do Marcus: a release sai só da `main`, limpa e igual ao remoto).
 
 ---
 
@@ -496,7 +496,7 @@ O arquivo local tem dois campos opcionais, `token` e `feed`, é lido ao abrir e 
 
 | Atributo | Valor |
 |---|---|
-| **Status** | Aceita. O ensaio B depende da questão 3 do DEFINE (adotado: sim) |
+| **Status** | Aceita. Ensaio B autorizado pelo Marcus (D-015): pode instalar e desinstalar o "Ensaio Houdini" |
 | **Data** | 25/11/2026 |
 
 **Contexto:** o instalador do Houdini acha a pasta instalada pelo registro do usuário (`app/node_modules/app-builder-lib/templates/nsis/multiUser.nsh:26-28`) e fecha tudo o que roda dela. Rodá-lo num teste trocaria o Houdini de trabalho do Marcus. A pasta de dados sai do `name` do `package.json` (por isso é `%APPDATA%\orquestrador-app`), e o cache do updater sai do mesmo nome (`app/node_modules/app-builder-lib/out/appInfo.js:126`): um build comum, mesmo aberto com `--user-data-dir`, baixaria para o cache do Houdini real.
@@ -617,7 +617,7 @@ Ordem de construção. Sem banco. Uma dependência nova. Uma onda só: a unidade
 |---|---|---|---|---|---|---|---|---|
 | 1 | `app/package.json`, `app/package-lock.json` | Alterar | Dependência `electron-updater` `^6.8.12`; scripts `release`, `release:ensaio`, `ensaio:atualizacao`; `dist` com `--publish never`; `test` também roda `node --test scripts` | (geral) | - | U3 | 1 | - |
 | 2 | `app/.gitignore`, `app/.env.example`, `app/src/main/env.d.ts` | Alterar / Criar | Ignora `.env.local` e `.env.*.local`; nome da variável sem valor; tipo de `import.meta.env.MAIN_VITE_ATUALIZACAO_TOKEN` | (geral) | - | U3 | 1 | - |
-| 3 | `app/electron-builder.yml` | Alterar | `publish` (GitHub, dono, repositório, `releaseType: draft`) e `win.verifyUpdateCodeSignature: false`, com comentário. **Dono e repositório: questão 2 do DEFINE; até a resposta, o marcador `DONO-A-DEFINIR`** | (geral) | - | U3 | 1 | Entrega o endereço do feed como configuração |
+| 3 | `app/electron-builder.yml` | Alterar | `publish` (GitHub, dono, repositório, `releaseType: draft`) e `win.verifyUpdateCodeSignature: false`, com comentário. **Dono e repositório: D-014, do Marcus: `marcusbalbinojna-crypto/houdini`, privado (no lugar do marcador `DONO-A-DEFINIR`, aqui e nas constantes do feed)** | (geral) | - | U3 | 1 | Entrega o endereço do feed como configuração |
 | 4 | `app/src/shared/protocolo.ts` | Alterar | `SituacaoDaAtualizacao`, `EtapaDaAtualizacao`, `EstadoDaAtualizacao`, `Estado.atualizacao`, três métodos na `PonteOrq` | (geral) | - | U3 | 1 | Entrega à U4 o estado e a assinatura das ações |
 | 5 | `app/src/main/atualizacao/maquina.ts` + `maquina.test.ts` | Criar | `reduzir(estado, evento)`: a tabela da Decisão 109 | (geral) | 4 | U3 | 1 | - |
 | 6 | `app/src/main/atualizacao/motivos.ts` + `motivos.test.ts` | Criar | `motivoDe(erro, etapa)`, `ehFalhaDeRede`, `semToken` | (geral) | 4 | U3 | 1 | - |
