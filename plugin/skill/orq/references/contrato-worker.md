@@ -59,7 +59,7 @@ Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem 
 
 - **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-5`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê.
 - **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. O erro aqui só aparece depois que outros já dependem dele.
-- **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs.
+- **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. Em volume, quando há várias sub-perguntas ou áreas independentes de leitura, abra **um worker só**, que reparte a leitura em subagentes em paralelo (ferramenta Agent, `Explore` ou `general-purpose`) e junta os achados; não abra um worker por sub-pergunta. Veja "Levantar fatos com subagentes", abaixo.
 - **Mecânico com checagem**: trabalho em código com padrão dado e checagem que pega erro, como o mesmo ajuste em vários arquivos ou testes num padrão que já existe.
 
 ### Perfis
@@ -78,6 +78,19 @@ Ponto de partida de cada tipo de trabalho em cada modo. É a mesma tabela de `PE
 No Ultra Econômico você mesmo roda no Sonnet 5.5, o único modo com o orquestrador fora do Opus: o build continua no Opus 5.5, só com `low`.
 
 "Volume mecânico" é volume grande de listar, contar ou extrair um campo, em que a sua conferência pega o erro.
+
+### Levantar fatos com subagentes
+
+Ler e levantar fatos em volume é trabalho de subagente, não de vários workers. Um worker só, no perfil de "levantar fatos" do modo, abre os subagentes em paralelo, recebe de cada um um resumo e devolve a você os achados já juntos. Assim se gasta menos: cada worker é uma sessão inteira, enquanto o subagente devolve só o resumo e não ocupa o contexto de quem o abriu.
+
+- **O brief desse worker diz:**
+  - quantos subagentes abrir, no máximo, e a sub-pergunta ou área de cada um;
+  - o tipo de subagente (`Explore` para localizar e ler trechos; `general-purpose` quando precisa de web ou de vários passos);
+  - o formato que cada subagente devolve (achado, evidência com arquivo e linha, trecho ou URL, e o que ficou incerto);
+  - o formato da devolução do worker: os achados por sub-pergunta, os conflitos entre eles e as lacunas, terminando com `STATUS:` e `SUMMARY:`.
+- **O worker confere:** o resumo de um subagente é uma afirmação. Antes de devolver, o worker confere a evidência dos achados que sustentam a resposta (abre o arquivo e a linha citados) e marca o que não conferiu.
+- **Continua sendo worker em sessão própria:** quem escreve código ou documento de entrega, quem faz julgamento (documento SDD, revisor, avaliador, leitor de premissa) e frentes que você quer acompanhar e interromper uma a uma. Subagente não tem worktree própria, não recebe retrabalho e roda no modelo do próprio cabeçalho, fora do modo de gasto.
+- **Exceção:** as frentes de leitura de fontes diferentes que precisam de alcance separado (um lê só a web, outro só o código) podem continuar em workers separados no `time-especialistas`. Cada um desses workers pode, por sua vez, usar subagentes para a própria leitura.
 
 ### Regras do modo
 
