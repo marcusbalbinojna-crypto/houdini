@@ -765,7 +765,7 @@ describe('trava no serviço de geração anterior (D-007)', () => {
   it('worker: o settings dele aponta para o gancho deste build, gravado ao lado dos scripts da geração, e a trava vale', async () => {
     const pasta = geracao()
     const log: string[] = []
-    const arquivo = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m))
+    const arquivo = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m)) as string
     expect(log).toEqual([])
     expect(arquivo).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
     expect(arquivo.startsWith(pasta)).toBe(true)
@@ -840,5 +840,32 @@ describe('trava no serviço de geração anterior (D-007)', () => {
     // O gancho deste build ilegível dá o mesmo.
     expect(settingsDoWorkerComEsteGancho(pasta, NODE, join(pasta, 'nao-existe.cjs'), (m) => log.push(m))).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
     expect(log).toHaveLength(2)
+  })
+
+  it('o --settings dos workers da geração não existe (a adoção não o gravou): nulo e log, nunca um caminho para o nada', () => {
+    const AVISO = /^serviço de terminais: o --settings dos workers não existe na geração do serviço \(.+\); o worker abre com o settings comum, sem a leitura de segredos negada$/
+    // Mesma geração (gancho igual): só o arquivo que faltou.
+    const mesma = geracao(readFileSync(GANCHO, 'utf8'))
+    rmSync(settingsDoWorkerDaGeracao(mesma, NODE).arquivo)
+    const log: string[] = []
+    expect(settingsDoWorkerComEsteGancho(mesma, NODE, GANCHO, (m) => log.push(m))).toBeNull()
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(AVISO)
+    // Sem node: o arquivo só com as permissões também faltou.
+    log.length = 0
+    expect(settingsDoWorkerComEsteGancho(mesma, null, GANCHO, (m) => log.push(m))).toBeNull()
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(AVISO)
+    // Geração anterior com a cópia do gancho falhando e sem o arquivo da adoção: as duas linhas no log, e nulo.
+    const antiga = geracao()
+    rmSync(settingsDoWorkerDaGeracao(antiga, NODE).arquivo)
+    mkdirSync(join(antiga, 'scripts', `gancho-${createHash('sha256').update(readFileSync(GANCHO)).digest('hex').slice(0, 8)}.cjs.${process.pid}.tmp`))
+    log.length = 0
+    expect(settingsDoWorkerComEsteGancho(antiga, NODE, GANCHO, (m) => log.push(m))).toBeNull()
+    expect(log).toHaveLength(2)
+    expect(log[0]).toMatch(/não gravei o gancho desta versão/)
+    expect(log[1]).toMatch(AVISO)
+    // O comum da geração continua lá, intocado: é nele que o worker cai.
+    expect(existsSync(settingsDaGeracao(antiga, NODE).arquivo)).toBe(true)
   })
 })

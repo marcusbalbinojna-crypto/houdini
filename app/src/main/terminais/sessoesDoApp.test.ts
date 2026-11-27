@@ -2476,6 +2476,28 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
       expect(log).toHaveLength(1)
       expect(log[0]).toMatch(/não gravei o gancho desta versão/)
     })
+
+    it('sem o --settings dos workers na geração (a adoção não o gravou): o worker abre e é retomado com o settings comum da geração, nunca com um arquivo que não existe', async () => {
+      const log: string[] = []
+      const { s, servico, pasta } = servicoAntigo(log)
+      // A mesma geração deste build, e a gravação do arquivo do worker na adoção falhou.
+      writeFileSync(join(pasta, 'scripts', 'gancho.cjs'), readFileSync(GANCHO))
+      rmSync(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+      const comum = settingsDaGeracao(pasta, NODE).arquivo
+      const m = await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+      const [orquestrador, worker] = s.abertos
+      expect(worker.id).toBe(m.w)
+      expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker' })
+      expect(settingsDe(worker.args)).toBe(comum)
+      expect(existsSync(settingsDe(worker.args) as string)).toBe(true)
+      expect(settingsDe(orquestrador.args)).toBe(comum)
+      s.controles.get(m.w)?.abrir()
+      s.controles.get(m.w)?.sair(0)
+      m.app.retomar(m.w)
+      expect(settingsDe(s.abertos[s.abertos.length - 1].args)).toBe(comum)
+      expect(log).toHaveLength(2)
+      for (const linha of log) expect(linha).toMatch(/o --settings dos workers não existe na geração do serviço/)
+    })
   })
 
   it('reanexar ao abrir: mesmo processo, sem spawn nem --resume; tela inteira; sem ligação; estado pela tela na primeira volta (AT-S01, AT-S16)', async () => {

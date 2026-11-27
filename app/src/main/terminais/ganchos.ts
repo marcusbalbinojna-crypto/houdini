@@ -147,18 +147,24 @@ export function ganchoDestaVersaoNaGeracao(pasta: string, gancho: string): strin
  * O --settings de um worker do Claude que abre ou é retomado agora num serviço já adotado (D-007): o do worker na
  * geração, com os ganchos apontando para o gancho deste build (`ganchoDestaVersaoNaGeracao`). Assim a trava de
  * comandos vale também num serviço de uma versão anterior, e só para o worker: o orquestrador e a conversa seguem com
- * o `settingsDaGeracao`, que não muda. Nunca impede a abertura: um erro ao ler ou gravar vai ao `log` e o worker abre
- * com o do worker da geração, como antes (D-003: erro deixa passar). Sem node, não há gancho: só as permissões.
+ * o `settingsDaGeracao`, que não muda. Sem node, não há gancho: só as permissões.
+ *
+ * Nunca impede a abertura (D-003: erro deixa passar). Um erro ao ler ou gravar o gancho vai ao `log`, e o worker fica
+ * com o do worker da geração, gravado na adoção. Se esse também não existe (a adoção não conseguiu gravá-lo), devolve
+ * nulo, com outra linha no `log`: o worker abre com o settings comum da geração, sem a leitura de segredos negada
+ * (DESIGN de AJUSTES_ORQUESTRACAO, "Tratamento de erro"), e não com um --settings que aponta para o nada.
  */
-export function settingsDoWorkerComEsteGancho(pasta: string, node: string | null, gancho: string, log: (mensagem: string) => void): string {
-  const daGeracao = settingsDoWorkerDaGeracao(pasta, node)
-  if (!node) return daGeracao.arquivo
-  try {
-    const desteBuild = ganchoDestaVersaoNaGeracao(pasta, gancho)
-    if (desteBuild === ganchoDaGeracao(pasta)) return daGeracao.arquivo
-    return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, desteBuild))
-  } catch (erro) {
-    log(`serviço de terminais: não gravei o gancho desta versão na geração do serviço (${(erro as Error).message}); o worker abre com o gancho da geração, sem a trava de comandos desta versão`)
-    return daGeracao.arquivo
+export function settingsDoWorkerComEsteGancho(pasta: string, node: string | null, gancho: string, log: (mensagem: string) => void): string | null {
+  if (node) {
+    try {
+      const desteBuild = ganchoDestaVersaoNaGeracao(pasta, gancho)
+      if (desteBuild !== ganchoDaGeracao(pasta)) return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, desteBuild))
+    } catch (erro) {
+      log(`serviço de terminais: não gravei o gancho desta versão na geração do serviço (${(erro as Error).message}); o worker abre com o gancho da geração, sem a trava de comandos desta versão`)
+    }
   }
+  const daGeracao = settingsDoWorkerDaGeracao(pasta, node).arquivo
+  if (existsSync(daGeracao)) return daGeracao
+  log(`serviço de terminais: o --settings dos workers não existe na geração do serviço (${daGeracao}); o worker abre com o settings comum, sem a leitura de segredos negada`)
+  return null
 }

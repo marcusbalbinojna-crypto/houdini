@@ -719,7 +719,8 @@ app.whenReady().then(async () => {
     },
     // O dos workers do Claude, ao lado (U1 de AJUSTES_ORQUESTRACAO); sem node, só com os segredos negados. Chamado a
     // cada worker que abre ou é retomado: num serviço adotado de geração anterior, grava ali o gancho deste build e um
-    // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração, como antes.
+    // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração; se nem
+    // esse existe, nulo, e o worker abre com o comum. Subindo, o caminho sai antes do arquivo (a adoção o grava).
     settingsDoWorker: () => {
       if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log)
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)

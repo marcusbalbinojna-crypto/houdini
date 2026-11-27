@@ -60,7 +60,8 @@ export type ServicoDasSessoes = {
   /**
    * --settings dos workers do Claude na pasta da geração: o da geração mais a leitura de segredos negada (U1 de
    * AJUSTES_ORQUESTRACAO). Ausente ou nulo: o worker abre com o `settings()`. Chamado a cada worker que abre ou é
-   * retomado; num serviço de geração anterior, aponta para o gancho deste build, gravado na hora (D-007). Não lança.
+   * retomado; num serviço de geração anterior, aponta para o gancho deste build, gravado na hora (D-007). Não lança;
+   * nulo também quando o arquivo do worker não existe no serviço adotado (o worker cai no `settings()`).
    */
   settingsDoWorker?(): string | null
   reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }>
