@@ -36,7 +36,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -935,6 +935,26 @@ describe('trava dos workers: papel e --settings por sessão (U1 de AJUSTES_ORQUE
     const orquestrador = ultimo(m.processos)
     expect(orquestrador.env).toMatchObject({ ORQ_APP_PAPEL: 'orquestrador', ORQ_APP_TERMINAL: m.orq })
     expect(settingsDe(orquestrador.args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('só o orquestrador abre e retoma sem as ferramentas embutidas que não usa; worker e conversa, sem a flag (P-1 da revisão de tokens)', async () => {
+    const FLAG = '--disallowedTools=SendFeedback,ScheduleWakeup,ReportFindings'
+    const m = await comWorker()
+    const [orquestrador, worker] = m.processos
+    expect(orquestrador.args).toContain(FLAG)
+    // Numa peça só, com `=`: a flag aceita vários valores e não pode engolir o pedido, que segue o último argumento.
+    expect(orquestrador.args.filter((a) => /disallowed/i.test(a))).toEqual([FLAG])
+    expect(ultimo(orquestrador.args)).toMatch(/Leia o pedido do Marcus/)
+    expect(worker.args.some((a) => /disallowed/i.test(a))).toBe(false)
+    m.app.encerrarTodos()
+    m.app.retomar(m.orq)
+    expect(ultimo(m.processos).args).toContain(FLAG)
+    m.app.retomar(m.w)
+    expect(ultimo(m.processos).args.some((a) => /disallowed/i.test(a))).toBe(false)
+    const c = await montar()
+    c.app.trazerDoOrca({ projeto: c.projeto, pasta: c.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
+    expect(c.processos[0].args.some((a) => /disallowed/i.test(a))).toBe(false)
+    expect(FERRAMENTAS_FORA_DO_ORQUESTRADOR).toEqual(['SendFeedback', 'ScheduleWakeup', 'ReportFindings'])
   })
 
   it('conversa trazida do Orca: papel conversa e o settings comum (P1)', async () => {

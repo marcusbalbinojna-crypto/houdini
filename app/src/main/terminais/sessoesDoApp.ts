@@ -42,6 +42,12 @@ export class FalhaComSaida extends RecusaDoApp {
   }
 }
 
+/**
+ * Ferramentas embutidas que o orquestrador não usa, fora do contexto dele (P-1 da revisão de tokens). `Artifact` e
+ * `Workflow` ficam: o Marcus não decidiu tirá-las do orquestrador.
+ */
+export const FERRAMENTAS_FORA_DO_ORQUESTRADOR = ['SendFeedback', 'ScheduleWakeup', 'ReportFindings'] as const
+
 /** Sem gancho nenhum até aqui depois de abrir, o estado passa a ser lido da tela. */
 const ESPERA_DO_PRIMEIRO_GANCHO_MS = 20_000
 const AGRUPAMENTO_DA_TELA_MS = 12
@@ -768,8 +774,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const comoAbriu = (e: EscolhaDoOrquestrador): Pick<RegistroDeSessao, 'gasto' | 'modelo' | 'effort'> => ({ gasto: e.gasto, modelo: e.modelo, effort: e.effort })
 
   /**
-   * Linha do `claude`. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com dois na
-   * linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem aqui.
+   * Linha do `claude`. O orquestrador abre e retoma com `--disallowedTools` (P-1 da revisão de tokens); o worker nega
+   * as dele pelo settings. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com
+   * dois na linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem
+   * aqui.
    */
   function argumentosDoClaude(papel: PapelNoApp, sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
@@ -780,6 +788,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const servico = usaServico() ? (deps.servico as ServicoDasSessoes) : null
     const settings = servico ? ((worker ? servico.settingsDoWorker?.() : null) ?? servico.settings()) : ((worker ? deps.settingsDoWorker : null) ?? deps.settings)
     if (settings) args.push('--settings', settings)
+    // O orquestrador sem as ferramentas embutidas que não usa (P-1): o settings comum serve também às conversas do
+    // Marcus, então o corte vai na linha. Com `=`: a flag aceita vários valores e, separada, engoliria o pedido.
+    if (papel === 'orquestrador') args.push(`--disallowedTools=${FERRAMENTAS_FORA_DO_ORQUESTRADOR.join(',')}`)
     args.push(...deps.argumentosExtras())
     if (escolha.modelo) args.push('--model', escolha.modelo)
     // --effort não persiste no --resume (A-M9): a retomada sempre repassa o gravado.
