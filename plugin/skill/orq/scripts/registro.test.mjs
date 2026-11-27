@@ -865,6 +865,82 @@ test('AT-F09: cancelar uma em andamento com worker aberto é recusado; com os wo
   }
 })
 
+// ---- P-6: --agora nos comandos de marco, gravado na mesma chamada da ação ----
+
+test('--agora: evento e estratégia gravam o agora na mesma chamada, e o texto não vai para o evento', () => {
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })
+  const { task } = novaTask()
+  confirmarTask(projeto, task.id)
+  const pasta = pastaTask(projeto, task.id)
+
+  const evento = orq('evento', '--task', task.id, '--tipo', 'nota', '--resumo', 'Brief pronto', '--agora', ' Worker abrindo.\n\nDepois: conferir. ')
+  assert.equal(evento.status, 0, evento.stderr)
+  assert.equal(JSON.parse(evento.stdout).agora.texto, 'Worker abrindo.\nDepois: conferir.')
+  const nota = lerEventos(pasta).find((e) => e.tipo === 'nota')
+  assert.equal(nota.resumo, 'Brief pronto')
+  assert.equal('agora' in nota, false)
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Worker abrindo.\nDepois: conferir.')
+
+  const estrategia = orq('estrategia', '--task', task.id, '--nome', 'direto', '--motivo', 'um arquivo', '--agora', 'Eu mesmo editando o arquivo.')
+  assert.equal(estrategia.status, 0, estrategia.stderr)
+  const saida = JSON.parse(estrategia.stdout)
+  assert.equal(saida.estrategia.nome, 'direto')
+  assert.equal(saida.agora.texto, 'Eu mesmo editando o arquivo.')
+  assert.deepEqual(lerEventos(pasta).filter((e) => e.tipo === 'agora').map((e) => e.resumo), ['Worker abrindo.\nDepois: conferir.', 'Eu mesmo editando o arquivo.'])
+
+  // Agora recusado não deixa a ação feita; ação recusada não grava o agora.
+  const antes = lerEventos(pasta).length
+  const longo = orq('evento', '--task', task.id, '--tipo', 'nota', '--resumo', 'x', '--agora', 'x'.repeat(301))
+  assert.equal(longo.status, 1)
+  assert.match(longo.stderr, /301 caracteres; o limite é 300/)
+  const errada = orq('estrategia', '--task', task.id, '--nome', 'inventada', '--motivo', 'm', '--agora', 'Não deve gravar.')
+  assert.equal(errada.status, 1)
+  assert.match(errada.stderr, /estratégia desconhecida/)
+  assert.equal(lerEventos(pasta).length, antes)
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Eu mesmo editando o arquivo.')
+
+  const foraDoMarco = orq('fase', '--task', task.id, '--fase', 'build', '--agora', 'x')
+  assert.equal(foraDoMarco.status, 1)
+  assert.match(foraDoMarco.stderr, /--agora só vale em evento, estrategia, decisao, task concluir, worker abrir, worker encerrar/)
+  assert.match(orq('ajuda').stdout, /--agora "<texto>" em evento, estrategia, decisao, task concluir, worker abrir e worker encerrar/)
+})
+
+test('--agora: decisão e conclusão gravam o agora; worker encerrar exige --task e não manda o texto ao app', async () => {
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })
+  const { task } = novaTask()
+  confirmarTask(projeto, task.id)
+
+  const decisao = orq('decisao', '--task', task.id, '--categoria', 'escopo', '--pergunta', 'Inclui as canceladas?', '--opcao', 'Sim', '--opcao', 'Não', '--agora', 'Esperando o Marcus decidir as canceladas.')
+  assert.equal(decisao.status, 0, decisao.stderr)
+  assert.equal(JSON.parse(decisao.stdout).id, 'D-002')
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Esperando o Marcus decidir as canceladas.')
+
+  const canal = await canalFalso(() => ({ ok: true, resultado: { encerrado: true, worktreeRemovida: false, motivo: null } }))
+  const env = { ...process.env, ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' }
+  const encerrar = (...args) => rodar(process.execPath, [ORQ, 'worker', 'encerrar', '--id', 'T-00000001', ...args, '--projeto', projeto], { env }).then(
+    (r) => ({ status: 0, ...r }),
+    (erro) => ({ status: erro.code, stdout: erro.stdout, stderr: erro.stderr })
+  )
+  try {
+    const semTask = await encerrar('--agora', 'Integrando.')
+    assert.equal(semTask.status, 1)
+    assert.match(semTask.stderr, /--agora exige --task \(a task do worker\)/)
+    assert.equal(canal.recebidas.length, 0, 'recusa antes de falar com o app')
+    const ok = await encerrar('--task', task.id, '--agora', 'Worker encerrado; integrando a entrega.')
+    assert.equal(ok.status, 0, ok.stderr)
+    assert.equal(JSON.parse(ok.stdout).encerrado, true)
+    assert.equal(JSON.parse(ok.stdout).agora.texto, 'Worker encerrado; integrando a entrega.')
+    assert.deepEqual(canal.recebidas.map((m) => [m.comando, m.id, 'agora' in m]), [['encerrar', 'T-00000001', false]])
+  } finally {
+    canal.fechar()
+  }
+
+  const concluir = orq('task', 'concluir', '--task', task.id, '--agora', 'Entregue.')
+  assert.equal(concluir.status, 0, concluir.stderr)
+  assert.equal(JSON.parse(concluir.stdout).situacao, 'concluida')
+  assert.equal(lerTask(projeto, task.id).agora.texto, 'Entregue.')
+})
+
 // ---- task criar unificado: a chamada da skill de antes da fila (2b48122) e a da fila no mesmo script ----
 
 const orqLinha = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8' })

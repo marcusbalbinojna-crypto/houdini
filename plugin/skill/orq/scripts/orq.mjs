@@ -39,7 +39,8 @@ import {
   proximaDaFila,
   recusaDeConcluir,
   situacaoNaFila,
-  tasksDaConversa
+  tasksDaConversa,
+  textoDoAgora
 } from './registro.mjs'
 import { noApp, pedir } from './canal.mjs'
 
@@ -77,6 +78,10 @@ const AJUDA = `orq: registro de tasks do orquestrador
   evento          --task ID --tipo <tipo> [--resumo R] [--chave valor]...
                   (merge local feito: --tipo integracao --resumo R --branch B --base BASE --commits "..." --arquivos "...")
   listar          [--task ID]
+
+  --agora "<texto>" em evento, estrategia, decisao, task concluir, worker abrir e worker encerrar (este com --task ID):
+                  grava o resumo do agora na mesma chamada, depois da ação e com a mesma regra do comando agora.
+                  Se a ação falha, o agora não é gravado.
 
 Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
   worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex|agy] [--worktree NOME] [--pasta CAMINHO]
@@ -596,9 +601,42 @@ async function executar(posicionais, opcoes) {
   throw new ErroRegistro(`comando desconhecido: ${posicionais.join(' ')}\n\n${AJUDA}`)
 }
 
+/** Comandos de marco que aceitam --agora: o registro vai na mesma chamada da ação que ele registra. */
+const MARCOS_COM_AGORA = ['evento', 'estrategia', 'decisao', 'task concluir', 'worker abrir', 'worker encerrar']
+
+function juntarNaSaida(saida, extra) {
+  return saida && typeof saida === 'object' && !Array.isArray(saida) ? { ...saida, ...extra } : saida
+}
+
+/**
+ * Roda o comando e, com --agora, grava o resumo do agora depois dele. Texto e task são conferidos antes da ação:
+ * um agora recusado não deixa a ação feita pela metade. O texto não vai para os campos do comando (o evento grava o resto).
+ */
+async function executarComAgora(posicionais, opcoes) {
+  if (opcoes.agora === undefined) return executar(posicionais, opcoes)
+  const [comando, acao] = posicionais
+  const nome = comando === 'task' || comando === 'worker' ? `${comando} ${acao ?? ''}` : comando
+  if (!MARCOS_COM_AGORA.includes(nome)) {
+    throw new ErroRegistro(`--agora só vale em ${MARCOS_COM_AGORA.join(', ')}; aqui, use orq.mjs agora --task ID --texto "..."`)
+  }
+  const { agora: bruto, ...resto } = opcoes
+  if (!resto.task) throw new ErroRegistro(`--agora exige --task${nome === 'worker encerrar' ? ' (a task do worker)' : ''}`)
+  const texto = textoDoAgora(bruto)
+  const projeto = resolve(resto.projeto ?? process.cwd())
+  lerTask(projeto, resto.task)
+  const saida = await executar(posicionais, resto)
+  try {
+    return juntarNaSaida(saida, { agora: definirAgora(projeto, resto.task, texto).agora })
+  } catch (erro) {
+    if (!(erro instanceof ErroRegistro)) throw erro
+    const aviso = [saida?.aviso, `agora não gravado: ${erro.message}`].filter(Boolean).join('; ')
+    return juntarNaSaida(saida, { aviso })
+  }
+}
+
 try {
   const { posicionais, opcoes } = lerArgumentos(process.argv.slice(2))
-  const saida = await executar(posicionais, opcoes)
+  const saida = await executarComAgora(posicionais, opcoes)
   process.stdout.write(typeof saida === 'string' ? `${saida}\n` : `${JSON.stringify(saida, null, 2)}\n`)
 } catch (erro) {
   if (!(erro instanceof ErroRegistro)) throw erro

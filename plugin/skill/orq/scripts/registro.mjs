@@ -895,10 +895,10 @@ export const LIMITE_DO_AGORA = 300
 const LINHAS_DO_AGORA = 3
 
 /**
- * Grava o resumo do que está acontecendo agora na task, com a hora, e um evento `agora` no histórico.
+ * O resumo do agora limpo (linhas sem espaço nas pontas, sem linha vazia).
  * Recusa texto vazio, com mais de 3 linhas ou mais longo que LIMITE_DO_AGORA: o orquestrador reescreve mais curto.
  */
-export function definirAgora(projeto, id, texto) {
+export function textoDoAgora(texto) {
   const linhas = String(texto ?? '')
     .split(/\r\n?|\n/)
     .map((l) => l.trim())
@@ -911,6 +911,12 @@ export function definirAgora(projeto, id, texto) {
   if (limpo.length > LIMITE_DO_AGORA) {
     throw new ErroRegistro(`o resumo do agora tem ${limpo.length} caracteres; o limite é ${LIMITE_DO_AGORA}`)
   }
+  return limpo
+}
+
+/** Grava o resumo do que está acontecendo agora na task, com a hora, e um evento `agora` no histórico. */
+export function definirAgora(projeto, id, texto) {
+  const limpo = textoDoAgora(texto)
   const em = agora()
   const task = mudarTask(projeto, id, { agora: { texto: limpo, em } })
   acrescentarEvento(pastaTask(projeto, id), { tipo: 'agora', ator: 'orquestrador', em, resumo: limpo })
