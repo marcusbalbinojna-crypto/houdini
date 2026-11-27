@@ -13,6 +13,7 @@ const aqui = dirname(fileURLToPath(import.meta.url))
 const raiz = join(aqui, '..', '..', '..', '..')
 const ARQUIVO_DO_GASTO = join(raiz, 'app', 'src', 'shared', 'gasto.ts')
 const ARQUIVO_DO_AVISO = join(raiz, 'app', 'src', 'main', 'registro', 'gasto.ts')
+const ARQUIVO_DO_LOTE = join(raiz, 'app', 'src', 'main', 'registro', 'decisoes.ts')
 const CONTRATO = join(aqui, '..', 'references', 'contrato-worker.md')
 const SKILL = join(aqui, '..', 'SKILL.md')
 
@@ -28,14 +29,27 @@ const SUBSTITUTOS_DO_AVISO = {
   './decisoes': 'export const INTERVALO_DE_REAVISO_MS = 15000'
 }
 
+/**
+ * Do aviso em lote (app/src/main/registro/decisoes.ts), só `avisoEmLote` interessa. O módulo dos workers, que puxa o
+ * resto do app, fica no mínimo que `decisoes.ts` usa na carga; o registro.mjs é o de verdade.
+ */
+const SUBSTITUTOS_DO_LOTE = {
+  '../canal/workers': 'export const avisoDeWorkerInterrompido = () => ""'
+}
+const SUBSTITUTOS = {
+  [pathToFileURL(ARQUIVO_DO_AVISO).href]: SUBSTITUTOS_DO_AVISO,
+  [pathToFileURL(ARQUIVO_DO_LOTE).href]: SUBSTITUTOS_DO_LOTE
+}
+
 /** O app importa './modelos' sem extensão e '@shared/...'; o Node só acha o .ts com a extensão e o caminho. */
 let ganchoRegistrado = false
 function registrarGancho() {
   if (!ganchoRegistrado) {
     registerHooks({
       resolve(especificador, contexto, proximo) {
-        if (contexto.parentURL === pathToFileURL(ARQUIVO_DO_AVISO).href && especificador in SUBSTITUTOS_DO_AVISO) {
-          return { url: `data:text/javascript,${encodeURIComponent(SUBSTITUTOS_DO_AVISO[especificador])}`, shortCircuit: true }
+        const substitutos = SUBSTITUTOS[contexto.parentURL]
+        if (substitutos && especificador in substitutos) {
+          return { url: `data:text/javascript,${encodeURIComponent(substitutos[especificador])}`, shortCircuit: true }
         }
         if (especificador.startsWith('@shared/')) return proximo(pathToFileURL(join(raiz, 'app', 'src', 'shared', `${especificador.slice(8)}.ts`)).href, contexto)
         try {
@@ -58,6 +72,11 @@ async function carregarGasto() {
 async function carregarAviso() {
   registrarGancho()
   return import(pathToFileURL(ARQUIVO_DO_AVISO).href)
+}
+
+async function carregarLote() {
+  registrarGancho()
+  return import(pathToFileURL(ARQUIVO_DO_LOTE).href)
 }
 
 /** As linhas da tabela logo abaixo de "### Perfis", como listas de células sem as bordas. */
@@ -142,4 +161,30 @@ test('o aviso de troca citado pela skill é o que o app digita', { skip: semApp 
   const { avisoDeGasto } = await carregarAviso()
   // O texto inteiro de cada modo, como o app digita.
   for (const g of GASTOS) assert.equal(avisoDeGasto('C-xxxxxx', g), modelo.replace('<Rótulo>', ROTULO_DO_GASTO[g]).replace('<valor>', g), `aviso no ${ROTULO_DO_GASTO[g]}`)
+})
+
+test('o aviso em lote citado pela skill é o que o app digita', { skip: semApp || (!existsSync(ARQUIVO_DO_LOTE) && 'o aviso em lote (P-5) ainda não está nesta branch') }, async () => {
+  const { avisoEmLote } = await carregarLote()
+  const skill = readFileSync(SKILL, 'utf8')
+  // O início do app aparece na skill (na descrição, que dispara a skill, e no texto).
+  const INICIO = 'Avisos da task'
+  const variantes = [
+    { parados: ['W1', 'W2'], interrompidos: ['W3'], decisoes: ['D-001'] },
+    { parados: ['W1'], interrompidos: [], decisoes: ['D-001'] },
+    { parados: [], interrompidos: ['W3'], decisoes: ['D-001', 'D-002'] },
+    { parados: [], interrompidos: [], decisoes: ['D-001', 'D-002'] }
+  ]
+  for (const itens of variantes) assert.ok(avisoEmLote('T', itens).startsWith(`${INICIO} T: `), `o lote do app não começa por "${INICIO}": ${avisoEmLote('T', itens)}`)
+  assert.ok(skill.split('\n')[2].includes(`"${INICIO} ..."`), `a descrição da skill não cita "${INICIO} ..."`)
+  // O exemplo do parágrafo de Paralelismo, com singular e plural, é o começo do texto do app.
+  const exemplo = 'Avisos da task T: workers W1, W2 pararam; worker W3 foi interrompido pelo reinício do app; decisão D-001 respondida. '
+  assert.ok(skill.includes(`"${exemplo}..."`), 'SKILL.md não cita o exemplo do aviso em lote')
+  assert.ok(avisoEmLote('T', variantes[0]).startsWith(exemplo), `o exemplo da skill não é o que o app digita: ${avisoEmLote('T', variantes[0])}`)
+  // "um só traz o id; vários, <W> ou <D>; só decisões: "As respostas estão em ...""
+  assert.ok(skill.includes('um só traz o id; vários, <W> ou <D>; só decisões: "As respostas estão em ..."'), 'SKILL.md não descreve as variantes do aviso em lote')
+  const umDeCada = avisoEmLote('T', variantes[1])
+  assert.ok(umDeCada.includes('leia o worker com "orq.mjs worker ler --id W1"') && umDeCada.includes('a resposta está em .claude/orq/tasks/T/decisoes/D-001.json'), `com um só, o app não traz o id: ${umDeCada}`)
+  const varios = avisoEmLote('T', { parados: ['W1', 'W2'], interrompidos: [], decisoes: ['D-001', 'D-002'] })
+  assert.ok(varios.includes('--id <W>"') && varios.includes('decisoes/<D>.json'), `com vários, o app não usa <W> e <D>: ${varios}`)
+  assert.ok(avisoEmLote('T', variantes[3]).includes('respondidas. As respostas estão em '), `só com decisões, o app não começa o passo por "As respostas estão em": ${avisoEmLote('T', variantes[3])}`)
 })
