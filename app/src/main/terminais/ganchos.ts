@@ -2,8 +2,9 @@
 // tem (testado no passo 0: os do Orca e os do app rodaram juntos). Com o tracker de uso (Decisão 55), leva também a
 // statusline do app, que vale só nas sessões abertas pelo app e vence a global (a do Orca) só nelas: nada é gravado
 // fora da pasta de dados do app (M12). Os workers do Claude abrem com um segundo arquivo, que soma a leitura de
-// segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2); a trava de comandos fica no próprio gancho. Num serviço de
-// geração anterior, o worker leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007).
+// segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2), as ferramentas sem uso negadas e o cache de 5 minutos (P-1
+// e P-2 da revisão de tokens); a trava de comandos fica no próprio gancho. Num serviço de geração anterior, o worker
+// leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -51,11 +52,32 @@ export const SEGREDOS_DO_WORKER = [
 ] as const
 
 /**
- * O --settings dos workers do Claude: os mesmos ganchos e statusline do comum, mais a leitura de segredos negada. Sem
- * node, só as permissões: os segredos não dependem do gancho (a trava de comandos, que mora no gancho, aí fica de fora).
+ * Ferramentas embutidas do Claude Code que nenhum worker usa, negadas pelo nome puro (P-1 da revisão de tokens): regra
+ * sem parênteses tira a ferramenta do contexto, e não só bloqueia a chamada. As definições delas iam em toda
+ * requisição do worker (perto de 20 mil tokens, a `Artifact` sozinha mais da metade). Worker a quem um brief peça um
+ * artifact, um workflow ou um `/loop` não consegue; nenhuma estratégia pede. `ReportFindings` é a do `/code-review`
+ * embutido: num worker, o resultado dele sai em texto.
+ */
+export const FERRAMENTAS_FORA_DO_WORKER = ['Artifact', 'Workflow', 'SendFeedback', 'ScheduleWakeup', 'ReportFindings', 'ListAgents'] as const
+
+/**
+ * Validade do cache da conversa principal do worker (P-2 da revisão de tokens): gravar com 5 minutos custa 1,25x a
+ * entrada, com 1 hora, 2x, e quase nenhum worker fica mais de 5 minutos parado. Orquestrador e conversa seguem com o
+ * padrão (1 hora): eles param por mais tempo entre os avisos.
+ */
+export const CACHE_DO_WORKER = '5m'
+
+/**
+ * O --settings dos workers do Claude: os mesmos ganchos e statusline do comum, mais a leitura de segredos e as
+ * ferramentas sem uso negadas e o cache de 5 minutos. Sem node, só as permissões e o cache: nada disso depende do
+ * gancho (a trava de comandos, que mora no gancho, aí fica de fora).
  */
 export function montarSettingsDoWorker(node: string | null, gancho: string, statusline?: string | null): Record<string, unknown> {
-  return { ...(node ? montarSettings(node, gancho, statusline) : {}), permissions: { deny: [...SEGREDOS_DO_WORKER] } }
+  return {
+    ...(node ? montarSettings(node, gancho, statusline) : {}),
+    promptCacheTtl: CACHE_DO_WORKER,
+    permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] }
+  }
 }
 
 function gravarJson(arquivo: string, conteudo: Record<string, unknown>): string {
@@ -95,8 +117,8 @@ export function settingsDaGeracao(pasta: string, node: string): { arquivo: strin
 }
 
 /**
- * O --settings de um worker do Claude no serviço: o mesmo da geração, mais a leitura de segredos negada (U1 de
- * AJUSTES_ORQUESTRACAO), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões. Função pura. `gancho`
+ * O --settings de um worker do Claude no serviço: o mesmo da geração, mais o que `montarSettingsDoWorker` soma (U1 de
+ * AJUSTES_ORQUESTRACAO, P-1 e P-2), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões e o cache. `gancho`
  * troca só o script dos ganchos (D-007); a statusline continua a da geração.
  */
 export function settingsDoWorkerDaGeracao(pasta: string, node: string | null, gancho = ganchoDaGeracao(pasta)): { arquivo: string; conteudo: string } {

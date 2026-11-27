@@ -62,7 +62,7 @@ import {
   situacaoDaPasta,
   removerProjeto as tirarDaLista
 } from './projetos/lista'
-import { type AvisoNovo, criarDecisoes } from './registro/decisoes'
+import { type AvisoNovo, criarDecisoes, descartarAvisoPendente } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
@@ -1099,6 +1099,11 @@ export function criarMotor(deps: DepsDoMotor) {
     guardarAviso(projetoCaminho: string, task: string, aviso: AvisoNovo): void {
       criarAviso(projetoCaminho, task, aviso)
       registroSujo = true
+    },
+
+    /** O orquestrador já leu o worker: o aviso pendente com esta chave fica entregue sem ser digitado (P-5). */
+    descartarAviso(projetoCaminho: string, task: string, chave: string): void {
+      if (descartarAvisoPendente(projetoCaminho, task, chave)) registroSujo = true
     },
 
     /** Os terminais do app gravaram no registro de um projeto (o arquivo da conversa mudou de id): relê no próximo ciclo. */

@@ -36,7 +36,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -730,6 +730,33 @@ describe('sessões do app', () => {
     expect(m.processos[0].escritas).toEqual([])
   })
 
+  it('o orquestrador lê ou espera o worker já parado: o aviso guardado dele fica entregue sem ser digitado (P-5)', async () => {
+    const lido = await comWorker()
+    await gancho(lido.app, lido.w, { hook_event_name: 'Stop' })
+    expect(guardados(lido.projeto)).toHaveLength(1)
+    const r = await lido.comando({ comando: 'ler', id: lido.w })
+    expect(r.ok, r.motivo).toBe(true)
+    expect(guardados(lido.projeto)).toEqual([])
+    expect(lido.terminou()).toBe(1)
+    await lido.entregar()
+    expect(lido.processos[0].escritas).toEqual([])
+
+    const esperado = await comWorker()
+    await gancho(esperado.app, esperado.w, { hook_event_name: 'Stop' })
+    expect(guardados(esperado.projeto)).toHaveLength(1)
+    expect((await esperado.comando({ comando: 'esperar', id: esperado.w, limite: 30 })).resultado).toMatchObject({ estado: 'done', esgotou: false })
+    expect(guardados(esperado.projeto)).toEqual([])
+    await esperado.entregar()
+    expect(esperado.processos[0].escritas).toEqual([])
+
+    // Trabalhando, o ler não mexe em nada; o aviso que vier quando ele parar sai como sempre.
+    const trabalhando = await comWorker()
+    await trabalhando.comando({ comando: 'ler', id: trabalhando.w })
+    await gancho(trabalhando.app, trabalhando.w, { hook_event_name: 'Stop' })
+    await trabalhando.entregar()
+    expect(trabalhando.processos[0].escritas).toEqual([trabalhando.aviso, '\r'])
+  })
+
   it('worker já parado que depois sai: um só worker-terminou e um só aviso, com o aviso na fila ou já entregue', async () => {
     const naFila = await comWorker()
     await gancho(naFila.app, naFila.w, { hook_event_name: 'Stop' })
@@ -935,6 +962,26 @@ describe('trava dos workers: papel e --settings por sessão (U1 de AJUSTES_ORQUE
     const orquestrador = ultimo(m.processos)
     expect(orquestrador.env).toMatchObject({ ORQ_APP_PAPEL: 'orquestrador', ORQ_APP_TERMINAL: m.orq })
     expect(settingsDe(orquestrador.args)).toBe(comum(m.projeto.caminho))
+  })
+
+  it('só o orquestrador abre e retoma sem as ferramentas embutidas que não usa; worker e conversa, sem a flag (P-1 da revisão de tokens)', async () => {
+    const FLAG = '--disallowedTools=SendFeedback,ScheduleWakeup,ReportFindings'
+    const m = await comWorker()
+    const [orquestrador, worker] = m.processos
+    expect(orquestrador.args).toContain(FLAG)
+    // Numa peça só, com `=`: a flag aceita vários valores e não pode engolir o pedido, que segue o último argumento.
+    expect(orquestrador.args.filter((a) => /disallowed/i.test(a))).toEqual([FLAG])
+    expect(ultimo(orquestrador.args)).toMatch(/Leia o pedido do Marcus/)
+    expect(worker.args.some((a) => /disallowed/i.test(a))).toBe(false)
+    m.app.encerrarTodos()
+    m.app.retomar(m.orq)
+    expect(ultimo(m.processos).args).toContain(FLAG)
+    m.app.retomar(m.w)
+    expect(ultimo(m.processos).args.some((a) => /disallowed/i.test(a))).toBe(false)
+    const c = await montar()
+    c.app.trazerDoOrca({ projeto: c.projeto, pasta: c.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
+    expect(c.processos[0].args.some((a) => /disallowed/i.test(a))).toBe(false)
+    expect(FERRAMENTAS_FORA_DO_ORQUESTRADOR).toEqual(['SendFeedback', 'ScheduleWakeup', 'ReportFindings'])
   })
 
   it('conversa trazida do Orca: papel conversa e o settings comum (P1)', async () => {

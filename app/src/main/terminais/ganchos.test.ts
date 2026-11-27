@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarCanal } from '../canal/servidor'
 import {
+  FERRAMENTAS_FORA_DO_WORKER,
   SEGREDOS_DO_WORKER,
   gravarSettingsDaGeracao,
   gravarSettingsDoWorker,
@@ -591,10 +592,14 @@ describe('trava dos workers: o --settings do worker (segredos)', () => {
     'Read(//**/.claude/settings.local.json)'
   ]
 
+  // P-1 e P-2 da revisão de tokens: as ferramentas embutidas sem uso, por nome puro, e o cache de 5 minutos.
+  const FERRAMENTAS = ['Artifact', 'Workflow', 'SendFeedback', 'ScheduleWakeup', 'ReportFindings', 'ListAgents']
+  const DO_WORKER = { promptCacheTtl: '5m', permissions: { deny: [...REGRAS, ...FERRAMENTAS] } }
+
   it('os mesmos ganchos e statusline do comum, mais exatamente as regras de leitura negada (S1 a S5 e D-004)', () => {
     const comum = montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')
     const worker = montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')
-    expect(worker).toEqual({ ...comum, permissions: { deny: REGRAS } })
+    expect(worker).toEqual({ ...comum, ...DO_WORKER })
     expect(SEGREDOS_DO_WORKER).toEqual(REGRAS)
     // O comum não tem permissões: orquestrador e conversa ficam sem regra nova (P1, AT-S03).
     expect(comum).not.toHaveProperty('permissions')
@@ -602,8 +607,21 @@ describe('trava dos workers: o --settings do worker (segredos)', () => {
     for (const r of REGRAS) expect(r).toMatch(/^Read\((\/\/|~\/)/)
   })
 
-  it('sem node: só as permissões (os segredos não dependem do gancho)', () => {
-    expect(montarSettingsDoWorker(null, 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')).toEqual({ permissions: { deny: REGRAS } })
+  it('nega as ferramentas sem uso pelo nome puro, sem parênteses: assim elas saem do contexto (P-1)', () => {
+    const { permissions } = montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs') as { permissions: { deny: string[] } }
+    expect(FERRAMENTAS_FORA_DO_WORKER).toEqual(FERRAMENTAS)
+    expect(permissions.deny.slice(REGRAS.length)).toEqual(FERRAMENTAS)
+    for (const f of FERRAMENTAS) expect(f).toMatch(/^[A-Za-z]+$/)
+  })
+
+  it('cache de 5 minutos só no worker: orquestrador e conversa ficam com o padrão (P-2)', () => {
+    expect(montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs')).toHaveProperty('promptCacheTtl', '5m')
+    expect(montarSettingsDoWorker(null, 'C:\\app\\scripts\\gancho.cjs')).toHaveProperty('promptCacheTtl', '5m')
+    expect(montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')).not.toHaveProperty('promptCacheTtl')
+  })
+
+  it('sem node: só as permissões e o cache (nada disso depende do gancho)', () => {
+    expect(montarSettingsDoWorker(null, 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')).toEqual(DO_WORKER)
   })
 
   it('grava o JSON do worker ao lado do comum', () => {
@@ -707,7 +725,7 @@ describe('--settings da geração (Decisão 97)', () => {
     const worker = settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')
     expect(worker.arquivo).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
     expect(worker.arquivo.startsWith(pasta)).toBe(true)
-    expect(JSON.parse(worker.conteudo)).toEqual({ ...JSON.parse(comum.conteudo), permissions: { deny: [...SEGREDOS_DO_WORKER] } })
+    expect(JSON.parse(worker.conteudo)).toEqual({ ...JSON.parse(comum.conteudo), promptCacheTtl: '5m', permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
     expect(gravarSettingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(worker.arquivo)
     expect(readFileSync(worker.arquivo, 'utf8')).toBe(worker.conteudo)
     // Nunca regrava: o worker vivo continua com o arquivo que leu ao abrir.
@@ -719,7 +737,7 @@ describe('--settings da geração (Decisão 97)', () => {
   it('o do worker sem node: só as permissões, num arquivo que também nunca é regravado', () => {
     const pasta = geracao()
     const semNode = settingsDoWorkerDaGeracao(pasta, null)
-    expect(JSON.parse(semNode.conteudo)).toEqual({ permissions: { deny: [...SEGREDOS_DO_WORKER] } })
+    expect(JSON.parse(semNode.conteudo)).toEqual({ promptCacheTtl: '5m', permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
     expect(semNode.arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe').arquivo)
     expect(gravarSettingsDoWorkerDaGeracao(pasta, null)).toBe(semNode.arquivo)
     expect(readFileSync(semNode.arquivo, 'utf8')).toBe(semNode.conteudo)
@@ -778,7 +796,7 @@ describe('trava no serviço de geração anterior (D-007)', () => {
     expect(script).toMatch(/\/gancho-[0-9a-f]{8}\.cjs$/)
     expect(readFileSync(script as string)).toEqual(readFileSync(GANCHO))
     expect(s.statusLine.command).toBe(`"C:/node/node.exe" "${barra(pasta)}/scripts/statusline.cjs"`)
-    expect(s.permissions.deny).toEqual([...SEGREDOS_DO_WORKER])
+    expect(s.permissions.deny).toEqual([...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER])
     // O gancho que o settings aponta nega o push do worker, mesmo sem o app no ar.
     const push = JSON.stringify(EVENTOS_DO_GATE.negar[0].evento)
     const r = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '', ORQ_APP_PAPEL: 'worker' }, push, 0, script)

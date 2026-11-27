@@ -6,13 +6,15 @@ import {
   criarAviso,
   definirEstrategia,
   lerAviso,
+  listarAvisos,
   listarDecisoes,
   marcarAviso,
   marcarAvisoEntregue,
   pastaTask,
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import type { AlvoDeDecisao, Entrega, EsperaDoAviso, Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import type { AlvoDeDecisao, AvisoGuardado, Entrega, EsperaDoAviso, Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import { avisoDeWorkerInterrompido } from '../canal/workers'
 
 export const avisoDeDecisao = (task: string, id: string): string =>
   `Decisão ${id} da task ${task} respondida pelo Marcus. Leia .claude/orq/tasks/${task}/decisoes/${id}.json e continue.`
@@ -26,6 +28,63 @@ export const avisoDeEstrategia = (task: string, nome: string): string =>
 /** A linha fixa do "Seguir a fila" (Decisão 71, Q2): só sai quando o Marcus clica, nunca a cada mudança da fila. */
 export const avisoDeFila = (conversa: string): string =>
   `A fila da conversa ${conversa} tem tasks pendentes e nenhuma em andamento. Rode orq.mjs fila --conversa ${conversa} e inicie a primeira.`
+
+/** O que vai numa linha só quando a task tem mais de um aviso pendente (P-5 da revisão de tokens). */
+export type ItensDoLote = { parados: string[]; interrompidos: string[]; decisoes: string[] }
+
+/**
+ * A linha de vários avisos da mesma task (P-5 da revisão de tokens): cada aviso abria um turno do orquestrador sobre o
+ * contexto inteiro, e os que chegavam juntos saíam um a um. Partes vazias ficam de fora; singular e plural em cada uma.
+ * A skill documenta este texto (`Avisos da task ...`): mudou aqui, muda lá.
+ */
+export function avisoEmLote(task: string, { parados, interrompidos, decisoes }: ItensDoLote): string {
+  const lista = (ids: string[]) => ids.join(', ')
+  const partes: string[] = []
+  if (parados.length) partes.push(parados.length === 1 ? `worker ${parados[0]} parou` : `workers ${lista(parados)} pararam`)
+  if (interrompidos.length) {
+    partes.push(
+      interrompidos.length === 1
+        ? `worker ${interrompidos[0]} foi interrompido pelo reinício do app`
+        : `workers ${lista(interrompidos)} foram interrompidos pelo reinício do app`
+    )
+  }
+  if (decisoes.length) partes.push(decisoes.length === 1 ? `decisão ${decisoes[0]} respondida` : `decisões ${lista(decisoes)} respondidas`)
+  const workers = [...parados, ...interrompidos]
+  const passos: string[] = []
+  if (workers.length) {
+    passos.push(
+      workers.length === 1
+        ? `Rode "orq.mjs worker listar --task ${task}" e leia o worker com "orq.mjs worker ler --id ${workers[0]}"`
+        : `Rode "orq.mjs worker listar --task ${task}" e leia cada worker com "orq.mjs worker ler --id <W>"`
+    )
+  }
+  if (decisoes.length) {
+    passos.push(
+      decisoes.length === 1
+        ? `a resposta está em .claude/orq/tasks/${task}/decisoes/${decisoes[0]}.json`
+        : `as respostas estão em .claude/orq/tasks/${task}/decisoes/<D>.json`
+    )
+  }
+  const frase = passos.join('; ')
+  return `Avisos da task ${task}: ${partes.join('; ')}. ${frase.charAt(0).toUpperCase()}${frase.slice(1)}. Continue.`
+}
+
+/**
+ * O worker de um aviso guardado que pode ir no lote; nulo: o aviso sai sozinho, com o texto dele. Vão os de worker
+ * parado e os de worker interrompido com o texto de sempre. O de worker não retomado (mesmo tipo) traz o motivo, que a
+ * linha do lote perderia: sai sozinho.
+ */
+function workerDoAviso(task: string, aviso: AvisoGuardado): string | null {
+  if (aviso.tipo !== 'worker-parou' && aviso.tipo !== 'worker-interrompido') return null
+  const prefixo = `${aviso.tipo}:`
+  if (!aviso.chave?.startsWith(prefixo) || aviso.chave.length === prefixo.length) return null
+  const worker = aviso.chave.slice(prefixo.length)
+  if (aviso.tipo === 'worker-interrompido' && aviso.texto !== avisoDeWorkerInterrompido(worker, task)) return null
+  return worker
+}
+
+/** Um item pendente que pode ir no lote: resposta de decisão ou aviso de worker. */
+type ItemDoLote = { id: string; tipo: 'decisao' | 'worker-parou' | 'worker-interrompido'; worker: string | null }
 
 /** Entre duas tentativas automáticas do mesmo aviso. */
 export const INTERVALO_DE_REAVISO_MS = 15_000
@@ -43,6 +102,19 @@ export function motivoPeloEstado(estado: Exclude<Sessao['estado'], 'done'> | nul
   if (estado === null) return SEM_ORQUESTRADOR
   if (estado === 'working') return 'o orquestrador está trabalhando; o aviso sai quando ele parar'
   return 'o orquestrador está esperando você no terminal; o aviso sai depois que você responder'
+}
+
+/**
+ * Marca entregue, sem digitar, o aviso ainda pendente com esta chave (P-5 da revisão de tokens): o orquestrador já viu
+ * por outro caminho o que ele diria. Devolve se havia um. Usado quando ele lê ou espera um worker que já parou.
+ */
+export function descartarAvisoPendente(projetoCaminho: string, task: string, chave: string): boolean {
+  const pendente = (listarAvisos(pastaTask(projetoCaminho, task)) as { id: string; chave?: unknown; avisadoEm?: unknown; erro?: unknown }[]).find(
+    (a) => !a.erro && !a.avisadoEm && a.chave === chave
+  )
+  if (!pendente) return false
+  marcarAvisoEntregue(projetoCaminho, task, pendente.id)
+  return true
 }
 
 /** Aviso novo para a pasta da task (formato em `registro.mjs`, `criarAviso`). */
@@ -92,8 +164,9 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
   /**
    * Anota por que o aviso não saiu. Motivo novo vai ao log e recomeça a contagem. O mesmo motivo numa tentativa com
    * o orquestrador parado (`sessao`: houve tentativa de digitar) por `ESPERA_PARA_ALERTAR_MS` alerta o Marcus, uma vez.
+   * Num lote, só o primeiro item alerta (`alertavel`): a linha é uma só, o Marcus recebe uma notificação.
    */
-  function anotarEspera(alvo: AlvoDeDecisao, chave: string, motivo: string, sessao: string | null): void {
+  function anotarEspera(alvo: AlvoDeDecisao, chave: string, motivo: string, sessao: string | null, alertavel = true): void {
     const antes = esperas.get(chave)
     if (antes?.motivo !== motivo) {
       esperas.set(chave, { motivo, desde: agora(), alertado: antes?.alertado ?? false })
@@ -101,7 +174,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       log(`aviso ${alvo.id} da task ${alvo.task} esperando: ${motivo}`)
       return
     }
-    if (!sessao || antes.alertado || agora() - antes.desde < ESPERA_PARA_ALERTAR_MS) return
+    if (!sessao || !alertavel || antes.alertado || agora() - antes.desde < ESPERA_PARA_ALERTAR_MS) return
     antes.alertado = true
     log(`aviso ${alvo.id} da task ${alvo.task} preso há ${Math.round((agora() - antes.desde) / 1000)} s com o orquestrador parado: ${motivo}`)
     deps.alertar?.({ projetoId: alvo.projetoId, task: alvo.task, id: alvo.id, motivo, sessao })
@@ -160,31 +233,91 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
         limparEspera(alvo, chave)
         return { gravada: true, aviso: 'entregue', motivo: null }
       }
-      return digitarNoOrquestrador(alvo, chave, aviso.texto, () => marcar(projeto, alvo, chave))
+      return digitarNoOrquestrador([{ alvo, chave }], aviso.texto, () => marcar(projeto, alvo, chave))
     })
   }
 
   /**
-   * Digita a linha no orquestrador da task e, só com o texto no terminal, roda `marcarEntregue`. Recusa vira
-   * `pendente` com o motivo anotado (log, painel e, preso com o orquestrador parado, o alerta ao Marcus).
+   * Digita a linha no orquestrador da task e, só com o texto no terminal, roda `marcarEntregues`. Recusa vira
+   * `pendente` com o motivo anotado em cada item da linha (log, painel e, preso com o orquestrador parado, o alerta ao
+   * Marcus, pelo primeiro).
    */
-  async function digitarNoOrquestrador(alvo: AlvoDeDecisao, chave: string, texto: string, marcarEntregue: () => void): Promise<Entrega> {
+  async function digitarNoOrquestrador(itens: { alvo: AlvoDeDecisao; chave: string }[], texto: string, marcarEntregues: () => void): Promise<Entrega> {
+    const { alvo } = itens[0]
     const sessao = await deps.orquestrador(alvo.projetoId, alvo.task)
     if (!sessao) {
-      anotarEspera(alvo, chave, SEM_ORQUESTRADOR, null)
+      for (const i of itens) anotarEspera(i.alvo, i.chave, SEM_ORQUESTRADOR, null)
       return { gravada: true, aviso: 'pendente', motivo: SEM_ORQUESTRADOR }
     }
     try {
       await deps.avisar(sessao, texto)
     } catch (erro) {
       const motivo = motivoDe(erro)
-      anotarEspera(alvo, chave, motivo, sessao.id)
+      itens.forEach((i, n) => anotarEspera(i.alvo, i.chave, motivo, sessao.id, n === 0))
       return { gravada: true, aviso: 'pendente', motivo }
     }
     // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
-    marcarEntregue()
-    limparEspera(alvo, chave)
+    marcarEntregues()
+    for (const i of itens) limparEspera(i.alvo, i.chave)
     return { gravada: true, aviso: 'entregue', motivo: null }
+  }
+
+  /**
+   * Vários itens pendentes da mesma task numa linha só (P-5). Relê cada um do disco, como `avisar` e `entregarAviso`:
+   * o que já saiu (ou só esperava a marca) conta como entregue e não vai na linha; aviso ilegível fica de fora. Se
+   * sobra um só, sai o texto dele, o de sempre. Devolve quantos saíram e se a linha ficou pendente.
+   */
+  function entregarLote(projetoId: string, task: string, itens: ItemDoLote[]): Promise<{ entregues: number; pendente: boolean }> {
+    return emFila(async () => {
+      const projeto = projetoDe(projetoId)
+      let entregues = 0
+      const naLinha: (ItemDoLote & { alvo: AlvoDeDecisao; chave: string; texto: string })[] = []
+      for (const item of itens) {
+        const alvo = { projetoId, task, id: item.id }
+        const chave = `${projetoId}/${task}/${item.id}`
+        ultimaTentativa.set(chave, agora())
+        if (semMarca.has(chave)) {
+          marcar(projeto, alvo, chave)
+          entregues += 1
+          continue
+        }
+        let texto: string
+        if (item.tipo === 'decisao') {
+          if (jaAvisada(projeto, task, item.id)) {
+            limparEspera(alvo, chave)
+            entregues += 1
+            continue
+          }
+          texto = avisoDeDecisao(task, item.id)
+        } else {
+          let aviso: { texto?: unknown; avisadoEm?: unknown } | null
+          try {
+            aviso = lerAviso(projeto.caminho, task, item.id) as typeof aviso
+          } catch {
+            continue
+          }
+          if (!aviso || typeof aviso.texto !== 'string') continue
+          if (aviso.avisadoEm) {
+            limparEspera(alvo, chave)
+            entregues += 1
+            continue
+          }
+          texto = aviso.texto
+        }
+        naLinha.push({ ...item, alvo, chave, texto })
+      }
+      if (!naLinha.length) return { entregues, pendente: false }
+      const dos = (tipo: ItemDoLote['tipo']) => naLinha.filter((i) => i.tipo === tipo).map((i) => (tipo === 'decisao' ? i.id : (i.worker as string)))
+      const texto =
+        naLinha.length === 1
+          ? naLinha[0].texto
+          : avisoEmLote(task, { parados: dos('worker-parou'), interrompidos: dos('worker-interrompido'), decisoes: dos('decisao') })
+      const entrega = await digitarNoOrquestrador(naLinha, texto, () => {
+        for (const i of naLinha) marcar(projeto, i.alvo, i.chave)
+      })
+      if (entrega.aviso !== 'entregue') return { entregues, pendente: true }
+      return { entregues: entregues + naLinha.length, pendente: false }
+    })
   }
 
   /** Grava um aviso ao orquestrador na pasta da task; sai no próximo ciclo em que ele estiver vivo e parado. */
@@ -206,7 +339,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
         limparEspera(alvo, chave)
         return { gravada: true, aviso: 'entregue', motivo: null }
       }
-      return digitarNoOrquestrador(alvo, chave, avisoDeDecisao(alvo.task, alvo.id), () => marcar(projeto, alvo, chave))
+      return digitarNoOrquestrador([{ alvo, chave }], avisoDeDecisao(alvo.task, alvo.id), () => marcar(projeto, alvo, chave))
     })
   }
 
@@ -241,8 +374,10 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
 
     /**
      * A cada ciclo: com o orquestrador da task vivo e parado, entrega as respostas de decisão ainda não avisadas e depois
-     * os avisos guardados, na ordem em que foram criados. Orquestrador ausente, trabalhando ou num pedido: tudo
-     * continua no disco para o próximo ciclo (inclusive depois de reiniciar o app). Devolve quantos saíram.
+     * os avisos guardados, na ordem em que foram criados. Com mais de um item pendente entre as respostas e os avisos
+     * de worker, eles saem juntos numa linha só (`avisoEmLote`, P-5); um item sozinho sai como sempre, sem esperar
+     * outros. Cada item respeita o `INTERVALO_DE_REAVISO_MS` dele. Orquestrador ausente, trabalhando ou num pedido:
+     * tudo continua no disco para o próximo ciclo (inclusive depois de reiniciar o app). Devolve quantos saíram.
      */
     async entregarPendentes(tasks: TaskCartao[]): Promise<number> {
       let entregues = 0
@@ -255,10 +390,25 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
           for (const { id } of alvos) anotarEspera({ projetoId: task.projetoId, task: task.id, id }, `${task.projetoId}/${task.id}/${id}`, motivo, null)
           continue
         }
+        const chaveDe = (id: string) => `${task.projetoId}/${task.id}/${id}`
+        const lote: ItemDoLote[] = [
+          ...task.decisoes.filter((d) => !d.erro && d.resposta && !d.avisadaEm).map((d): ItemDoLote => ({ id: d.id, tipo: 'decisao', worker: null })),
+          ...(task.avisosPendentes ?? []).flatMap((a): ItemDoLote[] => {
+            const worker = workerDoAviso(task.id, a)
+            return worker ? [{ id: a.id, tipo: a.tipo as ItemDoLote['tipo'], worker }] : []
+          })
+        ].filter((i) => !cedo(chaveDe(i.id)))
+        const noLote = new Set<string>()
+        if (lote.length > 1) {
+          const r = await entregarLote(task.projetoId, task.id, lote)
+          entregues += r.entregues
+          if (r.pendente) continue
+          for (const i of lote) noLote.add(i.id)
+        }
         let parou = false
         for (const d of task.decisoes) {
-          if (d.erro || !d.resposta || d.avisadaEm) continue
-          if (cedo(`${task.projetoId}/${task.id}/${d.id}`)) continue
+          if (noLote.has(d.id) || d.erro || !d.resposta || d.avisadaEm) continue
+          if (cedo(chaveDe(d.id))) continue
           const entrega = await avisar({ projetoId: task.projetoId, task: task.id, id: d.id })
           if (entrega.aviso !== 'entregue') {
             parou = true
@@ -268,7 +418,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
         }
         if (parou) continue
         for (const a of task.avisosPendentes ?? []) {
-          if (cedo(`${task.projetoId}/${task.id}/${a.id}`)) continue
+          if (noLote.has(a.id) || cedo(chaveDe(a.id))) continue
           const entrega = await entregarAviso(task.projetoId, task.id, a.id)
           // Pendente: o orquestrador deixou de estar parado (o aviso anterior acabou de ser digitado); o resto espera.
           if (entrega.aviso === 'pendente') break

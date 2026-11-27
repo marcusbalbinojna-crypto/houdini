@@ -232,6 +232,7 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     vinculoDoTerminal: (terminal, task) => motor().vinculoDoTerminal(terminal, task),
     registrarEvento: (caminho, task, evento) => motor().registrarEvento(caminho, task, evento),
     guardarAviso: (caminho, task, aviso) => motor().guardarAviso(caminho, task, aviso),
+    descartarAviso: (caminho, task, chave) => motor().descartarAviso(caminho, task, chave),
     aoGravarRegistro: () => motor().marcarRegistro(),
     // Segundo plano do Claude Code (D-002): o job em ~/.claude/jobs, o `claude agents --json` e o `claude stop`.
     daemon: criarDaemon({ claude: () => localizarAgente('claude') }),
