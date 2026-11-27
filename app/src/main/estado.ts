@@ -55,6 +55,7 @@ import {
   type Removido,
   type SistemaDeArquivos,
   adicionarPasta,
+  liberarSkill as liberarNaLista,
   mesclarComOrca,
   migrarProjetosAntigos,
   renomearProjeto as renomearNaLista,
@@ -471,7 +472,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function naTela(p: ProjetoGuardado): ProjetoNaTela {
     const situacao = situacoes.get(p.id) ?? situacaoDaPasta(p.caminho, sistema)
-    return { id: p.id, nome: p.nome, caminho: p.caminho, origem: p.origem, pastaExiste: situacao.pastaExiste, git: situacao.git }
+    return { id: p.id, nome: p.nome, caminho: p.caminho, origem: p.origem, pastaExiste: situacao.pastaExiste, git: situacao.git, skillsLiberadas: p.skillsLiberadas }
   }
 
   /**
@@ -976,6 +977,21 @@ export function criarMotor(deps: DepsDoMotor) {
     renomearProjeto(id: string, nome: string): ResultadoDeProjeto {
       try {
         const gravou = gravarLista(renomearNaLista(projetos, id, nome))
+        recalcular()
+        const projeto = projetos.find((p) => p.id === id)
+        return { ok: true, motivo: null, projeto: projeto ? naTela(projeto) : undefined, aviso: gravou ? null : NAO_GRAVOU }
+      } catch (erro) {
+        return recusaDaLista(erro)
+      }
+    },
+
+    /**
+     * Skill liberada ou escondida nas sessões do app deste projeto (P-4, D-002). Gravada na hora; vale para as sessões
+     * abertas ou retomadas depois, porque o Claude Code lê o --settings só ao abrir.
+     */
+    liberarSkill(id: string, skill: string, liberada: boolean): ResultadoDeProjeto {
+      try {
+        const gravou = gravarLista(liberarNaLista(projetos, id, skill, liberada))
         recalcular()
         const projeto = projetos.find((p) => p.id === id)
         return { ok: true, motivo: null, projeto: projeto ? naTela(projeto) : undefined, aviso: gravou ? null : NAO_GRAVOU }

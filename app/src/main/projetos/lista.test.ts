@@ -7,6 +7,7 @@ import {
   type ProjetoGuardado,
   type SistemaDeArquivos,
   adicionarPasta,
+  liberarSkill,
   mesclarComOrca,
   migrarProjetosAntigos,
   normalizarCaminho,
@@ -21,7 +22,10 @@ afterEach(() => {
 })
 
 const AGORA = '2026-11-23T12:00:00.000Z'
-const orquestrador: ProjetoGuardado = { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador', origem: 'orca', orcaId: 'r-orq', adicionadoEm: '' }
+// Skills por projeto (P-4), na ordem da lista do app.
+const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
+const HYPERFRAMES = ['hyperframes', 'hyperframes-animation', 'hyperframes-audio', 'hyperframes-cli', 'hyperframes-core', 'hyperframes-creative', 'hyperframes-keyframes', 'hyperframes-registry', 'hyperframes-studio']
+const orquestrador: ProjetoGuardado = { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador', origem: 'orca', orcaId: 'r-orq', adicionadoEm: '', skillsLiberadas: [] }
 const sistema = (pastasQueExistem: string[], comGit: string[] = pastasQueExistem): SistemaDeArquivos => {
   let n = 0
   return {
@@ -39,7 +43,7 @@ describe('lista de projetos', () => {
 
   it('adicionar pasta: projeto do app com id P-, nome da pasta, sem o Orca (AT-S01)', () => {
     const r = adicionarPasta([orquestrador], [], 'D:\\teste-orq', AGORA, sistema(['D:\\teste-orq']))
-    expect(r.projeto).toEqual({ id: 'P-00000001', nome: 'teste-orq', caminho: 'D:\\teste-orq', origem: 'app', orcaId: null, adicionadoEm: AGORA })
+    expect(r.projeto).toEqual({ id: 'P-00000001', nome: 'teste-orq', caminho: 'D:\\teste-orq', origem: 'app', orcaId: null, adicionadoEm: AGORA, skillsLiberadas: [] })
     expect(r.lista.map((p) => p.id)).toEqual(['r-orq', 'P-00000001'])
     expect(r.aviso).toBeNull()
   })
@@ -73,7 +77,7 @@ describe('lista de projetos', () => {
     const lista = mesclarComOrca([{ ...orquestrador, nome: 'meu nome' }], repos, [], AGORA)
     expect(lista).toEqual([
       { ...orquestrador, nome: 'meu nome' },
-      { id: 'r-hub', orcaId: 'r-hub', origem: 'orca', nome: 'axion-hub', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\axion-hub', adicionadoEm: AGORA }
+      { id: 'r-hub', orcaId: 'r-hub', origem: 'orca', nome: 'axion-hub', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\axion-hub', adicionadoEm: AGORA, skillsLiberadas: DO_AXION }
     ])
   })
 
@@ -93,7 +97,7 @@ describe('lista de projetos', () => {
   })
 
   it('removido sem orcaId não fica lembrado', () => {
-    const app: ProjetoGuardado = { id: 'P-1', nome: 'x', caminho: 'D:\\x', origem: 'app', orcaId: null, adicionadoEm: AGORA }
+    const app: ProjetoGuardado = { id: 'P-1', nome: 'x', caminho: 'D:\\x', origem: 'app', orcaId: null, adicionadoEm: AGORA, skillsLiberadas: [] }
     expect(removerProjeto([app], [], 'P-1')).toEqual({ lista: [], removidos: [] })
     expect(() => removerProjeto([], [], 'P-1')).toThrow('não está na lista')
   })
@@ -106,9 +110,49 @@ describe('lista de projetos', () => {
   })
 
   it('projetos no formato antigo viram origem orca com o id do Orca', () => {
-    expect(migrarProjetosAntigos([{ id: 'r1', nome: 'p', caminho: 'C:\\p' }])).toEqual([{ id: 'r1', nome: 'p', caminho: 'C:\\p', origem: 'orca', orcaId: 'r1', adicionadoEm: '' }])
-    const novo: ProjetoGuardado = { id: 'P-1', nome: 'x', caminho: 'D:\\x', origem: 'app', orcaId: null, adicionadoEm: AGORA }
+    expect(migrarProjetosAntigos([{ id: 'r1', nome: 'p', caminho: 'C:\\p' }])).toEqual([{ id: 'r1', nome: 'p', caminho: 'C:\\p', origem: 'orca', orcaId: 'r1', adicionadoEm: '', skillsLiberadas: [] }])
+    const novo: ProjetoGuardado = { id: 'P-1', nome: 'x', caminho: 'D:\\x', origem: 'app', orcaId: null, adicionadoEm: AGORA, skillsLiberadas: [] }
     expect(migrarProjetosAntigos([novo])).toEqual([novo])
+  })
+
+  it('skills por projeto: projeto sem o campo ganha o valor inicial; com o campo, vale o gravado, mesmo vazio (P-4, D-002)', () => {
+    const antigos = [
+      { id: 'r-hub', nome: 'axion-hub', caminho: 'C:\\Projetos\\axion-hub' },
+      { id: 'r-vid', nome: 'cortes', caminho: 'C:\\Users\\<usuario>\\Videos\\cortes' },
+      { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\Projetos\\orquestrador' }
+    ]
+    expect(migrarProjetosAntigos(antigos).map((p) => p.skillsLiberadas)).toEqual([DO_AXION, HYPERFRAMES, []])
+    // O Marcus tirou todas no projeto do Axion e liberou uma no orquestrador: a leitura seguinte não recalcula.
+    const editados = [
+      { ...antigos[0], skillsLiberadas: [] },
+      { ...antigos[2], skillsLiberadas: ['logo-design', 'não-existe', 'logo-design'] }
+    ]
+    expect(migrarProjetosAntigos(editados).map((p) => p.skillsLiberadas)).toEqual([[], ['logo-design']])
+    // O que foi gravado volta igual depois de passar pelo JSON do orquestrador.json.
+    const gravados = migrarProjetosAntigos(antigos)
+    expect(migrarProjetosAntigos(JSON.parse(JSON.stringify(gravados)))).toEqual(gravados)
+  })
+
+  it('skills por projeto: pasta adicionada e projeto novo do Orca também entram com o valor inicial', () => {
+    const r = adicionarPasta([], [], 'D:\\Axion\\Inteligencia V2', AGORA, sistema(['D:\\Axion\\Inteligencia V2']))
+    expect(r.projeto.skillsLiberadas).toEqual(DO_AXION)
+    const lista = mesclarComOrca([], [{ id: 'r-vid', path: 'D:/Videos', displayName: 'Videos' }, { id: 'r-x', path: 'D:/x' }], [], AGORA)
+    expect(lista.map((p) => p.skillsLiberadas)).toEqual([HYPERFRAMES, []])
+  })
+
+  it('liberar skill: liga e desliga só no projeto pedido; skill fora da lista e projeto fora da lista são recusados', () => {
+    const hub: ProjetoGuardado = { id: 'r-hub', nome: 'axion-hub', caminho: 'C:\\axion-hub', origem: 'orca', orcaId: 'r-hub', adicionadoEm: '', skillsLiberadas: DO_AXION }
+    const ligada = liberarSkill([orquestrador, hub], 'r-orq', 'logo-design', true)
+    expect(ligada.map((p) => p.skillsLiberadas)).toEqual([['logo-design'], DO_AXION])
+    // Ligar de novo não repete; a ordem é a da lista do app.
+    expect(liberarSkill(liberarSkill(ligada, 'r-orq', 'hyperframes', true), 'r-orq', 'logo-design', true)[0].skillsLiberadas).toEqual(['hyperframes', 'logo-design'])
+    const desligada = liberarSkill(ligada, 'r-hub', 'orcamento', false)
+    expect(desligada[1].skillsLiberadas).toEqual(DO_AXION.filter((s) => s !== 'orcamento'))
+    expect(desligada[0].skillsLiberadas).toEqual(['logo-design'])
+    // A lista de entrada não muda.
+    expect(orquestrador.skillsLiberadas).toEqual([])
+    expect(() => liberarSkill([orquestrador], 'r-orq', 'frota-ia', true)).toThrow('não está na lista das que o app desliga')
+    expect(() => liberarSkill([orquestrador], 'r-nao', 'logo-design', true)).toThrow('este projeto não está na lista')
   })
 
   it('situação da pasta: sumida e sem git (AT-S07, S3)', () => {

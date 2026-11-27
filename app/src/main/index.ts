@@ -21,10 +21,12 @@ import { type Motor, criarMotor } from './estado'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import {
   gravarSettings,
+  gravarSettingsComSkills,
   gravarSettingsDaGeracao,
   gravarSettingsDoWorker,
   gravarSettingsDoWorkerDaGeracao,
   localizarNode,
+  settingsComunsComSkills,
   settingsDaGeracao,
   settingsDoWorkerComEsteGancho,
   settingsDoWorkerDaGeracao
@@ -216,6 +218,16 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     catalogo,
     settings,
     settingsDoWorker,
+    // As skills desligadas no projeto da sessão (P-4): um arquivo por conteúdo, ao lado dos dois de cima. Sem conseguir
+    // gravar, a sessão abre com o de sempre, sem a chave. Nunca impede a abertura.
+    settingsComSkills: (worker, desligadas) => {
+      try {
+        return gravarSettingsComSkills(dados, worker, node, gancho, statusline, desligadas)
+      } catch (erro) {
+        console.log(`[orquestrador] não gravei o --settings com as skills do projeto (${(erro as Error).message}): a sessão abre sem as skills desligadas`)
+        return null
+      }
+    },
     servico: servico.servico,
     ondeRodam: servico.ondeRodam,
     conferencia: servico.conferencia,
@@ -714,16 +726,20 @@ app.whenReady().then(async () => {
   const servicoDasSessoes: ServicoDasSessoes = {
     spawn: cliente.spawn,
     // O --settings da geração do serviço vivo; subindo, o da geração deste build (gravado antes do primeiro `abrir`).
-    settings: () => {
+    // Num serviço adotado, com as skills desligadas no projeto da sessão (P-4), num arquivo gravado na hora ao lado;
+    // erro: log, e o da geração. Subindo, a pasta da geração ainda pode não existir: a sessão abre sem a chave.
+    settings: (desligadas = []) => {
+      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsComunsComSkills(pastaDoServico, node, desligadas, log)
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return node && pasta ? settingsDaGeracao(pasta, node).arquivo : null
     },
     // O dos workers do Claude, ao lado (U1 de AJUSTES_ORQUESTRACAO); sem node, só com os segredos negados. Chamado a
     // cada worker que abre ou é retomado: num serviço adotado de geração anterior, grava ali o gancho deste build e um
     // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração; se nem
-    // esse existe, nulo, e o worker abre com o comum. Subindo, o caminho sai antes do arquivo (a adoção o grava).
-    settingsDoWorker: () => {
-      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log)
+    // esse existe, nulo, e o worker abre com o comum. Subindo, o caminho sai antes do arquivo (a adoção o grava). As
+    // skills desligadas no projeto (P-4) entram no mesmo arquivo, só no serviço adotado.
+    settingsDoWorker: (desligadas = []) => {
+      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log, desligadas)
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return pasta ? settingsDoWorkerDaGeracao(pasta, node).arquivo : null
     },

@@ -11,6 +11,7 @@ import { type EscolhaDoOrquestrador, GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto, 
 import { REGUA, menuAberto } from '@shared/menu'
 import type { Agente, CatalogoDoAgente } from '@shared/modelos'
 import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
+import { skillsDesligadas } from '@shared/skillsDoProjeto'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { type UsoNoRetrato, consumoNaConclusao } from '@shared/uso'
 import { criarCanal } from '../canal/servidor'
@@ -61,15 +62,20 @@ const LINHAS = 32
 export type ServicoDasSessoes = {
   /** O processo remoto traz, na onda 2, o canal do serviço do terminal e o `digitarLinha` (Decisões 98 e 100). */
   spawn: (...args: Parameters<Spawn>) => ProcessoDoServico
-  /** --settings na pasta da geração do serviço (Decisão 97). Nulo: sem node para rodar o gancho. */
-  settings(): string | null
+  /**
+   * --settings na pasta da geração do serviço (Decisão 97), com as skills desligadas no projeto da sessão (P-4), que
+   * dão um arquivo por conteúdo, gravado na hora. Não lança: sem conseguir gravar, o da geração, sem a chave. Nulo: sem
+   * node para rodar o gancho e sem skill a desligar.
+   */
+  settings(skillsDesligadas?: readonly string[]): string | null
   /**
    * --settings dos workers do Claude na pasta da geração: o da geração mais a leitura de segredos negada (U1 de
-   * AJUSTES_ORQUESTRACAO). Ausente ou nulo: o worker abre com o `settings()`. Chamado a cada worker que abre ou é
-   * retomado; num serviço de geração anterior, aponta para o gancho deste build, gravado na hora (D-007). Não lança;
-   * nulo também quando o arquivo do worker não existe no serviço adotado (o worker cai no `settings()`).
+   * AJUSTES_ORQUESTRACAO) e as skills desligadas no projeto (P-4). Ausente ou nulo: o worker abre com o `settings()`.
+   * Chamado a cada worker que abre ou é retomado; num serviço de geração anterior, aponta para o gancho deste build,
+   * gravado na hora (D-007). Não lança; nulo também quando o arquivo do worker não existe no serviço adotado (o worker
+   * cai no `settings()`).
    */
-  settingsDoWorker?(): string | null
+  settingsDoWorker?(skillsDesligadas?: readonly string[]): string | null
   reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }>
   esquecer(id: string): Promise<void>
   /** O canal do serviço (onda 2). Ausente: o app não usa o canal do serviço (os terminais ficam com o do app). */
@@ -109,6 +115,12 @@ export type DepsDasSessoesDoApp = {
    * (U1 de AJUSTES_ORQUESTRACAO). Ausente ou nulo: o worker abre com o comum. No serviço vale o `settingsDoWorker()` dele.
    */
   settingsDoWorker?: string | null
+  /**
+   * O --settings de uma sessão dentro do app com as skills desligadas no projeto dela (P-4): o comum ou o do worker,
+   * mais o `skillOverrides`, num arquivo por conteúdo. Não lança. Ausente ou nulo (não gravou): a sessão abre com o
+   * `settingsDoWorker` ou o `settings`, sem a chave. No serviço valem o `settings()` e o `settingsDoWorker()` dele.
+   */
+  settingsComSkills?(worker: boolean, skillsDesligadas: readonly string[]): string | null
   /** Serviço de terminais. Ausente: todos os terminais rodam dentro do app, como antes. */
   servico?: ServicoDasSessoes
   /** Onde os terminais novos rodam agora (preferência, ou a escolha "dentro do app nesta execução"). */
@@ -785,14 +797,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * dois na linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem
    * aqui.
    */
-  function argumentosDoClaude(papel: PapelNoApp, sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
+  function argumentosDoClaude(papel: PapelNoApp, projetoId: string, sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
     // No serviço, o --settings da geração dele (Decisão 97); dentro do app, o de sempre. `iniciarProcesso` escolhe o
     // mesmo modo na mesma volta. Nos dois, o worker abre e retoma com o settings dele (segredos negados); orquestrador
-    // e conversa, com o comum (P1 de AJUSTES_ORQUESTRACAO).
+    // e conversa, com o comum (P1 de AJUSTES_ORQUESTRACAO). Todos levam as skills desligadas no projeto da sessão
+    // (P-4): a lista do app menos as liberadas nele; projeto que saiu da lista, a lista toda. Sem conseguir levá-las, a
+    // sessão abre com o settings de sempre.
     const worker = papel === 'worker'
     const servico = usaServico() ? (deps.servico as ServicoDasSessoes) : null
-    const settings = servico ? ((worker ? servico.settingsDoWorker?.() : null) ?? servico.settings()) : ((worker ? deps.settingsDoWorker : null) ?? deps.settings)
+    const desligadas = skillsDesligadas(deps.projeto(projetoId)?.skillsLiberadas)
+    const settings = servico
+      ? ((worker ? servico.settingsDoWorker?.(desligadas) : null) ?? servico.settings(desligadas))
+      : ((desligadas.length ? deps.settingsComSkills?.(worker, desligadas) : null) ?? (worker ? deps.settingsDoWorker : null) ?? deps.settings)
     if (settings) args.push('--settings', settings)
     // O orquestrador sem as ferramentas embutidas que não usa (P-1): o settings comum serve também às conversas do
     // Marcus, então o corte vai na linha. Com `=`: a flag aceita vários valores e, separada, engoliria o pedido.
@@ -920,7 +937,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro))
+      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro))
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -1397,11 +1414,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (r.papel === 'orquestrador' && r.conversa) {
       const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
       // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
-      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, { retomar: r.claudeSessionId }, null, escolha), false, true)
+      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, escolha), false, true)
       catalogo.mudar(id, comoAbriu(escolha), true)
       return
     }
-    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
+    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
   }
 
   /**
@@ -1420,7 +1437,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude(dono.papel, { retomar: claudeSessionId }, null, escolha), false, true)
+      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude(dono.papel, dono.projetoId, { retomar: claudeSessionId }, null, escolha), false, true)
       // Só depois que o processo abriu (M7), como em `retomarDireto`.
       catalogo.mudar(dono.id, comoAbriu(escolha), true)
       return dono.id
@@ -1442,7 +1459,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: destino.worktree,
       ...comoAbriu(escolha)
     })
-    iniciarProcesso(registro, argumentosDoClaude(registro.papel, { retomar: claudeSessionId }, null, escolha), false, true)
+    iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: claudeSessionId }, null, escolha), false, true)
     void titulos?.daConversa(id)
     return id
   }
@@ -1770,7 +1787,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: naBranch?.catalogo ?? null,
         ...comoAbriu(escolha)
       })
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, { nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
@@ -1913,7 +1930,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: null,
         ...(t.papel === 'orquestrador' ? comoAbriu(escolha) : {})
       })
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, { retomar: t.claudeSessionId }, null, escolha), false)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: t.claudeSessionId }, null, escolha), false)
       return id
     },
 

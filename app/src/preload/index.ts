@@ -34,6 +34,7 @@ const ponte: PonteOrq = {
   adicionarProjeto: () => ipcRenderer.invoke('projeto.adicionar'),
   removerProjeto: (projetoId, confirmado) => ipcRenderer.invoke('projeto.remover', { projetoId, confirmado }),
   renomearProjeto: (projetoId, nome) => ipcRenderer.invoke('projeto.renomear', { projetoId, nome }),
+  liberarSkill: (projetoId, skill, liberada) => ipcRenderer.invoke('projeto.skill', { projetoId, skill, liberada }),
   prepararTrazer: (sessao) => ipcRenderer.invoke('sessao.prepararTrazer', sessao),
   trazer: (sessao, claudeSessionId) => ipcRenderer.invoke('sessao.trazer', { sessao, claudeSessionId }),
   instalarSkill: () => ipcRenderer.invoke('skill.instalar'),

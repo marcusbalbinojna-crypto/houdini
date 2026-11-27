@@ -6,6 +6,7 @@ import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
 import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
+import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 
@@ -179,6 +180,16 @@ export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesD
       const nome = texto(dados?.nome, LIMITE_DO_NOME).trim()
       exigir(nome && !/[\r\n\t]/.test(nome), `o nome precisa ter de 1 a ${LIMITE_DO_NOME} caracteres, numa linha`)
       return motor.renomearProjeto(projetoValido(dados?.projetoId), nome)
+    })
+  )
+  // Só uma skill da lista que o app desliga (P-4): a tela não libera nem esconde nenhuma outra.
+  ipcMain.handle(
+    'projeto.skill',
+    tratar((dados: { projetoId?: unknown; skill?: unknown; liberada?: unknown }) => {
+      const skill = typeof dados?.skill === 'string' ? dados.skill : ''
+      exigir((SKILLS_DESLIGADAS_POR_PADRAO as readonly string[]).includes(skill), 'skill fora da lista das que o app desliga')
+      exigir(typeof dados?.liberada === 'boolean', 'liberada precisa ser verdadeiro ou falso')
+      return motor.liberarSkill(projetoValido(dados?.projetoId), skill, dados.liberada === true)
     })
   )
 

@@ -5,15 +5,18 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { SKILLS_DESLIGADAS_POR_PADRAO, skillsDesligadas } from '@shared/skillsDoProjeto'
 import { criarCanal } from '../canal/servidor'
 import {
   FERRAMENTAS_FORA_DO_WORKER,
   SEGREDOS_DO_WORKER,
+  gravarSettingsComSkills,
   gravarSettingsDaGeracao,
   gravarSettingsDoWorker,
   gravarSettingsDoWorkerDaGeracao,
   montarSettings,
   montarSettingsDoWorker,
+  settingsComunsComSkills,
   settingsDaGeracao,
   settingsDoWorkerComEsteGancho,
   settingsDoWorkerDaGeracao
@@ -632,6 +635,112 @@ describe('trava dos workers: o --settings do worker (segredos)', () => {
   })
 })
 
+// ---- skills por projeto (P-4 da revisão de tokens) ----
+
+describe('skills desligadas por projeto no --settings (P-4)', () => {
+  const NODE = 'C:\\node\\node.exe'
+  const GANCHO_DO_APP = 'C:\\app\\scripts\\gancho.cjs'
+  const STATUS = 'C:\\app\\scripts\\statusline.cjs'
+  const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  const temporaria = () => {
+    const p = mkdtempSync(join(tmpdir(), 'orq-skills-'))
+    pastas.push(p)
+    return p
+  }
+  const ler = (arquivo: string) => JSON.parse(readFileSync(arquivo, 'utf8')) as { skillOverrides?: Record<string, string>; hooks?: object; permissions?: { deny: string[] }; promptCacheTtl?: string }
+  const off = (skills: readonly string[]) => Object.fromEntries(skills.map((s) => [s, 'off']))
+
+  it('sem liberadas no projeto, a lista toda sai com "off"; o resto do settings não muda', () => {
+    const desligadas = skillsDesligadas([])
+    const semChave = montarSettings(NODE, GANCHO_DO_APP, STATUS)
+    const comChave = montarSettings(NODE, GANCHO_DO_APP, STATUS, desligadas)
+    expect(comChave).toEqual({ ...semChave, skillOverrides: off(SKILLS_DESLIGADAS_POR_PADRAO) })
+    expect(Object.keys(comChave.skillOverrides as object)).toHaveLength(22)
+    // Sem skill a desligar, a chave nem aparece: o arquivo é byte a byte o de antes (o hash do nome não muda).
+    expect(semChave).not.toHaveProperty('skillOverrides')
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, [])).toEqual(semChave)
+  })
+
+  it('com liberadas no projeto, elas ficam fora da chave (o padrão do Claude Code é "on")', () => {
+    const { skillOverrides } = montarSettings(NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION)) as { skillOverrides: Record<string, string> }
+    expect(Object.keys(skillOverrides)).toHaveLength(16)
+    for (const s of DO_AXION) expect(skillOverrides).not.toHaveProperty(s)
+    expect(new Set(Object.values(skillOverrides))).toEqual(new Set(['off']))
+    expect(skillOverrides).toMatchObject({ hyperframes: 'off', 'logo-design': 'off', 'style-sampling': 'off' })
+  })
+
+  it('o do worker leva a mesma chave, junto dos segredos, das ferramentas e do cache; sem node, a chave continua', () => {
+    const desligadas = skillsDesligadas(DO_AXION)
+    const worker = montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS, desligadas)
+    expect(worker).toEqual({ ...montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS), skillOverrides: off(desligadas) })
+    expect(montarSettingsDoWorker(null, GANCHO_DO_APP, STATUS, desligadas)).toEqual({ ...montarSettingsDoWorker(null, GANCHO_DO_APP, STATUS), skillOverrides: off(desligadas) })
+    // O comum sem node: só a chave (não há gancho nem statusline para apontar).
+    expect(montarSettings(null, GANCHO_DO_APP, STATUS, desligadas)).toEqual({ skillOverrides: off(desligadas) })
+    expect(montarSettings(null, GANCHO_DO_APP, STATUS)).toEqual({})
+  })
+
+  it('dentro do app: um arquivo por conteúdo na pasta de dados, que nunca é regravado; projetos com as mesmas liberadas dividem o arquivo', () => {
+    const dados = join(temporaria(), 'dados')
+    const semLiberadas = gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas([]))
+    const doAxion = gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION))
+    expect(semLiberadas).toMatch(/[\\/]dados[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(doAxion).not.toBe(semLiberadas)
+    expect(ler(semLiberadas)).toEqual(montarSettings(NODE, GANCHO_DO_APP, STATUS, skillsDesligadas([])))
+    expect(ler(doAxion).skillOverrides).toEqual(off(skillsDesligadas(DO_AXION)))
+    expect(gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION))).toBe(doAxion)
+    // A sessão viva segue com o que leu ao abrir.
+    writeFileSync(doAxion, 'a sessão viva está lendo este')
+    gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION))
+    expect(readFileSync(doAxion, 'utf8')).toBe('a sessão viva está lendo este')
+    // O do worker fica ao lado, com outro nome e as regras dele.
+    const worker = gravarSettingsComSkills(dados, true, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION))
+    expect(worker).toMatch(/[\\/]dados[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(ler(worker)).toEqual(montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS, skillsDesligadas(DO_AXION)))
+  })
+
+  it('no serviço: o comum com as skills fica na pasta da geração, ao lado do da geração, que não muda', () => {
+    const pasta = temporaria()
+    const daGeracao = gravarSettingsDaGeracao(pasta, NODE)
+    const antes = readFileSync(daGeracao, 'utf8')
+    const log: string[] = []
+    const desligadas = skillsDesligadas(DO_AXION)
+    const doProjeto = settingsComunsComSkills(pasta, NODE, desligadas, (m) => log.push(m)) as string
+    expect(doProjeto).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(doProjeto).not.toBe(daGeracao)
+    expect(doProjeto).toBe(settingsDaGeracao(pasta, NODE, desligadas).arquivo)
+    expect(ler(doProjeto)).toEqual({ ...JSON.parse(antes), skillOverrides: off(desligadas) })
+    expect(readFileSync(daGeracao, 'utf8')).toBe(antes)
+    // Sem skill a desligar (todas liberadas no projeto): o da geração, sem gravar nada.
+    expect(settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m))).toBe(daGeracao)
+    expect(readdirSync(pasta).filter((n) => n.endsWith('.json'))).toHaveLength(2)
+    // Sem node: só a chave; sem node e sem skill, nulo, como antes.
+    const semNode = settingsComunsComSkills(pasta, null, desligadas, (m) => log.push(m)) as string
+    expect(ler(semNode)).toEqual({ skillOverrides: off(desligadas) })
+    expect(settingsComunsComSkills(pasta, null, [], (m) => log.push(m))).toBeNull()
+    expect(log).toEqual([])
+  })
+
+  it('no serviço, sem conseguir gravar: a sessão abre com o da geração, sem a chave, e a falha vai ao log; nunca lança', () => {
+    const pasta = temporaria()
+    const daGeracao = gravarSettingsDaGeracao(pasta, NODE)
+    const desligadas = skillsDesligadas([])
+    // O temporário do arquivo novo é uma pasta: a gravação falha.
+    mkdirSync(`${settingsDaGeracao(pasta, NODE, desligadas).arquivo}.${process.pid}.tmp`)
+    const log: string[] = []
+    expect(settingsComunsComSkills(pasta, NODE, desligadas, (m) => log.push(m))).toBe(daGeracao)
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(/^serviço de terminais: não gravei o --settings com as skills do projeto \(.+\); a sessão abre sem as skills desligadas$/)
+    // A pasta da geração sumiu (serviço podado): o caminho do da geração, sem lançar.
+    const sumiu = join(pasta, 'nao-existe')
+    expect(settingsComunsComSkills(sumiu, NODE, desligadas, (m) => log.push(m))).toBe(settingsDaGeracao(sumiu, NODE).arquivo)
+    expect(log).toHaveLength(2)
+  })
+})
+
 // ---- statusline do tracker de uso (Decisão 55) ----
 
 const STATUSLINE = resolve(__dirname, '..', '..', '..', 'scripts', 'statusline.cjs')
@@ -885,5 +994,72 @@ describe('trava no serviço de geração anterior (D-007)', () => {
     expect(log[1]).toMatch(AVISO)
     // O comum da geração continua lá, intocado: é nele que o worker cai.
     expect(existsSync(settingsDaGeracao(antiga, NODE).arquivo)).toBe(true)
+  })
+
+  // ---- com as skills desligadas no projeto do worker (P-4) ----
+
+  const DESLIGADAS = skillsDesligadas(['dominio-db', 'orcamento'])
+  const skillsDe = (arquivo: string) => (JSON.parse(readFileSync(arquivo, 'utf8')) as { skillOverrides?: Record<string, string> }).skillOverrides
+
+  it('worker com skills do projeto num serviço de geração anterior: o mesmo arquivo leva o gancho deste build e a chave; nada da geração é regravado (P-4)', () => {
+    const pasta = geracao()
+    const antes = retrato(pasta)
+    const log: string[] = []
+    const semSkills = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m)) as string
+    const comSkills = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m), DESLIGADAS) as string
+    expect(comSkills).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(comSkills).not.toBe(semSkills)
+    const s = ler(comSkills)
+    expect(scripts(s)).toHaveLength(1)
+    expect(scripts(s)[0]).toMatch(/\/scripts\/gancho-[0-9a-f]{8}\.cjs$/)
+    expect(s.permissions.deny).toEqual([...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER])
+    expect(skillsDe(comSkills)).toEqual(Object.fromEntries(DESLIGADAS.map((x) => [x, 'off'])))
+    expect(skillsDe(comSkills)).not.toHaveProperty('dominio-db')
+    expect(skillsDe(semSkills)).toBeUndefined()
+    const depois = retrato(pasta)
+    for (const [nome, conteudo] of Object.entries(antes)) expect(depois[nome], nome).toBe(conteudo)
+    // O comum do orquestrador e da conversa nesse serviço: só mais um arquivo ao lado, com os scripts da geração.
+    const comum = settingsComunsComSkills(pasta, NODE, DESLIGADAS, (m) => log.push(m)) as string
+    expect(scripts(ler(comum))).toEqual([`${barra(pasta)}/scripts/gancho.cjs`])
+    expect(skillsDe(comum)).toEqual(skillsDe(comSkills))
+    for (const [nome, conteudo] of Object.entries(antes)) expect(retrato(pasta)[nome], nome).toBe(conteudo)
+    expect(log).toEqual([])
+  })
+
+  it('worker com skills do projeto na mesma geração (gancho igual): um arquivo do worker com a chave, ao lado do da geração', () => {
+    const pasta = geracao(readFileSync(GANCHO, 'utf8'))
+    const arquivo = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, () => undefined, DESLIGADAS) as string
+    expect(arquivo).toBe(settingsDoWorkerDaGeracao(pasta, NODE, undefined, DESLIGADAS).arquivo)
+    expect(arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    expect(scripts(ler(arquivo))).toEqual([`${barra(pasta)}/scripts/gancho.cjs`])
+    expect(skillsDe(arquivo)).toEqual(Object.fromEntries(DESLIGADAS.map((x) => [x, 'off'])))
+    // Sem node: as permissões e a chave.
+    const semNode = settingsDoWorkerComEsteGancho(pasta, null, GANCHO, () => undefined, DESLIGADAS) as string
+    expect(JSON.parse(readFileSync(semNode, 'utf8'))).toEqual(montarSettingsDoWorker(null, GANCHO, null, DESLIGADAS))
+  })
+
+  it('worker com skills do projeto sem conseguir gravar: abre com o do worker da geração, sem a chave, e a falha vai ao log; sem esse, nulo (D-003)', () => {
+    const AVISO_DAS_SKILLS = /^serviço de terminais: não gravei o --settings do worker com as skills do projeto \(.+\); o worker abre sem as skills desligadas$/
+    const pasta = geracao(readFileSync(GANCHO, 'utf8'))
+    // O temporário do arquivo novo é uma pasta: a gravação falha.
+    mkdirSync(`${settingsDoWorkerDaGeracao(pasta, NODE, undefined, DESLIGADAS).arquivo}.${process.pid}.tmp`)
+    const log: string[] = []
+    expect(settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m), DESLIGADAS)).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(AVISO_DAS_SKILLS)
+    // Geração anterior, com a cópia do gancho e o das skills falhando: as duas linhas, e o do worker da geração.
+    const antiga = geracao()
+    mkdirSync(join(antiga, 'scripts', `gancho-${createHash('sha256').update(readFileSync(GANCHO)).digest('hex').slice(0, 8)}.cjs.${process.pid}.tmp`))
+    mkdirSync(`${settingsDoWorkerDaGeracao(antiga, NODE, undefined, DESLIGADAS).arquivo}.${process.pid}.tmp`)
+    log.length = 0
+    expect(settingsDoWorkerComEsteGancho(antiga, NODE, GANCHO, (m) => log.push(m), DESLIGADAS)).toBe(settingsDoWorkerDaGeracao(antiga, NODE).arquivo)
+    expect(log).toHaveLength(2)
+    expect(log[0]).toMatch(/não gravei o gancho desta versão/)
+    expect(log[1]).toMatch(AVISO_DAS_SKILLS)
+    // E sem o do worker da geração: nulo, para o worker cair no comum.
+    rmSync(settingsDoWorkerDaGeracao(antiga, NODE).arquivo)
+    log.length = 0
+    expect(settingsDoWorkerComEsteGancho(antiga, NODE, GANCHO, (m) => log.push(m), DESLIGADAS)).toBeNull()
+    expect(log).toHaveLength(3)
   })
 })

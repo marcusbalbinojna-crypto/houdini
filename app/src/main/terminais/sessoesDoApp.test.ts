@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type AvisoDeFormato, avisosDoConsumo } from '@shared/formatos'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { type ConsumoDaTask, type UsoNoRetrato, linhaDeConsumo, paraTela, zero } from '@shared/uso'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import telaComSugestao from '../../../test/amostras/tela-com-sugestao-2.1.332.json'
@@ -16,7 +17,7 @@ import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
 import { criarEspelho } from './espelho'
-import { gravarSettingsDaGeracao, gravarSettingsDoWorkerDaGeracao, settingsDaGeracao, settingsDoWorkerComEsteGancho, settingsDoWorkerDaGeracao } from './ganchos'
+import { gravarSettingsComSkills, gravarSettingsDaGeracao, gravarSettingsDoWorkerDaGeracao, settingsComunsComSkills, settingsDaGeracao, settingsDoWorkerComEsteGancho, settingsDoWorkerDaGeracao } from './ganchos'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import type { EventoDoCanalParaOApp, RespostaDeComando, TerminalNoServico } from '../../servico/protocolo'
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
@@ -1002,6 +1003,78 @@ describe('trava dos workers: papel e --settings por sessão (U1 de AJUSTES_ORQUE
     const m = await comWorker(undefined, { settings: null })
     expect(settingsDe(m.processos[1].args)).toBe(doWorker(m.projeto.caminho))
     expect(settingsDe(m.processos[0].args)).toBeNull()
+  })
+})
+
+describe('skills desligadas por projeto nas sessões do app (P-4 da revisão de tokens)', () => {
+  const settingsDe = (args: string[]) => (args.includes('--settings') ? args[args.indexOf('--settings') + 1] : null)
+  const ultimo = <T,>(lista: T[]): T => lista[lista.length - 1]
+  const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
+  const NODE = 'C:\\node\\node.exe'
+  const GANCHO = 'C:\\app\\scripts\\gancho.cjs'
+  const skillsDo = (arquivo: string | null) => Object.keys((JSON.parse(readFileSync(arquivo as string, 'utf8')) as { skillOverrides?: Record<string, string> }).skillOverrides ?? {})
+
+  /** O `settingsComSkills` como o index.ts o entrega: grava o arquivo de verdade na pasta de dados do teste. */
+  const comArquivos = (pedidos: [boolean, number][] = []): Partial<DepsDasSessoesDoApp> & { dados: string } => {
+    const dados = mkdtempSync(join(tmpdir(), 'orq-skills-dados-'))
+    pastas.push(dados)
+    return {
+      dados,
+      settingsComSkills: (worker, desligadas) => {
+        pedidos.push([worker, desligadas.length])
+        return gravarSettingsComSkills(dados, worker, NODE, GANCHO, null, desligadas)
+      }
+    }
+  }
+
+  it('orquestrador, worker e conversa abrem com a lista toda desligada num projeto sem liberadas; cada um com o settings do papel dele', async () => {
+    const pedidos: [boolean, number][] = []
+    const { dados: _dados, ...deps } = comArquivos(pedidos)
+    const m = await comWorker(undefined, deps)
+    const [orquestrador, worker] = m.processos
+    expect(skillsDo(settingsDe(orquestrador.args))).toEqual([...SKILLS_DESLIGADAS_POR_PADRAO])
+    expect(skillsDo(settingsDe(worker.args))).toEqual([...SKILLS_DESLIGADAS_POR_PADRAO])
+    expect(settingsDe(orquestrador.args)).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(settingsDe(worker.args)).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    // O do worker continua com os segredos negados; o do orquestrador, sem permissões.
+    expect(JSON.parse(readFileSync(settingsDe(worker.args) as string, 'utf8'))).toHaveProperty('permissions')
+    expect(JSON.parse(readFileSync(settingsDe(orquestrador.args) as string, 'utf8'))).not.toHaveProperty('permissions')
+    expect(pedidos).toEqual([[false, 22], [true, 22]])
+    // O pedido continua o último argumento.
+    expect(ultimo(worker.args)).toContain('Leia o brief em')
+    m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
+    expect(skillsDo(settingsDe(ultimo(m.processos).args))).toHaveLength(22)
+  })
+
+  it('as liberadas no projeto ficam fora da chave; a edição na tela Projetos vale para a sessão aberta ou retomada depois', async () => {
+    const { dados: _dados, ...deps } = comArquivos()
+    const m = await comWorker(undefined, deps)
+    const antes = settingsDe(m.processos[1].args) as string
+    const conteudoDeAntes = readFileSync(antes, 'utf8')
+    // O Marcus libera as do escritório neste projeto.
+    m.projeto.skillsLiberadas = DO_AXION
+    m.app.encerrarTodos()
+    m.app.retomar(m.w)
+    const worker = ultimo(m.processos)
+    expect(worker.args[0]).toBe('--resume')
+    expect(settingsDe(worker.args)).not.toBe(antes)
+    expect(skillsDo(settingsDe(worker.args))).toHaveLength(16)
+    for (const s of DO_AXION) expect(skillsDo(settingsDe(worker.args))).not.toContain(s)
+    m.app.retomar(m.orq)
+    expect(skillsDo(settingsDe(ultimo(m.processos).args))).toEqual(skillsDo(settingsDe(worker.args)))
+    // O arquivo com que as sessões tinham aberto não foi regravado.
+    expect(readFileSync(antes, 'utf8')).toBe(conteudoDeAntes)
+    // Todas liberadas: nada a desligar, e a sessão abre com o settings de sempre.
+    m.projeto.skillsLiberadas = [...SKILLS_DESLIGADAS_POR_PADRAO]
+    const nova = m.app.novaConversa(m.projeto, 'outra')
+    expect(nova.sessao).toBeTruthy()
+    expect(settingsDe(ultimo(m.processos).args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+  })
+
+  it('sem conseguir gravar o settings com as skills, a sessão abre com o de sempre: nunca falha', async () => {
+    const m = await comWorker(undefined, { settingsComSkills: () => null })
+    expect(settingsDe(m.processos[0].args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+    expect(settingsDe(m.processos[1].args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos-worker.json'))
   })
 })
 
@@ -2454,6 +2527,33 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect(worker.args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
   })
 
+  it('skills por projeto no serviço: settings() e settingsDoWorker() recebem as desligadas do projeto da sessão, ao abrir e ao retomar (P-4)', async () => {
+    const settingsDe = (args: string[]) => (args.includes('--settings') ? args[args.indexOf('--settings') + 1] : null)
+    const s = servicoFalso()
+    const pedidos: [string, number][] = []
+    const servico: ServicoDasSessoes = {
+      ...s.servico,
+      settings: (desligadas = []) => {
+        pedidos.push(['comum', desligadas.length])
+        return `C:/g1/ganchos-${desligadas.length}.json`
+      },
+      settingsDoWorker: (desligadas = []) => {
+        pedidos.push(['worker', desligadas.length])
+        return `C:/g1/ganchos-worker-${desligadas.length}.json`
+      }
+    }
+    const m = await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+    const [orquestrador, worker] = s.abertos
+    expect(settingsDe(orquestrador.args)).toBe('C:/g1/ganchos-22.json')
+    expect(settingsDe(worker.args)).toBe('C:/g1/ganchos-worker-22.json')
+    m.projeto.skillsLiberadas = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
+    s.controles.get(m.w)?.abrir()
+    s.controles.get(m.w)?.sair(0)
+    m.app.retomar(m.w)
+    expect(settingsDe(s.abertos[s.abertos.length - 1].args)).toBe('C:/g1/ganchos-worker-16.json')
+    expect(pedidos).toEqual([['comum', 22], ['worker', 22], ['worker', 16]])
+  })
+
   describe('serviço de geração anterior (D-007)', () => {
     const NODE = 'C:\\node\\node.exe'
     const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
@@ -2464,8 +2564,11 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
       return [...new Set(Object.values(s.hooks).flatMap((l) => l.flatMap((h) => h.hooks.map((x) => x.command.match(/^"[^"]+" "([^"]+)"$/)?.[1]))))]
     }
 
-    /** A pasta de um serviço adotado de geração anterior, e o serviço como o index.ts o entrega às sessões. */
-    function servicoAntigo(log: string[]) {
+    /**
+     * A pasta de um serviço adotado de geração anterior, e o serviço como o index.ts o entrega às sessões. `comSkills`:
+     * com as skills desligadas no projeto (P-4), como o index.ts faz; sem ele, só a trava (D-007), isolada.
+     */
+    function servicoAntigo(log: string[], comSkills = false) {
       const pasta = mkdtempSync(join(tmpdir(), 'orq-geracao-antiga-'))
       pastas.push(pasta)
       mkdirSync(join(pasta, 'scripts'))
@@ -2476,11 +2579,59 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
       const s = servicoFalso()
       const servico: ServicoDasSessoes = {
         ...s.servico,
-        settings: () => settingsDaGeracao(pasta, NODE).arquivo,
-        settingsDoWorker: () => settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (mensagem) => log.push(mensagem))
+        settings: (desligadas = []) => settingsComunsComSkills(pasta, NODE, comSkills ? desligadas : [], (mensagem) => log.push(mensagem)),
+        settingsDoWorker: (desligadas = []) => settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (mensagem) => log.push(mensagem), comSkills ? desligadas : [])
       }
       return { s, servico, pasta, barra: pasta.replace(/\\/g, '/') }
     }
+
+    it('com as skills do projeto: worker e orquestrador abrem com um arquivo novo na pasta da geração, com a chave; nada da geração é regravado e nada falha (P-4)', async () => {
+      const log: string[] = []
+      const { s, servico, pasta, barra } = servicoAntigo(log, true)
+      const daGeracao = [settingsDaGeracao(pasta, NODE).arquivo, settingsDoWorkerDaGeracao(pasta, NODE).arquivo]
+      const antes = daGeracao.map((a) => readFileSync(a, 'utf8'))
+      const m = await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+      const [orquestrador, worker] = s.abertos
+      const skillsDo = (arquivo: string) => Object.keys((JSON.parse(readFileSync(arquivo, 'utf8')) as { skillOverrides?: Record<string, string> }).skillOverrides ?? {})
+      const doWorker = settingsDe(worker.args) as string
+      const doOrquestrador = settingsDe(orquestrador.args) as string
+      // Projeto sem liberadas: a lista toda. O worker segue com o gancho deste build e os segredos negados.
+      expect(skillsDo(doWorker)).toEqual([...SKILLS_DESLIGADAS_POR_PADRAO])
+      expect(scriptsDo(doWorker)[0]).toMatch(/\/gancho-[0-9a-f]{8}\.cjs$/)
+      expect(JSON.parse(readFileSync(doWorker, 'utf8'))).toHaveProperty('permissions')
+      // O orquestrador, com o gancho da geração, como antes, mais a chave.
+      expect(skillsDo(doOrquestrador)).toEqual([...SKILLS_DESLIGADAS_POR_PADRAO])
+      expect(scriptsDo(doOrquestrador)).toEqual([`${barra}/scripts/gancho.cjs`])
+      expect(daGeracao).not.toContain(doWorker)
+      expect(daGeracao).not.toContain(doOrquestrador)
+      expect(daGeracao.map((a) => readFileSync(a, 'utf8'))).toEqual(antes)
+      // O Marcus libera uma skill; o worker retomado abre com outro arquivo, sem ela na chave.
+      m.projeto.skillsLiberadas = ['orcamento']
+      s.controles.get(m.w)?.abrir()
+      s.controles.get(m.w)?.sair(0)
+      m.app.retomar(m.w)
+      const retomado = settingsDe(s.abertos[s.abertos.length - 1].args) as string
+      expect(retomado).not.toBe(doWorker)
+      expect(skillsDo(retomado)).toHaveLength(21)
+      expect(skillsDo(retomado)).not.toContain('orcamento')
+      expect(log).toEqual([])
+    })
+
+    it('com as skills do projeto e a pasta da geração sem deixar gravar: as sessões abrem com os arquivos da geração, sem a chave, e a falha vai ao log', async () => {
+      const log: string[] = []
+      const { s, servico, pasta } = servicoAntigo(log, true)
+      // A mesma geração deste build (sem cópia do gancho a gravar); o temporário de cada arquivo novo é uma pasta.
+      writeFileSync(join(pasta, 'scripts', 'gancho.cjs'), readFileSync(GANCHO))
+      const todas = [...SKILLS_DESLIGADAS_POR_PADRAO]
+      mkdirSync(`${settingsDaGeracao(pasta, NODE, todas).arquivo}.${process.pid}.tmp`)
+      mkdirSync(`${settingsDoWorkerDaGeracao(pasta, NODE, undefined, todas).arquivo}.${process.pid}.tmp`)
+      await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+      const [orquestrador, worker] = s.abertos
+      expect(settingsDe(orquestrador.args)).toBe(settingsDaGeracao(pasta, NODE).arquivo)
+      expect(settingsDe(worker.args)).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+      expect(log).toHaveLength(2)
+      for (const linha of log) expect(linha).toMatch(/com as skills do projeto .+ abre sem as skills desligadas$/)
+    })
 
     it('o worker abre e é retomado com o gancho deste build, gravado na pasta da geração; o orquestrador fica com o gancho da geração', async () => {
       const log: string[] = []

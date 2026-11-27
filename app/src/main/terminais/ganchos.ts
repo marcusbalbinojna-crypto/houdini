@@ -4,7 +4,9 @@
 // fora da pasta de dados do app (M12). Os workers do Claude abrem com um segundo arquivo, que soma a leitura de
 // segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2), as ferramentas sem uso negadas e o cache de 5 minutos (P-1
 // e P-2 da revisão de tokens); a trava de comandos fica no próprio gancho. Num serviço de geração anterior, o worker
-// leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007).
+// leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007). Toda sessão do app leva ainda as
+// skills desligadas no projeto dela (P-4, `@shared/skillsDoProjeto`): o conteúdo muda por projeto, e o hash no nome
+// separa os arquivos.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -22,14 +24,25 @@ export function localizarNode(): string | null {
   }
 }
 
-export function montarSettings(node: string, gancho: string, statusline?: string | null): Record<string, unknown> {
-  const comando = `"${barra(node)}" "${barra(gancho)}"`
+/**
+ * `skillsDesligadas`: as skills que a sessão não enxerga (P-4 da revisão de tokens). `"off"` no `skillOverrides` tira a
+ * skill da listagem que vai em toda requisição e do menu `/`; vale em arquivo passado com `--settings` e não alcança
+ * skill de plugin (documentação do Claude Code, conferida pelo Context7; a chave funciona desde a 2.1.129). Sem node
+ * não há gancho nem statusline: sobra só essa chave.
+ */
+export function montarSettings(node: string | null, gancho: string, statusline?: string | null, skillsDesligadas: readonly string[] = []): Record<string, unknown> {
+  const comando = node ? `"${barra(node)}" "${barra(gancho)}"` : null
   return {
-    hooks: Object.fromEntries(
-      GANCHOS_DO_APP.map(({ evento, comMatcher }) => [evento, [{ ...(comMatcher ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: comando, timeout: 5 }] }]])
-    ),
+    ...(comando
+      ? {
+          hooks: Object.fromEntries(
+            GANCHOS_DO_APP.map(({ evento, comMatcher }) => [evento, [{ ...(comMatcher ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: comando, timeout: 5 }] }]])
+          )
+        }
+      : {}),
     // Sem refreshInterval: roda a cada resposta, no /compact e quando uma janela da cota chega ao reset (F4).
-    ...(statusline ? { statusLine: { type: 'command', command: `"${barra(node)}" "${barra(statusline)}"`, padding: 0 } } : {})
+    ...(node && statusline ? { statusLine: { type: 'command', command: `"${barra(node)}" "${barra(statusline)}"`, padding: 0 } } : {}),
+    ...(skillsDesligadas.length ? { skillOverrides: Object.fromEntries(skillsDesligadas.map((skill) => [skill, 'off'])) } : {})
   }
 }
 
@@ -68,13 +81,13 @@ export const FERRAMENTAS_FORA_DO_WORKER = ['Artifact', 'Workflow', 'SendFeedback
 export const CACHE_DO_WORKER = '5m'
 
 /**
- * O --settings dos workers do Claude: os mesmos ganchos e statusline do comum, mais a leitura de segredos e as
- * ferramentas sem uso negadas e o cache de 5 minutos. Sem node, só as permissões e o cache: nada disso depende do
- * gancho (a trava de comandos, que mora no gancho, aí fica de fora).
+ * O --settings dos workers do Claude: os mesmos ganchos, statusline e skills desligadas do comum, mais a leitura de
+ * segredos e as ferramentas sem uso negadas e o cache de 5 minutos. Sem node, só as skills, as permissões e o cache:
+ * nada disso depende do gancho (a trava de comandos, que mora no gancho, aí fica de fora).
  */
-export function montarSettingsDoWorker(node: string | null, gancho: string, statusline?: string | null): Record<string, unknown> {
+export function montarSettingsDoWorker(node: string | null, gancho: string, statusline?: string | null, skillsDesligadas: readonly string[] = []): Record<string, unknown> {
   return {
-    ...(node ? montarSettings(node, gancho, statusline) : {}),
+    ...montarSettings(node, gancho, statusline, skillsDesligadas),
     promptCacheTtl: CACHE_DO_WORKER,
     permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] }
   }
@@ -111,18 +124,19 @@ const ganchoDaGeracao = (pasta: string): string => join(pasta, 'scripts', 'ganch
 /**
  * O --settings de um terminal do serviço (Decisão 97): na pasta da geração do serviço vivo, apontando para os scripts
  * dela, com o nome `ganchos-<8 hex do SHA-256 do conteúdo>.json`. Função pura: o caminho sai antes de o arquivo existir.
+ * Com `skillsDesligadas` (P-4) o conteúdo é o do projeto da sessão, e o hash dá outro arquivo ao lado.
  */
-export function settingsDaGeracao(pasta: string, node: string): { arquivo: string; conteudo: string } {
-  return naGeracao(pasta, 'ganchos', montarSettings(node, ganchoDaGeracao(pasta), join(pasta, 'scripts', 'statusline.cjs')))
+export function settingsDaGeracao(pasta: string, node: string | null, skillsDesligadas: readonly string[] = []): { arquivo: string; conteudo: string } {
+  return naGeracao(pasta, 'ganchos', montarSettings(node, ganchoDaGeracao(pasta), join(pasta, 'scripts', 'statusline.cjs'), skillsDesligadas))
 }
 
 /**
  * O --settings de um worker do Claude no serviço: o mesmo da geração, mais o que `montarSettingsDoWorker` soma (U1 de
  * AJUSTES_ORQUESTRACAO, P-1 e P-2), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões e o cache. `gancho`
- * troca só o script dos ganchos (D-007); a statusline continua a da geração.
+ * troca só o script dos ganchos (D-007); a statusline continua a da geração. `skillsDesligadas`: as do projeto (P-4).
  */
-export function settingsDoWorkerDaGeracao(pasta: string, node: string | null, gancho = ganchoDaGeracao(pasta)): { arquivo: string; conteudo: string } {
-  return naGeracao(pasta, 'ganchos-worker', montarSettingsDoWorker(node, gancho, join(pasta, 'scripts', 'statusline.cjs')))
+export function settingsDoWorkerDaGeracao(pasta: string, node: string | null, gancho = ganchoDaGeracao(pasta), skillsDesligadas: readonly string[] = []): { arquivo: string; conteudo: string } {
+  return naGeracao(pasta, 'ganchos-worker', montarSettingsDoWorker(node, gancho, join(pasta, 'scripts', 'statusline.cjs'), skillsDesligadas))
 }
 
 /**
@@ -153,6 +167,38 @@ export function gravarSettingsDoWorkerDaGeracao(pasta: string, node: string | nu
 }
 
 /**
+ * O --settings de uma sessão dentro do app com as skills desligadas no projeto dela (P-4): na pasta de dados, ao lado
+ * do `ganchos.json`, com o nome `ganchos-<8 hex>.json` (worker: `ganchos-worker-<8 hex>.json`). O hash do conteúdo
+ * separa os projetos; os que desligam as mesmas skills dividem o arquivo. Nunca regrava: a sessão viva segue com o
+ * que leu ao abrir, e a edição na tela Projetos dá outro arquivo às sessões seguintes. Lança se não gravar: quem chama
+ * abre a sessão com o settings de sempre.
+ */
+export function gravarSettingsComSkills(pasta: string, worker: boolean, node: string | null, gancho: string, statusline: string | null, skillsDesligadas: readonly string[]): string {
+  mkdirSync(pasta, { recursive: true })
+  const settings = worker ? montarSettingsDoWorker(node, gancho, statusline, skillsDesligadas) : montarSettings(node, gancho, statusline, skillsDesligadas)
+  return gravarNaGeracao(naGeracao(pasta, worker ? 'ganchos-worker' : 'ganchos', settings))
+}
+
+/**
+ * O --settings comum (orquestrador e conversa) de uma sessão que abre ou é retomada agora num serviço adotado, com as
+ * skills desligadas no projeto dela (P-4): gravado na hora na pasta da geração do serviço, apontando para os scripts
+ * dela. Só acrescenta um arquivo, como o D-007, e por isso vale também num serviço de geração anterior.
+ *
+ * Nunca impede a abertura: um erro ao gravar vai ao `log` e a sessão abre com o comum da geração, sem a chave. Sem
+ * skill a desligar, é o comum da geração (nulo sem node, como antes).
+ */
+export function settingsComunsComSkills(pasta: string, node: string | null, skillsDesligadas: readonly string[], log: (mensagem: string) => void): string | null {
+  if (skillsDesligadas.length) {
+    try {
+      return gravarNaGeracao(settingsDaGeracao(pasta, node, skillsDesligadas))
+    } catch (erro) {
+      log(`serviço de terminais: não gravei o --settings com as skills do projeto (${(erro as Error).message}); a sessão abre sem as skills desligadas`)
+    }
+  }
+  return node ? settingsDaGeracao(pasta, node).arquivo : null
+}
+
+/**
  * O gancho deste build ao alcance de um serviço de geração anterior (D-007). Gancho igual ao da geração (a mesma
  * geração, ou uma que mudou só o serviço): devolve o dela, sem gravar nada. Diferente: grava uma cópia ao lado,
  * `scripts/gancho-<8 hex do SHA-256 do conteúdo>.cjs`, se ela ainda não existe, e devolve o caminho dela. Só
@@ -169,20 +215,29 @@ export function ganchoDestaVersaoNaGeracao(pasta: string, gancho: string): strin
  * O --settings de um worker do Claude que abre ou é retomado agora num serviço já adotado (D-007): o do worker na
  * geração, com os ganchos apontando para o gancho deste build (`ganchoDestaVersaoNaGeracao`). Assim a trava de
  * comandos vale também num serviço de uma versão anterior, e só para o worker: o orquestrador e a conversa seguem com
- * o `settingsDaGeracao`, que não muda. Sem node, não há gancho: só as permissões.
+ * o `settingsDaGeracao`, que não muda. Sem node, não há gancho: só as permissões. `skillsDesligadas` são as do projeto
+ * do worker (P-4) e entram no mesmo arquivo, gravado na hora nos dois casos (gancho deste build ou o da geração).
  *
  * Nunca impede a abertura (D-003: erro deixa passar). Um erro ao ler ou gravar o gancho vai ao `log`, e o worker fica
- * com o do worker da geração, gravado na adoção. Se esse também não existe (a adoção não conseguiu gravá-lo), devolve
- * nulo, com outra linha no `log`: o worker abre com o settings comum da geração, sem a leitura de segredos negada
- * (DESIGN de AJUSTES_ORQUESTRACAO, "Tratamento de erro"), e não com um --settings que aponta para o nada.
+ * com o do worker da geração, gravado na adoção; um erro ao gravar o das skills também vai ao `log`, e o worker abre
+ * com esse mesmo, sem as skills desligadas. Se o do worker da geração também não existe (a adoção não conseguiu
+ * gravá-lo), devolve nulo, com outra linha no `log`: o worker abre com o settings comum da geração, sem a leitura de
+ * segredos negada (DESIGN de AJUSTES_ORQUESTRACAO, "Tratamento de erro"), e não com um --settings que aponta para o nada.
  */
-export function settingsDoWorkerComEsteGancho(pasta: string, node: string | null, gancho: string, log: (mensagem: string) => void): string | null {
+export function settingsDoWorkerComEsteGancho(pasta: string, node: string | null, gancho: string, log: (mensagem: string) => void, skillsDesligadas: readonly string[] = []): string | null {
   if (node) {
     try {
       const desteBuild = ganchoDestaVersaoNaGeracao(pasta, gancho)
-      if (desteBuild !== ganchoDaGeracao(pasta)) return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, desteBuild))
+      if (desteBuild !== ganchoDaGeracao(pasta)) return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, desteBuild, skillsDesligadas))
     } catch (erro) {
       log(`serviço de terminais: não gravei o gancho desta versão na geração do serviço (${(erro as Error).message}); o worker abre com o gancho da geração, sem a trava de comandos desta versão`)
+    }
+  }
+  if (skillsDesligadas.length) {
+    try {
+      return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, undefined, skillsDesligadas))
+    } catch (erro) {
+      log(`serviço de terminais: não gravei o --settings do worker com as skills do projeto (${(erro as Error).message}); o worker abre sem as skills desligadas`)
     }
   }
   const daGeracao = settingsDoWorkerDaGeracao(pasta, node).arquivo

@@ -109,7 +109,7 @@ describe('motor', () => {
     await c.ciclo()
     const e = c.motor.estado()
     expect(e.orca).toMatchObject({ aberto: true, versao: '1.4.271' })
-    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto', caminho: c.projeto.caminho, origem: 'orca', pastaExiste: true, git: false }])
+    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto', caminho: c.projeto.caminho, origem: 'orca', pastaExiste: true, git: false, skillsLiberadas: [] }])
     expect(e.sessoes.map((s) => [s.id, s.terminal, s.marca])).toEqual([
       ['s2', 'term_2', 'pedido'],
       ['s1', 'term_1', null]
@@ -772,6 +772,27 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     await c.ciclo(61_000)
     expect(c.motor().estado().projetos[0].nome).toBe('Meu projeto')
     expect(c.motor().renomearProjeto('r1', '')).toMatchObject({ ok: false })
+  })
+
+  it('skills por projeto: liberar e esconder gravam na hora, aparecem na tela e nas sessões, e valem depois de reabrir (P-4, D-002)', async () => {
+    const c = cenarioSairDoOrca()
+    await c.ciclo()
+    expect(c.motor().estado().projetos[0].skillsLiberadas).toEqual([])
+    expect(c.motor().liberarSkill('r1', 'logo-design', true)).toMatchObject({ ok: true, projeto: { id: 'r1', skillsLiberadas: ['logo-design'] }, aviso: null })
+    expect(c.motor().liberarSkill('r1', 'hyperframes', true)).toMatchObject({ ok: true, projeto: { skillsLiberadas: ['hyperframes', 'logo-design'] } })
+    // Gravado no orquestrador.json, visto pela tela e pelo que as sessões leem ao abrir (`projetos()`).
+    expect(c.guardados()[0]).toMatchObject({ id: 'r1', skillsLiberadas: ['hyperframes', 'logo-design'] })
+    expect(c.motor().estado().projetos[0].skillsLiberadas).toEqual(['hyperframes', 'logo-design'])
+    expect(c.motor().projetos()[0].skillsLiberadas).toEqual(['hyperframes', 'logo-design'])
+    // O Orca não mexe no campo nas leituras seguintes, e ele volta depois de reabrir o app.
+    await c.ciclo(61_000)
+    c.reabrir()
+    await c.ciclo()
+    expect(c.motor().estado().projetos[0].skillsLiberadas).toEqual(['hyperframes', 'logo-design'])
+    expect(c.motor().liberarSkill('r1', 'logo-design', false)).toMatchObject({ ok: true, projeto: { skillsLiberadas: ['hyperframes'] } })
+    expect(c.motor().liberarSkill('r1', 'frota-ia', true)).toEqual({ ok: false, motivo: 'esta skill não está na lista das que o app desliga' })
+    expect(c.motor().liberarSkill('r-nao', 'logo-design', true)).toEqual({ ok: false, motivo: 'este projeto não está na lista' })
+    expect(c.guardados()[0]).toMatchObject({ skillsLiberadas: ['hyperframes'] })
   })
 })
 

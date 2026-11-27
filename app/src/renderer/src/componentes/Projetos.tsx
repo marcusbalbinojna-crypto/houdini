@@ -1,8 +1,9 @@
 // Projetos do app (Decisões 23 a 25): a lista própria, com a pasta de cada um. Adicionar abre o seletor do Windows
 // no processo de fundo; remover tira só da lista, sem apagar nada no disco nem no Orca.
-import { Check, FolderPlus, FolderX, LoaderCircle, Pencil, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, LoaderCircle, Pencil, Trash2, X } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
 import type { ProjetoNaTela } from '@shared/protocolo'
+import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { mensagemDeErro, useOrq } from '../estado'
 
 const LIMITE_DO_NOME = 80
@@ -34,7 +35,51 @@ export function useAdicionarPasta(): [() => Promise<ProjetoNaTela | null>, boole
 
 type Remocao = { id: string; nome: string; tasks: number | null }
 
-function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover }: { projeto: ProjetoNaTela; ocupado: boolean; aoRenomear(nome: string): Promise<boolean>; aoRemover(): void }) {
+/**
+ * Skills que o app desliga por padrão (P-4), com liga/desliga por projeto. A liberada aparece nas sessões do app deste
+ * projeto; as outras ficam escondidas. Grava a cada clique; vale para as sessões abertas ou retomadas depois.
+ */
+function SkillsDoProjeto({ projeto, ocupado, aoLiberar }: { projeto: ProjetoNaTela; ocupado: boolean; aoLiberar(skill: string, liberada: boolean): void }) {
+  const [aberto, setAberto] = useState(false)
+  const corpo = `${useId()}-skills`
+  const liberadas = projeto.skillsLiberadas ?? []
+  const total = SKILLS_DESLIGADAS_POR_PADRAO.length
+  return (
+    <div className="projeto-skills">
+      <button type="button" className="projeto-skills-alternar" aria-expanded={aberto} aria-controls={corpo} onClick={() => setAberto(!aberto)}>
+        <ChevronRight size={12} aria-hidden />
+        Skills: {liberadas.length} de {total} {liberadas.length === 1 ? 'liberada' : 'liberadas'}
+      </button>
+      <div id={corpo} className="projeto-skills-corpo" hidden={!aberto}>
+        <p className="dica">Liberada neste projeto: a skill aparece nas sessões do app abertas nele. As outras desta lista ficam escondidas nessas sessões. Vale para as sessões abertas ou retomadas depois.</p>
+        <div className="lista-skills">
+          {SKILLS_DESLIGADAS_POR_PADRAO.map((skill) => {
+            const liberada = liberadas.includes(skill)
+            return (
+              <button
+                key={skill}
+                type="button"
+                role="switch"
+                aria-checked={liberada}
+                className="skill-chave"
+                disabled={ocupado}
+                title={liberada ? 'Liberada neste projeto. Clique para esconder.' : 'Escondida neste projeto. Clique para liberar.'}
+                onClick={() => aoLiberar(skill, !liberada)}
+              >
+                {liberada ? <Check size={11} aria-hidden /> : <EyeOff size={11} aria-hidden />}
+                {skill}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type PropsDaLinha = { projeto: ProjetoNaTela; ocupado: boolean; aoRenomear(nome: string): Promise<boolean>; aoRemover(): void; aoLiberar(skill: string, liberada: boolean): void }
+
+function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar }: PropsDaLinha) {
   const [nome, setNome] = useState<string | null>(null)
   async function salvar() {
     if (nome === null) return
@@ -78,6 +123,7 @@ function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover }: { projeto: 
             </span>
           )}
         </span>
+        <SkillsDoProjeto projeto={projeto} ocupado={ocupado} aoLiberar={aoLiberar} />
       </div>
       <div className="projeto-acoes">
         {nome === null ? (
@@ -134,6 +180,20 @@ export function Projetos() {
     }
   }
 
+  /** Liga/desliga de uma skill no projeto: grava na hora; a lista volta pelo estado do motor. */
+  async function liberar(projeto: ProjetoNaTela, skill: string, liberada: boolean) {
+    setOcupado(true)
+    try {
+      const r = await window.orq.liberarSkill(projeto.id, skill, liberada)
+      if (!r.ok) avisar(r.motivo ?? 'Não foi possível gravar a skill.', 'erro')
+      else if (r.aviso) avisar(r.aviso, 'atencao')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   /** Primeiro clique: pergunta. Confirmado: o motor recusa (terminal vivo) ou pede a confirmação das tasks (P6). */
   async function remover(alvo: Remocao, confirmado: boolean) {
     setOcupado(true)
@@ -169,7 +229,14 @@ export function Projetos() {
           {!projetos.length && <div className="vazio">Nenhum projeto. Adicione a pasta de um.</div>}
           <ul className="lista-projetos">
             {projetos.map((p) => (
-              <LinhaDoProjeto key={p.id} projeto={p} ocupado={ocupado} aoRenomear={(nome) => renomear(p, nome)} aoRemover={() => setRemocao({ id: p.id, nome: p.nome, tasks: null })} />
+              <LinhaDoProjeto
+                key={p.id}
+                projeto={p}
+                ocupado={ocupado}
+                aoRenomear={(nome) => renomear(p, nome)}
+                aoRemover={() => setRemocao({ id: p.id, nome: p.nome, tasks: null })}
+                aoLiberar={(skill, liberada) => void liberar(p, skill, liberada)}
+              />
             ))}
           </ul>
           {remocao && (

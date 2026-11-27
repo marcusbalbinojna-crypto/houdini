@@ -4,12 +4,16 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { Projeto } from '@shared/protocolo'
+import { SKILLS_DESLIGADAS_POR_PADRAO, liberadasIniciais, validarLiberadas } from '@shared/skillsDoProjeto'
 import type { RepoDoCli } from '../orca/sessoes'
 
 export class RecusaDeLista extends Error {}
 
-/** Projeto como fica no orquestrador.json. `adicionadoEm` vazio: veio do formato antigo, antes da lista própria. */
-export type ProjetoGuardado = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; orcaId: string | null; adicionadoEm: string }
+/**
+ * Projeto como fica no orquestrador.json. `adicionadoEm` vazio: veio do formato antigo, antes da lista própria.
+ * `skillsLiberadas`: as skills de `SKILLS_DESLIGADAS_POR_PADRAO` que as sessões do app neste projeto enxergam (P-4).
+ */
+export type ProjetoGuardado = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; orcaId: string | null; adicionadoEm: string; skillsLiberadas: string[] }
 
 /** Projeto do Orca que o Marcus removeu no app: o `repo list` não o traz de volta (AT-S06). */
 export type Removido = { orcaId: string | null; caminho: string }
@@ -27,7 +31,10 @@ const caminhoLimpo = (p: string): string => {
 
 const nomeDaPasta = (caminho: string): string => basename(caminho.replace(/[\\/]+$/, '')) || caminho
 
-/** Projetos gravados antes da lista própria (todos vindos do `repo list`) viram `origem: 'orca'` com o id do Orca. */
+/**
+ * Projetos gravados antes da lista própria (todos vindos do `repo list`) viram `origem: 'orca'` com o id do Orca. Os
+ * gravados antes das skills por projeto ganham o valor inicial (`liberadasIniciais`); com o campo, vale o gravado.
+ */
 export function migrarProjetosAntigos(lista: Projeto[]): ProjetoGuardado[] {
   const saida: ProjetoGuardado[] = []
   for (const p of lista) {
@@ -35,13 +42,15 @@ export function migrarProjetosAntigos(lista: Projeto[]): ProjetoGuardado[] {
     const bruto = p as Partial<ProjetoGuardado>
     const origem = bruto.origem === 'app' ? 'app' : 'orca'
     const orcaId = typeof bruto.orcaId === 'string' && bruto.orcaId ? bruto.orcaId : bruto.origem === undefined ? p.id : null
+    const nome = typeof p.nome === 'string' && p.nome ? p.nome.slice(0, LIMITE_DO_NOME) : nomeDaPasta(p.caminho)
     saida.push({
       id: p.id,
-      nome: typeof p.nome === 'string' && p.nome ? p.nome.slice(0, LIMITE_DO_NOME) : nomeDaPasta(p.caminho),
+      nome,
       caminho: p.caminho,
       origem,
       orcaId,
-      adicionadoEm: typeof bruto.adicionadoEm === 'string' ? bruto.adicionadoEm : ''
+      adicionadoEm: typeof bruto.adicionadoEm === 'string' ? bruto.adicionadoEm : '',
+      skillsLiberadas: Array.isArray(bruto.skillsLiberadas) ? validarLiberadas(bruto.skillsLiberadas) : liberadasIniciais(nome, p.caminho)
     })
   }
   return saida
@@ -75,7 +84,9 @@ export function mesclarComOrca(lista: ProjetoGuardado[], repos: RepoDoCli[], rem
       continue
     }
     if (fora.has(repo.id) || fora.has(caminho)) continue
-    saida.push({ id: repo.id, orcaId: repo.id, origem: 'orca', nome: (repo.displayName || nomeDaPasta(repo.path)).slice(0, LIMITE_DO_NOME), caminho: caminhoLimpo(repo.path), adicionadoEm: agora })
+    const nome = (repo.displayName || nomeDaPasta(repo.path)).slice(0, LIMITE_DO_NOME)
+    const pasta = caminhoLimpo(repo.path)
+    saida.push({ id: repo.id, orcaId: repo.id, origem: 'orca', nome, caminho: pasta, adicionadoEm: agora, skillsLiberadas: liberadasIniciais(nome, pasta) })
   }
   return saida
 }
@@ -111,7 +122,8 @@ export function adicionarPasta(
   if (!sistema.ehPasta(caminho)) throw new RecusaDeLista('a pasta escolhida não existe ou não é uma pasta')
   let id = sistema.novoId()
   while (lista.some((p) => p.id === id)) id = sistema.novoId()
-  const projeto: ProjetoGuardado = { id, nome: nomeDaPasta(caminho).slice(0, LIMITE_DO_NOME), caminho, origem: 'app', orcaId: null, adicionadoEm: agora }
+  const nome = nomeDaPasta(caminho).slice(0, LIMITE_DO_NOME)
+  const projeto: ProjetoGuardado = { id, nome, caminho, origem: 'app', orcaId: null, adicionadoEm: agora, skillsLiberadas: liberadasIniciais(nome, caminho) }
   return {
     lista: [...lista, projeto],
     removidos: removidos.filter((r) => normalizarCaminho(r.caminho) !== chave),
@@ -138,6 +150,16 @@ export function renomearProjeto(lista: ProjetoGuardado[], id: string, nome: stri
   if (!limpo || limpo.length > LIMITE_DO_NOME || /[\r\n\t]/.test(limpo)) throw new RecusaDeLista(`o nome precisa ter de 1 a ${LIMITE_DO_NOME} caracteres, numa linha`)
   if (!lista.some((p) => p.id === id)) throw new RecusaDeLista('este projeto não está na lista')
   return lista.map((p) => (p.id === id ? { ...p, nome: limpo } : p))
+}
+
+/**
+ * Libera ou esconde uma skill de `SKILLS_DESLIGADAS_POR_PADRAO` nas sessões do app deste projeto (D-002). Vale para as
+ * sessões abertas ou retomadas depois: a que está viva segue com o --settings com que abriu.
+ */
+export function liberarSkill(lista: ProjetoGuardado[], id: string, skill: string, liberada: boolean): ProjetoGuardado[] {
+  if (!(SKILLS_DESLIGADAS_POR_PADRAO as readonly string[]).includes(skill)) throw new RecusaDeLista('esta skill não está na lista das que o app desliga')
+  if (!lista.some((p) => p.id === id)) throw new RecusaDeLista('este projeto não está na lista')
+  return lista.map((p) => (p.id === id ? { ...p, skillsLiberadas: validarLiberadas(liberada ? [...p.skillsLiberadas, skill] : p.skillsLiberadas.filter((s) => s !== skill)) } : p))
 }
 
 /** A pasta ainda está lá, e é repositório git? Conferido no ciclo de 60 s (S1, S3). */

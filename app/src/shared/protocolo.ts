@@ -9,11 +9,12 @@ export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
 /**
  * Projeto da lista do app (Decisão 23). `origem`: veio do `repo list` do Orca ou foi adicionado no app.
  * `orcaId`: id do repositório no Orca, que liga as sessões do Orca ao projeto. Ausentes num projeto de formato antigo.
+ * `skillsLiberadas`: as skills de `SKILLS_DESLIGADAS_POR_PADRAO` que as sessões do app neste projeto enxergam (P-4).
  */
-export type Projeto = { id: string; nome: string; caminho: string; origem?: 'orca' | 'app'; orcaId?: string | null }
+export type Projeto = { id: string; nome: string; caminho: string; origem?: 'orca' | 'app'; orcaId?: string | null; skillsLiberadas?: string[] }
 
-/** Projeto como as telas o veem: com a situação da pasta, conferida a cada 60 s. */
-export type ProjetoNaTela = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; pastaExiste: boolean; git: boolean }
+/** Projeto como as telas o veem: com a situação da pasta, conferida a cada 60 s, e as skills liberadas nele. */
+export type ProjetoNaTela = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; pastaExiste: boolean; git: boolean; skillsLiberadas: string[] }
 
 /**
  * O botão "Trazer para o app" numa sessão (Decisão 30). `visivel` falso: o botão não aparece e `motivo` é a dica.
@@ -512,6 +513,8 @@ export type PonteOrq = {
   /** Sem `confirmado`, um projeto com tasks abertas devolve `confirmar` em vez de remover (P6). */
   removerProjeto(projetoId: string, confirmado: boolean): Promise<ResultadoDeProjeto>
   renomearProjeto(projetoId: string, nome: string): Promise<ResultadoDeProjeto>
+  /** Libera ou esconde, nas sessões do app deste projeto, uma das skills que o app desliga por padrão (P-4). */
+  liberarSkill(projetoId: string, skill: string, liberada: boolean): Promise<ResultadoDeProjeto>
   /** Confere se a sessão do Orca pode vir e acha a transcrição dela. Não fecha nada. */
   prepararTrazer(sessao: string): Promise<PreparoDoTrazer>
   /** Fecha a sessão no Orca, confirma e retoma a conversa num terminal do app; `sessao` é o terminal novo. */

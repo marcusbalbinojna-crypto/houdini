@@ -3013,6 +3013,81 @@ button:disabled {
   display: flex;
   gap: 2px;
 }
+/* Skills por projeto (P-4): o cabeçalho abre a lista; cada skill é um liga/desliga. Liberada: verde com o visto;
+   escondida: neutra com o olho riscado. A cor nunca é o único sinal. */
+.projeto-skills {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.projeto-skills-alternar {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.projeto-skills-alternar:hover {
+  color: var(--texto);
+}
+.projeto-skills-alternar svg {
+  transition: transform 0.12s ease;
+}
+.projeto-skills-alternar[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.projeto-skills-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.projeto-skills-corpo[hidden] {
+  display: none;
+}
+/* Com a lista aberta a linha fica alta: os botões do projeto sobem para o topo, ao lado do nome. */
+.projeto-linha:has(.projeto-skills-alternar[aria-expanded='true']) {
+  align-items: flex-start;
+}
+.lista-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.skill-chave {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--linha-forte);
+  background: transparent;
+  color: var(--texto-3);
+  font: 500 11px/1 var(--f-mono);
+  cursor: pointer;
+}
+.skill-chave:hover:not(:disabled) {
+  color: var(--texto);
+}
+.skill-chave[aria-checked='true'] {
+  color: var(--trabalhando);
+  border-color: rgba(95, 227, 161, 0.35);
+  background: var(--trabalhando-fundo);
+}
+.skill-chave:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .projeto-skills-alternar svg {
+    transition: none;
+  }
+}
 .confirmar-remocao p {
   font-size: 13px;
 }
