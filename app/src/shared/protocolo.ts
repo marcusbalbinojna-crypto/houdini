@@ -167,6 +167,8 @@ export type EsperaDoAviso = { motivo: string; desde: number }
 export type AvisoGuardado = {
   id: string
   tipo: string
+  /** `worker-parou:<id do worker>`, `worker-interrompido:<id>`, `estrategia`: de quem é o aviso (P-5). */
+  chave?: string
   texto: string
   criadoEm: string
   espera?: EsperaDoAviso | null

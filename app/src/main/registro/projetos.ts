@@ -150,7 +150,7 @@ function paraDecisao(d: Bruto): DecisaoCartao {
 export function avisosPendentes(avisos: Bruto[] | undefined): AvisoGuardado[] {
   return (avisos ?? [])
     .filter((a) => !a.erro && !a.avisadoEm && typeof a.texto === 'string')
-    .map((a) => ({ id: String(a.id), tipo: String(a.tipo ?? ''), texto: String(a.texto).slice(0, 600), criadoEm: String(a.criadoEm ?? '') }))
+    .map((a) => ({ id: String(a.id), tipo: String(a.tipo ?? ''), chave: String(a.chave ?? ''), texto: String(a.texto).slice(0, 600), criadoEm: String(a.criadoEm ?? '') }))
 }
 
 export function paraEvento(e: Bruto): EventoTask {

@@ -2,10 +2,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { confirmarTask, criarAviso, criarDecisao, lerAviso, marcarAviso, proporTask, responderDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import {
+  confirmarTask,
+  criarAviso,
+  criarDecisao,
+  lerAviso,
+  marcarAviso,
+  marcarAvisoEntregue,
+  proporTask,
+  responderDecisao
+} from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, criarDecisoes } from './decisoes'
+import { avisoDeWorkerInterrompido } from '../canal/workers'
+import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, avisoEmLote, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
 
 const pastas: string[] = []
@@ -339,5 +349,187 @@ describe('criarDecisoes', () => {
     const entrega = await decisoes.responder({ projetoId: 'r1', task: m.task, id: 'D-002' }, 'Sim')
     expect(entrega).toMatchObject({ gravada: true, aviso: 'pendente' })
     expect(decisoes.esperaDe('r1', m.task, 'D-002')?.motivo).toMatch(/anexo colado/)
+  })
+})
+
+describe('avisos em lote (P-5 da revisão de tokens)', () => {
+  const W1 = 'T-0000000a'
+  const W2 = 'T-0000000b'
+  const W3 = 'T-0000000c'
+
+  /** Task confirmada com D-002 e D-003 abertas, e o orquestrador do app, que volta a trabalhar a cada linha digitada. */
+  function comTask() {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-decisoes-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    const { task } = proporTask(caminho, { titulo: 'Importar', pedido: 'notas' })
+    responderDecisao(caminho, task.id, 'D-001', 'Confirmar')
+    marcarAviso(caminho, task.id, 'D-001')
+    confirmarTask(caminho, task.id)
+    criarDecisao(caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir canceladas?', opcoes: ['Sim', 'Não'] })
+    criarDecisao(caminho, task.id, { categoria: 'escopo', pergunta: 'E as devolvidas?', opcoes: ['Sim', 'Não'] })
+    const sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done' } as Sessao
+    const avisos: string[] = []
+    const alertas: unknown[] = []
+    let recusa: string | null = null
+    let tempo = 1_000_000
+    const decisoes = criarDecisoes({
+      projeto: () => projeto,
+      orquestrador: async () => sessao,
+      avisar: async (s, texto) => {
+        if (recusa) throw new Error(recusa)
+        if (s.estado !== 'done') throw new Error('o orquestrador não está parado')
+        avisos.push(texto)
+        s.estado = 'working'
+      },
+      alertar: (a) => alertas.push(a),
+      agora: () => tempo
+    })
+    const tasks = (): TaskCartao[] =>
+      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
+    const parou = (w: string) =>
+      criarAviso(caminho, task.id, { tipo: 'worker-parou', chave: `worker-parou:${w}`, texto: `Worker ${w} da task ${task.id} parou. Rode "orq.mjs worker ler --id ${w}" e continue.` })
+    const interrompido = (w: string, texto = avisoDeWorkerInterrompido(w, task.id)) => criarAviso(caminho, task.id, { tipo: 'worker-interrompido', chave: `worker-interrompido:${w}`, texto })
+    const avisada = (id: string) => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', `${id}.json`), 'utf8')).avisadaEm
+    /** Um ciclo do motor depois de `ms`, com o orquestrador parado de novo. */
+    const ciclo = async (ms = INTERVALO_DE_REAVISO_MS) => {
+      tempo += ms
+      sessao.estado = 'done'
+      return decisoes.entregarPendentes(tasks())
+    }
+    return {
+      caminho,
+      task: task.id,
+      sessao,
+      avisos,
+      alertas,
+      decisoes,
+      tasks,
+      parou,
+      interrompido,
+      responder: (id: string) => responderDecisao(caminho, task.id, id, 'Sim'),
+      avisada,
+      ciclo,
+      recusar: (motivo: string | null) => (recusa = motivo),
+      avancar: (ms: number) => (tempo += ms)
+    }
+  }
+
+  it('o texto do lote: exatamente o formato combinado com a skill, sem partes vazias e com singular e plural certos', () => {
+    expect(avisoEmLote('importar', { parados: [W1, W2], interrompidos: [W3], decisoes: ['D-001', 'D-002'] })).toBe(
+      `Avisos da task importar: workers ${W1}, ${W2} pararam; worker ${W3} foi interrompido pelo reinício do app; decisões D-001, D-002 respondidas. ` +
+        'Rode "orq.mjs worker listar --task importar" e leia cada worker com "orq.mjs worker ler --id <W>"; ' +
+        'as respostas estão em .claude/orq/tasks/importar/decisoes/<D>.json. Continue.'
+    )
+    expect(avisoEmLote('importar', { parados: [W1, W2], interrompidos: [], decisoes: [] })).toBe(
+      `Avisos da task importar: workers ${W1}, ${W2} pararam. Rode "orq.mjs worker listar --task importar" e leia cada worker com "orq.mjs worker ler --id <W>". Continue.`
+    )
+    expect(avisoEmLote('importar', { parados: [], interrompidos: [W1, W2], decisoes: [] })).toContain(`workers ${W1}, ${W2} foram interrompidos pelo reinício do app.`)
+    expect(avisoEmLote('importar', { parados: [], interrompidos: [], decisoes: ['D-002', 'D-003'] })).toBe(
+      'Avisos da task importar: decisões D-002, D-003 respondidas. As respostas estão em .claude/orq/tasks/importar/decisoes/<D>.json. Continue.'
+    )
+    expect(avisoEmLote('importar', { parados: [W1], interrompidos: [], decisoes: ['D-002'] })).toBe(
+      `Avisos da task importar: worker ${W1} parou; decisão D-002 respondida. ` +
+        `Rode "orq.mjs worker listar --task importar" e leia o worker com "orq.mjs worker ler --id ${W1}"; ` +
+        'a resposta está em .claude/orq/tasks/importar/decisoes/D-002.json. Continue.'
+    )
+  })
+
+  it('com o orquestrador parado, decisões e avisos de worker pendentes saem numa linha só e todos ficam entregues', async () => {
+    const m = comTask()
+    m.sessao.estado = 'working'
+    m.parou(W1)
+    m.parou(W2)
+    m.interrompido(W3)
+    m.responder('D-002')
+    m.responder('D-003')
+    // Trabalhando: nada sai, tudo fica no disco.
+    expect(await m.decisoes.entregarPendentes(m.tasks())).toBe(0)
+    expect(m.avisos).toEqual([])
+    expect(await m.ciclo()).toBe(5)
+    expect(m.avisos).toEqual([avisoEmLote(m.task, { parados: [W1, W2], interrompidos: [W3], decisoes: ['D-002', 'D-003'] })])
+    expect(m.tasks()[0].avisosPendentes).toEqual([])
+    expect(m.avisada('D-002')).toBeTruthy()
+    expect(m.avisada('D-003')).toBeTruthy()
+    for (const id of ['A-001', 'A-002', 'A-003']) expect(lerAviso(m.caminho, m.task, id).avisadoEm).toBeTruthy()
+    expect(await m.ciclo()).toBe(0)
+    expect(m.avisos).toHaveLength(1)
+    expect(andamentoDe(m.tasks()[0])).toBe('parada')
+  })
+
+  it('um item sozinho sai com o texto de sempre; o aviso de estratégia e o de worker não retomado nunca vão no lote', async () => {
+    const m = comTask()
+    m.parou(W1)
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos).toEqual([`Worker ${W1} da task ${m.task} parou. Rode "orq.mjs worker ler --id ${W1}" e continue.`])
+
+    // Não retomado (mesmo tipo, outro texto, com o motivo) e troca de estratégia: cada um sai sozinho, com o texto dele.
+    const naoRetomado = `Worker ${W2} da task ${m.task} estava aberto quando o app reiniciou e não foi retomado: pasta removida. Leia com "orq.mjs worker ler --id ${W2}" e decida: abrir outro ou seguir sem ele.`
+    m.interrompido(W2, naoRetomado)
+    criarAviso(m.caminho, m.task, { tipo: 'estrategia', chave: 'estrategia', texto: avisoDeEstrategia(m.task, 'direto') })
+    m.responder('D-002')
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos.at(-1)).toBe(avisoDeDecisao(m.task, 'D-002'))
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos.at(-1)).toBe(naoRetomado)
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos.at(-1)).toBe(avisoDeEstrategia(m.task, 'direto'))
+    expect(m.avisos).toHaveLength(4)
+  })
+
+  it('o lote sai antes da troca de estratégia, que espera o orquestrador parar de novo', async () => {
+    const m = comTask()
+    m.parou(W1)
+    criarAviso(m.caminho, m.task, { tipo: 'estrategia', chave: 'estrategia', texto: avisoDeEstrategia(m.task, 'direto') })
+    m.parou(W2)
+    expect(await m.ciclo()).toBe(2)
+    expect(m.avisos).toEqual([avisoEmLote(m.task, { parados: [W1, W2], interrompidos: [], decisoes: [] })])
+    expect(m.tasks()[0].avisosPendentes?.map((a) => a.tipo)).toEqual(['estrategia'])
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos.at(-1)).toBe(avisoDeEstrategia(m.task, 'direto'))
+  })
+
+  it('recusa da tela: todos ficam pendentes com o motivo e um alerta só; liberada, a linha sai uma vez', async () => {
+    const m = comTask()
+    m.parou(W1)
+    m.parou(W2)
+    m.responder('D-002')
+    m.recusar('a tela mostra um pedido aberto')
+    expect(await m.ciclo()).toBe(0)
+    for (const id of ['A-001', 'A-002', 'D-002']) expect(m.decisoes.esperaDe('r1', m.task, id)?.motivo).toBe('a tela mostra um pedido aberto')
+    for (let i = 0; i < 6; i += 1) await m.ciclo()
+    expect(m.alertas).toEqual([expect.objectContaining({ id: 'D-002', motivo: 'a tela mostra um pedido aberto' })])
+    m.recusar(null)
+    expect(await m.ciclo()).toBe(3)
+    expect(m.avisos).toEqual([avisoEmLote(m.task, { parados: [W1, W2], interrompidos: [], decisoes: ['D-002'] })])
+    for (const id of ['A-001', 'A-002', 'D-002']) expect(m.decisoes.esperaDe('r1', m.task, id)).toBeNull()
+  })
+
+  it('o intervalo de cada item vale: um aviso novo não espera o que acabou de ser tentado, e sai sozinho', async () => {
+    const m = comTask()
+    m.parou(W1)
+    m.recusar('a tela mostra um pedido aberto')
+    expect(await m.ciclo()).toBe(0)
+    m.recusar(null)
+    m.parou(W2)
+    // Logo depois da recusa: A-001 ainda está no intervalo; A-002 sai já, com o texto dele.
+    expect(await m.ciclo(1_000)).toBe(1)
+    expect(m.avisos).toEqual([`Worker ${W2} da task ${m.task} parou. Rode "orq.mjs worker ler --id ${W2}" e continue.`])
+    expect(await m.ciclo()).toBe(1)
+    expect(m.avisos).toHaveLength(2)
+    expect(m.tasks()[0].avisosPendentes).toEqual([])
+  })
+
+  it('item já entregue por outro caminho (worker lido) conta como entregue e sai da linha', async () => {
+    const m = comTask()
+    m.parou(W1)
+    m.parou(W2)
+    m.responder('D-002')
+    const retrato = m.tasks()
+    // Entre o retrato e a entrega, o orquestrador leu o W1 e o app marcou o aviso dele.
+    marcarAvisoEntregue(m.caminho, m.task, 'A-001')
+    m.avancar(INTERVALO_DE_REAVISO_MS)
+    expect(await m.decisoes.entregarPendentes(retrato)).toBe(3)
+    expect(m.avisos).toEqual([avisoEmLote(m.task, { parados: [W2], interrompidos: [], decisoes: ['D-002'] })])
   })
 })
