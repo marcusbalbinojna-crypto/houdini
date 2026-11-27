@@ -101,6 +101,11 @@ export type DepsDosWorkers = {
    * nada da task. Ausente: o app não ligou o tracker ao canal; o comando `consumo` recusa e a conclusão segue sem ele.
    */
   consumoDaTask?: (projetoId: string, task: string) => ConsumoNaConclusao | null
+  /**
+   * O orquestrador viu o worker parado (`ler` ou `esperar`): o aviso de "worker parou" dele, se ainda pendente, é
+   * marcado entregue sem ser digitado (P-5 da revisão de tokens). Ausente: o aviso sai como sempre.
+   */
+  avisoLido?: (projetoCaminho: string, task: string, worker: string) => void
 }
 
 export const ESPERA_PADRAO_S = 540
@@ -285,8 +290,21 @@ export function criarWorkers(deps: DepsDosWorkers) {
     }
   }
 
+  /**
+   * O orquestrador acabou de ver o worker parado ou encerrado: o aviso de parada dele, ainda guardado, repetiria o que
+   * ele já sabe e abriria outro turno (P-5). Falha aqui não muda a resposta: o aviso só sai como antes.
+   */
+  function avisoJaLido(vinculo: VinculoDoOrquestrador, w: WorkerDoApp): void {
+    if (!deps.avisoLido || !w.task || !(w.encerrada || w.estado === 'done')) return
+    try {
+      deps.avisoLido(vinculo.projetoCaminho, w.task, w.id)
+    } catch {
+      // o aviso continua pendente e sai no próximo ciclo
+    }
+  }
+
   async function esperar(terminal: string, m: MensagemDoCanal, sinal?: AbortSignal) {
-    const { worker } = exigirWorker(terminal, m.id, false)
+    const { vinculo, worker } = exigirWorker(terminal, m.id, false)
     const limite = Math.min(ESPERA_MAXIMA_S, Math.max(1, Number(m.limite ?? ESPERA_PADRAO_S) || ESPERA_PADRAO_S))
     // Pelo canal do serviço (onda 2, Decisão 99), o pedido traz quando chegou: reentregue depois de um reinício do app,
     // o prazo conta dali e a resposta sai no limite original. Hora no futuro não alonga a espera.
@@ -297,7 +315,10 @@ export function criarWorkers(deps: DepsDosWorkers) {
       for (;;) {
         const atual = deps.worker(worker.id)
         if (!atual) throw new RecusaDeWorker(`o worker ${worker.id} sumiu do app`)
-        if (atual.encerrada || atual.estado !== 'working') return { ...leitura(atual), esgotou: false }
+        if (atual.encerrada || atual.estado !== 'working') {
+          avisoJaLido(vinculo, atual)
+          return { ...leitura(atual), esgotou: false }
+        }
         // Quem pediu desistiu (o Bash do agente estourou o tempo): o aviso de "worker parou" volta a valer (I6).
         if (sinal?.aborted) throw new RecusaDeWorker('a espera foi abandonada')
         if (Date.now() >= fim) return { ...leitura(atual), esgotou: true }
@@ -422,8 +443,11 @@ export function criarWorkers(deps: DepsDosWorkers) {
           return abrir(terminal, m)
         case 'esperar':
           return esperar(terminal, m, sinal)
-        case 'ler':
-          return leitura(exigirWorker(terminal, m.id, false).worker)
+        case 'ler': {
+          const { vinculo, worker } = exigirWorker(terminal, m.id, false)
+          avisoJaLido(vinculo, worker)
+          return leitura(worker)
+        }
         case 'enviar':
           return enviar(terminal, m)
         case 'encerrar':

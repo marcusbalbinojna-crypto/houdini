@@ -730,6 +730,33 @@ describe('sessões do app', () => {
     expect(m.processos[0].escritas).toEqual([])
   })
 
+  it('o orquestrador lê ou espera o worker já parado: o aviso guardado dele fica entregue sem ser digitado (P-5)', async () => {
+    const lido = await comWorker()
+    await gancho(lido.app, lido.w, { hook_event_name: 'Stop' })
+    expect(guardados(lido.projeto)).toHaveLength(1)
+    const r = await lido.comando({ comando: 'ler', id: lido.w })
+    expect(r.ok, r.motivo).toBe(true)
+    expect(guardados(lido.projeto)).toEqual([])
+    expect(lido.terminou()).toBe(1)
+    await lido.entregar()
+    expect(lido.processos[0].escritas).toEqual([])
+
+    const esperado = await comWorker()
+    await gancho(esperado.app, esperado.w, { hook_event_name: 'Stop' })
+    expect(guardados(esperado.projeto)).toHaveLength(1)
+    expect((await esperado.comando({ comando: 'esperar', id: esperado.w, limite: 30 })).resultado).toMatchObject({ estado: 'done', esgotou: false })
+    expect(guardados(esperado.projeto)).toEqual([])
+    await esperado.entregar()
+    expect(esperado.processos[0].escritas).toEqual([])
+
+    // Trabalhando, o ler não mexe em nada; o aviso que vier quando ele parar sai como sempre.
+    const trabalhando = await comWorker()
+    await trabalhando.comando({ comando: 'ler', id: trabalhando.w })
+    await gancho(trabalhando.app, trabalhando.w, { hook_event_name: 'Stop' })
+    await trabalhando.entregar()
+    expect(trabalhando.processos[0].escritas).toEqual([trabalhando.aviso, '\r'])
+  })
+
   it('worker já parado que depois sai: um só worker-terminou e um só aviso, com o aviso na fila ou já entregue', async () => {
     const naFila = await comWorker()
     await gancho(naFila.app, naFila.w, { hook_event_name: 'Stop' })

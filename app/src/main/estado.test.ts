@@ -399,6 +399,12 @@ describe('motor', () => {
     await motor.ciclo()
     expect(digitados).toEqual([])
     expect(motor.estado().tasks[0]).toMatchObject({ orquestrador: null, andamento: 'esperando', avisosPendentes: [expect.objectContaining({ id: 'A-001', tipo: 'worker-parou' })] })
+    // O orquestrador leu outro worker já parado (P-5): o aviso dele fica entregue sem ser digitado e some do cartão.
+    motor.guardarAviso(c.projeto.caminho, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000c', texto: 'Worker T-0000000c da task exportar-csv parou.' })
+    motor.descartarAviso(c.projeto.caminho, task.id, 'worker-parou:T-0000000c')
+    await motor.ciclo()
+    expect(lerAviso(c.projeto.caminho, task.id, 'A-002').avisadoEm).toBeTruthy()
+    expect(motor.estado().tasks[0].avisosPendentes?.map((a) => a.id)).toEqual(['A-001'])
     // O orquestrador volta (retomado) e está parado: o aviso sai uma vez e some do cartão.
     encerrada = false
     tempo += 20_000

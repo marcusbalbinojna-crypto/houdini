@@ -17,7 +17,7 @@ import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
-import type { AvisoNovo } from '../registro/decisoes'
+import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
@@ -128,6 +128,11 @@ export type DepsDasSessoesDoApp = {
    * estiver vivo e parado. Ausente: grava direto pelo registro.
    */
   guardarAviso?(projetoCaminho: string, task: string, aviso: AvisoNovo): void
+  /**
+   * Marca entregue, sem digitar, o aviso pendente com esta chave: o orquestrador já leu o worker (P-5). O motor relê o
+   * registro para o painel. Ausente: grava direto pelo registro.
+   */
+  descartarAviso?(projetoCaminho: string, task: string, chave: string): void
   /** O app gravou no registro do projeto (o arquivo da conversa passou ao id novo): o motor relê. */
   aoGravarRegistro?(): void
   /** Daemon do Claude Code (segundo plano). Ausente: o app não percebe o /bg nem confere o segundo plano ao retomar. */
@@ -299,6 +304,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const vivos = new Map<string, Vivo>()
   const pausa = deps.pausa ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const guardarAviso = deps.guardarAviso ?? ((caminho: string, task: string, aviso: AvisoNovo) => void criarAviso(caminho, task, aviso))
+  const descartarAviso = deps.descartarAviso ?? ((caminho: string, task: string, chave: string) => void descartarAvisoPendente(caminho, task, chave))
   const fichas = new Map<string, string>()
   let anexado: string | null = null
   /** Bytes do terminal anexado ainda não mandados à janela; `inicioDoBuffer` é a posição do primeiro na saída dele. */
@@ -979,6 +985,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       for (let i = 0; i < 50 && gerente.vivo(id); i += 1) await new Promise((r) => setTimeout(r, 100))
     },
     registrarEvento: deps.registrarEvento,
+    // A mesma chave do aviso guardado em `aoWorkerParar`.
+    avisoLido: (caminho, task, id) => descartarAviso(caminho, task, `worker-parou:${id}`),
     eventosDaTask: (caminho, task) => lerEventos(pastaTask(caminho, task), 100_000) as Record<string, unknown>[],
     mudarTask(id, task) {
       catalogo.mudar(id, { task }, true)

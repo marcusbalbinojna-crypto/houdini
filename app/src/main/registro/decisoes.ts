@@ -6,6 +6,7 @@ import {
   criarAviso,
   definirEstrategia,
   lerAviso,
+  listarAvisos,
   listarDecisoes,
   marcarAviso,
   marcarAvisoEntregue,
@@ -101,6 +102,19 @@ export function motivoPeloEstado(estado: Exclude<Sessao['estado'], 'done'> | nul
   if (estado === null) return SEM_ORQUESTRADOR
   if (estado === 'working') return 'o orquestrador está trabalhando; o aviso sai quando ele parar'
   return 'o orquestrador está esperando você no terminal; o aviso sai depois que você responder'
+}
+
+/**
+ * Marca entregue, sem digitar, o aviso ainda pendente com esta chave (P-5 da revisão de tokens): o orquestrador já viu
+ * por outro caminho o que ele diria. Devolve se havia um. Usado quando ele lê ou espera um worker que já parou.
+ */
+export function descartarAvisoPendente(projetoCaminho: string, task: string, chave: string): boolean {
+  const pendente = (listarAvisos(pastaTask(projetoCaminho, task)) as { id: string; chave?: unknown; avisadoEm?: unknown; erro?: unknown }[]).find(
+    (a) => !a.erro && !a.avisadoEm && a.chave === chave
+  )
+  if (!pendente) return false
+  marcarAvisoEntregue(projetoCaminho, task, pendente.id)
+  return true
 }
 
 /** Aviso novo para a pasta da task (formato em `registro.mjs`, `criarAviso`). */

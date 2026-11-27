@@ -20,6 +20,8 @@ type OpcoesDoCenario = {
   /** Consumo por `projetoId/task` que o tracker devolveria; `semTracker`: o app não ligou a dependência. */
   consumos?: Record<string, ConsumoNaConclusao>
   semTracker?: boolean
+  /** O descarte do aviso de parada lança (o registro falhou). */
+  avisoLidoFalha?: boolean
 }
 
 function cenario(opcoes: OpcoesDoCenario = {}) {
@@ -43,7 +45,12 @@ function cenario(opcoes: OpcoesDoCenario = {}) {
   let proximo = 1
   let telaComPedido = false
   const consultasDeConsumo: [string, string][] = []
+  const avisosLidos: [string, string, string][] = []
   const w = criarWorkers({
+    avisoLido: (caminho, task, id) => {
+      if (opcoes.avisoLidoFalha) throw new Error('arquivo preso')
+      avisosLidos.push([caminho, task, id])
+    },
     vinculoDoTerminal: (t, task) => (t !== 'T-0000000a' ? null : task === 'importar' ? orquestrador : task === 'dividida' ? destino : null),
     abrirTerminal: async (p) => {
       abertos.push(p)
@@ -113,6 +120,7 @@ function cenario(opcoes: OpcoesDoCenario = {}) {
     projeto,
     concluir,
     consultasDeConsumo,
+    avisosLidos,
     comPedido: (v: boolean) => (telaComPedido = v),
     falharEvento: (task: string | null) => (falharEventoEm = task)
   }
@@ -253,6 +261,36 @@ describe('comandos de worker', () => {
     sinal.abort()
     await expect(espera).rejects.toThrow(/abandonada/)
     expect(c.w.esperado(id)).toBe(false)
+  })
+
+  it('ler ou esperar um worker já parado ou encerrado descarta o aviso de parada dele; trabalhando ou num pedido, não (P-5)', async () => {
+    const c = cenario()
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    const worker = c.workers.get(id)!
+    await c.pedir('ler', { id })
+    worker.estado = 'waiting'
+    await c.pedir('ler', { id })
+    expect(await c.pedir('esperar', { id, limite: 1 })).toMatchObject({ estado: 'waiting', esgotou: false })
+    expect(c.avisosLidos).toEqual([])
+    worker.estado = 'done'
+    expect(await c.pedir('ler', { id })).toMatchObject({ id, estado: 'done' })
+    expect(c.avisosLidos).toEqual([[c.projeto, 'importar', id]])
+    expect(await c.pedir('esperar', { id, limite: 1 })).toMatchObject({ estado: 'done', esgotou: false })
+    worker.estado = 'working'
+    worker.encerrada = true
+    await c.pedir('ler', { id })
+    expect(c.avisosLidos).toHaveLength(3)
+    // `listar` não descarta: ele não mostra a última mensagem de cada worker como o `ler`.
+    await c.pedir('listar', { task: 'importar' })
+    expect(c.avisosLidos).toHaveLength(3)
+  })
+
+  it('falha ao descartar o aviso não muda a resposta do ler nem a do esperar', async () => {
+    const c = cenario({ avisoLidoFalha: true })
+    const { id } = (await c.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief })) as { id: string }
+    c.workers.get(id)!.estado = 'done'
+    expect(await c.pedir('ler', { id })).toMatchObject({ id, estado: 'done' })
+    expect(await c.pedir('esperar', { id, limite: 1 })).toMatchObject({ estado: 'done', esgotou: false })
   })
 
   it('não controla worker de outra task; listar devolve os da task', async () => {
