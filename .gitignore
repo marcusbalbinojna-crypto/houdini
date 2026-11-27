@@ -2,3 +2,6 @@ node_modules/
 plugin/.orca/
 *.tmp
 .claude/orq/conversas/*/anexos/
+# Quadro do orquestrador: fica só nesta máquina, nunca vai para o GitHub (D-021)
+.claude/orq/tasks/
+.claude/orq/conversas/

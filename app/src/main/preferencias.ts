@@ -17,8 +17,14 @@ import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemo
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
 
-/** Terminais do app: aparência (S3), argumentos extras do agente (vazio: vale a configuração do Claude Code) e teto de workers. */
-export type DoTerminal = { aparencia: AparenciaDoTerminal; argumentosDoAgente: string[]; limiteDeWorkers: number }
+/**
+ * Onde os terminais novos rodam (M10): no serviço de terminais, que sobrevive ao app (padrão), ou dentro do app, como
+ * antes, morrendo com ele. Terminais já vivos no serviço são reanexados qualquer que seja a preferência.
+ */
+export type OndeRodam = 'servico' | 'app'
+
+/** Terminais do app: aparência (S3), argumentos extras do agente (vazio: vale a configuração do Claude Code), teto de workers e onde rodam. */
+export type DoTerminal = { aparencia: AparenciaDoTerminal; argumentosDoAgente: string[]; limiteDeWorkers: number; ondeRodam: OndeRodam }
 
 /** Sessão do Orca que veio para um terminal do app: some da lista do Orca enquanto não tiver terminal vivo lá. */
 export type Trazida = { orcaSessionId: string; claudeSessionId: string; terminalApp: string; em: string }
@@ -35,7 +41,7 @@ export type Guardado = {
   terminal: DoTerminal
 }
 
-export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8 }
+export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8, ondeRodam: 'servico' }
 
 /** Só valores que fazem sentido: fonte com nome simples, tamanho entre 9 e 28, argumentos que começam com "--". */
 export function validarTerminal(valor: unknown): DoTerminal {
@@ -45,7 +51,9 @@ export function validarTerminal(valor: unknown): DoTerminal {
   const tamanho = typeof a.tamanho === 'number' && a.tamanho >= 9 && a.tamanho <= 28 ? a.tamanho : TERMINAL_PADRAO.aparencia.tamanho
   const argumentos = Array.isArray(t.argumentosDoAgente) ? t.argumentosDoAgente.filter((x): x is string => typeof x === 'string' && /^--?[\w-]+(=.*)?$|^[\w.:-]+$/.test(x)).slice(0, 10) : []
   const limite = typeof t.limiteDeWorkers === 'number' && t.limiteDeWorkers >= 1 && t.limiteDeWorkers <= 16 ? Math.floor(t.limiteDeWorkers) : TERMINAL_PADRAO.limiteDeWorkers
-  return { aparencia: { fonte, tamanho, tema: 'tango-dark' }, argumentosDoAgente: argumentos, limiteDeWorkers: limite }
+  // Arquivo de antes desta versão, ou valor estranho: o padrão, o serviço.
+  const ondeRodam: OndeRodam = t.ondeRodam === 'app' ? 'app' : 'servico'
+  return { aparencia: { fonte, tamanho, tema: 'tango-dark' }, argumentosDoAgente: argumentos, limiteDeWorkers: limite, ondeRodam }
 }
 
 const PADRAO: Guardado = {
@@ -163,7 +171,9 @@ export function criarGuarda(pasta: string) {
     salvarRemovidos: (removidos: Removido[]) => salvar({ projetosRemovidos: removidos }),
     trazidas: (): Trazida[] => atual.trazidasDoOrca,
     salvarTrazidas: (trazidas: Trazida[]) => salvar({ trazidasDoOrca: trazidas.slice(-LIMITE_DE_TRAZIDAS) }),
-    terminal: (): DoTerminal => atual.terminal
+    terminal: (): DoTerminal => atual.terminal,
+    /** Troca onde os terminais novos rodam (bandeja, S2). Falso quando não gravou. */
+    salvarOndeRodam: (ondeRodam: OndeRodam): boolean => salvar({ terminal: { ...atual.terminal, ondeRodam } })
   }
 }
 

@@ -1,6 +1,7 @@
 ---
 name: build
 description: Execute implementation with on-the-fly task generation (Phase 3)
+model: claude-opus-5-5
 ---
 
 # Build Command
@@ -157,7 +158,7 @@ result in the BUILD_REPORT. A failure here goes back to the code, not to the rep
 
 ### Step 8: Final review of the whole branch (fresh reviewer)
 
-The author does not review its own branch. Dispatch ONE fresh subagent (opus),
+The author does not review its own branch. Dispatch ONE fresh subagent (model: claude-opus-5-5),
 with no build context, given: the DEFINE, the DESIGN and `git diff {base}..HEAD`
 of every repo the feature touched. It checks:
 

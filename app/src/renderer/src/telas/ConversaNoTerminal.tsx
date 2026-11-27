@@ -21,6 +21,10 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const visivel = estadoVisivel(sessao)
   // O app está trazendo esta sessão de volta do segundo plano (claude stop e --resume): o Retomar espera.
   const trazendo = sessao.retomada?.tipo === 'trazendo'
+  // Viva num serviço de terminais de outra versão: o Retomar abriria a conversa duas vezes (Decisão 91).
+  const emOutroServico = sessao.retomada?.tipo === 'em-outro-servico'
+  // Reanexada do serviço depois de reiniciar o app, sem ganchos nem orq.mjs (onda 1, M11, AT-S16).
+  const semLigacao = sessao.retomada?.tipo === 'sem-ligacao'
   const pendentes =
     sessao.vinculo?.papel === 'orquestrador'
       ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
@@ -78,6 +82,11 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             <span className="etiqueta">
               <TerminalSquare size={11} aria-hidden /> terminal do app
             </span>
+            {semLigacao && (
+              <span className="etiqueta atencao" title={sessao.retomada?.texto}>
+                sem ligação com o app
+              </span>
+            )}
             <span>{sessao.agente}</span>
             <span>·</span>
             <span>{sessao.workspace}</span>
@@ -89,7 +98,13 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
           </div>
         </div>
         {sessao.encerrada ? (
-          <button type="button" className="botao primario pequeno" onClick={() => void retomar()} disabled={ocupado || trazendo}>
+          <button
+            type="button"
+            className="botao primario pequeno"
+            onClick={() => void retomar()}
+            disabled={ocupado || trazendo || emOutroServico}
+            title={emOutroServico ? 'A sessão segue viva num serviço de terminais de outra versão: encerre os terminais dele para retomar aqui' : undefined}
+          >
             <Play size={13} aria-hidden />
             Retomar
           </button>
@@ -136,7 +151,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
           <SituacaoDaRetomada situacao={sessao.retomada} />
         </div>
       )}
-      {sessao.encerrada && !trazendo && (
+      {sessao.encerrada && !trazendo && !emOutroServico && (
         <div className="faixa atencao" role="status">
           A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal
           e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.

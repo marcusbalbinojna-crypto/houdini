@@ -443,7 +443,7 @@ build:
   agent:
     name: "build-agent"
     file: ".claude/agents/workflow/build-agent.md"
-    model: "opus"
+    model: "claude-opus-5-5"
     tools:
       - Read
       - Write
@@ -496,7 +496,7 @@ build:
     never:
       - "vite build   # compiles without checking types; not a gate"
     migration_proof: "If the branch has DDL: run its migrations + the SQL the code sends in ONE transaction ending in ROLLBACK, against the real database (ask the user first); confirm nothing persisted"
-    final_review: "One fresh subagent (opus, no build context) reads DEFINE + DESIGN + the branch diff of every repo; critical/important fixed before the report, minors listed"
+    final_review: "One fresh subagent (claude-opus-5-5, no build context) reads DEFINE + DESIGN + the branch diff of every repo; critical/important fixed before the report, minors listed"
 
   code_standards:
     - no_inline_comments

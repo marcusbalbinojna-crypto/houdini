@@ -1,11 +1,20 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarCanal } from '../canal/servidor'
-import { SEGREDOS_DO_WORKER, gravarSettingsDoWorker, montarSettings, montarSettingsDoWorker } from './ganchos'
+import {
+  SEGREDOS_DO_WORKER,
+  gravarSettingsDaGeracao,
+  gravarSettingsDoWorker,
+  gravarSettingsDoWorkerDaGeracao,
+  montarSettings,
+  montarSettingsDoWorker,
+  settingsDaGeracao,
+  settingsDoWorkerDaGeracao
+} from './ganchos'
 
 const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
 
@@ -654,5 +663,63 @@ describe('statusline do app (tracker de uso)', () => {
     expect(fora).toMatchObject({ codigo: 0, saida: '' })
     const quebrado = await rodarStatusline({ ORQ_APP_CANAL: join('\\\\.\\pipe', 'x'), ORQ_APP_TERMINAL: 'T-1', ORQ_APP_FICHA: 'x' }, 'não é json')
     expect(quebrado).toMatchObject({ codigo: 0, saida: '' })
+  })
+})
+
+describe('--settings da geração (Decisão 97)', () => {
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  const geracao = () => {
+    const p = mkdtempSync(join(tmpdir(), 'orq-geracao-'))
+    pastas.push(p)
+    return p
+  }
+
+  it('fica na pasta da geração, com o hash do conteúdo no nome, apontando para os scripts dela', () => {
+    const pasta = geracao()
+    const { arquivo, conteudo } = settingsDaGeracao(pasta, 'C:\\node\\node.exe')
+    expect(arquivo).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(arquivo.startsWith(pasta)).toBe(true)
+    expect(conteudo).toContain(`${pasta.replace(/\\/g, '/')}/scripts/gancho.cjs`)
+    expect(conteudo).toContain(`${pasta.replace(/\\/g, '/')}/scripts/statusline.cjs`)
+    expect(gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(arquivo)
+    expect(readFileSync(arquivo, 'utf8')).toBe(conteudo)
+  })
+
+  it('nunca regrava um arquivo que existe; outro Node dá outro arquivo, e o antigo fica', () => {
+    const pasta = geracao()
+    const primeiro = gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')
+    writeFileSync(primeiro, 'o agente vivo está lendo este')
+    expect(gravarSettingsDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(primeiro)
+    expect(readFileSync(primeiro, 'utf8')).toBe('o agente vivo está lendo este')
+    const segundo = gravarSettingsDaGeracao(pasta, 'D:\\outro\\node.exe')
+    expect(segundo).not.toBe(primeiro)
+    expect(existsSync(primeiro)).toBe(true)
+  })
+
+  it('o do worker fica ao lado, com outro nome: os mesmos ganchos da geração e a leitura de segredos negada (U1 no serviço)', () => {
+    const pasta = geracao()
+    const comum = settingsDaGeracao(pasta, 'C:\\node\\node.exe')
+    const worker = settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')
+    expect(worker.arquivo).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(worker.arquivo.startsWith(pasta)).toBe(true)
+    expect(JSON.parse(worker.conteudo)).toEqual({ ...JSON.parse(comum.conteudo), permissions: { deny: [...SEGREDOS_DO_WORKER] } })
+    expect(gravarSettingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(worker.arquivo)
+    expect(readFileSync(worker.arquivo, 'utf8')).toBe(worker.conteudo)
+    // Nunca regrava: o worker vivo continua com o arquivo que leu ao abrir.
+    writeFileSync(worker.arquivo, 'o worker vivo está lendo este')
+    expect(gravarSettingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(worker.arquivo)
+    expect(readFileSync(worker.arquivo, 'utf8')).toBe('o worker vivo está lendo este')
+  })
+
+  it('o do worker sem node: só as permissões, num arquivo que também nunca é regravado', () => {
+    const pasta = geracao()
+    const semNode = settingsDoWorkerDaGeracao(pasta, null)
+    expect(JSON.parse(semNode.conteudo)).toEqual({ permissions: { deny: [...SEGREDOS_DO_WORKER] } })
+    expect(semNode.arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe').arquivo)
+    expect(gravarSettingsDoWorkerDaGeracao(pasta, null)).toBe(semNode.arquivo)
+    expect(readFileSync(semNode.arquivo, 'utf8')).toBe(semNode.conteudo)
   })
 })

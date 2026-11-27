@@ -4,8 +4,9 @@
 // fora da pasta de dados do app (M12). Os workers do Claude abrem com um segundo arquivo, que soma a leitura de
 // segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2); a trava de comandos fica no próprio gancho.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { GANCHOS_DO_APP } from '@shared/estadoPorGancho'
 
 /** Caminhos com barra normal: o Claude Code roda o comando do gancho num shell que aceita os dois formatos. */
@@ -62,12 +63,61 @@ function gravarJson(arquivo: string, conteudo: Record<string, unknown>): string 
   return arquivo
 }
 
-/** Grava o arquivo do --settings e devolve o caminho. */
+/** Grava o arquivo do --settings e devolve o caminho. Só no modo "app": regravado a cada abertura. */
 export function gravarSettings(arquivo: string, node: string, gancho: string, statusline?: string | null): string {
   return gravarJson(arquivo, montarSettings(node, gancho, statusline))
 }
 
-/** Grava o arquivo do --settings dos workers e devolve o caminho. */
+/** Grava o arquivo do --settings dos workers e devolve o caminho. Só no modo "app": regravado a cada abertura. */
 export function gravarSettingsDoWorker(arquivo: string, node: string | null, gancho: string, statusline?: string | null): string {
   return gravarJson(arquivo, montarSettingsDoWorker(node, gancho, statusline))
+}
+
+/** `<prefixo>-<8 hex do SHA-256 do conteúdo>.json` na pasta da geração. Função pura. */
+function naGeracao(pasta: string, prefixo: string, settings: Record<string, unknown>): { arquivo: string; conteudo: string } {
+  const conteudo = `${JSON.stringify(settings, null, 2)}\n`
+  return { arquivo: join(pasta, `${prefixo}-${createHash('sha256').update(conteudo).digest('hex').slice(0, 8)}.json`), conteudo }
+}
+
+/**
+ * O --settings de um terminal do serviço (Decisão 97): na pasta da geração do serviço vivo, apontando para os scripts
+ * dela, com o nome `ganchos-<8 hex do SHA-256 do conteúdo>.json`. Função pura: o caminho sai antes de o arquivo existir.
+ */
+export function settingsDaGeracao(pasta: string, node: string): { arquivo: string; conteudo: string } {
+  return naGeracao(pasta, 'ganchos', montarSettings(node, join(pasta, 'scripts', 'gancho.cjs'), join(pasta, 'scripts', 'statusline.cjs')))
+}
+
+/**
+ * O --settings de um worker do Claude no serviço: o mesmo da geração, mais a leitura de segredos negada (U1 de
+ * AJUSTES_ORQUESTRACAO), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões. Função pura.
+ */
+export function settingsDoWorkerDaGeracao(pasta: string, node: string | null): { arquivo: string; conteudo: string } {
+  return naGeracao(pasta, 'ganchos-worker', montarSettingsDoWorker(node, join(pasta, 'scripts', 'gancho.cjs'), join(pasta, 'scripts', 'statusline.cjs')))
+}
+
+/**
+ * Grava o arquivo da geração se ele ainda não existe e devolve o caminho. Nunca regrava: o Claude Code lê o arquivo
+ * só ao abrir a sessão (P6) e um agente vivo nunca vê o dele mudar. Um caminho de Node novo dá outro arquivo.
+ */
+function gravarNaGeracao({ arquivo, conteudo }: { arquivo: string; conteudo: string }): string {
+  if (existsSync(arquivo)) return arquivo
+  const temporario = `${arquivo}.${process.pid}.tmp`
+  writeFileSync(temporario, conteudo, 'utf8')
+  try {
+    renameSync(temporario, arquivo)
+  } catch (erro) {
+    rmSync(temporario, { force: true })
+    if (!existsSync(arquivo)) throw erro
+  }
+  return arquivo
+}
+
+/** Grava o --settings da geração se ele ainda não existe e devolve o caminho. */
+export function gravarSettingsDaGeracao(pasta: string, node: string): string {
+  return gravarNaGeracao(settingsDaGeracao(pasta, node))
+}
+
+/** Grava o --settings dos workers na geração se ele ainda não existe e devolve o caminho. */
+export function gravarSettingsDoWorkerDaGeracao(pasta: string, node: string | null): string {
+  return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node))
 }

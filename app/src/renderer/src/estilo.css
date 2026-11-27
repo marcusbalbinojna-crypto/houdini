@@ -154,6 +154,9 @@ button:disabled {
   z-index: 1;
   display: grid;
   grid-template-rows: var(--topo) auto 1fr var(--rodape);
+  /* A coluna não cresce com o conteúdo mínimo do topo: na janela estreita a faixa de status corta pela esquerda, e o
+     item da versão e o "Nova conversa", à direita, ficam à vista (Decisão 111). */
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -307,6 +310,67 @@ button:disabled {
 }
 .faixa-status .alerta b {
   color: var(--esperando);
+}
+/* Onde os terminais rodam (S1): chip só de leitura; em alerta quando o serviço não responde, é de outra versão ou
+   não subiu. A dica traz o motivo e a contagem. */
+.faixa-status .chip-servico {
+  padding: 2px 7px;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  color: var(--texto-2);
+  cursor: default;
+}
+.faixa-status .chip-servico.alerta {
+  border-color: var(--esperando-borda);
+  background: var(--esperando-fundo);
+  color: var(--esperando);
+}
+
+/* Versão e atualização (Decisão 111): o último item da faixa, à direita, que não encolhe nem some na janela estreita
+   (a faixa corta pela esquerda). A versão é um botão discreto (procurar agora); o resto segue o chip do serviço. */
+.faixa-status .item-atualizacao {
+  flex: none;
+  gap: 6px;
+  color: var(--texto-2);
+}
+.faixa-status .item-atualizacao .versao {
+  padding: 2px 7px;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--texto-2);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.faixa-status .item-atualizacao .versao:hover:not(:disabled) {
+  border-color: var(--linha-forte);
+  color: var(--texto);
+}
+.faixa-status .item-atualizacao .texto {
+  padding: 2px 0;
+}
+.faixa-status .item-atualizacao .feed-local {
+  padding: 1px 6px;
+  border: 1px dashed var(--orq-trilho-forte);
+  border-radius: var(--r-pill);
+  color: var(--orq);
+  font-size: 10.5px;
+}
+.faixa-status .item-atualizacao.alerta .texto {
+  padding: 2px 7px;
+  border: 1px solid var(--esperando-borda);
+  border-radius: var(--r-2);
+  background: var(--esperando-fundo);
+  color: var(--esperando);
+}
+.faixa-status .item-atualizacao .botao.pequeno {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.faixa-status .item-atualizacao .curto {
+  display: none;
 }
 
 /* Rodapé (status bar, como no Orca): linha fina em todas as telas, chips de cota à direita. Ocupa a última linha
@@ -506,8 +570,19 @@ button:disabled {
   background: var(--esperando-fundo);
   color: #ffe3b8;
 }
+.faixa.info {
+  background: var(--orq-fundo);
+  color: var(--texto);
+}
 .faixa .botao {
   margin-left: auto;
+}
+/* U4: o aviso do serviço de terminais tem dois botões; o segundo fica colado ao primeiro. */
+.faixa .botao + .botao {
+  margin-left: 0;
+}
+.faixa .faixa-texto {
+  min-width: 0;
 }
 
 /* ---------- lâmpada de estado ---------- */
@@ -2849,6 +2924,13 @@ button:disabled {
 }
 
 @media (max-width: 1180px) {
+  /* O erro da atualização vira "atualização com erro"; o motivo inteiro segue na dica. */
+  .faixa-status .item-atualizacao .longo {
+    display: none;
+  }
+  .faixa-status .item-atualizacao .curto {
+    display: inline;
+  }
   .conversas {
     grid-template-columns: minmax(250px, 290px) minmax(380px, 1fr) minmax(280px, 320px);
   }

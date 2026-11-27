@@ -55,6 +55,49 @@ describe('lerMenu', () => {
     expect(menuAberto(['● Passos:', '  1. Ler', '  2. Corrigir', '────', '❯ ', '────', '  ⏵⏵ bypass permissions on (shift+tab to cycle)'])).toBe(false)
   })
 
+  it('menuAberto exige a seta de seleção numa opção: lista numerada da resposta citando o rodapé não é pedido', () => {
+    // Worker parado cuja última resposta tem lista numerada e cita o rodapé de menu (T-9f262ff4).
+    const resposta = ['● Opções:', '  1. Entregar com rascunho', '  2. Esperar a caixa vazia', '  O menu mostra "Enter to select · Esc to cancel".']
+    expect(menuAberto([...resposta, '────', '❯ ', '────', '  ? for shortcuts'])).toBe(false)
+    expect(menuAberto(resposta)).toBe(false)
+    // Resposta que cita um menu inteiro, com seta, e o campo de entrada desenhado embaixo: também não.
+    expect(menuAberto(['Qual cor?', '❯ 1. Azul', '  2. Verde', 'Enter to select · Esc to cancel', '────', '❯ ', '────'])).toBe(false)
+    // O menu de verdade, com a seta em outra opção ou sem TERM (">").
+    expect(menuAberto(['Qual cor?', '  1. Azul', '❯ 2. Verde', 'Enter to select · Esc to cancel'])).toBe(true)
+    expect(menuAberto(['Do you want to proceed?', '> 1. Yes', '  2. No', '', 'Esc to cancel'])).toBe(true)
+  })
+
+  it('menuAberto reconhece o diálogo de opções sem número que o Claude Code abre sozinho depois de um turno', () => {
+    // Tela real do Claude Code 2.1.332 (sonda da task aviso-de-worker-parado-nao-chega-ao-orquestrador): o "Teach auto
+    // mode" na segunda etapa, com a seta numa opção sem número. Antes, a linha da seta era lida como o campo de entrada.
+    const dialogo = [
+      '❯ Responda apenas com a palavra ok 1.',
+      '',
+      '● ok',
+      '',
+      '✻ Crunched for 1s · done 13:08',
+      '',
+      '❯ /auto-mode-setup',
+      '',
+      '─'.repeat(120),
+      '  Teach auto mode about your environment?',
+      '',
+      '  Claude Code reads this project, your recent Claude sessions, and optionally your shell history and other',
+      '  repositories. Claude analyzes this data and customizes auto mode to make better decisions.',
+      '',
+      '    How you use Claude here     Mixed',
+      '  ❯ Also scan shell history     on',
+      '    Also scan your other repos  off',
+      '',
+      '    Continue',
+      '',
+      '  ↑/↓ to navigate · Space to toggle · Esc to cancel'
+    ]
+    expect(menuAberto(dialogo)).toBe(true)
+    // O campo de entrada logo abaixo da régua, com o rodapé citado na resposta de cima, continua não sendo pedido.
+    expect(menuAberto(['● O rodapé diz "↑/↓ to navigate · Esc to cancel".', '─'.repeat(120), '❯ ', '─'.repeat(120), '  Esc to cancel'])).toBe(false)
+  })
+
   it('a assinatura da tela crua muda com qualquer linha', () => {
     expect(assinaturaDaTela(['a', 'b'])).toBe(assinaturaDaTela(['a', 'b  ']))
     expect(assinaturaDaTela(['a', 'b'])).not.toBe(assinaturaDaTela(['a', 'c']))

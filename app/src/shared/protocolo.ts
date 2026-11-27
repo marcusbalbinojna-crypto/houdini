@@ -144,10 +144,12 @@ export type Sessao = {
  * - trazendo: a conversa foi para o segundo plano (/bg) e o app está trazendo de volta (claude stop e --resume);
  * - falhou: o claude stop ou a retomada falharam; o botão Retomar tenta de novo, uma vez por clique;
  * - em-segundo-plano: o Claude Code saiu logo ao retomar porque a conversa roda em segundo plano;
- * - nao-retomada: estava aberta quando o app saiu e o app não a retomou sozinho ao abrir (o motivo vem no texto).
+ * - nao-retomada: estava aberta quando o app saiu e o app não a retomou sozinho ao abrir (o motivo vem no texto);
+ * - sem-ligacao: viva, reanexada do serviço de terminais depois de reiniciar o app, sem ganchos nem orq.mjs (onda 1);
+ * - em-outro-servico: viva num serviço de terminais de outra versão, com o qual o app só lista e encerra.
  */
 export type SituacaoDeRetomada = {
-  tipo: 'trazendo' | 'falhou' | 'em-segundo-plano' | 'nao-retomada'
+  tipo: 'trazendo' | 'falhou' | 'em-segundo-plano' | 'nao-retomada' | 'sem-ligacao' | 'em-outro-servico'
   /** Frase pronta para o Marcus. */
   texto: string
   /** Saída do comando que falhou (claude stop) ou as últimas linhas da tela do terminal; cortada. */
@@ -155,12 +157,19 @@ export type SituacaoDeRetomada = {
   desde: number
 }
 
+/**
+ * Por que um aviso ao orquestrador ainda não saiu (o motivo da última tentativa, ou o estado dele quando o app nem
+ * tentou) e desde quando (ms) é esse o motivo. Ausente: o app ainda não tentou neste ciclo de vida.
+ */
+export type EsperaDoAviso = { motivo: string; desde: number }
+
 /** Aviso fixo ao orquestrador guardado na pasta da task e ainda não entregue (worker parou, interrompido, estratégia). */
 export type AvisoGuardado = {
   id: string
   tipo: string
   texto: string
   criadoEm: string
+  espera?: EsperaDoAviso | null
 }
 
 export type DecisaoCartao = {
@@ -175,6 +184,8 @@ export type DecisaoCartao = {
   respondidaEm: string | null
   /** Quando o orquestrador foi avisado da resposta. Nulo com resposta = aviso pendente. */
   avisadaEm: string | null
+  /** Aviso da resposta ainda não entregue: por quê, desde quando. */
+  esperaDoAviso?: EsperaDoAviso | null
   erro: string | null
 }
 
@@ -293,10 +304,70 @@ export type ConversaSemTask = {
 
 export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
 
+/**
+ * O serviço de terminais para a tela (Decisão 102, S1). A U4 monta o aviso de atualização em cima deste estado.
+ * - modo: onde os terminais novos rodam nesta execução (preferência, ou "dentro do app nesta execução");
+ * - situacao: ligado; subindo (os terminais novos esperam); indisponivel (não montou ou não subiu, `motivo`);
+ *   outra-versao (vivo, de outro protocolo: só listar e encerrar); inalcancavel (vivo e mudo: nada foi retomado);
+ *   ausente (nenhum serviço vivo e o modo é "app");
+ * - geracao: a do serviço vivo (nula sem serviço); geracaoDoApp: a deste build; anterior: o vivo é de outra geração;
+ * - vivos: terminais deste app no serviço; orfaos: vivos no serviço sem sessão no catálogo.
+ */
+/**
+ * Onde os terminais rodam e como está o serviço (Decisão 102). `anterior`: o serviço vivo é de outra geração deste
+ * build (U4: os terminais novos também abrem nele até "Trocar para o serviço novo"). `trocando` (U4): a troca está
+ * encerrando o serviço anterior (ou de outra versão); os terminais novos esperam o desta versão subir.
+ */
+export type EstadoDoServico = {
+  modo: 'servico' | 'app'
+  situacao: 'ligado' | 'subindo' | 'indisponivel' | 'outra-versao' | 'inalcancavel' | 'ausente' | 'trocando'
+  motivo: string | null
+  geracao: string | null
+  geracaoDoApp: string | null
+  anterior: boolean
+  vivos: number
+  orfaos: number
+}
+
+/**
+ * Versão e atualização do app (Decisão 109, contrato para a U4). A tela lê; quem muda é o processo principal.
+ * - desligada: em desenvolvimento ou em captura de teste (`motivo` diz por quê); nenhuma chamada de rede;
+ * - sem-novidade, consultando, disponivel (há `nova`), baixando (`progresso`), pronta (baixada e conferida),
+ *   instalando (o app está saindo para o instalador), erro (`motivo` e `etapa`).
+ * Não traz token, caminho de arquivo nem endereço.
+ */
+export type SituacaoDaAtualizacao = 'desligada' | 'sem-novidade' | 'consultando' | 'disponivel' | 'baixando' | 'pronta' | 'instalando' | 'erro'
+export type EtapaDaAtualizacao = 'consulta' | 'download' | 'instalacao'
+
+export type EstadoDaAtualizacao = {
+  /** A versão deste app (`app.getVersion()`). */
+  versao: string
+  situacao: SituacaoDaAtualizacao
+  /** A versão achada: em disponivel, baixando, pronta e instalando; em erro, a que falhou, se havia. */
+  nova: string | null
+  /** 0 a 100, inteiro; só em baixando. */
+  progresso: number | null
+  /** Em erro e em desligada: a frase para o Marcus, já sem token. */
+  motivo: string | null
+  /** Em erro: o que "Tentar de novo" refaz. */
+  etapa: EtapaDaAtualizacao | null
+  /** Última consulta que terminou e a próxima prevista (ms); nulos em desligada. */
+  consultadaEm: number | null
+  proximaConsultaEm: number | null
+  /** De onde vem o feed: o repositório no GitHub ou o arquivo local de ensaio. */
+  origem: 'github' | 'local' | null
+  /** Primeira execução depois de uma atualização: a versão de antes. Nulo nas outras. */
+  atualizadaDe: string | null
+}
+
 export type Estado = {
   agora: number
   /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
   terminaisDoApp: boolean
+  /** Serviço de terminais (Decisão 102). Opcional: retrato de formato antigo, ou motor sem o serviço (testes). */
+  servico?: EstadoDoServico | null
+  /** Versão e atualização (Decisão 109). Opcional: retrato antigo, ou motor sem o serviço (testes). */
+  atualizacao?: EstadoDaAtualizacao | null
   orca: { aberto: boolean; versao: string | null; motivo: string | null }
   skill: { estado: EstadoDaSkill; aviso: string | null }
   projetos: ProjetoNaTela[]
@@ -446,6 +517,17 @@ export type PonteOrq = {
   instalarSkill(): Promise<{ ok: boolean; mensagem: string }>
   /** Botão do rodapé: passada local na hora e consulta do Fable fora do ciclo, sem furar os limites dele. */
   recarregarCota(): Promise<ResultadoDoRecarregar>
+  /** Consulta agora, fora do ciclo de 6 h. Também é o "Tentar de novo" da etapa de consulta (Decisão 109). */
+  procurarAtualizacao(): Promise<Resultado>
+  /** Baixa a versão achada. Só em `disponivel`, ou em `erro` na etapa de download. */
+  baixarAtualizacao(): Promise<Resultado>
+  /** "Reiniciar para atualizar". Só em `pronta`. `ok` falso com motivo nulo: o Marcus cancelou a pergunta. */
+  reiniciarParaAtualizar(): Promise<Resultado>
+  /**
+   * U4: "Trocar para o serviço novo" (serviço anterior) ou "Encerrar os terminais do serviço antigo" (outro
+   * protocolo). Pergunta antes, no processo principal. `ok` falso com motivo nulo: o Marcus disse "Agora não".
+   */
+  trocarServicoDeTerminais(): Promise<Resultado>
   abrirLink(url: string): Promise<void>
   preferencias(): Promise<Preferencias>
   salvarPreferencias(preferencias: Preferencias): Promise<void>

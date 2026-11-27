@@ -17,16 +17,30 @@ files:
 # Os prebuilds do node-pty são N-API e servem ao Electron sem recompilar (e a máquina não tem Visual Studio).
 npmRebuild: false
 # node-pty carrega o .node e sobe o conpty fora do asar; os scripts de gancho rodam no node do sistema, que não lê asar.
+# O serviço de terminais (out/servico) é copiado dali para a pasta da geração, com o node-pty e os scripts (Decisão 88).
 asarUnpack:
   - node_modules/node-pty/**
   - scripts/**
+  - out/servico/**
 # A skill orq vai junto: no app instalado a raiz do repositório é a pasta resources.
 extraResources:
   - from: ../plugin/skill/orq
     to: plugin/skill/orq
+# Releases no GitHub (Decisão 105). O token nunca fica aqui: o de leitura vem de app/.env.local, o de escrita do
+# ambiente do comando de release. Dono e repositório iguais às constantes de src/main/atualizacao/feed.ts (um teste
+# confere).
+publish:
+  provider: github
+  owner: marcusbalbinojna-crypto
+  repo: houdini
+  # A release nasce rascunho e só é promovida depois de conferida (Decisão 112).
+  releaseType: draft
 win:
   target: nsis
   icon: resources/icone.ico
+  # O instalador não é assinado: sem isto o updater compararia a assinatura com um certificado que não existe
+  # (Decisão 107). A integridade vem do sha512 do latest.yml e do HTTPS.
+  verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
   perMachine: false

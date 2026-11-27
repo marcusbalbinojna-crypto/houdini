@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Estado, Projeto, Sessao } from '@shared/protocolo'
+import type { Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
@@ -417,6 +417,73 @@ describe('motor', () => {
     motor.marcarRegistro()
     await motor.ciclo()
     expect(digitados.map(([, t]) => t)).toEqual(['Worker T-0000000b da task exportar-csv parou.', 'O Marcus trocou a estratégia.'])
+  })
+
+  it('aviso preso na tela do orquestrador parado: o cartão mostra o motivo, o Marcus é notificado uma vez e o aviso sai quando a tela libera', async () => {
+    const c = cenario()
+    const doApp = (): Sessao =>
+      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+    const digitados: string[] = []
+    let recusa: string | null = 'a tela mostra um pedido aberto; o aviso sai quando ele parar'
+    const app = {
+      sessoes: () => [doApp()],
+      atualizarAproximados: async () => false,
+      atualizarSubagentes: () => false,
+      trabalhando: () => 0,
+      digitarAviso: async (_id: string, texto: string) => {
+        if (recusa) throw new Error(recusa)
+        digitados.push(texto)
+      }
+    }
+    const notificados: Aviso[] = []
+    const logs: string[] = []
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      // Com a janela em foco também: o aviso preso é anomalia, não uma notificação de rotina.
+      janelaEmFoco: () => true,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: (a) => notificados.push(a),
+      projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined },
+      agora: () => tempo,
+      log: (l) => logs.push(l)
+    })
+    registrarConversa(c.projeto.caminho, 'C-abc123', { claudeSessionId: 'sess-orq' })
+    const { task } = criarTask(c.projeto.caminho, { titulo: 'Exportar CSV', pedido: 'Botão', criterios: ['abre no Excel'], conversa: 'C-abc123' })
+    motor.guardarAviso(c.projeto.caminho, task.id, { tipo: 'worker-parou', chave: 'worker-parou:T-0000000b', texto: 'Worker T-0000000b da task exportar-csv parou.' })
+    await motor.ciclo()
+    expect(digitados).toEqual([])
+    expect(motor.estado().tasks[0].avisosPendentes).toEqual([
+      expect.objectContaining({ id: 'A-001', espera: { motivo: 'a tela mostra um pedido aberto; o aviso sai quando ele parar', desde: tempo } })
+    ])
+    expect(logs).toContain(`aviso A-001 da task ${task.id} esperando: a tela mostra um pedido aberto; o aviso sai quando ele parar`)
+    expect(notificados).toEqual([])
+
+    // Um minuto e pouco com o orquestrador parado e o mesmo motivo: uma notificação que abre o terminal dele.
+    for (let i = 0; i < 6; i += 1) {
+      tempo += INTERVALO_DE_REAVISO_MS
+      await motor.ciclo()
+    }
+    expect(notificados).toEqual([
+      expect.objectContaining({ tipo: 'aviso-preso', sessao: 'T-0000000a', task: `r1/${task.id}`, corpo: expect.stringMatching(/^A-001 da task exportar-csv não sai: a tela mostra um pedido aberto/) })
+    ])
+
+    // A tela libera: o aviso sai, a espera some do cartão e não há nova notificação.
+    recusa = null
+    tempo += INTERVALO_DE_REAVISO_MS
+    await motor.ciclo()
+    expect(digitados).toEqual(['Worker T-0000000b da task exportar-csv parou.'])
+    tempo += INTERVALO_DE_REAVISO_MS
+    motor.marcarRegistro()
+    await motor.ciclo()
+    expect(motor.estado().tasks[0].avisosPendentes).toEqual([])
+    expect(notificados).toHaveLength(1)
   })
 
   it('só empurra o estado às telas quando algo muda', async () => {
@@ -1082,5 +1149,80 @@ describe('troca do modo de gasto no meio da conversa (U4 de MODOS_DE_GASTO)', ()
     await expect(c.motor.trocarGasto('outro', CONVERSA, 'economico')).rejects.toThrow('Este projeto não está na lista do app')
     expect(JSON.stringify(c.json())).toBe(antes)
     expect(c.digitados).toEqual([])
+  })
+})
+
+describe('atualização no retrato (Decisão 109, M10, AT-A01)', () => {
+  it('o retrato leva a versão e o estado da atualização, e reenvia quando ele muda; sem a dependência, o campo não vem', async () => {
+    let atualizacao: EstadoDaAtualizacao = {
+      versao: '0.2.0',
+      situacao: 'sem-novidade',
+      nova: null,
+      progresso: null,
+      motivo: null,
+      etapa: null,
+      consultadaEm: 1,
+      proximaConsultaEm: 2,
+      origem: 'github',
+      atualizadaDe: null
+    }
+    const emitidos: Estado[] = []
+    const base = {
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [], gravar: () => undefined }
+    }
+    const motor = criarMotor({ ...base, atualizacao: () => atualizacao, emitirEstado: (e) => emitidos.push(e) })
+    await motor.ciclo()
+    expect(motor.estado().atualizacao).toEqual(atualizacao)
+    expect(emitidos.at(-1)?.atualizacao?.versao).toBe('0.2.0')
+    const antes = emitidos.length
+    atualizacao = { ...atualizacao, situacao: 'baixando', nova: '0.3.0', progresso: 42 }
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(emitidos.length).toBe(antes + 1)
+    expect(emitidos.at(-1)?.atualizacao).toMatchObject({ situacao: 'baixando', progresso: 42 })
+    const sem = criarMotor({ ...base, emitirEstado: () => undefined })
+    await sem.ciclo()
+    expect(sem.estado()).not.toHaveProperty('atualizacao')
+  })
+})
+
+describe('serviço de terminais no retrato (Decisão 102, S1)', () => {
+  it('o retrato leva o estado do serviço, com a geração anterior marcada (AT-S10); sem o serviço, o campo não vem', async () => {
+    let servico: EstadoDoServico = { modo: 'servico', situacao: 'ligado', motivo: null, geracao: 'a1', geracaoDoApp: 'b2', anterior: true, vivos: 2, orfaos: 0 }
+    const emitidos: Estado[] = []
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      servico: () => servico,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: (e) => emitidos.push(e),
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [], gravar: () => undefined }
+    })
+    await motor.ciclo()
+    expect(motor.estado().servico).toEqual(servico)
+    servico = { ...servico, situacao: 'inalcancavel', motivo: 'token recusado', anterior: false }
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(emitidos.at(-1)?.servico).toMatchObject({ situacao: 'inalcancavel', motivo: 'token recusado' })
+    const semServico = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo, janelaVisivel: () => false, janelaEmFoco: () => false, emitirEstado: () => undefined, emitirConversa: () => undefined, notificar: () => undefined, projetosGuardados: { ler: () => [], gravar: () => undefined } })
+    await semServico.ciclo()
+    expect(semServico.estado()).not.toHaveProperty('servico')
   })
 })
