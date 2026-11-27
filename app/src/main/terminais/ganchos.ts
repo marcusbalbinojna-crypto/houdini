@@ -2,10 +2,11 @@
 // tem (testado no passo 0: os do Orca e os do app rodaram juntos). Com o tracker de uso (Decisão 55), leva também a
 // statusline do app, que vale só nas sessões abertas pelo app e vence a global (a do Orca) só nelas: nada é gravado
 // fora da pasta de dados do app (M12). Os workers do Claude abrem com um segundo arquivo, que soma a leitura de
-// segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2); a trava de comandos fica no próprio gancho.
+// segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2); a trava de comandos fica no próprio gancho. Num serviço de
+// geração anterior, o worker leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007).
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { GANCHOS_DO_APP } from '@shared/estadoPorGancho'
 
@@ -73,36 +74,43 @@ export function gravarSettingsDoWorker(arquivo: string, node: string | null, gan
   return gravarJson(arquivo, montarSettingsDoWorker(node, gancho, statusline))
 }
 
+/** Os 8 primeiros hex do SHA-256: o nome dos arquivos acrescentados à pasta da geração. */
+const hash8 = (conteudo: string | Buffer): string => createHash('sha256').update(conteudo).digest('hex').slice(0, 8)
+
 /** `<prefixo>-<8 hex do SHA-256 do conteúdo>.json` na pasta da geração. Função pura. */
 function naGeracao(pasta: string, prefixo: string, settings: Record<string, unknown>): { arquivo: string; conteudo: string } {
   const conteudo = `${JSON.stringify(settings, null, 2)}\n`
-  return { arquivo: join(pasta, `${prefixo}-${createHash('sha256').update(conteudo).digest('hex').slice(0, 8)}.json`), conteudo }
+  return { arquivo: join(pasta, `${prefixo}-${hash8(conteudo)}.json`), conteudo }
 }
+
+/** O gancho que a geração trouxe na montagem (Decisão 88). */
+const ganchoDaGeracao = (pasta: string): string => join(pasta, 'scripts', 'gancho.cjs')
 
 /**
  * O --settings de um terminal do serviço (Decisão 97): na pasta da geração do serviço vivo, apontando para os scripts
  * dela, com o nome `ganchos-<8 hex do SHA-256 do conteúdo>.json`. Função pura: o caminho sai antes de o arquivo existir.
  */
 export function settingsDaGeracao(pasta: string, node: string): { arquivo: string; conteudo: string } {
-  return naGeracao(pasta, 'ganchos', montarSettings(node, join(pasta, 'scripts', 'gancho.cjs'), join(pasta, 'scripts', 'statusline.cjs')))
+  return naGeracao(pasta, 'ganchos', montarSettings(node, ganchoDaGeracao(pasta), join(pasta, 'scripts', 'statusline.cjs')))
 }
 
 /**
  * O --settings de um worker do Claude no serviço: o mesmo da geração, mais a leitura de segredos negada (U1 de
- * AJUSTES_ORQUESTRACAO), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões. Função pura.
+ * AJUSTES_ORQUESTRACAO), com o nome `ganchos-worker-<8 hex>.json`. Sem node, só as permissões. Função pura. `gancho`
+ * troca só o script dos ganchos (D-007); a statusline continua a da geração.
  */
-export function settingsDoWorkerDaGeracao(pasta: string, node: string | null): { arquivo: string; conteudo: string } {
-  return naGeracao(pasta, 'ganchos-worker', montarSettingsDoWorker(node, join(pasta, 'scripts', 'gancho.cjs'), join(pasta, 'scripts', 'statusline.cjs')))
+export function settingsDoWorkerDaGeracao(pasta: string, node: string | null, gancho = ganchoDaGeracao(pasta)): { arquivo: string; conteudo: string } {
+  return naGeracao(pasta, 'ganchos-worker', montarSettingsDoWorker(node, gancho, join(pasta, 'scripts', 'statusline.cjs')))
 }
 
 /**
  * Grava o arquivo da geração se ele ainda não existe e devolve o caminho. Nunca regrava: o Claude Code lê o arquivo
  * só ao abrir a sessão (P6) e um agente vivo nunca vê o dele mudar. Um caminho de Node novo dá outro arquivo.
  */
-function gravarNaGeracao({ arquivo, conteudo }: { arquivo: string; conteudo: string }): string {
+function gravarNaGeracao({ arquivo, conteudo }: { arquivo: string; conteudo: string | Buffer }): string {
   if (existsSync(arquivo)) return arquivo
   const temporario = `${arquivo}.${process.pid}.tmp`
-  writeFileSync(temporario, conteudo, 'utf8')
+  writeFileSync(temporario, conteudo)
   try {
     renameSync(temporario, arquivo)
   } catch (erro) {
@@ -120,4 +128,37 @@ export function gravarSettingsDaGeracao(pasta: string, node: string): string {
 /** Grava o --settings dos workers na geração se ele ainda não existe e devolve o caminho. */
 export function gravarSettingsDoWorkerDaGeracao(pasta: string, node: string | null): string {
   return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node))
+}
+
+/**
+ * O gancho deste build ao alcance de um serviço de geração anterior (D-007). Gancho igual ao da geração (a mesma
+ * geração, ou uma que mudou só o serviço): devolve o dela, sem gravar nada. Diferente: grava uma cópia ao lado,
+ * `scripts/gancho-<8 hex do SHA-256 do conteúdo>.cjs`, se ela ainda não existe, e devolve o caminho dela. Só
+ * acrescenta: o `gancho.cjs` da geração e os --settings dela nunca são regravados (Decisão 97).
+ */
+export function ganchoDestaVersaoNaGeracao(pasta: string, gancho: string): string {
+  const conteudo = readFileSync(gancho)
+  const daGeracao = ganchoDaGeracao(pasta)
+  if (existsSync(daGeracao) && readFileSync(daGeracao).equals(conteudo)) return daGeracao
+  return gravarNaGeracao({ arquivo: join(pasta, 'scripts', `gancho-${hash8(conteudo)}.cjs`), conteudo })
+}
+
+/**
+ * O --settings de um worker do Claude que abre ou é retomado agora num serviço já adotado (D-007): o do worker na
+ * geração, com os ganchos apontando para o gancho deste build (`ganchoDestaVersaoNaGeracao`). Assim a trava de
+ * comandos vale também num serviço de uma versão anterior, e só para o worker: o orquestrador e a conversa seguem com
+ * o `settingsDaGeracao`, que não muda. Nunca impede a abertura: um erro ao ler ou gravar vai ao `log` e o worker abre
+ * com o do worker da geração, como antes (D-003: erro deixa passar). Sem node, não há gancho: só as permissões.
+ */
+export function settingsDoWorkerComEsteGancho(pasta: string, node: string | null, gancho: string, log: (mensagem: string) => void): string {
+  const daGeracao = settingsDoWorkerDaGeracao(pasta, node)
+  if (!node) return daGeracao.arquivo
+  try {
+    const desteBuild = ganchoDestaVersaoNaGeracao(pasta, gancho)
+    if (desteBuild === ganchoDaGeracao(pasta)) return daGeracao.arquivo
+    return gravarNaGeracao(settingsDoWorkerDaGeracao(pasta, node, desteBuild))
+  } catch (erro) {
+    log(`serviço de terminais: não gravei o gancho desta versão na geração do serviço (${(erro as Error).message}); o worker abre com o gancho da geração, sem a trava de comandos desta versão`)
+    return daGeracao.arquivo
+  }
 }

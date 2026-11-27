@@ -26,6 +26,7 @@ import {
   gravarSettingsDoWorkerDaGeracao,
   localizarNode,
   settingsDaGeracao,
+  settingsDoWorkerComEsteGancho,
   settingsDoWorkerDaGeracao
 } from './terminais/ganchos'
 import { type Spawn, localizarAgente } from './terminais/gerente'
@@ -716,8 +717,11 @@ app.whenReady().then(async () => {
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return node && pasta ? settingsDaGeracao(pasta, node).arquivo : null
     },
-    // O dos workers do Claude, ao lado (U1 de AJUSTES_ORQUESTRACAO); sem node, só com os segredos negados.
+    // O dos workers do Claude, ao lado (U1 de AJUSTES_ORQUESTRACAO); sem node, só com os segredos negados. Chamado a
+    // cada worker que abre ou é retomado: num serviço adotado de geração anterior, grava ali o gancho deste build e um
+    // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração, como antes.
     settingsDoWorker: () => {
+      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log)
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return pasta ? settingsDoWorkerDaGeracao(pasta, node).arquivo : null
     },

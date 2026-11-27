@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,6 +14,7 @@ import {
   montarSettings,
   montarSettingsDoWorker,
   settingsDaGeracao,
+  settingsDoWorkerComEsteGancho,
   settingsDoWorkerDaGeracao
 } from './ganchos'
 
@@ -40,11 +42,11 @@ afterEach(() => {
  * Roda o gancho.cjs de verdade, como o Claude Code roda: JSON na entrada padrão; guarda o que sai no stdout. O papel
  * vem vazio salvo se o teste disser: quem roda os testes num worker do app herda ORQ_APP_PAPEL=worker.
  */
-function rodarGancho(env: Record<string, string>, entrada: string | null, atrasoMs = 0): Promise<{ codigo: number | null; ms: number; saida: string }> {
+function rodarGancho(env: Record<string, string>, entrada: string | null, atrasoMs = 0, script = GANCHO): Promise<{ codigo: number | null; ms: number; saida: string }> {
   return new Promise((done) => {
     const inicio = Date.now()
     let saida = ''
-    const p = spawn(process.execPath, [GANCHO], { env: { ...process.env, ORQ_APP_PAPEL: '', ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
+    const p = spawn(process.execPath, [script], { env: { ...process.env, ORQ_APP_PAPEL: '', ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
     p.stdout.setEncoding('utf8')
     p.stdout.on('data', (d) => (saida += d))
     // 'close' e não 'exit': o stdout já foi lido inteiro.
@@ -721,5 +723,122 @@ describe('--settings da geração (Decisão 97)', () => {
     expect(semNode.arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe').arquivo)
     expect(gravarSettingsDoWorkerDaGeracao(pasta, null)).toBe(semNode.arquivo)
     expect(readFileSync(semNode.arquivo, 'utf8')).toBe(semNode.conteudo)
+  })
+})
+
+describe('trava no serviço de geração anterior (D-007)', () => {
+  const NODE = 'C:\\node\\node.exe'
+  const GANCHO_ANTIGO = "'use strict'\n// o gancho de uma geração anterior, sem a trava de comandos\n"
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  const barra = (caminho: string) => caminho.replace(/\\/g, '/')
+
+  /** Uma pasta de geração como a montagem e a adoção a deixam: os scripts dela e os dois --settings dela. */
+  function geracao(gancho = GANCHO_ANTIGO): string {
+    const pasta = mkdtempSync(join(tmpdir(), 'orq-geracao-antiga-'))
+    pastas.push(pasta)
+    mkdirSync(join(pasta, 'scripts'))
+    writeFileSync(join(pasta, 'scripts', 'gancho.cjs'), gancho)
+    writeFileSync(join(pasta, 'scripts', 'statusline.cjs'), '// a statusline da geração\n')
+    gravarSettingsDaGeracao(pasta, NODE)
+    gravarSettingsDoWorkerDaGeracao(pasta, NODE)
+    return pasta
+  }
+
+  /** Cada arquivo da pasta (relativo, com barra normal) e o conteúdo dele. */
+  function retrato(pasta: string): Record<string, string> {
+    const r: Record<string, string> = {}
+    for (const nome of readdirSync(pasta, { recursive: true, encoding: 'utf8' })) {
+      const arquivo = join(pasta, nome)
+      if (statSync(arquivo).isFile()) r[barra(nome)] = readFileSync(arquivo, 'utf8')
+    }
+    return r
+  }
+
+  type Settings = { hooks: Record<string, { hooks: { command: string }[] }[]>; statusLine: { command: string }; permissions: { deny: string[] } }
+  const ler = (arquivo: string) => JSON.parse(readFileSync(arquivo, 'utf8')) as Settings
+  /** Os scripts que os ganchos do settings rodam (o segundo caminho entre aspas de cada comando), sem repetição. */
+  const scripts = (s: Settings) => [...new Set(Object.values(s.hooks).flatMap((l) => l.flatMap((h) => h.hooks.map((x) => x.command.match(/^"[^"]+" "([^"]+)"$/)?.[1]))))]
+
+  it('worker: o settings dele aponta para o gancho deste build, gravado ao lado dos scripts da geração, e a trava vale', async () => {
+    const pasta = geracao()
+    const log: string[] = []
+    const arquivo = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m))
+    expect(log).toEqual([])
+    expect(arquivo).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(arquivo.startsWith(pasta)).toBe(true)
+    expect(arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    const s = ler(arquivo)
+    // Todos os eventos rodam o gancho deste build, na pasta da geração; a statusline e os segredos negados seguem.
+    const [script, ...outros] = scripts(s)
+    expect(outros).toEqual([])
+    expect(script?.startsWith(`${barra(pasta)}/scripts/`)).toBe(true)
+    expect(script).toMatch(/\/gancho-[0-9a-f]{8}\.cjs$/)
+    expect(readFileSync(script as string)).toEqual(readFileSync(GANCHO))
+    expect(s.statusLine.command).toBe(`"C:/node/node.exe" "${barra(pasta)}/scripts/statusline.cjs"`)
+    expect(s.permissions.deny).toEqual([...SEGREDOS_DO_WORKER])
+    // O gancho que o settings aponta nega o push do worker, mesmo sem o app no ar.
+    const push = JSON.stringify(EVENTOS_DO_GATE.negar[0].evento)
+    const r = await rodarGancho({ ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '', ORQ_APP_PAPEL: 'worker' }, push, 0, script)
+    expect(r.codigo).toBe(0)
+    expect(negacaoNoStdout(r.saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
+    // O próximo worker reaproveita os dois arquivos: nada de novo na pasta.
+    const antes = retrato(pasta)
+    expect(settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m))).toBe(arquivo)
+    expect(retrato(pasta)).toEqual(antes)
+    expect(log).toEqual([])
+  })
+
+  it('orquestrador e conversa no mesmo serviço não mudam: nada da geração é regravado, só entram dois arquivos novos', () => {
+    const pasta = geracao()
+    const antes = retrato(pasta)
+    const comum = settingsDaGeracao(pasta, NODE)
+    settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, () => undefined)
+    const depois = retrato(pasta)
+    for (const [nome, conteudo] of Object.entries(antes)) expect(depois[nome], nome).toBe(conteudo)
+    const novos = Object.keys(depois)
+      .filter((n) => !(n in antes))
+      .sort()
+    expect(novos).toHaveLength(2)
+    expect(novos[0]).toMatch(/^ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(novos[1]).toMatch(/^scripts\/gancho-[0-9a-f]{8}\.cjs$/)
+    // O settings do orquestrador e da conversa é o mesmo arquivo, que roda o gancho da geração.
+    expect(settingsDaGeracao(pasta, NODE)).toEqual(comum)
+    expect(scripts(ler(comum.arquivo))).toEqual([`${barra(pasta)}/scripts/gancho.cjs`])
+    expect(depois['scripts/gancho.cjs']).toBe(GANCHO_ANTIGO)
+  })
+
+  it('gancho igual ao da geração (a mesma geração): nada é gravado e vale o settings do worker da geração', () => {
+    const pasta = geracao(readFileSync(GANCHO, 'utf8'))
+    const antes = retrato(pasta)
+    expect(settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, () => undefined)).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    expect(retrato(pasta)).toEqual(antes)
+  })
+
+  it('sem node: só as permissões, sem gancho a gravar', () => {
+    const pasta = geracao()
+    gravarSettingsDoWorkerDaGeracao(pasta, null)
+    const antes = retrato(pasta)
+    expect(settingsDoWorkerComEsteGancho(pasta, null, GANCHO, () => undefined)).toBe(settingsDoWorkerDaGeracao(pasta, null).arquivo)
+    expect(retrato(pasta)).toEqual(antes)
+  })
+
+  it('falha ao gravar: vai ao log e o worker fica com o settings do worker da geração, como antes (D-003)', () => {
+    const pasta = geracao()
+    // O temporário da cópia é uma pasta: a gravação falha.
+    const copia = join(pasta, 'scripts', `gancho-${createHash('sha256').update(readFileSync(GANCHO)).digest('hex').slice(0, 8)}.cjs`)
+    mkdirSync(`${copia}.${process.pid}.tmp`)
+    const antes = retrato(pasta)
+    const log: string[] = []
+    expect(settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m))).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(/^serviço de terminais: não gravei o gancho desta versão na geração do serviço \(.+\); o worker abre com o gancho da geração/)
+    expect(existsSync(copia)).toBe(false)
+    expect(retrato(pasta)).toEqual(antes)
+    // O gancho deste build ilegível dá o mesmo.
+    expect(settingsDoWorkerComEsteGancho(pasta, NODE, join(pasta, 'nao-existe.cjs'), (m) => log.push(m))).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+    expect(log).toHaveLength(2)
   })
 })

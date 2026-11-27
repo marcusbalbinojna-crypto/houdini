@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type AvisoDeFormato, avisosDoConsumo } from '@shared/formatos'
@@ -15,6 +16,7 @@ import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
 import { criarEspelho } from './espelho'
+import { gravarSettingsDaGeracao, gravarSettingsDoWorkerDaGeracao, settingsDaGeracao, settingsDoWorkerComEsteGancho, settingsDoWorkerDaGeracao } from './ganchos'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import type { EventoDoCanalParaOApp, RespostaDeComando, TerminalNoServico } from '../../servico/protocolo'
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
@@ -2403,6 +2405,77 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect(worker.id).toBe(m.w)
     expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker' })
     expect(worker.args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
+  })
+
+  describe('serviço de geração anterior (D-007)', () => {
+    const NODE = 'C:\\node\\node.exe'
+    const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
+    const settingsDe = (args: string[]) => (args.includes('--settings') ? args[args.indexOf('--settings') + 1] : null)
+    /** Os scripts que os ganchos de um --settings rodam (o segundo caminho entre aspas de cada comando). */
+    const scriptsDo = (arquivo: string) => {
+      const s = JSON.parse(readFileSync(arquivo, 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
+      return [...new Set(Object.values(s.hooks).flatMap((l) => l.flatMap((h) => h.hooks.map((x) => x.command.match(/^"[^"]+" "([^"]+)"$/)?.[1]))))]
+    }
+
+    /** A pasta de um serviço adotado de geração anterior, e o serviço como o index.ts o entrega às sessões. */
+    function servicoAntigo(log: string[]) {
+      const pasta = mkdtempSync(join(tmpdir(), 'orq-geracao-antiga-'))
+      pastas.push(pasta)
+      mkdirSync(join(pasta, 'scripts'))
+      writeFileSync(join(pasta, 'scripts', 'gancho.cjs'), "'use strict'\n// o gancho de uma geração anterior, sem a trava de comandos\n")
+      writeFileSync(join(pasta, 'scripts', 'statusline.cjs'), '// a statusline da geração\n')
+      gravarSettingsDaGeracao(pasta, NODE)
+      gravarSettingsDoWorkerDaGeracao(pasta, NODE)
+      const s = servicoFalso()
+      const servico: ServicoDasSessoes = {
+        ...s.servico,
+        settings: () => settingsDaGeracao(pasta, NODE).arquivo,
+        settingsDoWorker: () => settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (mensagem) => log.push(mensagem))
+      }
+      return { s, servico, pasta, barra: pasta.replace(/\\/g, '/') }
+    }
+
+    it('o worker abre e é retomado com o gancho deste build, gravado na pasta da geração; o orquestrador fica com o gancho da geração', async () => {
+      const log: string[] = []
+      const { s, servico, pasta, barra } = servicoAntigo(log)
+      const m = await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+      const [orquestrador, worker] = s.abertos
+      expect(worker.id).toBe(m.w)
+      expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker' })
+      const doWorker = settingsDe(worker.args) as string
+      expect(doWorker).not.toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+      const [gancho, ...outros] = scriptsDo(doWorker)
+      expect(outros).toEqual([])
+      expect(gancho?.startsWith(`${barra}/scripts/`)).toBe(true)
+      expect(gancho).toMatch(/\/gancho-[0-9a-f]{8}\.cjs$/)
+      expect(readFileSync(gancho as string)).toEqual(readFileSync(GANCHO))
+      // O orquestrador, no mesmo serviço, segue com o settings da geração, que roda o gancho dela.
+      expect(settingsDe(orquestrador.args)).toBe(settingsDaGeracao(pasta, NODE).arquivo)
+      expect(scriptsDo(settingsDaGeracao(pasta, NODE).arquivo)).toEqual([`${barra}/scripts/gancho.cjs`])
+      // Retomado, volta com o mesmo settings.
+      s.controles.get(m.w)?.abrir()
+      s.controles.get(m.w)?.sair(0)
+      m.app.retomar(m.w)
+      const retomado = s.abertos[s.abertos.length - 1]
+      expect(retomado.id).toBe(m.w)
+      expect(retomado.args[0]).toBe('--resume')
+      expect(settingsDe(retomado.args)).toBe(doWorker)
+      expect(log).toEqual([])
+    })
+
+    it('falha ao gravar o gancho: o worker abre mesmo assim, com o settings do worker da geração, e a falha vai ao log (D-003)', async () => {
+      const log: string[] = []
+      const { s, servico, pasta } = servicoAntigo(log)
+      // O temporário da cópia do gancho é uma pasta: a gravação falha.
+      mkdirSync(join(pasta, 'scripts', `gancho-${createHash('sha256').update(readFileSync(GANCHO)).digest('hex').slice(0, 8)}.cjs.${process.pid}.tmp`))
+      const m = await comWorker(undefined, { servico }, (orq, d) => s.controles.get(orq)?.produzir(d))
+      const worker = s.abertos[1]
+      expect(worker.id).toBe(m.w)
+      expect(worker.env).toMatchObject({ ORQ_APP_PAPEL: 'worker' })
+      expect(settingsDe(worker.args)).toBe(settingsDoWorkerDaGeracao(pasta, NODE).arquivo)
+      expect(log).toHaveLength(1)
+      expect(log[0]).toMatch(/não gravei o gancho desta versão/)
+    })
   })
 
   it('reanexar ao abrir: mesmo processo, sem spawn nem --resume; tela inteira; sem ligação; estado pela tela na primeira volta (AT-S01, AT-S16)', async () => {
