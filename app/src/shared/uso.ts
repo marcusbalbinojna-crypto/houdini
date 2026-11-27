@@ -2,7 +2,7 @@
 // do Codex (Decisões 50, 53, 54 e 56); cota pela statusline e pelo `rate_limits` do Codex (Decisões 55 a 58); a
 // semana do Fable pelo endpoint OAuth (D-003).
 // Os dois lados (processo de fundo e telas) leem este arquivo.
-import type { AvisoDeFormato } from './formatos'
+import { type AvisoDeFormato, avisosDoConsumo } from './formatos'
 import { chaveDePreco, custoDe, modeloBase } from './precos'
 
 /**
@@ -662,9 +662,15 @@ export type ConsumoNaConclusao = {
   /** Algum modelo sem preço: o custo é menor que o real. */
   semPreco: boolean
   tokens: Tokens
-  /** O tracker não leu tudo: parte sem transcrição achada, ou a primeira leitura ainda não terminou. */
+  /**
+   * O tracker não leu tudo: parte sem transcrição achada, a primeira leitura ainda não terminou, ou um formato de que
+   * sai o consumo não foi reconhecido (U4), caso em que o número pode estar menor ou zerado.
+   */
   parcial: boolean
-  /** 'há parte sem transcrição', 'a primeira leitura não terminou' ou os dois separados por '; '. Nulo sem `parcial`. */
+  /**
+   * 'há parte sem transcrição', 'a primeira leitura não terminou' e 'formato desconhecido: <formatos>', os que valem,
+   * separados por '; '. Nulo sem `parcial`.
+   */
   motivoParcial: string | null
   /** Quando o app respondeu (ISO). */
   lidoEm: string
@@ -674,11 +680,21 @@ export type ConsumoNaConclusao = {
 
 export const MOTIVO_SEM_TRANSCRICAO = 'há parte sem transcrição'
 export const MOTIVO_LENDO = 'a primeira leitura não terminou'
+export const MOTIVO_FORMATO = 'formato desconhecido'
 
-/** Retrato do consumo da task no momento da conclusão: o mesmo `total` que o painel mostra. Sem consumo, nulo. */
-export function consumoNaConclusao(c: ConsumoDaTask | undefined, agora: Date): ConsumoNaConclusao | null {
+/**
+ * Retrato do consumo da task no momento da conclusão: o mesmo `total` que o painel mostra. Sem consumo, nulo.
+ * `formatos` é o `UsoNoRetrato.formatos`: o mesmo filtro (`avisosDoConsumo`) que põe a etiqueta "formato
+ * desconhecido" no painel marca o consumo gravado como parcial, para o registro durável não perder o aviso da tela.
+ */
+export function consumoNaConclusao(c: ConsumoDaTask | undefined, agora: Date, formatos?: AvisoDeFormato[] | null): ConsumoNaConclusao | null {
   if (!c) return null
-  const motivos = [...(c.total.parcial ? [MOTIVO_SEM_TRANSCRICAO] : []), ...(c.lendo ? [MOTIVO_LENDO] : [])]
+  const estranhos = avisosDoConsumo(formatos)
+  const motivos = [
+    ...(c.total.parcial ? [MOTIVO_SEM_TRANSCRICAO] : []),
+    ...(c.lendo ? [MOTIVO_LENDO] : []),
+    ...(estranhos.length ? [`${MOTIVO_FORMATO}: ${estranhos.map((a) => a.formato).join(', ')}`] : [])
+  ]
   return {
     custo: c.total.custo,
     semPreco: c.total.semPreco,

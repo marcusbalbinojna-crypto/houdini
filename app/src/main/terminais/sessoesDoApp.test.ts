@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { type AvisoDeFormato, avisosDoConsumo } from '@shared/formatos'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import { type ConsumoDaTask, type UsoNoRetrato, linhaDeConsumo, paraTela, zero } from '@shared/uso'
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
@@ -672,8 +673,13 @@ describe('consumo da task pelo canal, ligado ao retrato do tracker (U2 de AJUSTE
   /** O tracker como o app o tem: o painel e o comando leem o mesmo retrato, que muda entre os pedidos. */
   function comTracker() {
     let tasks: Record<string, ConsumoDaTask> = {}
-    const retratoDoUso = (): UsoNoRetrato => ({ cotas: [], semNode: false, tasks, parado: false })
-    return { retratoDoUso, mudar: (novas: Record<string, ConsumoDaTask>) => (tasks = novas) }
+    let formatos: AvisoDeFormato[] | undefined
+    const retratoDoUso = (): UsoNoRetrato => ({ cotas: [], semNode: false, tasks, parado: false, ...(formatos ? { formatos } : {}) })
+    return {
+      retratoDoUso,
+      mudar: (novas: Record<string, ConsumoDaTask>) => (tasks = novas),
+      comFormatos: (novos: AvisoDeFormato[]) => (formatos = novos)
+    }
   }
 
   it('o orquestrador da task recebe o total que o painel mostra; sem dado da task no tracker, nulo', async () => {
@@ -705,6 +711,16 @@ describe('consumo da task pelo canal, ligado ao retrato do tracker (U2 de AJUSTE
     tracker.mudar({ 'r1/importar': daTask({ parcial: true, lendo: true }) })
     const r = await m.comando({ comando: 'consumo', task: 'importar' })
     expect(r.resultado).toMatchObject({ parcial: true, motivoParcial: 'há parte sem transcrição; a primeira leitura não terminou' })
+  })
+
+  it('formato desconhecido no retrato (o que põe a etiqueta no painel) chega como parcial com o motivo (A1)', async () => {
+    const tracker = comTracker()
+    const m = await comWorker(() => AGORA, { retratoDoUso: tracker.retratoDoUso })
+    tracker.mudar({ 'r1/importar': daTask() })
+    tracker.comFormatos([{ formato: 'transcricao-claude', campos: ['message.usage'], vezes: 3, origem: 'x.jsonl', vistoEm: AGORA }])
+    expect(avisosDoConsumo(tracker.retratoDoUso().formatos)).toHaveLength(1)
+    const r = await m.comando({ comando: 'consumo', task: 'importar' })
+    expect(r.resultado).toMatchObject({ parcial: true, motivoParcial: 'formato desconhecido: transcricao-claude' })
   })
 
   it('o worker não lê o consumo da task; sem o tracker ligado, o comando recusa (AT-C04, AT-C07)', async () => {

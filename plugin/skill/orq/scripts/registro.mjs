@@ -791,12 +791,17 @@ export function moverNaFila(projeto, id, alvo, { ator = 'orquestrador', motivo =
   return nova
 }
 
-/** Recusa de concluir, ou null: pendente (inicie ou cancele), a confirmar (confirme ou cancele) e cancelada (Decisão 66). */
+/**
+ * Recusa de concluir, ou null: pendente (inicie ou cancele), a confirmar (confirme ou cancele) e cancelada (Decisão 66).
+ * Já concluída também recusa, como o cancelar faz: concluir de novo gravaria outro `task-concluida` (que alarga a
+ * janela de consumo da task) e outra linha em `## Consumo` (A4 da revisão final).
+ */
 export function recusaDeConcluir(projeto, id) {
   const situacao = situacaoNaFila(lerTask(projeto, id))
   if (situacao === 'pendente') return `a task ${id} está pendente na fila; inicie-a ou cancele-a`
   if (situacao === 'a-confirmar') return `a task ${id} ainda está a confirmar; confirme ou cancele antes`
   if (situacao === 'cancelada') return `a task ${id} foi cancelada; não há o que concluir`
+  if (situacao === 'concluida') return `a task ${id} já está concluída; não há o que concluir de novo`
   return null
 }
 
@@ -837,7 +842,7 @@ function anotarConsumoNoRegistro(pasta, consumo) {
 }
 
 /**
- * Conclui a task. Recusa pendente, a confirmar e cancelada (Decisão 66). Com `consumo` (o `ConsumoNaConclusao` lido
+ * Conclui a task. Recusa pendente, a confirmar, cancelada (Decisão 66) e já concluída (A4). Com `consumo` (o `ConsumoNaConclusao` lido
  * do app, U2), o evento `task-concluida` leva `resumo` e `consumo` (sem `linha`) e o registro.md ganha a linha em
  * `## Consumo`; sem, o evento é o de sempre. Se só o registro.md falhar, a task fica concluída e volta `aviso`.
  */

@@ -266,7 +266,7 @@ Sem banco, sem dependência nova. U1 e U2 não dependem uma da outra: as duas na
 | 10 | `app/src/shared/uso.test.ts` | Alterar | `consumoNaConclusao`: completo, `parcial` por falta de transcrição, por `lendo`, pelos dois; `semPreco`; `undefined` → `null`; `linha` igual a tokens + custo do painel | (geral) | 9 | U2 | 1 | - |
 | 11 | `app/src/main/canal/workers.test.ts` | Alterar | `consumo` pelo orquestrador devolve o da dependência; worker e terminal de outra task recusados; task sem consumo → `null` | (geral) | 8 | U2 | 1 | - |
 | 12 | `plugin/skill/orq/scripts/registro.mjs` | Alterar | `concluirTask(projeto, id, consumo)`: evento com `resumo` e `consumo`; seção `## Consumo` no `registro.md` existente | (geral) | - | U2 | 1 | Entrega os campos do evento `task-concluida` |
-| 13 | `plugin/skill/orq/scripts/registro.test.mjs` | Alterar | Conclusão com consumo (evento e `registro.md`, inclusive segunda conclusão acrescentando linha), com `parcial`, sem `registro.md`, sem consumo (evento igual ao de hoje), recusas sem gravar nada | (geral) | 12 | U2 | 1 | - |
+| 13 | `plugin/skill/orq/scripts/registro.test.mjs` | Alterar | Conclusão com consumo (evento e `registro.md`; concluir de novo é recusado, A4), com `parcial`, sem `registro.md`, sem consumo (evento igual ao de hoje), recusas sem gravar nada | (geral) | 12 | U2 | 1 | - |
 | 14 | `plugin/skill/orq/scripts/orq.mjs` | Alterar | `task concluir` pede `consumo` no app antes de `concluirTask`; `aviso` quando não grava; nada fora do app | (geral) | 12 | U2 | 1 | Consome o comando `consumo` do canal (linha 8) |
 | 15 | `plugin/skill/orq/scripts/canal.test.mjs` | Alterar | `task concluir` contra canal falso: com resposta (consumo gravado), com recusa `comando desconhecido: consumo` e sem resposta (conclui com `aviso`), fora do app (sem pedido) | (geral) | 14 | U2 | 1 | - |
 | 16 | `plugin/skill/orq/SKILL.md` | Alterar | Passo "6. Fechar": uma frase sobre o consumo gravado sozinho e o `aviso` | (geral) | 14 | U2 | 1 | - |
@@ -407,6 +407,7 @@ Nenhum.
 |---|---|---|---|
 | 1.0 | 26/11/2026 | Claude (worker da task) | Versão inicial |
 | 1.1 | 26/11/2026 | Claude (worker da U1) | Consequência da Decisão 5: `bash -c` (D-006), `cmd /c` e `powershell -c` (retrabalho 1 da U1) passam a ser lidos |
+| 1.2 | 27/11/2026 | Claude (worker da correção final) | Achados da revisão final. A1: `consumoNaConclusao` recebe o `UsoNoRetrato.formatos` e, com aviso de um formato do consumo (`avisosDoConsumo`, o mesmo da etiqueta do painel), grava `parcial` com o motivo `formato desconhecido: <formatos>`. A4: `recusaDeConcluir` recusa task já concluída, sem gravar outro evento nem outra linha de consumo. A3: `README.md` deixa de dizer que o trabalho vai sempre para workers |
 
 ## Próximo passo
 

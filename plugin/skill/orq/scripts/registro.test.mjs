@@ -1361,9 +1361,8 @@ test('U2: concluir com consumo grava resumo e consumo no evento e a linha em ## 
   assert.equal(registroDa(a.id), `${antes.replace(/\n*$/, '')}\n\n## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${linha}\n`)
 })
 
-test('U2: parcial marca o evento e a linha; a segunda conclusão acrescenta uma linha na mesma seção (AT-C02)', () => {
+test('U2: parcial marca o evento e a linha em ## Consumo, com o motivo (AT-C02)', () => {
   const a = pedidoDoMarcus('a')
-  concluirTask(projeto, a.id, CONSUMO)
   concluirTask(projeto, a.id, PARCIAL)
   const evento = ultimoConcluido(a.id)
   assert.equal(evento.consumo.parcial, true)
@@ -1371,14 +1370,34 @@ test('U2: parcial marca o evento e a linha; a segunda conclusão acrescenta uma 
   assert.equal(evento.resumo, `consumo na conclusão: ${PARCIAL.linha} · parcial (${PARCIAL.motivoParcial})`)
   const registro = registroDa(a.id)
   assert.equal(registro.match(/^## Consumo$/gm).length, 1)
-  assert.ok(
-    registro.endsWith(
-      `## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${CONSUMO.linha}\n` +
-        `- ${quando(PARCIAL.lidoEm)}, na conclusão: ${PARCIAL.linha} · parcial (${PARCIAL.motivoParcial})\n`
-    ),
-    registro
-  )
+  assert.ok(registro.endsWith(`## Consumo\n\n- ${quando(PARCIAL.lidoEm)}, na conclusão: ${PARCIAL.linha} · parcial (${PARCIAL.motivoParcial})\n`), registro)
   assert.equal(textoDoConsumo({ ...CONSUMO, parcial: true, motivoParcial: null }), `${CONSUMO.linha} · parcial (o tracker não leu tudo)`)
+})
+
+test('A1: formato desconhecido sai no resumo do evento e na linha do registro.md, ao lado dos outros motivos', () => {
+  const a = pedidoDoMarcus('a')
+  // O motivo como o `consumoNaConclusao` do app monta com um aviso de formato do consumo (uso.test.ts).
+  const motivo = 'há parte sem transcrição; formato desconhecido: transcricao-claude'
+  concluirTask(projeto, a.id, { ...CONSUMO, parcial: true, motivoParcial: motivo })
+  const evento = ultimoConcluido(a.id)
+  assert.equal(evento.consumo.parcial, true)
+  assert.equal(evento.consumo.motivoParcial, motivo)
+  assert.equal(evento.resumo, `consumo na conclusão: ${CONSUMO.linha} · parcial (${motivo})`)
+  assert.ok(registroDa(a.id).endsWith(`## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${CONSUMO.linha} · parcial (${motivo})\n`))
+})
+
+test('A4: concluir de novo uma task concluída recusa e não grava outro evento nem outra linha de consumo', () => {
+  const a = pedidoDoMarcus('a')
+  concluirTask(projeto, a.id, CONSUMO)
+  const registro = registroDa(a.id)
+  const eventos = tiposDe(a.id)
+  assert.equal(recusaDeConcluir(projeto, a.id), `a task ${a.id} já está concluída; não há o que concluir de novo`)
+  assert.throws(() => concluirTask(projeto, a.id, PARCIAL), /já está concluída; não há o que concluir de novo/)
+  assert.throws(() => concluirTask(projeto, a.id), /já está concluída/)
+  assert.equal(registroDa(a.id), registro)
+  assert.deepEqual(tiposDe(a.id), eventos)
+  assert.equal(lerEventos(pastaTask(projeto, a.id)).filter((e) => e.tipo === 'task-concluida').length, 1)
+  assert.equal(lerTask(projeto, a.id).estado, 'concluida')
 })
 
 test('U2: com ## Consumo no meio do registro.md, a linha entra no fim dela, antes da seção seguinte', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { type AvisoDeFormato, avisosDoConsumo } from './formatos'
 import {
   type ConsumoDaTask,
   chaveDaResposta,
@@ -268,6 +269,22 @@ describe('consumo na conclusão (U2, Decisão 6, AT-C01, AT-C02)', () => {
 
   it('task sem consumo no tracker: nulo', () => {
     expect(consumoNaConclusao(undefined, agora)).toBeNull()
+  })
+
+  it('formato desconhecido (A1): o mesmo aviso que põe a etiqueta no painel marca o consumo gravado como parcial', () => {
+    const aviso = (formato: AvisoDeFormato['formato']): AvisoDeFormato => ({ formato, campos: ['message.usage'], vezes: 2, origem: 'x.jsonl', vistoEm: 1 })
+    // O `UsoNoRetrato.formatos` como o painel o recebe: um formato do consumo e um que não é (cota do Codex).
+    const formatos = [aviso('transcricao-claude'), aviso('rate-limits-codex')]
+    expect(avisosDoConsumo(formatos).map((a) => a.formato)).toEqual(['transcricao-claude'])
+    const r = consumoNaConclusao(daTask({ 'claude-opus-5-5': zero() }), agora, formatos)
+    expect(r).toMatchObject({ parcial: true, motivoParcial: 'formato desconhecido: transcricao-claude' })
+    expect(r?.linha).not.toContain('parcial (')
+    // Ao lado dos outros motivos, na ordem de sempre; dois formatos do consumo saem juntos.
+    const todos = consumoNaConclusao(daTask({ 'claude-opus-5-5': t }, { parcial: true, lendo: true }), agora, [...formatos, aviso('token-count-codex')])
+    expect(todos?.motivoParcial).toBe('há parte sem transcrição; a primeira leitura não terminou; formato desconhecido: transcricao-claude, token-count-codex')
+    // Sem aviso do consumo (o painel não mostra a etiqueta), nada muda.
+    expect(consumoNaConclusao(daTask({ 'claude-opus-5-5': t }), agora, [aviso('rate-limits-codex')])).toMatchObject({ parcial: false, motivoParcial: null })
+    expect(consumoNaConclusao(daTask({ 'claude-opus-5-5': t }), agora, undefined)).toMatchObject({ parcial: false, motivoParcial: null })
   })
 
   it('os tokens gravados não mudam quando o tracker segue somando', () => {

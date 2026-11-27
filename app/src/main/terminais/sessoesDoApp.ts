@@ -673,7 +673,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     vinculoDoTerminal: (terminal, task) => deps.vinculoDoTerminal(terminal, task),
     ...(deps.catalogoDeModelos ? { catalogoDe: deps.catalogoDeModelos } : {}),
     // O total da task pela chave do painel (`projetoId/task`), no momento do pedido (U2, Decisão 6).
-    ...(retratoDoUso ? { consumoDaTask: (projetoId: string, task: string) => consumoNaConclusao(retratoDoUso().tasks[`${projetoId}/${task}`], new Date(agora())) } : {}),
+    // Com os formatos não reconhecidos, para o "formato desconhecido" do painel ir também para o registro (A1).
+    ...(retratoDoUso
+      ? {
+          consumoDaTask: (projetoId: string, task: string) => {
+            const uso = retratoDoUso()
+            return consumoNaConclusao(uso.tasks[`${projetoId}/${task}`], new Date(agora()), uso.formatos)
+          }
+        }
+      : {}),
     async abrirTerminal(p) {
       const projeto = deps.projeto(p.projetoId)
       if (!projeto) throw new RecusaDeWorker('projeto desconhecido')
