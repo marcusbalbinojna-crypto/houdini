@@ -1,7 +1,7 @@
 // Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos). Na sessão do
 // orquestrador, a lista das tasks da conversa vem no topo, na ordem da fila (frente 5), e o detalhe da escolhida embaixo.
 import { GitBranch, ListOrdered, Play, Repeat, Workflow } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/fila'
 import { type AvisoDeFormato, avisosDoConsumo, dicaDosAvisos } from '@shared/formatos'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
@@ -184,6 +184,23 @@ function AvisosGuardados({ task }: { task: TaskCartao }) {
 
 const tokensCurtos = (t: Tokens): string => `${formatarTokens(totalDeTokens(t))} tokens`
 
+/**
+ * Uma linha "a · b · c" com cada parte inteira: quebra só entre as partes, nunca no meio de "6,2 mil saída" nem com
+ * reticências. O texto é o mesmo de `linhaDeConsumo`; só a quebra muda.
+ */
+function LinhaEmPartes({ texto }: { texto: string }) {
+  return (
+    <span className="linha-em-partes">
+      {texto.split(' · ').map((parte, i, partes) => (
+        <Fragment key={`${i}-${parte}`}>
+          {i > 0 && ' '}
+          <span className="parte">{i < partes.length - 1 ? `${parte} ·` : parte}</span>
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 function LinhaDoPapel({ nome, tokens, consumo, nota }: { nome: string; tokens: Tokens; consumo?: ConsumoNaTela | null; nota?: string }) {
   return (
     <li className="consumo-linha">
@@ -235,9 +252,17 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
       </span>
     ) : null
   return (
-    <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo" extra={etiquetas} resumo={totalDeTokens(total.tokens) > 0 ? linhaDoTotal : null}>
+    <SecaoDoPainel
+      secao="consumo"
+      titulo="Consumo"
+      className="consumo"
+      extra={etiquetas}
+      resumo={totalDeTokens(total.tokens) > 0 ? <LinhaEmPartes texto={linhaDoTotal} /> : null}
+      resumoAbaixo>
       <p className="consumo-total" title={`Soma das partes: ${somaDasPartes} tokens`}>
-        <b>{linhaDoTotal}</b>
+        <b>
+          <LinhaEmPartes texto={linhaDoTotal} />
+        </b>
       </p>
       <ul className="consumo-lista" aria-label="Consumo por papel">
         {consumo.orquestrador ? (
@@ -326,23 +351,26 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
 
   return (
     <div className="painel-task">
-      <div className="secao">
-        <div className="linha-etiquetas">
-          <span className={`etiqueta${task.andamento === 'esperando' ? ' atencao' : task.andamento === 'em-andamento' ? ' ok' : ''}`}>{ROTULO_DO_ANDAMENTO[task.andamento]}</span>
-          {situacao === 'cancelada' && <span className="etiqueta erro">cancelada</span>}
-          {fila.rapida && <span className="etiqueta">rápida</span>}
-          <span className="etiqueta projeto">{task.projeto}</span>
-          {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
-        </div>
+      {/* Cabeça da task: o título primeiro; estado, projeto e fila embaixo, em tom de metadado. */}
+      <div className="secao cabeca-task">
         <h2>{task.titulo}</h2>
-        {modo && <div className="modo-fila">{modo}</div>}
-        {fila.cancelamento && (
-          <div className="modo-fila">
-            cancelada {fila.cancelamento.por === 'marcus' ? 'por você' : 'pelo orquestrador'}
-            {fila.cancelamento.motivo ? ` · ${fila.cancelamento.motivo}` : ''}
+        <div className="meta-task">
+          <div className="linha-etiquetas">
+            <span className={`etiqueta${task.andamento === 'esperando' ? ' atencao' : task.andamento === 'em-andamento' ? ' ok' : ''}`}>{ROTULO_DO_ANDAMENTO[task.andamento]}</span>
+            {situacao === 'cancelada' && <span className="etiqueta erro">cancelada</span>}
+            {fila.rapida && <span className="etiqueta">rápida</span>}
+            <span className="etiqueta projeto">{task.projeto}</span>
+            {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
           </div>
-        )}
-        <div className="linha-acoes" style={{ marginTop: 0 }}>
+          {modo && <div className="modo-fila">{modo}</div>}
+          {fila.cancelamento && (
+            <div className="modo-fila">
+              cancelada {fila.cancelamento.por === 'marcus' ? 'por você' : 'pelo orquestrador'}
+              {fila.cancelamento.motivo ? ` · ${fila.cancelamento.motivo}` : ''}
+            </div>
+          )}
+        </div>
+        <div className="linha-acoes acoes-task">
           <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'fluxo', task: task.chave })}>
             <Workflow size={13} aria-hidden />
             Ver fluxo
@@ -408,7 +436,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
       <SecaoDoPainel
         secao="workers"
         titulo="Workers"
-extra={<span className="contador">{task.workers.length}</span>}>
+        extra={<span className="contador">{task.workers.length}</span>}>
         {!task.workers.length && <p className="dica">Nenhum worker registrado.</p>}
         <div className="workers">
           {task.workers.map((w) => {
@@ -493,7 +521,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
   const orquestrador = sessao && !sessao.encerrada && !sessao.fechada ? sessao : null
 
   return (
-    <aside className="coluna lateral" aria-label="Task">
+    <aside className="coluna lateral painel-lateral" aria-label="Task">
       <div className="cabeca-coluna">
         {daFila ? <ListOrdered size={15} aria-hidden color="var(--texto-3)" /> : <GitBranch size={15} aria-hidden color="var(--texto-3)" />}
         <span className="rotulo">{vinculo?.papel === 'worker' ? 'Task deste worker' : daFila ? 'Tasks da conversa' : 'Task'}</span>

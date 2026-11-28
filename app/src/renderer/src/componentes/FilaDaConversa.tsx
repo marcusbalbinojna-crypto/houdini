@@ -159,7 +159,7 @@ export function FilaDaConversa({ projetoId, conversa, orquestrador, abertas, rec
         <div className="fila-recolhidas">
           <button type="button" className="linha-recolhida" aria-expanded={abertasRecolhidas} onClick={() => setAbertasRecolhidas((v) => !v)}>
             {abertasRecolhidas ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
-            {recolhidas.length} {recolhidas.length === 1 ? 'concluída ou cancelada' : 'concluídas ou canceladas'}
+            <span className="linha-recolhida-num">{recolhidas.length}</span> {recolhidas.length === 1 ? 'concluída ou cancelada' : 'concluídas ou canceladas'}
           </button>
           {abertasRecolhidas && (
             <ol className="lista-fila recolhida">

@@ -11,13 +11,15 @@ type Props = {
   titulo: string
   /** Só com a seção recolhida: o que dá para saber sem abrir (contador, total). */
   resumo?: ReactNode
+  /** Resumo longo (a linha de consumo): numa linha própria embaixo do título, quebrando inteiro, em vez de cortado à direita. */
+  resumoAbaixo?: boolean
   /** No título sempre, aberta ou recolhida (etiquetas de estado, contador que já existia). */
   extra?: ReactNode
   className?: string
   children: ReactNode
 }
 
-export function SecaoDoPainel({ secao, titulo, resumo, extra, className, children }: Props) {
+export function SecaoDoPainel({ secao, titulo, resumo, resumoAbaixo = false, extra, className, children }: Props) {
   const { painel, alternarSecao } = useOrq()
   const aberta = painel[secao]
   const id = useId()
@@ -29,12 +31,13 @@ export function SecaoDoPainel({ secao, titulo, resumo, extra, className, childre
         <button type="button" className="secao-alternar" aria-expanded={aberta} aria-controls={corpo} onClick={() => alternarSecao(secao)}>
           <ChevronRight className="secao-seta" size={13} aria-hidden />
           <span className="rotulo">{titulo}</span>
-          {(extra || temResumo) && (
+          {(extra || (temResumo && !resumoAbaixo)) && (
             <span className="secao-fim">
-              {temResumo && <span className="secao-resumo">{resumo}</span>}
+              {temResumo && !resumoAbaixo && <span className="secao-resumo">{resumo}</span>}
               {extra}
             </span>
           )}
+          {temResumo && resumoAbaixo && <span className="secao-resumo abaixo">{resumo}</span>}
         </button>
       </h3>
       <div id={corpo} className="secao-corpo" hidden={!aberta}>
