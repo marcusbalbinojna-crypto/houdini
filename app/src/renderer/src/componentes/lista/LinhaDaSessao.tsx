@@ -1,5 +1,6 @@
 // Uma linha da lista lateral: lâmpada, título, tempo e, embaixo, o papel (orquestrador, worker ou conversa),
-// o progresso da task (orquestrador), o aviso para o Marcus e o estado com o tempo nele. Ao lado, o botão de
+// o progresso da task (orquestrador), o aviso para o Marcus e o estado com o tempo nele. Na linha de um worker, o
+// título é o papel dele e uma terceira linha discreta diz o resumo (resumoDoWorker.ts). Ao lado, o botão de
 // fixar no topo, que aparece no hover (pelo teclado, a tecla F na linha). Memoizada: só refaz quando a sessão, o
 // tempo ou a seleção mudam.
 import { BellRing, Bot, CheckCheck, Hourglass, MessageSquare, Moon, Network, Pin, PinOff } from 'lucide-react'
@@ -56,6 +57,11 @@ function ProgressoDaTask({ entregues, total }: { entregues: number; total: numbe
 
 type Props = {
   sessao: Sessao
+  /** Worker de uma task: título curto (o papel), o inteiro para a dica, agente e modelo, e o resumo de agora. */
+  tituloDoWorker?: string
+  tituloInteiroDoWorker?: string
+  detalheDoWorker?: string
+  resumoDoWorker?: string
   exibicao: Exibicao
   /** O rótulo do estado como a linha mostra, com o tempo nele ("trabalhando há 12 min"). */
   rotulo: string
@@ -77,6 +83,10 @@ type Props = {
 
 export const LinhaDaSessao = memo(function LinhaDaSessao({
   sessao,
+  tituloDoWorker,
+  tituloInteiroDoWorker,
+  detalheDoWorker,
+  resumoDoWorker,
   exibicao,
   rotulo,
   nivel,
@@ -92,7 +102,9 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
 }: Props) {
   const papel = papelDaSessao(sessao)
   const tasks = sessao.vinculo?.tasks ?? []
-  const titulo = sessao.titulo || `${sessao.agente} sem título`
+  const titulo = tituloDoWorker || sessao.titulo || `${sessao.agente} sem título`
+  const inteiro = tituloInteiroDoWorker || titulo
+  const dica = [sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro, resumoDoWorker].filter(Boolean).join('\n')
   // Embaixo do orquestrador, o worker repete a task dele: só o orquestrador e as linhas soltas mostram.
   const mostrarTasks = nivel === 0 && tasks.length > 0
   const fixar = fixada ? 'Desafixar do topo' : 'Fixar no topo'
@@ -112,7 +124,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         aria-current={atual ? 'true' : undefined}
         aria-keyshortcuts="F"
         onClick={() => aoEscolher(sessao.id)}
-        title={sessao.conversa ? `${titulo} · ${sessao.conversa}` : titulo}
+        title={dica}
       >
         <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
         <span className="sessao-titulo">{titulo}</span>
@@ -134,10 +146,21 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
               Orca
             </span>
           )}
-          <span>{sessao.agente}</span>
-          <span aria-hidden>·</span>
+          {/* Worker com papel: agente, modelo e effort depois do estado, encolhendo primeiro (não repete o agente). */}
+          {!detalheDoWorker && (
+            <>
+              <span>{sessao.agente}</span>
+              <span aria-hidden>·</span>
+            </>
+          )}
           <span className={exibicao.viaWorkers ? 'via-workers' : undefined}>{rotulo}</span>
           {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
+          {detalheDoWorker && (
+            <>
+              <span aria-hidden>·</span>
+              <span className="sessao-detalhe">{detalheDoWorker}</span>
+            </>
+          )}
           {mostrarTasks && (
             <>
               <span aria-hidden>·</span>
@@ -145,6 +168,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
             </>
           )}
         </span>
+        {resumoDoWorker && <span className="sessao-resumo">{resumoDoWorker}</span>}
       </button>
       {/* Fora do tab: a lista inteira é uma parada só no Tab. Pelo teclado, F na linha faz o mesmo. */}
       <button type="button" className="fixar" tabIndex={-1} aria-pressed={fixada} aria-label={`${fixar}: ${titulo}`} title={`${fixar} (tecla F)`} onClick={() => aoFixar(sessao.id)}>
