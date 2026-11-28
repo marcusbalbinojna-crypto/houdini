@@ -56,6 +56,11 @@ describe('pedidos de abertura', () => {
     const texto = 'Você é um worker da task mensagens-automaticas-no-chat (autor). Leia o brief em C:/p/.claude/orq/tasks/x/brief-autor.md e execute.'
     expect(eventoDoTexto(texto)).toEqual({ tipo: 'abertura', resumo: 'Worker aberto pelo orquestrador · mensagens-automaticas-no-chat (autor)' })
   })
+
+  it('papel com parênteses dentro (como nas aberturas reais de avaliador)', () => {
+    const texto = 'Você é um worker da task sacramento-e0 (Avaliador das fichas (somente leitura)). Leia o brief em C:/p/brief-avaliador.md e execute.'
+    expect(eventoDoTexto(texto)).toEqual({ tipo: 'abertura', resumo: 'Worker aberto pelo orquestrador · sacramento-e0 (Avaliador das fichas (somente leitura))' })
+  })
 })
 
 describe('o que o Claude Code injeta como mensagem do usuário', () => {
@@ -65,6 +70,9 @@ describe('o que o Claude Code injeta como mensagem do usuário', () => {
     expect(evento.tipo).toBe('segundo-plano')
     expect(evento.resumo).toMatch(/^Comando em segundo plano concluído · código 0 · cd app && npm run release/)
     expect(evento.resumo).not.toMatch(/[<>]|&amp;/)
+    expect(eventoDaNotificacao(notificacao('completed', 'Background command "Buscar o padrão" completed (exit code 1: No matches found)')).resumo).toBe(
+      'Comando em segundo plano concluído · código 1 · Buscar o padrão'
+    )
     expect(eventoDaNotificacao(notificacao('failed', 'Background command "Rodar os testes" failed with exit code 1')).resumo).toBe(
       'Comando em segundo plano falhou · código 1 · Rodar os testes'
     )

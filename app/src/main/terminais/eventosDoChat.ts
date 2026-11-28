@@ -87,9 +87,10 @@ export function eventoDaNotificacao(xml: string): EventoDaConversa {
   const resumo = marca(xml, 'summary') ?? ''
   const nome = (m: RegExpExecArray | null) => (m?.[1] ? ` · ${curto(m[1], 60)}` : '')
   // A descrição do comando vem entre aspas e pode ter aspas dentro: o fim fixo é que separa.
-  let m = /^Background command "([\s\S]*)" completed \(exit code (-?\d+)\)\s*$/.exec(resumo)
+  // O código pode vir com um texto depois de dois-pontos: "completed (exit code 1: No matches found)".
+  let m = /^Background command "([\s\S]*)" completed \(exit code (-?\d+)(?::[^)]*)?\)\s*$/.exec(resumo)
   if (m) return { tipo: 'segundo-plano', resumo: `Comando em segundo plano concluído · código ${m[2]}${nome(m)}` }
-  m = /^Background command "([\s\S]*)" failed with exit code (-?\d+)\s*$/.exec(resumo)
+  m = /^Background command "([\s\S]*)" failed with exit code (-?\d+)\b/.exec(resumo)
   if (m) return { tipo: 'segundo-plano', resumo: `Comando em segundo plano falhou · código ${m[2]}${nome(m)}` }
   m = /^Background command "([\s\S]*)" was stopped/.exec(resumo)
   if (m) return { tipo: 'segundo-plano', resumo: `Comando em segundo plano interrompido${nome(m)}` }
@@ -118,7 +119,8 @@ const PADROES: { re: RegExp; evento: (m: RegExpExecArray) => EventoDaConversa }[
   { re: /^\[Request interrupted by user\]/, evento: () => ({ tipo: 'interrupcao', resumo: 'Turno interrompido' }) },
   { re: /^Use a skill orq\. Conversa (\S+?)\. Projeto em /, evento: (m) => ({ tipo: 'abertura', resumo: `Conversa aberta pelo app · ${m[1]}` }) },
   {
-    re: /^Você é um worker da task (\S+) \(([^)]*)\)\. Leia o brief em /,
+    // Guloso até o último ")." antes do brief: o papel pode ter parênteses dentro ("Avaliador (somente leitura)").
+    re: /^Você é um worker da task (\S+) \((.*)\)\. Leia o brief em /,
     evento: (m) => ({ tipo: 'abertura', resumo: `Worker aberto pelo orquestrador · ${m[1]} (${curto(m[2], 40)})` })
   },
   { re: /^Worker (\S+) da task (\S+) parou\. Rode "orq\.mjs worker ler/, evento: (m) => ({ tipo: 'aviso', resumo: `Worker ${m[1]} parou (${m[2]})` }) },

@@ -535,6 +535,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     conferidoEm.delete(id)
     esperasDeSubagente.delete(id)
     canal.esquecer(id)
+    // O processo acabou: nada mais é digitado nele, e a memória dos textos não fica com sessão encerrada.
+    digitados.esquecer(id)
     fichas.delete(id)
     remotos.delete(id)
     ambientes.delete(id)
