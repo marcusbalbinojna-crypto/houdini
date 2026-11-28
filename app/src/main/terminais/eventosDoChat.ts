@@ -33,6 +33,10 @@ export function chaveDoTexto(texto: string): string {
 /**
  * Os textos digitados por sessão, com teto: as últimas `porSessao` de cada uma, nas últimas `sessoes` sessões. Texto
  * repetido vale pela última vez que saiu (o Marcus que reenvia um aviso igual fica como autor dele).
+ *
+ * De propósito, a sessão não é esquecida quando o processo dela sai: o chat só lê a transcrição com a conversa aberta,
+ * e o chat de uma sessão encerrada, aberto depois, mostraria a mensagem do orquestrador como balão do Marcus. O teto
+ * já limita a memória.
  */
 export function criarMemoriaDeDigitados(opcoes: { porSessao?: number; sessoes?: number } = {}) {
   const porSessao = opcoes.porSessao ?? TEXTOS_POR_SESSAO

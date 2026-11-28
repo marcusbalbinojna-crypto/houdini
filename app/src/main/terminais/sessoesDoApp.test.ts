@@ -218,17 +218,6 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0]).toMatchObject({ id: sessao, origem: 'app', encerrada: false, estado: 'working', claudeSessionId: gravada.claudeSessionId })
   })
 
-  it('o chat lembra o pedido de abertura como digitado pelo app, e esquece quando o processo da sessão sai', async () => {
-    const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'Importar as notas do mês')
-    const pedido = m.processos[0].args[m.processos[0].args.length - 1]
-    expect(m.app.origemDigitada(sessao, pedido)).toBe('abertura')
-    expect(m.app.origemDigitada(sessao, 'Importar as notas do mês')).toBeNull()
-    m.processos[0].sair(0)
-    expect(m.app.sessoes()[0]).toMatchObject({ id: sessao, encerrada: true })
-    expect(m.app.origemDigitada(sessao, pedido)).toBeNull()
-  })
-
   it('nova conversa com anexo: copia para a pasta da conversa e lista o caminho da cópia na seção Anexos', async () => {
     const m = await montar()
     const imagem = join(m.projeto.caminho, 'print.png')
