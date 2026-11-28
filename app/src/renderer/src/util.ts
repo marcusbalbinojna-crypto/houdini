@@ -1,4 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
+import type { EstadoDoNode } from '@shared/fluxo'
 import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
@@ -10,6 +11,19 @@ export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' 
   desconhecido: 'sem sessão ligada',
   adormecida: 'adormecida',
   encerrada: 'encerrada'
+}
+
+/**
+ * Estado de node do Fluxo com os mesmos rótulos da lista de Conversas (DEFINE_ORQUESTRADOR_TERMINAL M3): "parada",
+ * "fechada". "feito" é do worker que entregou e não tem par na lista; "encerrada" e os rótulos dos subagentes vêm no
+ * próprio node (`rotuloDoEstado`).
+ */
+export const ROTULO_DO_NODE: Record<EstadoDoNode, string> = {
+  trabalhando: ROTULO_DO_ESTADO.working,
+  esperando: ROTULO_DO_ESTADO.waiting,
+  parado: ROTULO_DO_ESTADO.done,
+  feito: 'feito',
+  fechado: ROTULO_DO_ESTADO.fechada
 }
 
 export const ROTULO_DO_ANDAMENTO: Record<Andamento, string> = {

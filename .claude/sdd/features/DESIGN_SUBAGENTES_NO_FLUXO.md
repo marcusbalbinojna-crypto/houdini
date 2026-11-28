@@ -105,8 +105,8 @@ Fontes: documentação atual do Claude Code pelo Context7 (`/websites/code_claud
 | M11 | `app/scripts/gancho.cjs` | `SubagentStop`: `delete evento.last_assistant_message` antes de mandar |
 | M11 | `app/src/main/terminais/sessoesDoApp.ts` | `atualizarSubagentes()` (nova, chamada no `tick` de `app/src/main/estado.ts:597` junto de `atualizarAproximados`): subagente `trabalhando` há mais de 10 s, no máximo a cada 5 s por sessão, cujo `.meta.json` tem `finished` → `terminou` |
 | S1 | `app/src/shared/fluxo.ts` | `dica` do node: tipo, descrição inteira, início e duração |
-| S2 | `app/src/shared/fluxo.ts` | `alvo` do node de subagente = sessão-pai, quando aberta |
-| S3 | `Fluxo.tsx`, `estilo.css` | `data-tipo="subagente"`: 200 × 60 px, borda tracejada na cor de texto secundária |
+| S2 | `app/src/shared/fluxo.ts` | `alvo` do node de subagente = sessão-pai, quando aberta. _Atualizado em 28/11/2026: quando a sessão-pai está no retrato, também a do orquestrador achada depois de reabrir o app (revisão do Fluxo, P10)._ |
+| S3 | `Fluxo.tsx`, `estilo.css` | `data-tipo="subagente"`: 200 × 60 px, borda tracejada na cor de texto secundária. _Atualizado em 28/11/2026: 200 × 64 px, como o código e o teste usam, e a borda em `--texto-3` (a cor de texto terciária); o node fica em `componentes/NodeDoFluxo.tsx`._ |
 
 ---
 
@@ -173,6 +173,13 @@ Fontes: documentação atual do Claude Code pelo Context7 (`/websites/code_claud
 - **Q3 (a):** por pai, até 4 trabalhando como node (os mais antigos primeiro); do 5º em diante, um node de grupo "+N trabalhando", com lâmpada "trabalhando".
 - **Q4 (a):** só se o passo 0 do build mostrar que agentes de `Workflow` disparam `SubagentStart` e houver um campo que os identifique (o `.meta.json` em `subagents/workflows/wf_*/`, F8, é o candidato): um node por workflow. Sem isso, entram como subagentes comuns, sob a regra de Q3.
 - `posicionar` usa o tamanho de cada tipo no dagre (`tamanhoDoNode(tipo)`), e o `fitView` continua enquadrando tudo.
+
+_Atualizado em 28/11/2026 (revisão da aba Fluxo):_
+- O node de subagente tem 200 × 64 px (não 60), como `tamanhoDoNode` e o teste usam.
+- O id leva o node da sessão, `sub:<agent_id>@<node da sessão>`, como o do workflow; cada sessão mostra os subagentes uma vez só, embaixo do primeiro agente que a tem (o registro pode dar dois workers na mesma sessão).
+- `posicionar` não usa mais o dagre: os subagentes de cada agente ficam numa lista vertical, um embaixo do outro e recuados 36 px por nível (o neto embaixo do filho), ligados por um tronco à esquerda; embaixo do worker, e ao lado direito do orquestrador, para não ficarem entre ele e os workers. Numa fileira só, 3 workers com 9 subagentes cada davam 6376 px de largura; agora, 792 px.
+- O `fitView` enquadra só ao montar e ao trocar de task, não a cada subagente que entra ou sai (AT-S09 passa a ser o botão de enquadrar dos controles do mapa).
+- O "começou há" da dica anda com o relógio da tela (`dicaNoMomento`), sem refazer o mapa.
 
 **Alternativa rejeitada.** Subagentes como linhas dentro do card do worker (sem nodes): mais limpo, mas o Marcus pediu nodes filhos e quer "ver os agentes e subagentes trabalhando" no mapa; e a seta animada do React Flow já mostra quem trabalha.
 

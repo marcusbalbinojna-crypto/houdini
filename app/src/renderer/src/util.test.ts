@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, type Sessao, type TaskCartao, type WorkerDaTask } from '@shared/protocolo'
 import {
+  ROTULO_DO_ESTADO,
+  ROTULO_DO_NODE,
   LIMITE_DE_TRAVADA_MS,
   MINIMO_PARA_RECOLHER_WORKERS,
   agruparPorProjeto,
@@ -27,6 +29,14 @@ import {
   vaiParaInativas,
   vistaDaSessao
 } from './util'
+
+describe('ROTULO_DO_NODE (revisão do Fluxo, P7)', () => {
+  it('os estados de sessão do Fluxo usam os rótulos da lista de Conversas', () => {
+    expect(ROTULO_DO_NODE).toEqual({ trabalhando: 'trabalhando', esperando: 'esperando você', parado: 'parada', feito: 'feito', fechado: 'fechada' })
+    expect(ROTULO_DO_NODE.parado).toBe(ROTULO_DO_ESTADO.done)
+    expect(ROTULO_DO_NODE.fechado).toBe(ROTULO_DO_ESTADO.fechada)
+  })
+})
 
 let relogio = 1000
 function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
