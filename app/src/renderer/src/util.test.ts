@@ -18,6 +18,7 @@ import {
   indiceAoNavegar,
   papelDaSessao,
   progressoDaSessao,
+  projetoDoGrupo,
   resumoDosWorkers,
   rotuloComTempo,
   rotuloNaLista,
@@ -445,5 +446,20 @@ describe('iniciais do projeto', () => {
     expect(iniciaisDoProjeto('2026 plano')).toBe('2P')
     expect(iniciaisDoProjeto('')).toBe('?')
     expect(iniciaisDoProjeto('---')).toBe('?')
+  })
+})
+
+describe('projeto do grupo da lista lateral', () => {
+  const projetos = [
+    { id: 'p1', nome: 'axion-flow', logo: 'data:image/png;base64,AA==' },
+    { id: 'p2', nome: 'Axion-Flow', logo: null },
+    { id: 'p3', nome: 'Domínio Contábil', logo: null }
+  ]
+  it('acha pelo nome do grupo: igual primeiro, depois sem diferenciar maiúsculas; sem projeto, nada', () => {
+    expect(projetoDoGrupo('axion-flow', projetos)?.id).toBe('p1')
+    expect(projetoDoGrupo('Axion-Flow', projetos)?.id).toBe('p2')
+    expect(projetoDoGrupo('domínio contábil', projetos)?.id).toBe('p3')
+    expect(projetoDoGrupo('orquestrador', projetos)).toBeUndefined()
+    expect(projetoDoGrupo('axion-flow', undefined)).toBeUndefined()
   })
 })

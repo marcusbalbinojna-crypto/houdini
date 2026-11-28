@@ -1027,6 +1027,18 @@ button:disabled {
 .subgrupo-titulo .contador {
   font-size: 11px;
 }
+/* Logo do projeto (ou as iniciais) antes do nome, nos cabeçalhos da lista lateral: 16 px, como no Quadro. */
+.subgrupo-nome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.grupo-alternar .logo-projeto.iniciais,
+.subgrupo-nome .logo-projeto.iniciais {
+  color: var(--texto-2);
+}
 
 /* ---------- árvore: orquestrador, workers aninhados e o trilho entre eles ---------- */
 
