@@ -42,8 +42,9 @@ export function ListaDeSessoes() {
   const precisam = useMemo(() => sessoes.filter((s) => s.marca), [sessoes])
   const fixadas = useMemo(() => separarFixadas(sessoes, lista.fixadas), [sessoes, lista.fixadas])
   const { ativas, inativas } = useMemo(() => separarAtivas(fixadas.resto, todas), [fixadas.resto, todas])
-  const gruposAtivos = useMemo(() => agruparPorProjeto(ativas), [ativas])
-  const gruposInativos = useMemo(() => agruparPorProjeto(inativas), [inativas])
+  const ordemDosProjetos = useMemo(() => (estado?.projetos ?? []).map((p) => p.nome), [estado?.projetos])
+  const gruposAtivos = useMemo(() => agruparPorProjeto(ativas, ordemDosProjetos), [ativas, ordemDosProjetos])
+  const gruposInativos = useMemo(() => agruparPorProjeto(inativas, ordemDosProjetos), [inativas, ordemDosProjetos])
   const recolhidos = useMemo(() => new Set(lista.projetosRecolhidos), [lista.projetosRecolhidos])
   const totalFixadas = fixadas.nos.reduce((n, no) => n + 1 + no.workers.length, 0)
 

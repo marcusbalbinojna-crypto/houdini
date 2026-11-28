@@ -146,9 +146,10 @@ export type GrupoDeProjeto = { projeto: string; nos: NoDaLista[]; total: number;
 
 /**
  * Orquestradores com os workers embaixo; depois as sessões avulsas e os workers sem orquestrador na mesma lista.
- * Grupos e sessões do mais recente para o mais antigo.
+ * Sessões do mais recente para o mais antigo. Os grupos ficam parados: na ordem de `ordemDosProjetos` (os nomes
+ * do cadastro de projetos) e, os que não estão nela, depois, em ordem alfabética. A atividade não move um grupo.
  */
-export function agruparPorProjeto(sessoes: Sessao[]): GrupoDeProjeto[] {
+export function agruparPorProjeto(sessoes: Sessao[], ordemDosProjetos: string[] = []): GrupoDeProjeto[] {
   const porProjeto = new Map<string, Sessao[]>()
   for (const s of sessoes) porProjeto.set(s.projeto, [...(porProjeto.get(s.projeto) ?? []), s])
   const grupos: GrupoDeProjeto[] = []
@@ -165,7 +166,9 @@ export function agruparPorProjeto(sessoes: Sessao[]): GrupoDeProjeto[] {
     for (const s of recentes) if (!usadas.has(s.id)) nos.push({ sessao: s, workers: [] })
     grupos.push({ projeto, nos, total: recentes.length, atividade: recentes[0]?.atualizadaEm ?? 0 })
   }
-  return grupos.sort((a, b) => b.atividade - a.atividade)
+  const posicao = new Map(ordemDosProjetos.map((nome, i) => [nome, i]))
+  const lugar = (g: GrupoDeProjeto) => posicao.get(g.projeto) ?? Number.MAX_SAFE_INTEGER
+  return grupos.sort((a, b) => lugar(a) - lugar(b) || a.projeto.localeCompare(b.projeto, 'pt-BR'))
 }
 
 const URGENCIA: Record<string, number> = { waiting: 0, blocked: 0, working: 1 }

@@ -386,3 +386,21 @@ describe('seções recolhíveis do painel da task', () => {
     expect(PAINEL_PADRAO.pedido).toBe(true)
   })
 })
+
+describe('ordem dos projetos na lateral', () => {
+  it('os grupos seguem o cadastro e não mudam de lugar com a atividade; as conversas vão pela mais recente', () => {
+    const velha = sessao('velha', { projeto: 'alfa', atualizadaEm: 1 })
+    const nova = sessao('nova', { projeto: 'alfa', atualizadaEm: 3 })
+    const ativa = sessao('ativa', { projeto: 'beta', atualizadaEm: 99 })
+    const ordem = ['alfa', 'beta']
+    expect(agruparPorProjeto([velha, nova, ativa], ordem).map((g) => [g.projeto, g.nos.map((n) => n.sessao.id)])).toEqual([
+      ['alfa', ['nova', 'velha']],
+      ['beta', ['ativa']]
+    ])
+  })
+
+  it('projeto fora do cadastro vai para o fim, em ordem alfabética', () => {
+    const todas = [sessao('z', { projeto: 'zeta', atualizadaEm: 9 }), sessao('m', { projeto: 'meio', atualizadaEm: 8 }), sessao('a', { projeto: 'alfa' })]
+    expect(agruparPorProjeto(todas, ['alfa']).map((g) => g.projeto)).toEqual(['alfa', 'meio', 'zeta'])
+  })
+})
