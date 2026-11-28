@@ -18,6 +18,7 @@ import { ARQUIVO_DO_DIARIO, criarDiario, criarUpdater } from './atualizacao/upda
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
+import { TIPOS_DO_LOGO } from './projetos/logo'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import {
   gravarSettings,
@@ -183,6 +184,18 @@ function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number, m
 /** "Adicionar pasta" (Decisão 24): o seletor nativo do Windows, preso à janela. Nulo quando cancelado. */
 async function escolherPasta(): Promise<string | null> {
   const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Houdini', properties: ['openDirectory'] }
+  const { canceled, filePaths } = janela && !janela.isDestroyed() ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes)
+  return canceled ? null : (filePaths[0] ?? null)
+}
+
+/** "Escolher imagem" do logo de um projeto: o seletor nativo, aberto na pasta dele e só com os formatos aceitos. */
+async function escolherImagem(pastaInicial: string): Promise<string | null> {
+  const opcoes: Electron.OpenDialogOptions = {
+    title: 'Escolher o logo do projeto',
+    defaultPath: pastaInicial,
+    properties: ['openFile'],
+    filters: [{ name: 'Imagens', extensions: Object.keys(TIPOS_DO_LOGO).map((e) => e.slice(1)) }]
+  }
   const { canceled, filePaths } = janela && !janela.isDestroyed() ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes)
   return canceled ? null : (filePaths[0] ?? null)
 }
@@ -867,6 +880,7 @@ app.whenReady().then(async () => {
     removidosGuardados: { ler: guarda.removidos, gravar: guarda.salvarRemovidos },
     trazidasGuardadas: { ler: guarda.trazidas, gravar: guarda.salvarTrazidas },
     escolherPasta,
+    escolherImagem,
     // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
     servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
     atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),

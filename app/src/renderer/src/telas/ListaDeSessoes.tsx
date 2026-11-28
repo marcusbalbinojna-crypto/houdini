@@ -11,6 +11,7 @@ import { type FocusEvent, type KeyboardEvent, useCallback, useLayoutEffect, useM
 import type { Sessao } from '@shared/protocolo'
 import { ArvoreDeSessoes, type LinhasDaLista } from '../componentes/lista/ArvoreDeSessoes'
 import { SecaoRecolhivel } from '../componentes/lista/SecaoRecolhivel'
+import { LogoDoProjeto } from '../componentes/LogoDoProjeto'
 import { useAgora, useOrq } from '../estado'
 import {
   agruparPorProjeto,
@@ -21,6 +22,7 @@ import {
   filtrarSessoes,
   indiceAoNavegar,
   progressoDaSessao,
+  projetoDoGrupo,
   rotuloNaLista,
   separarAtivas,
   separarFixadas,
@@ -220,6 +222,7 @@ export function ListaDeSessoes() {
               contador={grupo.total}
               aberta={aberto}
               aoAlternar={() => alternarProjeto(grupo.projeto)}
+              icone={<LogoDoProjeto projeto={projetoDoGrupo(grupo.projeto, estado?.projetos)} nome={grupo.projeto} />}
               lampada={urgente && ACESA.has(urgente) ? urgente : null}
             >
               <ArvoreDeSessoes nos={grupo.nos} linhas={linhas} />
@@ -240,7 +243,10 @@ export function ListaDeSessoes() {
             {gruposInativos.map((grupo) => (
               <div key={grupo.projeto} className="subgrupo">
                 <h3 className="subgrupo-titulo">
-                  <span>{grupo.projeto}</span>
+                  <span className="subgrupo-nome">
+                    <LogoDoProjeto projeto={projetoDoGrupo(grupo.projeto, estado?.projetos)} nome={grupo.projeto} />
+                    <span className="etiqueta-texto">{grupo.projeto}</span>
+                  </span>
                   <span className="contador">{grupo.total}</span>
                 </h3>
                 <ArvoreDeSessoes nos={grupo.nos} linhas={linhas} />

@@ -311,3 +311,22 @@ export function vistaDaSessao(sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>, 
   if (!temChat(sessao)) return 'terminal'
   return vistas[sessao.id] ?? 'chat'
 }
+
+/**
+ * Iniciais do projeto para o quadradinho sem logo: a primeira letra (ou algarismo) das duas primeiras palavras, ou só
+ * a da palavra única. Espaço, hífen, sublinhado e ponto separam palavras; o acento fica ("Énfase" vira "É").
+ */
+export function iniciaisDoProjeto(nome: string): string {
+  const palavras = nome.normalize('NFC').split(/[\s\-_.]+/).map((p) => p.match(/[\p{L}\p{N}]/u)?.[0] ?? '').filter(Boolean)
+  return palavras.slice(0, 2).join('').toLocaleUpperCase('pt-BR') || '?'
+}
+
+/**
+ * O projeto de um grupo da lista lateral: o grupo leva o nome do projeto (`Sessao.projeto`). Vale o nome igual; sem
+ * ele, o mesmo nome sem diferenciar maiúsculas. Nenhum: o cabeçalho mostra as iniciais do nome do grupo.
+ */
+export function projetoDoGrupo<T extends { nome: string }>(nome: string, projetos: readonly T[] | undefined): T | undefined {
+  const lista = projetos ?? []
+  const chave = nome.trim().toLocaleLowerCase('pt-BR')
+  return lista.find((p) => p.nome === nome) ?? lista.find((p) => p.nome.trim().toLocaleLowerCase('pt-BR') === chave)
+}

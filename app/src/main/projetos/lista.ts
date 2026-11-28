@@ -2,7 +2,7 @@
 // guarda, a ponte chama. O Orca só acrescenta projetos; nunca tira nem renomeia.
 import { randomBytes } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import type { Projeto } from '@shared/protocolo'
 import { SKILLS_DESLIGADAS_POR_PADRAO, liberadasIniciais, validarLiberadas } from '@shared/skillsDoProjeto'
 import type { RepoDoCli } from '../orca/sessoes'
@@ -12,8 +12,21 @@ export class RecusaDeLista extends Error {}
 /**
  * Projeto como fica no orquestrador.json. `adicionadoEm` vazio: veio do formato antigo, antes da lista própria.
  * `skillsLiberadas`: as skills de `SKILLS_DESLIGADAS_POR_PADRAO` que as sessões do app neste projeto enxergam (P-4).
+ * `logo`: caminho absoluto da imagem que o Marcus escolheu para o projeto. Ausente: o logo é procurado no repositório.
  */
-export type ProjetoGuardado = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; orcaId: string | null; adicionadoEm: string; skillsLiberadas: string[] }
+export type ProjetoGuardado = {
+  id: string
+  nome: string
+  caminho: string
+  origem: 'orca' | 'app'
+  orcaId: string | null
+  adicionadoEm: string
+  skillsLiberadas: string[]
+  logo?: string
+}
+
+/** Caminho de logo como fica gravado: absoluto e de no máximo 1000 caracteres; o resto é descartado na leitura. */
+const logoValido = (valor: unknown): valor is string => typeof valor === 'string' && valor.length > 0 && valor.length <= 1000 && isAbsolute(valor) && !/[\r\n\t]/.test(valor)
 
 /** Projeto do Orca que o Marcus removeu no app: o `repo list` não o traz de volta (AT-S06). */
 export type Removido = { orcaId: string | null; caminho: string }
@@ -34,6 +47,7 @@ const nomeDaPasta = (caminho: string): string => basename(caminho.replace(/[\\/]
 /**
  * Projetos gravados antes da lista própria (todos vindos do `repo list`) viram `origem: 'orca'` com o id do Orca. Os
  * gravados antes das skills por projeto ganham o valor inicial (`liberadasIniciais`); com o campo, vale o gravado.
+ * O `logo` só passa quando é um caminho absoluto; sem ele (ou inválido), o projeto segue válido, com o logo automático.
  */
 export function migrarProjetosAntigos(lista: Projeto[]): ProjetoGuardado[] {
   const saida: ProjetoGuardado[] = []
@@ -50,7 +64,8 @@ export function migrarProjetosAntigos(lista: Projeto[]): ProjetoGuardado[] {
       origem,
       orcaId,
       adicionadoEm: typeof bruto.adicionadoEm === 'string' ? bruto.adicionadoEm : '',
-      skillsLiberadas: Array.isArray(bruto.skillsLiberadas) ? validarLiberadas(bruto.skillsLiberadas) : liberadasIniciais(nome, p.caminho)
+      skillsLiberadas: Array.isArray(bruto.skillsLiberadas) ? validarLiberadas(bruto.skillsLiberadas) : liberadasIniciais(nome, p.caminho),
+      ...(logoValido(bruto.logo) ? { logo: bruto.logo } : {})
     })
   }
   return saida
@@ -160,6 +175,20 @@ export function liberarSkill(lista: ProjetoGuardado[], id: string, skill: string
   if (!(SKILLS_DESLIGADAS_POR_PADRAO as readonly string[]).includes(skill)) throw new RecusaDeLista('esta skill não está na lista das que o app desliga')
   if (!lista.some((p) => p.id === id)) throw new RecusaDeLista('este projeto não está na lista')
   return lista.map((p) => (p.id === id ? { ...p, skillsLiberadas: validarLiberadas(liberada ? [...p.skillsLiberadas, skill] : p.skillsLiberadas.filter((s) => s !== skill)) } : p))
+}
+
+/**
+ * Logo escolhido pelo Marcus para o projeto, ou nulo para voltar ao automático (procurado no repositório). A imagem
+ * em si (formato, tamanho, se existe) é conferida antes, em `motivoParaRecusarLogo`; aqui só o caminho.
+ */
+export function definirLogo(lista: ProjetoGuardado[], id: string, caminho: string | null): ProjetoGuardado[] {
+  if (caminho !== null && !logoValido(caminho)) throw new RecusaDeLista('o caminho da imagem precisa ser absoluto, numa linha')
+  if (!lista.some((p) => p.id === id)) throw new RecusaDeLista('este projeto não está na lista')
+  return lista.map((p) => {
+    if (p.id !== id) return p
+    const { logo: _antigo, ...resto } = p
+    return caminho === null ? resto : { ...resto, logo: caminho }
+  })
 }
 
 /** A pasta ainda está lá, e é repositório git? Conferido no ciclo de 60 s (S1, S3). */

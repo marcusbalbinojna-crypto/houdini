@@ -7,6 +7,7 @@ import {
   type ProjetoGuardado,
   type SistemaDeArquivos,
   adicionarPasta,
+  definirLogo,
   liberarSkill,
   mesclarComOrca,
   migrarProjetosAntigos,
@@ -166,5 +167,28 @@ describe('lista de projetos', () => {
     expect(situacaoDaPasta(join(raiz, 'worktree'))).toEqual({ pastaExiste: true, git: true })
     expect(situacaoDaPasta(join(raiz, 'sem-git'))).toEqual({ pastaExiste: true, git: false })
     expect(situacaoDaPasta(join(raiz, 'renomeada'))).toEqual({ pastaExiste: false, git: false })
+  })
+
+  it('logo escolhido: projeto guardado sem o campo segue válido; com caminho absoluto fica; inválido é descartado', () => {
+    const base = { id: 'r-orq', nome: 'orquestrador', caminho: orquestrador.caminho, origem: 'orca' as const, orcaId: 'r-orq', adicionadoEm: '', skillsLiberadas: [] }
+    expect(migrarProjetosAntigos([base])).toEqual([base])
+    expect(migrarProjetosAntigos([base])[0]).not.toHaveProperty('logo')
+    expect(migrarProjetosAntigos([{ ...base, logo: 'D:\\Imagens\\marca.png' }])[0].logo).toBe('D:\\Imagens\\marca.png')
+    for (const ruim of ['', 'marca.png', 42, null, 'D:\\a\nb.png', `D:\\${'x'.repeat(1000)}.png`]) {
+      expect(migrarProjetosAntigos([{ ...base, logo: ruim } as never])[0]).not.toHaveProperty('logo')
+    }
+  })
+
+  it('definir logo: grava o caminho, troca, volta ao automático tirando o campo; recusa caminho relativo e projeto fora da lista', () => {
+    const lista = [orquestrador]
+    const com = definirLogo(lista, 'r-orq', 'D:\\Imagens\\marca.png')
+    expect(com[0]).toEqual({ ...orquestrador, logo: 'D:\\Imagens\\marca.png' })
+    expect(lista[0]).not.toHaveProperty('logo')
+    expect(definirLogo(com, 'r-orq', 'D:\\Imagens\\outra.svg')[0].logo).toBe('D:\\Imagens\\outra.svg')
+    const sem = definirLogo(com, 'r-orq', null)
+    expect(sem[0]).toEqual(orquestrador)
+    expect(sem[0]).not.toHaveProperty('logo')
+    expect(() => definirLogo(lista, 'r-orq', 'marca.png')).toThrow('o caminho da imagem precisa ser absoluto')
+    expect(() => definirLogo(lista, 'r-nao', null)).toThrow('este projeto não está na lista')
   })
 })
