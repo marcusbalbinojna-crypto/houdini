@@ -33,7 +33,8 @@ const comExtensoes = (base: string, extensoes: string[]): string[] => extensoes.
  *   6. app/public/logo.svg|png|webp|jpg
  *   7. assets/logo.svg|png|webp|jpg
  *   8. src/assets/logo.svg|png|webp|jpg
- *   9. build/icon.png, app/build/icon.png, resources/icon.png   (ícone do electron-builder)
+ *   9. build/icon.png, app/build/icon.png, resources/icon.png, app/resources/icon.png   (ícone do electron-builder)
+ *  10. resources/icone.png, app/resources/icone.png   (o mesmo, com o nome em português, como no próprio orquestrador)
  */
 export const CANDIDATAS_DE_LOGO: readonly string[] = [
   ...comExtensoes('public/favicon', ['svg', 'png', 'ico']),
@@ -42,7 +43,10 @@ export const CANDIDATAS_DE_LOGO: readonly string[] = [
   ...['', 'public/', 'app/public/', 'assets/', 'src/assets/'].flatMap((pasta) => comExtensoes(`${pasta}logo`, ['svg', 'png', 'webp', 'jpg'])),
   'build/icon.png',
   'app/build/icon.png',
-  'resources/icon.png'
+  'resources/icon.png',
+  'app/resources/icon.png',
+  'resources/icone.png',
+  'app/resources/icone.png'
 ]
 
 /** Logo como as telas o recebem. `origem`: a imagem escolhida pelo Marcus ou uma candidata achada no repositório. */

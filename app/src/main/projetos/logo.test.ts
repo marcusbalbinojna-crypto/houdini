@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { CANDIDATAS_DE_LOGO, type DiscoDoLogo, LIMITE_DO_LOGO, criarResolvedorDeLogo, motivoParaRecusarLogo } from './logo'
 import { normalizarCaminho } from './lista'
@@ -41,6 +43,9 @@ describe('logo do projeto', () => {
     expect(CANDIDATAS_DE_LOGO).toContain('app/public/favicon.ico')
     expect(CANDIDATAS_DE_LOGO).toContain('build/icon.png')
     expect(CANDIDATAS_DE_LOGO).toContain('src/assets/logo.svg')
+    // O ícone do próprio orquestrador (Houdini) fica em app/resources/icone.png.
+    expect(CANDIDATAS_DE_LOGO).toContain('app/resources/icone.png')
+    expect(CANDIDATAS_DE_LOGO).toContain('app/resources/icon.png')
   })
 
   it('ordem: a escolhida vem antes do repositório; no repositório vale a primeira candidata que existir', () => {
@@ -130,5 +135,14 @@ describe('logo do projeto', () => {
     expect(motivoParaRecusarLogo('D:\\Imagens\\sumiu.png', d.disco)).toBe('a imagem escolhida não existe')
     expect(motivoParaRecusarLogo('D:\\Imagens\\vazia.webp', d.disco)).toBe('a imagem escolhida está vazia')
     expect(motivoParaRecusarLogo('D:\\Imagens\\grande.jpg', d.disco)).toBe('a imagem passa de 256 KB; escolha uma menor')
+  })
+})
+
+describe('o próprio repositório do orquestrador', () => {
+  it('acha o ícone do Houdini (app/resources/icone.png) no disco de verdade', () => {
+    const raiz = fileURLToPath(new URL('../../../../', import.meta.url))
+    const logo = criarResolvedorDeLogo().logoDe({ caminho: raiz })
+    expect(logo?.origem).toBe('repositorio')
+    expect(logo?.dados).toBe(`data:image/png;base64,${readFileSync(join(raiz, 'app/resources/icone.png')).toString('base64')}`)
   })
 })
