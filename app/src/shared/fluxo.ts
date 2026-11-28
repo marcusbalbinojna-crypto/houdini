@@ -4,6 +4,7 @@
 import { ROTULO_DO_GASTO } from './gasto'
 import { rotuloDoEffort, rotuloDoModelo } from './modelos'
 import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
+import { apresentarWorker } from './resumoDoWorker'
 import { type ConsumoDaTask, consumoDoWorker, textoDoWorker } from './uso'
 import type { SubagenteDaSessao } from './subagentes'
 
@@ -18,6 +19,8 @@ export type NodeDoFluxo = {
   id: string
   tipo: TipoDeNode
   titulo: string
+  /** Worker com papel: agente, modelo e effort numa linha menor embaixo do título (o título é o papel). */
+  detalhe?: string
   texto: string
   /** Dica ao passar o mouse ou focar: o texto e, no worker com modelo conhecido, o id, o effort e o motivo (Decisões 37 e 41). */
   dica: string
@@ -41,13 +44,17 @@ export type Posicionado = Fluxo & { posicoes: Record<string, { x: number; y: num
 
 export const LARGURA_DO_NODE = 240
 export const ALTURA_DO_NODE = 84
+/** O worker tem uma linha a mais (agente, modelo e effort embaixo do papel) e o resumo em até duas linhas. */
+export const ALTURA_DO_WORKER = 112
 /** Subagente, grupo e workflow: menores, para ler como "dentro de" (S3). */
 export const LARGURA_DO_SUBAGENTE = 200
 export const ALTURA_DO_SUBAGENTE = 64
 
 const DO_SUBAGENTE = new Set<TipoDeNode>(['subagente', 'grupo-subagentes', 'workflow'])
 export const tamanhoDoNode = (tipo: TipoDeNode): { largura: number; altura: number } =>
-  DO_SUBAGENTE.has(tipo) ? { largura: LARGURA_DO_SUBAGENTE, altura: ALTURA_DO_SUBAGENTE } : { largura: LARGURA_DO_NODE, altura: ALTURA_DO_NODE }
+  DO_SUBAGENTE.has(tipo)
+    ? { largura: LARGURA_DO_SUBAGENTE, altura: ALTURA_DO_SUBAGENTE }
+    : { largura: LARGURA_DO_NODE, altura: tipo === 'worker' ? ALTURA_DO_WORKER : ALTURA_DO_NODE }
 
 /** Q1 (b), D-015: por pai, os 3 terminados mais recentes como node; os demais num grupo "N terminados". */
 export const TERMINADOS_VISIVEIS = 3
@@ -90,23 +97,19 @@ function estadoDoOrquestrador(task: TaskCartao, daSessao: EstadoDoNode): EstadoD
   return daSessao
 }
 
-/** "claude · Haiku 5.5 · low"; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
-function tituloDoWorker(worker: WorkerDaTask): string {
-  const agente = worker.agente || 'Worker'
-  if (!worker.modelo) return agente
-  const nivel = worker.modelo.effort ? ` · ${worker.modelo.effort}` : ''
-  return `${agente} · ${rotuloDoModelo(worker.modelo.id)}${nivel}`
-}
-
-/** "claude-haiku-5-5 · effort low: motivo" na primeira linha, o texto do node na segunda. */
-function dicaDoWorker(worker: WorkerDaTask, texto: string, consumo?: ConsumoDaTask): string {
+/**
+ * "claude-haiku-5-5 · effort low: motivo" na primeira linha, o texto do node na segunda. Título cortado no node: o
+ * inteiro vem antes de tudo (`tituloInteiro`).
+ */
+function dicaDoWorker(worker: WorkerDaTask, texto: string, consumo?: ConsumoDaTask, tituloInteiro?: string): string {
   // Tracker de uso (Q2): a linha de consumo do worker vai na dica; o node não muda de tamanho.
   const doWorker = consumoDoWorker(consumo, worker)
   const comConsumo = doWorker ? `${texto}\n${textoDoWorker(doWorker)}` : texto
-  if (!worker.modelo) return comConsumo
+  const antes = tituloInteiro ? `${tituloInteiro}\n` : ''
+  if (!worker.modelo) return `${antes}${comConsumo}`
   const { id, effort, motivo } = worker.modelo
   const escolha = `${id ?? 'modelo padrão'} · ${rotuloDoEffort(effort)}`
-  return `${motivo ? `${escolha}: ${motivo}` : escolha}\n${comConsumo}`
+  return `${antes}${motivo ? `${escolha}: ${motivo}` : escolha}\n${comConsumo}`
 }
 
 // ---- subagentes ----
@@ -339,15 +342,19 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
     const doWorker: { estado: EstadoDoNode; rotulo?: string } = sessao ? estadoVisivel(sessao, worker.estado) : { estado: 'fechado' }
     let estado = doWorker.estado
     if (worker.entrega && estado !== 'trabalhando' && estado !== 'esperando') estado = 'feito'
-    const texto = curto(worker.entrega ? `${worker.entrega.status}: ${worker.entrega.resumo || worker.resumo}` : worker.resumo)
+    // Título e resumo da mesma fonte que a lista e o painel usam (resumoDoWorker.ts).
+    const apresentacao = apresentarWorker(worker)
+    const texto = curto(apresentacao.resumo)
+    const cortado = apresentacao.tituloInteiro !== apresentacao.titulo ? apresentacao.tituloInteiro : undefined
     // Sessão encerrada continua clicável: a conversa é legível, só não recebe tecla.
     const alvo: AlvoDoNode = sessao ? { tipo: 'sessao', sessao: sessao.id } : null
     nodes.push({
       id,
       tipo: 'worker',
-      titulo: tituloDoWorker(worker),
+      titulo: apresentacao.titulo,
+      ...(apresentacao.detalhe ? { detalhe: apresentacao.detalhe } : {}),
       texto,
-      dica: dicaDoWorker(worker, texto, consumo),
+      dica: dicaDoWorker(worker, texto, consumo, cortado),
       estado,
       ...(estado === 'fechado' && doWorker.rotulo ? { rotuloDoEstado: doWorker.rotulo } : {}),
       alvo
@@ -454,7 +461,7 @@ export function posicionar(fluxo: Fluxo): Posicionado {
   let x = 0
   for (const bloco of blocos) {
     posicoes[bloco.id] = { x, y: yDosWorkers }
-    empilhar(bloco.l, x + RECUO_DA_LISTA, yDosWorkers + ALTURA_DO_NODE + ABAIXO_DO_AGENTE)
+    empilhar(bloco.l, x + RECUO_DA_LISTA, yDosWorkers + ALTURA_DO_WORKER + ABAIXO_DO_AGENTE)
     x += bloco.largura + ENTRE_WORKERS
   }
 

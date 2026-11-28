@@ -96,6 +96,8 @@ export function Etapa({ data }: NodeProps<NoDoMapa>) {
           <Lampada estado={data.estado} />
         </div>
         <h4>{data.titulo}</h4>
+        {/* Worker com papel: agente, modelo e effort numa linha menor; o título é o papel (resumoDoWorker.ts). */}
+        {data.detalhe && <span className="node-detalhe">{data.detalhe}</span>}
         <p>{data.texto}</p>
         <Handle type="source" id="baixo" position={Position.Bottom} isConnectable={false} />
         {/* O tronco da lista de subagentes, perto da borda esquerda; no orquestrador a lista fica ao lado (fluxo.ts, posicionar). */}

@@ -172,6 +172,29 @@ describe('modelo e effort no node do worker (U1)', () => {
     expect(comModelo({ id: 'claude-escrito-a-mao', effort: null, motivo: null }).titulo).toBe('claude · claude-escrito-a-mao')
   })
 
+  it('com papel: o título é o papel, agente e modelo vão para o detalhe e a dica continua com o modelo', () => {
+    const modelo = { id: 'claude-opus-5-5', effort: 'high', motivo: 'bug sutil' }
+    const node = montarFluxo(task({ workers: [worker('a', { agente: 'claude', modelo, papel: 'autor: corrigir o envio', resumo: 'autor: corrigir o envio' })] }), sessoes).nodes[1]
+    expect(node).toMatchObject({ titulo: 'Corrigir o envio', detalhe: 'claude · Opus 5.5 · high', texto: 'autor: corrigir o envio' })
+    expect(node.dica).toBe('claude-opus-5-5 · effort high: bug sutil\nautor: corrigir o envio')
+    // Sem papel não há detalhe: o título já é agente e modelo.
+    expect(comModelo({ id: 'claude-opus-5-5', effort: null, motivo: null }).detalhe).toBeUndefined()
+  })
+
+  it('papel longo: título cortado no node e inteiro na primeira linha da dica', () => {
+    const papel = 'Revisar a lista lateral de Conversas e o painel da task inteiro'
+    const node = montarFluxo(task({ workers: [worker('a', { agente: 'claude', modelo: { id: null, effort: null, motivo: null }, papel })] }), sessoes).nodes[1]
+    expect(node.titulo.endsWith('…')).toBe(true)
+    expect(node.dica.split('\n')[0]).toBe(papel)
+  })
+
+  it('trabalhando: o texto é o que o worker está fazendo agora; a entrega passa na frente', () => {
+    const agora = montarFluxo(task({ workers: [worker('a', { papel: 'Corrigir o chat', fazendoAgora: 'Rodando os testes.' })] }), sessoes).nodes[1]
+    expect(agora.texto).toBe('Rodando os testes.')
+    const entregue = montarFluxo(task({ workers: [worker('a', { fazendoAgora: 'Rodando os testes.', entrega: { status: 'DONE', resumo: 'feito', em: '' } })] }), sessoes).nodes[1]
+    expect(entregue.texto).toBe('DONE: feito')
+  })
+
   it('o orquestrador tem a dica igual ao texto', () => {
     const [orq] = montarFluxo(task(), sessoes).nodes
     expect(orq.dica).toBe(orq.texto)
@@ -332,7 +355,9 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
 
   it('posicionar usa o tamanho menor no subagente (S3) e põe o subagente abaixo de quem o disparou', () => {
     expect(tamanhoDoNode('subagente')).toEqual({ largura: 200, altura: 64 })
-    expect(tamanhoDoNode('worker')).toEqual({ largura: 240, altura: 84 })
+    // O worker tem a linha de agente e modelo embaixo do papel: mais alto que o orquestrador.
+    expect(tamanhoDoNode('worker')).toEqual({ largura: 240, altura: 112 })
+    expect(tamanhoDoNode('orquestrador')).toEqual({ largura: 240, altura: 84 })
     const fluxo = posicionar(montarFluxo(task(), com([], [sub('w1')]), AGORA))
     expect(fluxo.posicoes['sub:w1@worker:a'].y).toBeGreaterThan(fluxo.posicoes['worker:a'].y)
   })

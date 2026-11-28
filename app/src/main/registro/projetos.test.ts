@@ -201,6 +201,26 @@ describe('workersDaTask (Decisão 8)', () => {
     expect(w.entrega).toMatchObject({ status: 'DONE', resumo: 'corrigido' })
   })
 
+  it('worker do app: o papel vem do worker-iniciado (ou do worker-movido) e o "fazendo agora" da sessão viva', () => {
+    const viva = sessao('T-00000001', { origem: 'app', papelNoApp: 'worker', estado: 'working', titulo: 'Corrigir o chat', fazendoAgora: 'Rodando os testes.' })
+    const encerrada = sessao('T-00000002', { origem: 'app', papelNoApp: 'worker', estado: 'working', encerrada: true, fazendoAgora: 'Velho.' })
+    const eventos = [
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001' }, 'Corrigir o chat'),
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000002' }, 'Testar o painel'),
+      evento('worker-movido', { workerApp: 'T-00000003', de: 'antiga', papel: 'Revisar', agente: 'claude' }, 'veio da task antiga: Revisar'),
+      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }, 'algo no Orca')
+    ]
+    const workers = workersDaTask('t', eventos, [viva, encerrada], 'r1', semDispatch)
+    expect(workers.map((w) => [w.papel ?? null, w.fazendoAgora ?? null])).toEqual([
+      ['Corrigir o chat', 'Rodando os testes.'],
+      // Encerrada: a frase de antes não vale mais.
+      ['Testar o painel', null],
+      ['Revisar', null],
+      // Worker do Orca: sem papel, o título fica agente e modelo.
+      [null, null]
+    ])
+  })
+
   it('worker que vai e volta aparece uma vez só, sem chave repetida', () => {
     const eventos = [
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001' }, 'a'),

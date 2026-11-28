@@ -24,6 +24,7 @@ import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { criarMemoriaDeDigitados } from './eventosDoChat'
+import { criarLeitorDoAgora } from './fazendoAgora'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
 import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type RespostaDeComando, type TerminalNoServico, ambienteDoCanal } from '../../servico/protocolo'
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
@@ -394,6 +395,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const subagentes = new Map<string, EstadoDosSubagentes>()
   /** Sessões encerradas sem nada em memória (app reaberto): lidas uma vez da transcrição, por sessão do Claude Code. */
   const subagentesLidos = new Map<string, SubagenteDaSessao[]>()
+  /** O "fazendo agora" de cada worker vivo, da cauda da transcrição (frente título e resumo dos workers). */
+  const leitorDoAgora = criarLeitorDoAgora({ agora })
   /** Última conferência da reserva do fim, por terminal. */
   const conferidoEm = new Map<string, number>()
   /** Pedido aberto por um subagente, por terminal: a próxima ferramenta dele encerra a espera (Decisão 44). */
@@ -1739,8 +1742,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       pedido: null,
       subagentes: subagentesDe(r, Boolean(vivo)),
       abertura,
-      retomada: situacoes.get(r.id) ?? null
+      retomada: situacoes.get(r.id) ?? null,
+      ...(r.papel === 'worker' && vivo ? { fazendoAgora: fazendoAgoraDe(r.id) } : {})
     }
+  }
+
+  /** Só o Claude Code tem transcrição; sem ela, nulo. A transcrição muda com `/clear`: o leitor lembra por caminho. */
+  function fazendoAgoraDe(id: string): string | null {
+    const caminho = transcricaoDe(id)
+    return caminho ? leitorDoAgora.ler(caminho) : null
   }
 
   function exigirRegistro(id: string): RegistroDeSessao {

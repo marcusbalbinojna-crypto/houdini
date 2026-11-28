@@ -255,8 +255,9 @@ export function workersDaTask(
   const saidos = new Set<string>()
   let workers: WorkerDaTask[] = []
 
-  const doAppPeloEvento = (e: EventoTask, workerApp: string, chave: string, resumo: string): WorkerDaTask => {
+  const doAppPeloEvento = (e: EventoTask, workerApp: string, chave: string, resumo: string, papel: string | null): WorkerDaTask => {
     const sessao = doApp.get(workerApp)
+    const viva = sessao && !sessao.encerrada
     return {
       chave,
       agente: e.dados.agente || 'worker',
@@ -264,10 +265,12 @@ export function workersDaTask(
       iniciadoEm: e.em,
       dispatch: workerApp,
       sessao: sessao?.id ?? null,
-      estado: (sessao && !sessao.encerrada ? sessao.estado : 'fechada') as EstadoDoWorker,
+      estado: (viva ? sessao.estado : 'fechada') as EstadoDoWorker,
       entrega: null,
       // Worker do app: o app sempre sabe; sem o campo, abriu no padrão.
-      modelo: modeloDoEvento(e)
+      modelo: modeloDoEvento(e),
+      papel: papel || null,
+      ...(viva && sessao.fazendoAgora ? { fazendoAgora: sessao.fazendoAgora } : {})
     }
   }
 
@@ -285,7 +288,7 @@ export function workersDaTask(
         if (chaves.has(chave)) chave = `${chave}-${i + 1}`
         chaves.add(chave)
         saidos.delete(workerApp)
-        workers.push(doAppPeloEvento(e, workerApp, chave, e.dados.papel || e.texto))
+        workers.push(doAppPeloEvento(e, workerApp, chave, e.dados.papel || e.texto, e.dados.papel || null))
       }
       return
     }
@@ -297,7 +300,8 @@ export function workersDaTask(
     chaves.add(chave)
     if (workerApp) {
       saidos.delete(workerApp)
-      workers.push(doAppPeloEvento(e, workerApp, chave, e.texto))
+      // O `worker abrir` grava o papel como resumo do `worker-iniciado` (canal/workers.ts).
+      workers.push(doAppPeloEvento(e, workerApp, chave, e.texto, e.dados.papel || e.texto))
       return
     }
     const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)

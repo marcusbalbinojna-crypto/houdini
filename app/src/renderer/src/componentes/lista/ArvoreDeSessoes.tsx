@@ -3,6 +3,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useId } from 'react'
 import type { Sessao } from '@shared/protocolo'
+import type { ApresentacaoDoWorker } from '@shared/resumoDoWorker'
 import { type Exibicao, MINIMO_PARA_RECOLHER_WORKERS, type NoDaLista, resumoDosWorkers } from '../../util'
 import { Lampada } from '../basicos'
 import { LinhaDaSessao } from './LinhaDaSessao'
@@ -13,6 +14,8 @@ export type LinhasDaLista = {
   tempo(s: Sessao): string
   travada(s: Sessao): boolean
   progresso(s: Sessao): { entregues: number; total: number } | null
+  /** Sessão de worker de uma task: título e resumo (resumoDoWorker.ts). Nula nas outras. */
+  worker(s: Sessao): ApresentacaoDoWorker | null
   atual: string | null
   fixadas: ReadonlySet<string>
   /** Orquestradores com os workers recolhidos, pelo id da sessão. */
@@ -24,9 +27,15 @@ export type LinhasDaLista = {
 
 function Linha({ sessao, nivel, comWorkers, linhas }: { sessao: Sessao; nivel: 0 | 1; comWorkers: boolean; linhas: LinhasDaLista }) {
   const progresso = nivel === 0 ? linhas.progresso(sessao) : null
+  const worker = linhas.worker(sessao)
   return (
     <LinhaDaSessao
       sessao={sessao}
+      // Em textos soltos, não no objeto: a linha é memoizada e o objeto muda a cada retrato.
+      tituloDoWorker={worker?.titulo}
+      tituloInteiroDoWorker={worker?.tituloInteiro}
+      detalheDoWorker={worker?.detalhe ?? undefined}
+      resumoDoWorker={worker?.resumo}
       exibicao={linhas.exibicao(sessao)}
       rotulo={linhas.rotulo(sessao)}
       nivel={nivel}

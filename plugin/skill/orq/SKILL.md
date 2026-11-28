@@ -122,7 +122,7 @@ No app, você roda numa worktree da conversa, na branch dela (o pedido que abriu
 - **Workers: confira primeiro onde você roda.** Escreva cada brief como `references/contrato-worker.md` descreve; leia esse arquivo antes do primeiro brief.
   - **Num terminal do app Orquestrador** (a variável `ORQ_APP_CANAL` existe no ambiente: `node -e "console.log(Boolean(process.env.ORQ_APP_CANAL))"`): abra os workers pelo script. Cada um ganha terminal próprio no app, aparece embaixo de você e o Marcus pode digitar nele.
     ```bash
-    orq.mjs worker abrir --task <task> --papel "<o que este worker faz>" --brief .claude/orq/tasks/<task>/brief-<nome>.md --modelo <id> --effort <nível> --motivo-modelo "<por que este modelo; por que este effort>" [--worktree <nome>] [--agente codex|agy]
+    orq.mjs worker abrir --task <task> --papel "<o que faz e em quê, até ~40 caracteres: Corrigir o envio pelo chat>" --brief .claude/orq/tasks/<task>/brief-<nome>.md --modelo <id> --effort <nível> --motivo-modelo "<por que este modelo; por que este effort>" [--worktree <nome>] [--agente codex|agy]
     orq.mjs worker esperar --id <W> [--limite 540]   # só quando ele é a última frente; rode com timeout 600000 no Bash
     orq.mjs worker ler --id <W>                       # estado e a última mensagem inteira
     orq.mjs worker enviar --id <W> --texto "<retrabalho>"   # só com ele parado; uma linha, sem começar com ! / #

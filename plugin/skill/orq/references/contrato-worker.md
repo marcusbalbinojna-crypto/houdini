@@ -28,6 +28,10 @@ Abaixo de 7, leia mais ou suba a dúvida ao Marcus antes de iniciar o worker.
 
 Um brief descreve uma unidade, não a história da sessão.
 
+### O `--papel` do worker
+
+O `--papel` vira o título do worker na lista de Conversas, no painel da task e no node do Fluxo (acima de ~48 caracteres a tela corta). Escreva uma frase nominal curta, até ~40 caracteres, dizendo o que o worker faz e em quê: "Corrigir o envio pelo chat", "Revisar a aba Fluxo (leitura)". Sem "autor:" nem "worker:" como prefixo (a tela já diz que é um worker). O número da rodada só entra quando houver mais de uma: "Avaliar o logo (rodada 2)".
+
 ### Regras fixas de todo brief
 
 ```text

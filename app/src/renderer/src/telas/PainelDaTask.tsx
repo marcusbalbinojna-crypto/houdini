@@ -6,6 +6,7 @@ import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/f
 import { type AvisoDeFormato, avisosDoConsumo, dicaDosAvisos } from '@shared/formatos'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao, TaskCartao, WorkerDaTask } from '@shared/protocolo'
+import { apresentarWorker } from '@shared/resumoDoWorker'
 import {
   type ConsumoDaTask,
   type ConsumoNaTela,
@@ -412,23 +413,36 @@ extra={<span className="contador">{task.workers.length}</span>}>
         <div className="workers">
           {task.workers.map((w) => {
             const aberta = w.sessao !== null && vivas.has(w.sessao)
+            // Título e resumo da mesma fonte que a lista e o Fluxo usam (resumoDoWorker.ts).
+            const ap = apresentarWorker(w)
+            const nome = (
+              <span className={`worker-nome${ap.detalhe ? ' secundario' : ''}`}>
+                {w.agente}
+                {/* Modelo e effort do worker (Decisões 37 e 41); o id completo na dica (S2). Worker do Orca: nada. */}
+                {w.modelo && (
+                  <>
+                    <span className="worker-modelo" title={w.modelo.id ?? 'o modelo da configuração do Claude Code'}>
+                      {rotuloDoModelo(w.modelo.id)}
+                    </span>
+                    <span className="worker-effort">{rotuloDoEffort(w.modelo.effort)}</span>
+                  </>
+                )}
+              </span>
+            )
             return (
               <button key={w.chave} type="button" className="worker" disabled={!aberta} onClick={() => aberta && irPara({ tela: 'conversas', sessao: w.sessao })}>
                 <Lampada estado={w.entrega && w.estado !== 'working' ? 'feito' : w.estado} rotulo={rotuloDoWorker(w.estado)} />
-                <span className="worker-nome">
-                  {w.agente}
-                  {/* Modelo e effort do worker (Decisões 37 e 41); o id completo na dica (S2). Worker do Orca: nada. */}
-                  {w.modelo && (
-                    <>
-                      <span className="worker-modelo" title={w.modelo.id ?? 'o modelo da configuração do Claude Code'}>
-                        {rotuloDoModelo(w.modelo.id)}
-                      </span>
-                      <span className="worker-effort">{rotuloDoEffort(w.modelo.effort)}</span>
-                    </>
-                  )}
-                </span>
+                {/* Com papel, o título é ele e agente, modelo e effort descem para a linha de baixo; sem papel, como antes. */}
+                {ap.detalhe ? (
+                  <span className="worker-titulo" title={ap.tituloInteiro !== ap.titulo ? ap.tituloInteiro : undefined}>
+                    {ap.titulo}
+                  </span>
+                ) : (
+                  nome
+                )}
                 <span className="dica">{w.entrega ? w.entrega.status : rotuloDoWorker(w.estado)}</span>
-                <span className="worker-resumo">{w.entrega?.resumo || w.resumo}</span>
+                {ap.detalhe && nome}
+                <span className="worker-resumo">{ap.resumo}</span>
                 {w.modelo?.motivo && <span className="worker-motivo">{w.modelo.motivo}</span>}
                 <ConsumoDoWorkerNaLista worker={w} consumo={consumo} />
               </button>

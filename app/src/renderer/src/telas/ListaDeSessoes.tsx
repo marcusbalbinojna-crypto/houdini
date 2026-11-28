@@ -9,6 +9,7 @@
 import { Archive, Folders, Pin, Search } from 'lucide-react'
 import { type FocusEvent, type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
+import { type ApresentacaoDoWorker, apresentarWorker, workerDaSessao } from '@shared/resumoDoWorker'
 import { ArvoreDeSessoes, type LinhasDaLista } from '../componentes/lista/ArvoreDeSessoes'
 import { SecaoRecolhivel } from '../componentes/lista/SecaoRecolhivel'
 import { LogoDoProjeto } from '../componentes/LogoDoProjeto'
@@ -56,6 +57,17 @@ export function ListaDeSessoes() {
     const tasks = estado?.tasks ?? []
     return new Map(todas.filter((s) => s.vinculo?.papel === 'orquestrador').map((s) => [s.id, progressoDaSessao(s, tasks)]))
   }, [todas, estado?.tasks])
+  // Título e resumo de cada worker, da mesma fonte que o painel e o Fluxo usam (resumoDoWorker.ts).
+  const apresentacoes = useMemo(() => {
+    const tasks = estado?.tasks ?? []
+    const mapa = new Map<string, ApresentacaoDoWorker>()
+    for (const s of todas) {
+      if (s.vinculo?.papel !== 'worker') continue
+      const w = workerDaSessao(s.id, tasks)
+      if (w) mapa.set(s.id, apresentarWorker(w))
+    }
+    return mapa
+  }, [todas, estado?.tasks])
 
   const alternarProjeto = useCallback(
     (projeto: string) => mudarLista((l) => ({ ...l, projetosRecolhidos: alternarRecolhido(l.projetosRecolhidos, projeto) })),
@@ -84,6 +96,7 @@ export function ListaDeSessoes() {
       tempo: (s) => tempoDesde(s.atualizadaEm || s.desde, agora),
       travada: (s) => estaTravada(s, agora),
       progresso: (s) => progressos.get(s.id) ?? null,
+      worker: (s) => apresentacoes.get(s.id) ?? null,
       atual: nav.sessao,
       fixadas: new Set(lista.fixadas),
       recolhidos: new Set(lista.orquestradoresRecolhidos),
@@ -91,7 +104,7 @@ export function ListaDeSessoes() {
       aoFixar: alternarFixada,
       aoAlternarWorkers: alternarWorkers
     }),
-    [exibicao, agora, progressos, nav.sessao, lista.fixadas, lista.orquestradoresRecolhidos, aoEscolher, alternarFixada, alternarWorkers]
+    [exibicao, agora, progressos, apresentacoes, nav.sessao,lista.fixadas, lista.orquestradoresRecolhidos, aoEscolher, alternarFixada, alternarWorkers]
   )
 
   // Foco itinerante: só um item da lista fica no Tab (o último focado, senão a sessão aberta, senão o primeiro).

@@ -157,6 +157,11 @@ export type Sessao = {
    * fazendo ou por que não conseguiu. Nula (ou ausente) no normal. Só em memória: some quando a sessão volta a abrir.
    */
   retomada?: SituacaoDeRetomada | null
+  /**
+   * Worker do app vivo, do Claude Code: a primeira frase da última mensagem de texto dele na transcrição, sem
+   * markdown (lida pela cauda, com cache). Nula sem texto ainda; ausente nas outras sessões.
+   */
+  fazendoAgora?: string | null
 }
 
 /**
@@ -239,6 +244,13 @@ export type WorkerDaTask = {
    * orquestração do Orca, D-009 resposta 3).
    */
   modelo: { id: string | null; effort: string | null; motivo: string | null } | null
+  /**
+   * O `--papel` com que o orquestrador abriu o worker do app (o título da sessão), base do título nas telas
+   * (`apresentarWorker`). Nulo ou ausente: worker do Orca ou antigo, e o título fica agente e modelo.
+   */
+  papel?: string | null
+  /** Da sessão do worker (`Sessao.fazendoAgora`): o que ele está fazendo agora. Ausente sem sessão viva. */
+  fazendoAgora?: string | null
 }
 
 export type Andamento = 'a-confirmar' | 'esperando' | 'em-andamento' | 'na-fila' | 'parada' | 'concluida'
