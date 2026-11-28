@@ -35,6 +35,7 @@ import {
 import { type Spawn, localizarAgente } from './terminais/gerente'
 import { criarCatalogoDeModelos } from './terminais/modelosDosAgentes'
 import { criarDaemon } from './terminais/segundoPlano'
+import { ARQUIVO_DO_DIARIO_DOS_AVISOS, criarDiarioDosAvisos } from './terminais/diarioDosAvisos'
 import { type ConferenciaDoServico, type ServicoDasSessoes, type SessoesDoApp, criarSessoesDoApp } from './terminais/sessoesDoApp'
 import { type ClienteDoServico, type Conexao, type Reconexao, criarClienteDoServico } from './terminais/servico/cliente'
 import { type Fontes, type Garantido, type Procura, apagarVivo, encerrarAForca, garantir, geracaoDe, lerVivo, podarBasesOrfas, situacaoDoServico } from './terminais/servico/lancador'
@@ -884,7 +885,9 @@ app.whenReady().then(async () => {
     // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
     servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
     atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),
-    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
+    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
+    // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
+    diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS))
   })
   motorCriado = motor
   try {

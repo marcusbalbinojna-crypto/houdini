@@ -277,6 +277,7 @@ describe('criarDecisoes', () => {
     const avisos: string[] = []
     const logs: string[] = []
     const alertas: { id: string; motivo: string; sessao: string }[] = []
+    const diario: Record<string, unknown>[] = []
     let tempo = 1_000_000
     const decisoes = criarDecisoes({
       projeto: () => projeto,
@@ -287,6 +288,7 @@ describe('criarDecisoes', () => {
       },
       log: (linha) => logs.push(linha),
       alertar: (a) => alertas.push(a),
+      diario: (r) => diario.push(r),
       agora: () => tempo
     })
     const tasks = (): TaskCartao[] =>
@@ -335,6 +337,16 @@ describe('criarDecisoes', () => {
     expect(espera()).toBeNull()
     expect(decisoes.esperasMudaram()).toBe(true)
     expect(logs.at(-1)).toMatch(/aviso A-001 da task .* entregue depois de \d+ s esperando \(a tela mostra um pedido aberto/)
+    // Diário em disco (envio-pelo-chat-nao-chega-ao-agente): uma linha por motivo novo, com o terminal do
+    // orquestrador, mesmo quando o laço nem tenta (trabalhando, pedido); dezenas de ciclos, cinco linhas.
+    const base = { projetoId: 'r1', task: task.id, id: 'A-001' }
+    expect(diario).toEqual([
+      { ...base, tipo: 'espera', motivo: expect.stringMatching(/não está aberta/), terminal: null },
+      { ...base, tipo: 'espera', motivo: expect.stringMatching(/está trabalhando/), terminal: 'T-eacb614a' },
+      { ...base, tipo: 'espera', motivo: expect.stringMatching(/esperando você/), terminal: 'T-eacb614a' },
+      { ...base, tipo: 'espera', motivo: recusa ?? 'a tela mostra um pedido aberto; o aviso sai quando ele parar', terminal: 'T-eacb614a' },
+      { ...base, tipo: 'entregue', motivo: expect.stringMatching(/^entregue depois de \d+ s esperando \(a tela mostra um pedido aberto/), terminal: 'T-eacb614a' }
+    ])
   })
 
   it('decisão respondida com o aviso recusado pela tela também guarda o motivo (o cartão da decisão mostra)', async () => {

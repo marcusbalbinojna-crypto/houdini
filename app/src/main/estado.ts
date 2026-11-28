@@ -34,6 +34,7 @@ import type {
 import { type Aviso, avisosEntre, chaveDaDecisao, curto, marcarSessoes } from './avisos'
 import { type Cli, orcaIndisponivel } from './orca/cli'
 import { lerConversa } from './orca/conversa'
+import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
 import { criarLeitorDoChat } from './terminais/transcricaoDoApp'
 import * as envio from './orca/envio'
 import { identificar, pastaDaSessao } from './orca/identificar'
@@ -135,6 +136,8 @@ export type DepsDoMotor = {
   atualizacao?: () => EstadoDaAtualizacao | null
   agora?: () => number
   log?: (mensagem: string) => void
+  /** Diário em disco das esperas dos avisos ao orquestrador (`avisos-recusados.jsonl` em userData). */
+  diarioDosAvisos?: (entrada: EntradaDoDiarioDosAvisos) => void
 }
 
 /** O Orca pode listar a mesma sessão duas vezes por um instante: fica uma entrada por id. */
@@ -737,6 +740,17 @@ export function criarMotor(deps: DepsDoMotor) {
       return envio.enviarAvisoFixo(orca, sessao, texto)
     },
     log,
+    // Só quando o motivo muda (o laço não repete): estado e tela do orquestrador na hora, sem o rascunho do Marcus.
+    diario: ({ tipo, projetoId, task, id, motivo, terminal }) => {
+      const registrar = deps.diarioDosAvisos
+      if (!registrar) return
+      const sessao = terminal ? sessoesPorId.get(terminal) : undefined
+      const base = { tipo, projetoId, task, aviso: id, terminal, motivo }
+      const semTela = () => registrar({ ...base, estado: sessao?.estado ?? null, tela: null })
+      const app = deps.app?.()
+      if (tipo === 'entregue' || !terminal || sessao?.origem !== 'app' || !app) return semTela()
+      void app.retratoParaODiario(terminal).then((r) => registrar({ ...base, ...r }), semTela)
+    },
     // Orquestrador parado e o aviso preso na tela dele (diálogo do Claude Code, rascunho que não dá para guardar): o
     // Marcus precisa ver, com a janela em foco ou não. O clique abre o terminal do orquestrador.
     alertar: ({ projetoId, task, id, motivo, sessao }) => {

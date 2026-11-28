@@ -37,7 +37,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp, impedimentoDaMensagem } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp, impedimentoDaMensagem, telaSemRascunho } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -3256,5 +3256,39 @@ describe('mensagem do chat no terminal da sessão do app', () => {
     expect(impedimentoDaMensagem(['carregando…'], true)).toMatch(/ainda não apareceu/)
     // O texto em apagado (sugestão do Claude Code) não é rascunho.
     expect(impedimentoDaMensagem(caixa('sugestão'), true, caixa(''))).toBeNull()
+  })
+})
+
+describe('diário das esperas dos avisos: a tela que contou, sem o rascunho do Marcus (envio-pelo-chat-nao-chega-ao-agente)', () => {
+  const regua = '─'.repeat(40)
+
+  it('o texto do campo vira "[rascunho omitido]", com as linhas de continuação; a sugestão em apagado fica', () => {
+    const fim = ['● resposta anterior', '', '✻ Crunched for 3s · done 11:53', regua]
+    expect(telaSemRascunho([...fim, '❯ meu texto secreto', regua, '  ⏵⏵ auto mode on'])).toEqual([...fim.filter(Boolean), '❯ [rascunho omitido]', regua, '  ⏵⏵ auto mode on'])
+    // Várias linhas: todas as da caixa saem, até a régua de baixo.
+    expect(telaSemRascunho([...fim, '❯ primeira linha', '  segunda linha secreta', regua, '  ? for shortcuts'])).toEqual([...fim.filter(Boolean), '❯ [rascunho omitido]', regua, '  ? for shortcuts'])
+    // Sugestão em apagado (sem ela, a linha "sem apagado" fica vazia no campo): não é do Marcus.
+    expect(telaSemRascunho([...fim, '❯ vai com a opção 1', regua], [...fim, '❯', regua])).toEqual([...fim.filter(Boolean), '❯ vai com a opção 1', regua])
+    // Campo vazio e tela sem campo: como estão, só as linhas com texto, no máximo 15.
+    expect(telaSemRascunho([...fim, '❯ ', regua])).toEqual([...fim.filter(Boolean), '❯', regua])
+    const longa = Array.from({ length: 40 }, (_, i) => `linha ${i}`)
+    expect(telaSemRascunho(longa)).toEqual(longa.slice(-15))
+  })
+
+  it('recusa pela tela: o diário recebe o estado e a tela que a conferência leu, sem o rascunho; sem tentativa, a tela de agora', async () => {
+    const m = await comWorker()
+    const telaComRascunho = ['\x1b[2J\x1b[H● pronto', regua, '❯ primeira linha do Marcus', '  segunda linha do Marcus', regua, '  ⏵⏵ auto mode on'].join('\r\n')
+    m.processos[0].produzir(telaComRascunho)
+    await expect(m.app.digitarAviso(m.orq, m.aviso)).rejects.toThrow(/mais de uma linha/)
+    // A tela muda depois da recusa: o diário grava a que contou.
+    m.processos[0].produzir(`\x1b[2J\x1b[H● outra coisa\r\n${regua}\r\n❯ \r\n${regua}`)
+    const r = await m.app.retratoParaODiario(m.orq)
+    expect(r).toEqual({ estado: 'done', tela: ['● pronto', regua, '❯ [rascunho omitido]', regua, '  ⏵⏵ auto mode on'] })
+    expect(JSON.stringify(r)).not.toMatch(/Marcus/)
+    expect(await m.app.retratoParaODiario('T-inexistente')).toEqual({ estado: null, tela: null })
+    // O laço nem tentou (nenhuma conferência de aviso neste terminal): vale a tela de agora.
+    const n = await comWorker()
+    n.processos[0].produzir(`\x1b[2J\x1b[H✻ Pensando… (esc to interrupt)\r\n${regua}\r\n❯ \r\n${regua}`)
+    expect(await n.app.retratoParaODiario(n.orq)).toEqual({ estado: 'done', tela: ['✻ Pensando… (esc to interrupt)', regua, '❯', regua] })
   })
 })

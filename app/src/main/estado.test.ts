@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
+import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
 import { criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
 import { avisoDeGasto } from './registro/gasto'
@@ -439,10 +440,12 @@ describe('motor', () => {
       digitarAviso: async (_id: string, texto: string) => {
         if (recusa) throw new Error(recusa)
         digitados.push(texto)
-      }
+      },
+      retratoParaODiario: async (id: string) => ({ estado: id === 'T-0000000a' ? 'done' : null, tela: ['Do you want to proceed?', '❯ 1. Yes', 'Esc to cancel'] })
     }
     const notificados: Aviso[] = []
     const logs: string[] = []
+    const diario: EntradaDoDiarioDosAvisos[] = []
     let tempo = 1_000_000
     const motor = criarMotor({
       orca: async () => {
@@ -458,7 +461,8 @@ describe('motor', () => {
       notificar: (a) => notificados.push(a),
       projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined },
       agora: () => tempo,
-      log: (l) => logs.push(l)
+      log: (l) => logs.push(l),
+      diarioDosAvisos: (e) => diario.push(e)
     })
     registrarConversa(c.projeto.caminho, 'C-abc123', { claudeSessionId: 'sess-orq' })
     const { task } = criarTask(c.projeto.caminho, { titulo: 'Exportar CSV', pedido: 'Botão', criterios: ['abre no Excel'], conversa: 'C-abc123' })
@@ -490,6 +494,14 @@ describe('motor', () => {
     await motor.ciclo()
     expect(motor.estado().tasks[0].avisosPendentes).toEqual([])
     expect(notificados).toHaveLength(1)
+    // Diário em disco (envio-pelo-chat-nao-chega-ao-agente): a recusa uma vez só, com o estado e a tela do
+    // orquestrador, apesar dos oito ciclos com o mesmo motivo; e a entrega depois da espera, sem tela.
+    await new Promise((r) => setImmediate(r))
+    const base = { projetoId: 'r1', task: task.id, aviso: 'A-001', terminal: 'T-0000000a' }
+    expect(diario).toEqual([
+      { ...base, tipo: 'espera', motivo: 'a tela mostra um pedido aberto; o aviso sai quando ele parar', estado: 'done', tela: ['Do you want to proceed?', '❯ 1. Yes', 'Esc to cancel'] },
+      { ...base, tipo: 'entregue', motivo: expect.stringMatching(/^entregue depois de \d+ s esperando/), estado: 'done', tela: null }
+    ])
   })
 
   it('só empurra o estado às telas quando algo muda', async () => {

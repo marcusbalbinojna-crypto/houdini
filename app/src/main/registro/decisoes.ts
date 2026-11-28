@@ -133,6 +133,11 @@ export type DepsDasDecisoes = {
    * (notificação). Chamado uma vez por aviso; volta a valer se o aviso sair e outro ficar preso.
    */
   alertar?: (alerta: { projetoId: string; task: string; id: string; motivo: string; sessao: string }) => void
+  /**
+   * Diário em disco das esperas (task envio-pelo-chat-nao-chega-ao-agente): chamado só quando o motivo de um aviso
+   * muda (`espera`) e quando ele sai depois de esperar (`entregue`), nunca a cada ciclo. `terminal`: o orquestrador.
+   */
+  diario?: (registro: { tipo: 'espera' | 'entregue'; projetoId: string; task: string; id: string; motivo: string; terminal: string | null }) => void
   agora?: () => number
 }
 
@@ -153,6 +158,14 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
    */
   const semMarca = new Set<string>()
   const log = deps.log ?? (() => undefined)
+  /** Falha do diário não segura o aviso. */
+  const diario: NonNullable<DepsDasDecisoes['diario']> = (registro) => {
+    try {
+      deps.diario?.(registro)
+    } catch {
+      // só diagnóstico
+    }
+  }
   /**
    * Avisos que ainda não saíram: o motivo da última tentativa (ou o estado do orquestrador, quando o laço nem tenta) e
    * desde quando é esse o motivo. Antes, a recusa de cada tentativa era descartada: o aviso preso na tela do
@@ -166,12 +179,13 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
    * o orquestrador parado (`sessao`: houve tentativa de digitar) por `ESPERA_PARA_ALERTAR_MS` alerta o Marcus, uma vez.
    * Num lote, só o primeiro item alerta (`alertavel`): a linha é uma só, o Marcus recebe uma notificação.
    */
-  function anotarEspera(alvo: AlvoDeDecisao, chave: string, motivo: string, sessao: string | null, alertavel = true): void {
+  function anotarEspera(alvo: AlvoDeDecisao, chave: string, motivo: string, sessao: string | null, alertavel = true, terminal: string | null = sessao): void {
     const antes = esperas.get(chave)
     if (antes?.motivo !== motivo) {
       esperas.set(chave, { motivo, desde: agora(), alertado: antes?.alertado ?? false })
       esperasMudaram = true
       log(`aviso ${alvo.id} da task ${alvo.task} esperando: ${motivo}`)
+      diario({ tipo: 'espera', projetoId: alvo.projetoId, task: alvo.task, id: alvo.id, motivo, terminal })
       return
     }
     if (!sessao || !alertavel || antes.alertado || agora() - antes.desde < ESPERA_PARA_ALERTAR_MS) return
@@ -180,12 +194,14 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
     deps.alertar?.({ projetoId: alvo.projetoId, task: alvo.task, id: alvo.id, motivo, sessao })
   }
 
-  function limparEspera(alvo: AlvoDeDecisao, chave: string): void {
+  function limparEspera(alvo: AlvoDeDecisao, chave: string, terminal: string | null = null): void {
     const antes = esperas.get(chave)
     if (!antes) return
     esperas.delete(chave)
     esperasMudaram = true
-    log(`aviso ${alvo.id} da task ${alvo.task} entregue depois de ${Math.round((agora() - antes.desde) / 1000)} s esperando (${antes.motivo})`)
+    const segundos = Math.round((agora() - antes.desde) / 1000)
+    log(`aviso ${alvo.id} da task ${alvo.task} entregue depois de ${segundos} s esperando (${antes.motivo})`)
+    diario({ tipo: 'entregue', projetoId: alvo.projetoId, task: alvo.task, id: alvo.id, motivo: `entregue depois de ${segundos} s esperando (${antes.motivo})`, terminal })
   }
 
   function projetoDe(projetoId: string): Projeto {
@@ -258,7 +274,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
     }
     // O texto já está no terminal: daqui em diante é entregue, mesmo que a marca falhe.
     marcarEntregues()
-    for (const i of itens) limparEspera(i.alvo, i.chave)
+    for (const i of itens) limparEspera(i.alvo, i.chave, sessao.id)
     return { gravada: true, aviso: 'entregue', motivo: null }
   }
 
@@ -387,7 +403,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
           // Sem tentativa: o motivo vem do estado, para o painel dizer por que o aviso ainda está guardado.
           const motivo = motivoPeloEstado(task.orquestradorEstado)
           const alvos = [...task.decisoes.filter((d) => !d.erro && d.resposta && !d.avisadaEm), ...(task.avisosPendentes ?? [])]
-          for (const { id } of alvos) anotarEspera({ projetoId: task.projetoId, task: task.id, id }, `${task.projetoId}/${task.id}/${id}`, motivo, null)
+          for (const { id } of alvos) anotarEspera({ projetoId: task.projetoId, task: task.id, id }, `${task.projetoId}/${task.id}/${id}`, motivo, null, true, task.orquestrador)
           continue
         }
         const chaveDe = (id: string) => `${task.projetoId}/${task.id}/${id}`

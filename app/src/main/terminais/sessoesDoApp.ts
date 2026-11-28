@@ -324,6 +324,31 @@ export function lerRascunho(linhas: string[], semApagado: string[] = linhas): Ra
 /** Limpa o campo de entrada do Claude Code: Ctrl+E (fim da linha) e Ctrl+U (apaga até o começo; nas versões novas, a caixa toda). */
 export const LIMPAR_CAMPO = '\x05\x15'
 
+/** Linhas com texto da tela que o diário dos avisos guarda: as que a conferência olha (o menu vê as últimas 15). */
+const LINHAS_NO_DIARIO = 15
+/** A tela lida pela conferência de um aviso vale para o diário por este tempo; depois, ele lê a de agora. */
+const TELA_DO_AVISO_VALE_MS = 2_000
+
+/**
+ * A tela para o diário dos avisos (task envio-pelo-chat-nao-chega-ao-agente): as últimas linhas com texto, sem o
+ * rascunho do Marcus. O campo com texto que não é apagado vira "[rascunho omitido]", e as linhas de continuação dele,
+ * até a régua de baixo da caixa, saem. A sugestão em apagado do Claude Code fica: não é dele.
+ */
+export function telaSemRascunho(linhas: string[], semApagado: string[] = linhas, quantas = LINHAS_NO_DIARIO): string[] {
+  const saida = [...linhas]
+  const campo = localizarCampo(linhas)
+  if (campo) {
+    let fim = campo.indice + 1
+    while (fim < linhas.length && !REGUA.test(linhas[fim])) fim += 1
+    // Sem a régua de baixo, não dá para saber onde a caixa acaba: só a linha do campo conta como dele.
+    if (fim >= linhas.length) fim = campo.indice + 1
+    const texto = (semApagado[campo.indice] ?? '').slice(campo.coluna + 1).trim()
+    const continuacao = semApagado.slice(campo.indice + 1, fim).some((l) => l.trim())
+    if (texto || continuacao) saida.splice(campo.indice, fim - campo.indice, `${linhas[campo.indice].slice(0, campo.coluna + 1)} [rascunho omitido]`)
+  }
+  return saida.filter((l) => l.trim()).map((l) => l.trimEnd()).slice(-quantas)
+}
+
 const novoId = (): string => `T-${randomBytes(4).toString('hex')}`
 
 export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
@@ -344,6 +369,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   let retratando: string | null = null
   /** Terminais em que um aviso está sendo digitado agora: um segundo aviso espera. */
   const digitando = new Set<string>()
+  /** A última tela que a conferência de um aviso leu, por terminal: o diário grava a que contou na recusa. */
+  const telasDoAviso = new Map<string, { linhas: string[]; semApagado: string[]; em: number }>()
   /**
    * Saídas que não geram aviso nem explicação: o orquestrador mandou encerrar o worker (foi ele mesmo quem pediu), ou o
    * app fechou o terminal para trazer a sessão de volta do segundo plano.
@@ -1136,6 +1163,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
     if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
     const tela = await lerTela(id)
+    telasDoAviso.set(id, { ...tela, em: agora() })
     const impedimento = impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
     let rascunho: RascunhoLido | null = null
     if (impedimento === RASCUNHO_NA_TELA) {
@@ -1778,6 +1806,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     atualizarAproximados,
     atualizarSubagentes,
     digitarAviso,
+
+    /**
+     * Estado e tela de um terminal para o diário dos avisos: a tela que a conferência do aviso acabou de ler (a que
+     * contou na recusa), ou a de agora quando o laço nem chegou a tentar. Sem o rascunho do Marcus.
+     */
+    async retratoParaODiario(id: string): Promise<{ estado: EstadoSessao | null; tela: string[] | null }> {
+      const estado = vivos.get(id)?.estado ?? catalogo.obter(id)?.estado ?? null
+      const lida = telasDoAviso.get(id)
+      const tela = lida && agora() - lida.em < TELA_DO_AVISO_VALE_MS ? lida : gerente.espelho(id) ? await lerTela(id) : null
+      return { estado, tela: tela ? telaSemRascunho(tela.linhas, tela.semApagado) : null }
+    },
     enviarMensagem,
     transcricaoDe,
 
