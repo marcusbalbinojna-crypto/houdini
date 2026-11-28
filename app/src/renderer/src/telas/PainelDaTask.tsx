@@ -442,7 +442,8 @@ extra={<span className="contador">{task.workers.length}</span>}>
                 )}
                 <span className="dica">{w.entrega ? w.entrega.status : rotuloDoWorker(w.estado)}</span>
                 {ap.detalhe && nome}
-                <span className="worker-resumo">{ap.resumo}</span>
+                {/* Resumo que só repetiria o título: "Começando…" apagado trabalhando, nada parado. */}
+                {ap.resumo && <span className={`worker-resumo${ap.origemDoResumo === 'comecando' ? ' apagado' : ''}`}>{ap.resumo}</span>}
                 {w.modelo?.motivo && <span className="worker-motivo">{w.modelo.motivo}</span>}
                 <ConsumoDoWorkerNaLista worker={w} consumo={consumo} />
               </button>

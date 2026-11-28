@@ -21,7 +21,10 @@ export type NodeDoFluxo = {
   titulo: string
   /** Worker com papel: agente, modelo e effort numa linha menor embaixo do título (o título é o papel). */
   detalhe?: string
+  /** Vazio: o node não mostra a linha (worker parado cujo resumo só repetiria o título). */
   texto: string
+  /** O texto é um marcador ("Começando…"), não um resumo: em tom apagado. */
+  textoApagado?: boolean
   /** Dica ao passar o mouse ou focar: o texto e, no worker com modelo conhecido, o id, o effort e o motivo (Decisões 37 e 41). */
   dica: string
   estado: EstadoDoNode
@@ -104,12 +107,11 @@ function estadoDoOrquestrador(task: TaskCartao, daSessao: EstadoDoNode): EstadoD
 function dicaDoWorker(worker: WorkerDaTask, texto: string, consumo?: ConsumoDaTask, tituloInteiro?: string): string {
   // Tracker de uso (Q2): a linha de consumo do worker vai na dica; o node não muda de tamanho.
   const doWorker = consumoDoWorker(consumo, worker)
-  const comConsumo = doWorker ? `${texto}\n${textoDoWorker(doWorker)}` : texto
-  const antes = tituloInteiro ? `${tituloInteiro}\n` : ''
-  if (!worker.modelo) return `${antes}${comConsumo}`
-  const { id, effort, motivo } = worker.modelo
-  const escolha = `${id ?? 'modelo padrão'} · ${rotuloDoEffort(effort)}`
-  return `${antes}${motivo ? `${escolha}: ${motivo}` : escolha}\n${comConsumo}`
+  const consumoDele = doWorker ? textoDoWorker(doWorker) : ''
+  const escolha = worker.modelo ? `${worker.modelo.id ?? 'modelo padrão'} · ${rotuloDoEffort(worker.modelo.effort)}` : ''
+  const doModelo = worker.modelo?.motivo ? `${escolha}: ${worker.modelo.motivo}` : escolha
+  // Texto vazio (o resumo só repetiria o título) não deixa linha em branco na dica.
+  return [tituloInteiro ?? '', doModelo, texto, consumoDele].filter(Boolean).join('\n')
 }
 
 // ---- subagentes ----
@@ -354,6 +356,7 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
       titulo: apresentacao.titulo,
       ...(apresentacao.detalhe ? { detalhe: apresentacao.detalhe } : {}),
       texto,
+      ...(apresentacao.origemDoResumo === 'comecando' ? { textoApagado: true } : {}),
       dica: dicaDoWorker(worker, texto, consumo, cortado),
       estado,
       ...(estado === 'fechado' && doWorker.rotulo ? { rotuloDoEstado: doWorker.rotulo } : {}),

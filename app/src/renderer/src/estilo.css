@@ -2276,6 +2276,12 @@ button:disabled {
   color: var(--texto-3);
 }
 
+/* "Começando…": o worker trabalha e ainda não disse nada além do papel (resumoDoWorker.ts). */
+.worker-resumo.apagado,
+.node p.apagado {
+  font-style: italic;
+  opacity: 0.7;
+}
 /* O resumo inteiro no painel (a lista e o Fluxo cortam). */
 .worker-resumo {
   grid-column: 2 / 4;

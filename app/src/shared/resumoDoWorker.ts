@@ -8,7 +8,15 @@ export const LIMITE_DO_TITULO_DO_WORKER = 48
 /** O "fazendo agora" é uma frase: acima disto, cortado na palavra. */
 export const LIMITE_DA_FRASE = 160
 
-export type OrigemDoResumo = 'entrega' | 'agora' | 'papel' | 'nenhum'
+/**
+ * - entrega, agora, papel: o resumo tem texto próprio;
+ * - comecando: só sobrava o papel, que já é o título, e o worker trabalha: "Começando…", em tom apagado;
+ * - vazio: só sobrava o papel e o worker não trabalha: sem linha de resumo;
+ * - nenhum: sem resumo algum ("sem resumo").
+ */
+export type OrigemDoResumo = 'entrega' | 'agora' | 'papel' | 'comecando' | 'vazio' | 'nenhum'
+
+export const RESUMO_COMECANDO = 'Começando…'
 
 export type ApresentacaoDoWorker = {
   /** O papel limpo e cortado; sem papel (worker do Orca ou antigo), agente e modelo como antes. */
@@ -17,7 +25,7 @@ export type ApresentacaoDoWorker = {
   tituloInteiro: string
   /** Agente, modelo e effort, para a linha secundária. Nulo quando o título já é isso (sem papel). */
   detalhe: string | null
-  /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). */
+  /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). Vazio na origem `vazio`. */
   resumo: string
   origemDoResumo: OrigemDoResumo
 }
@@ -54,7 +62,8 @@ export function cortar(texto: string, limite: number): string {
 /**
  * Título, linha secundária e resumo do worker. O resumo, nesta ordem: a entrega registrada ("STATUS: resumo");
  * trabalhando e sem entrega, o que ele está fazendo agora (a primeira frase da última mensagem dele na transcrição);
- * senão, o resumo do `worker-iniciado` (o papel), ou "sem resumo".
+ * senão, o resumo do `worker-iniciado`, ou "sem resumo". O resumo que só repetiria o título (o papel) não se repete:
+ * "Começando…" trabalhando, nada parado.
  */
 export function apresentarWorker(worker: WorkerParaApresentar): ApresentacaoDoWorker {
   const papel = worker.papel ? papelLimpo(worker.papel) : ''
@@ -67,8 +76,15 @@ export function apresentarWorker(worker: WorkerParaApresentar): ApresentacaoDoWo
   const agora = worker.fazendoAgora?.trim()
   if (worker.estado === 'working' && agora) return { ...base, resumo: agora, origemDoResumo: 'agora' }
   const resumo = worker.resumo?.trim()
+  if (resumo && papel && papelLimpo(resumo) === papel) {
+    return worker.estado === 'working' ? { ...base, resumo: RESUMO_COMECANDO, origemDoResumo: 'comecando' } : { ...base, resumo: '', origemDoResumo: 'vazio' }
+  }
   return resumo ? { ...base, resumo, origemDoResumo: 'papel' } : { ...base, resumo: 'sem resumo', origemDoResumo: 'nenhum' }
 }
+
+/** A lista lateral só ganha a linha de resumo quando ele diz algo além do título ("Começando…" fica de fora). */
+export const resumoNaLista = (ap: Pick<ApresentacaoDoWorker, 'resumo' | 'origemDoResumo'>): string | null =>
+  ap.origemDoResumo === 'comecando' || ap.origemDoResumo === 'vazio' ? null : ap.resumo
 
 /**
  * O worker de uma sessão, para a lista de Conversas. O mesmo terminal pode aparecer em mais de uma task (registrado

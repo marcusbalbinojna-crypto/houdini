@@ -3,7 +3,7 @@
 import { ChevronRight } from 'lucide-react'
 import { useId } from 'react'
 import type { Sessao } from '@shared/protocolo'
-import type { ApresentacaoDoWorker } from '@shared/resumoDoWorker'
+import { type ApresentacaoDoWorker, resumoNaLista } from '@shared/resumoDoWorker'
 import { type Exibicao, MINIMO_PARA_RECOLHER_WORKERS, type NoDaLista, resumoDosWorkers } from '../../util'
 import { Lampada } from '../basicos'
 import { LinhaDaSessao } from './LinhaDaSessao'
@@ -35,7 +35,8 @@ function Linha({ sessao, nivel, comWorkers, linhas }: { sessao: Sessao; nivel: 0
       tituloDoWorker={worker?.titulo}
       tituloInteiroDoWorker={worker?.tituloInteiro}
       detalheDoWorker={worker?.detalhe ?? undefined}
-      resumoDoWorker={worker?.resumo}
+      // Sem a terceira linha quando o resumo só repetiria o título (nem o "Começando…").
+      resumoDoWorker={worker ? (resumoNaLista(worker) ?? undefined) : undefined}
       exibicao={linhas.exibicao(sessao)}
       rotulo={linhas.rotulo(sessao)}
       nivel={nivel}

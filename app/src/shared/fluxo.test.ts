@@ -175,8 +175,14 @@ describe('modelo e effort no node do worker (U1)', () => {
   it('com papel: o título é o papel, agente e modelo vão para o detalhe e a dica continua com o modelo', () => {
     const modelo = { id: 'claude-opus-5-5', effort: 'high', motivo: 'bug sutil' }
     const node = montarFluxo(task({ workers: [worker('a', { agente: 'claude', modelo, papel: 'autor: corrigir o envio', resumo: 'autor: corrigir o envio' })] }), sessoes).nodes[1]
-    expect(node).toMatchObject({ titulo: 'Corrigir o envio', detalhe: 'claude · Opus 5.5 · high', texto: 'autor: corrigir o envio' })
-    expect(node.dica).toBe('claude-opus-5-5 · effort high: bug sutil\nautor: corrigir o envio')
+    // O resumo só repetiria o título: trabalhando, "Começando…" em tom apagado.
+    expect(node).toMatchObject({ titulo: 'Corrigir o envio', detalhe: 'claude · Opus 5.5 · high', texto: 'Começando…', textoApagado: true })
+    expect(node.dica).toBe('claude-opus-5-5 · effort high: bug sutil\nComeçando…')
+    // Parado: sem texto, e a dica sem linha em branco.
+    const parado = montarFluxo(task({ workers: [worker('b', { agente: 'claude', modelo, papel: 'Corrigir o envio', resumo: 'Corrigir o envio', estado: 'done' })] }), sessoes).nodes[1]
+    expect(parado).toMatchObject({ texto: '', estado: 'parado' })
+    expect(parado.textoApagado).toBeUndefined()
+    expect(parado.dica).toBe('claude-opus-5-5 · effort high: bug sutil')
     // Sem papel não há detalhe: o título já é agente e modelo.
     expect(comModelo({ id: 'claude-opus-5-5', effort: null, motivo: null }).detalhe).toBeUndefined()
   })

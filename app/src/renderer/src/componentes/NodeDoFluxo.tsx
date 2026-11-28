@@ -98,7 +98,8 @@ export function Etapa({ data }: NodeProps<NoDoMapa>) {
         <h4>{data.titulo}</h4>
         {/* Worker com papel: agente, modelo e effort numa linha menor; o título é o papel (resumoDoWorker.ts). */}
         {data.detalhe && <span className="node-detalhe">{data.detalhe}</span>}
-        <p>{data.texto}</p>
+        {/* Sem texto (o resumo só repetiria o título), sem linha; "Começando…" em tom apagado. */}
+        {data.texto && <p className={data.textoApagado ? 'apagado' : undefined}>{data.texto}</p>}
         <Handle type="source" id="baixo" position={Position.Bottom} isConnectable={false} />
         {/* O tronco da lista de subagentes, perto da borda esquerda; no orquestrador a lista fica ao lado (fluxo.ts, posicionar). */}
         <Handle type="source" id="tronco" position={Position.Bottom} isConnectable={false} style={{ left: TRONCO }} />

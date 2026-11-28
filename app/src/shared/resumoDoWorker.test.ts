@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkerDaTask } from './protocolo'
-import { LIMITE_DO_TITULO_DO_WORKER, apresentarWorker, cortar, linhaDoModelo, papelLimpo, primeiraFrase, workerDaSessao } from './resumoDoWorker'
+import { LIMITE_DO_TITULO_DO_WORKER, apresentarWorker, cortar, linhaDoModelo, papelLimpo, primeiraFrase, resumoNaLista, workerDaSessao } from './resumoDoWorker'
 
 const worker = (mudanca: Partial<WorkerDaTask> = {}): WorkerDaTask => ({
   chave: 'T-00000001',
@@ -78,11 +78,30 @@ describe('resumo do worker', () => {
     expect(apresentarWorker(worker({ fazendoAgora: 'Lendo o envio do chat.' }))).toMatchObject({ resumo: 'Lendo o envio do chat.', origemDoResumo: 'agora' })
   })
 
-  it('b. só vale trabalhando: parado, esperando ou fechado cai no papel', () => {
+  it('b. só vale trabalhando: parado, esperando ou fechado cai no resumo do worker-iniciado', () => {
+    const resumo = 'veio da task antiga: Corrigir o envio pelo chat'
     for (const estado of ['done', 'waiting', 'blocked', 'fechada', 'desconhecido'] as const) {
-      expect(apresentarWorker(worker({ estado, fazendoAgora: 'Lendo o envio do chat.' })).origemDoResumo).toBe('papel')
+      expect(apresentarWorker(worker({ estado, resumo, fazendoAgora: 'Lendo o envio do chat.' }))).toMatchObject({ resumo, origemDoResumo: 'papel' })
     }
-    expect(apresentarWorker(worker({ fazendoAgora: '   ' })).origemDoResumo).toBe('papel')
+    expect(apresentarWorker(worker({ resumo, fazendoAgora: '   ' })).origemDoResumo).toBe('papel')
+  })
+
+  it('resumo igual ao título não se repete: "Começando…" trabalhando, nada parado', () => {
+    // Igual depois de limpo: o "autor:" do resumo não o torna diferente do título.
+    const comecando = apresentarWorker(worker({ papel: 'autor: corrigir o chat', resumo: 'autor: corrigir o chat' }))
+    expect(comecando).toMatchObject({ titulo: 'Corrigir o chat', resumo: 'Começando…', origemDoResumo: 'comecando' })
+    expect(resumoNaLista(comecando)).toBeNull()
+    for (const estado of ['done', 'waiting', 'blocked', 'fechada', 'desconhecido'] as const) {
+      const parado = apresentarWorker(worker({ estado }))
+      expect(parado).toMatchObject({ resumo: '', origemDoResumo: 'vazio' })
+      expect(resumoNaLista(parado)).toBeNull()
+    }
+    // A frase de agora e a entrega continuam na frente.
+    expect(apresentarWorker(worker({ fazendoAgora: 'Lendo o chat.' })).origemDoResumo).toBe('agora')
+    expect(apresentarWorker(worker({ estado: 'done', entrega: { status: 'DONE', resumo: '', em: '' } })).resumo).toBe('DONE: Corrigir o envio pelo chat')
+    // Sem papel o título é agente e modelo: o resumo nunca o repete e aparece como veio.
+    expect(apresentarWorker(worker({ papel: null }))).toMatchObject({ resumo: 'Corrigir o envio pelo chat', origemDoResumo: 'papel' })
+    expect(resumoNaLista(apresentarWorker(worker({ fazendoAgora: 'Lendo o chat.' })))).toBe('Lendo o chat.')
   })
 
   it('c. sem entrega nem frase: o resumo do worker-iniciado, ou "sem resumo"', () => {
