@@ -1084,7 +1084,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
           throw new RecusaDoApp('o rascunho do campo de entrada não saiu ao limpar; o aviso sai quando ele parar')
         }
       }
+      const antes = vivos.get(id)?.estado
       mudarEstado(id, 'working')
+      const marcadoEm = vivos.get(id)?.desde
       const linha = remoto?.digitarLinha?.(texto, rascunho?.texto) ?? null
       if (linha) {
         try {
@@ -1092,7 +1094,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         } catch (erro) {
           // O pedido saiu e a resposta não veio: o serviço termina texto e Enter sozinho. Repetir o aviso o digitaria
           // duas vezes (revisão da U2, achado 5); só o que não saiu (sem conexão, recusa do serviço) volta a esperar.
-          if (!(erro as { semConfirmacao?: boolean }).semConfirmacao) throw erro
+          if (!(erro as { semConfirmacao?: boolean }).semConfirmacao) {
+            // Nada chegou ao terminal: nenhum UserPromptSubmit nem Stop vai tirar a sessão de "trabalhando". Presa
+            // ali, o orquestrador ficava parado e os avisos guardados não saíam mais (só saem com ele parado). Volta
+            // ao estado de antes, sem aviso de worker parado (como a volta de um subagente), se nenhum gancho o mudou.
+            const vivo = vivos.get(id)
+            if (antes && antes !== 'working' && vivo?.estado === 'working' && vivo.desde === marcadoEm) mudarEstado(id, antes, true)
+            throw erro
+          }
           log(`terminal ${id}: o aviso foi entregue ao serviço, que termina de digitá-lo sozinho, mas a confirmação não chegou (${semPonto((erro as Error).message)}); conta como entregue`)
         }
       } else {

@@ -3201,6 +3201,45 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     await expect(m.app.digitarAviso('T-0000abcd', 'Outro aviso.')).rejects.toThrow(/nada foi digitado/)
     expect(c.linhas).toHaveLength(1)
   })
+
+  it('o digitarLinha recusou e nada foi digitado: o orquestrador volta a parado, e o aviso guardado sai no ciclo seguinte (envio-pelo-chat-nao-chega-ao-agente)', async () => {
+    let falha: Error | null = new Error('sem conexão com o serviço de terminais; nada foi digitado')
+    const s = servicoFalso({ canal: true, digitarLinha: true, falhaDaLinha: () => falha, telas: { 'T-0000abcd': '────────────\r\n❯ \r\n────────────' } })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    const c = s.controles.get('T-0000abcd') as Controle
+    s.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
+    await volta()
+    expect(m.app.sessoes()[0].estado).toBe('done')
+    await expect(m.app.digitarAviso('T-0000abcd', 'Worker T-1 parou.')).rejects.toThrow(/nada foi digitado/)
+    expect(c.linhas).toEqual([])
+    // Nada chegou ao terminal: nenhum UserPromptSubmit nem Stop vai chegar. Preso em "trabalhando", o orquestrador
+    // ficava parado na tela e o motor não tentava mais o aviso guardado (só tenta com ele parado).
+    expect(m.app.sessoes()[0].estado).toBe('done')
+    falha = null
+    await m.app.digitarAviso('T-0000abcd', 'Worker T-1 parou.')
+    expect(c.linhas).toEqual([['Worker T-1 parou.', undefined]])
+    expect(m.app.sessoes()[0].estado).toBe('working')
+  })
+
+  it('mensagem do chat que o serviço recusou sem digitar: não entregue, com o motivo, e a sessão segue parada para os avisos', async () => {
+    let falha: Error | null = new Error('sem conexão com o serviço de terminais; nada foi digitado')
+    const s = servicoFalso({ canal: true, digitarLinha: true, falhaDaLinha: () => falha, telas: { 'T-0000abcd': '────────────\r\n❯ \r\n────────────' } })
+    const m = await montar(undefined, undefined, undefined, {
+      sessoesGravadas: (pasta) => [viva(pasta, { estado: 'done' })],
+      deps: { servico: s.servico, conferencia: { situacao: 'ligado', lista: [noServico('T-0000abcd', true, { canal: true })] } }
+    })
+    const c = s.controles.get('T-0000abcd') as Controle
+    s.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
+    await volta()
+    expect(await m.app.enviarMensagem('T-0000abcd', 'continue', [])).toEqual({ situacao: 'nao-entregue', motivo: expect.stringMatching(/nada foi digitado/) })
+    expect(m.app.sessoes()[0].estado).toBe('done')
+    falha = null
+    expect(await m.app.enviarMensagem('T-0000abcd', 'continue', [])).toEqual({ situacao: 'entregue', motivo: null })
+    expect(c.linhas).toEqual([['continue', undefined]])
+  })
 })
 
 describe('mensagem do chat no terminal da sessão do app', () => {
