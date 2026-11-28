@@ -300,6 +300,8 @@ Consequências para o desenho:
 
 **Escolha:** uma função pura, `montarFluxo(task, eventos, decisoes, sessoes)`, devolve nodes e setas: pedido → orquestrador → cada worker → entrega; decisões e perguntas respondidas penduradas em quem perguntou. O desenho usa `@xyflow/react` com posição calculada por `@dagrejs/dagre`, de cima para baixo, sem arrastar nem ligar. Clicar num node abre a conversa da sessão ou o cartão da decisão.
 
+_Atualizado em 28/11/2026:_ a função é `montarFluxo(task, sessoes, agora, consumo)` e só monta agentes: orquestrador → cada worker, e os subagentes de cada sessão (DESIGN_SUBAGENTES_NO_FLUXO). Pedido, entrega, perguntas e decisões não são nodes desde o commit `e2d845d`; as decisões, pendentes e respondidas, saem de `faixaDaTask` numa faixa em cima do mapa e abrem numa gaveta. As posições saem de `posicionar`, sem dagre: workers lado a lado embaixo do orquestrador e os subagentes numa lista vertical embaixo de quem os disparou (ao lado, no orquestrador). Clicar num node, ou Enter e Espaço nele, abre a conversa da sessão, também a encerrada; a dica abre num balão próprio no mouse e no foco. O mapa enquadra só ao montar e ao trocar de task, e tem os controles de zoom e de enquadrar do React Flow.
+
 **Motivo:** função pura é testável sem tela; não há nada para salvar, então o mapa nunca diverge do registro.
 
 **Alternativas rejeitadas:**
@@ -525,6 +527,8 @@ import '@xyflow/react/style.css'
   <Background />
 </ReactFlow>
 ```
+
+_Atualizado em 28/11/2026:_ as posições vêm de `montarFluxo` + `posicionar` (sem dagre), e quem abre é o próprio node (`componentes/NodeDoFluxo.tsx`, clique e Enter), com `nodesFocusable={false}` no `ReactFlow`, as setas `degrau` e `<Controls showInteractive={false} />`.
 
 ---
 
