@@ -611,9 +611,12 @@ export function criarMotor(deps: DepsDoMotor) {
    * transcrição (outro agente), vazia e com o motivo; a transcrição que ainda não existe é só uma conversa vazia.
    */
   function conversaDoApp(id: string): Conversa {
-    const caminho = deps.app?.()?.transcricaoDe(id) ?? null
+    const app = deps.app?.()
+    const caminho = app?.transcricaoDe(id) ?? null
     if (!caminho) return { sessao: id, entradas: [], estado: null, lidaEm: agora(), erro: 'esta sessão não tem transcrição do Claude Code para o chat; use o terminal' }
-    return { sessao: id, entradas: leitorDoChat.ler(caminho).entradas, estado: null, lidaEm: agora(), erro: null }
+    // A memória do que o app digitou separa aviso de mensagem do Marcus (linha de evento no chat).
+    const origemDe = app?.origemDigitada ? (texto: string) => app.origemDigitada(id, texto) : undefined
+    return { sessao: id, entradas: leitorDoChat.ler(caminho, origemDe).entradas, estado: null, lidaEm: agora(), erro: null }
   }
 
   async function atualizarConversa(): Promise<void> {

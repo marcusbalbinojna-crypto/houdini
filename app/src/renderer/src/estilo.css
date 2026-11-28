@@ -1536,6 +1536,65 @@ button:disabled {
   color: var(--texto-2);
 }
 
+/* Linha automática (aviso do app, notificação do Claude Code): discreta, no alinhamento dos resumos de ferramenta. */
+.evento-da-conversa {
+  align-self: flex-start;
+  max-width: 78ch;
+  margin-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.evento-da-conversa .resumo-do-evento {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 8px 3px 4px;
+  border: 1px dashed var(--linha-forte);
+  border-radius: 999px;
+  background: transparent;
+  font: 400 11.5px/1.2 var(--f-mono);
+  color: var(--texto-3);
+  cursor: pointer;
+  text-align: left;
+}
+.evento-da-conversa .resumo-do-evento:hover,
+.evento-da-conversa.aberta .resumo-do-evento {
+  color: var(--texto-2);
+  border-color: var(--linha-forte);
+  background: var(--painel);
+}
+.evento-da-conversa .resumo-do-evento svg {
+  flex: none;
+}
+.evento-da-conversa .seta {
+  transition: transform var(--medio) var(--curva);
+}
+.evento-da-conversa.aberta .seta {
+  transform: rotate(90deg);
+}
+.evento-da-conversa .texto-do-resumo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evento-da-conversa .original-do-evento {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--r-1);
+  background: var(--painel);
+  border: 1px solid var(--linha);
+  font: 400 11.5px/1.5 var(--f-mono);
+  color: var(--texto-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .trabalhando-agora {
   align-self: flex-start;
   display: inline-flex;

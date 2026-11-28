@@ -403,10 +403,22 @@ export type Estado = {
   uso?: UsoNoRetrato | null
 }
 
+/**
+ * Que tipo de linha automática é: o pedido que abriu a sessão, um aviso do app ao orquestrador, uma mensagem do
+ * orquestrador ao worker, ou o que o próprio Claude Code injeta (fim de comando em segundo plano, de subagente, de
+ * monitor, interrupção do turno, outra notificação).
+ */
+export type TipoDeEvento = 'abertura' | 'aviso' | 'orquestrador' | 'segundo-plano' | 'subagente' | 'monitor' | 'interrupcao' | 'notificacao'
+
+/** Linha "do usuário" na transcrição que o Marcus não escreveu: o chat mostra o resumo, e o texto original ao expandir. */
+export type EventoDaConversa = { tipo: TipoDeEvento; resumo: string }
+
 export type EntradaDaConversa = {
   papel: 'user' | 'assistant' | 'outro'
   texto: string
   ferramentas: string[]
+  /** Só no chat das sessões do app: a entrada é um evento automático, não mensagem do Marcus. O Orca nunca preenche. */
+  evento?: EventoDaConversa
 }
 
 export type Conversa = {

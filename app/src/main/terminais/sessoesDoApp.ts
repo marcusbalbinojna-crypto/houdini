@@ -23,6 +23,7 @@ import { pastaDasTranscricoes } from '../orca/transcricao'
 import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
+import { criarMemoriaDeDigitados } from './eventosDoChat'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
 import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type RespostaDeComando, type TerminalNoServico, ambienteDoCanal } from '../../servico/protocolo'
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
@@ -344,6 +345,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   let retratando: string | null = null
   /** Terminais em que um aviso está sendo digitado agora: um segundo aviso espera. */
   const digitando = new Set<string>()
+  /**
+   * O que o app digitou (ou mandou no pedido inicial) em cada terminal, com quem mandou: o chat mostra aviso, pedido
+   * de abertura e mensagem do orquestrador como linha de evento, e a mensagem do Marcus como dele (eventosDoChat.ts).
+   */
+  const digitados = criarMemoriaDeDigitados()
   /**
    * Saídas que não geram aviso nem explicação: o orquestrador mandou encerrar o worker (foi ele mesmo quem pediu), ou o
    * app fechou o terminal para trazer a sessão de volta do segundo plano.
@@ -955,6 +961,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
       novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro))
+    if (novo.pedido) digitados.lembrar(id, novo.pedido, 'abertura')
     iniciarProcesso(registro, argumentos, true)
     return registro
   }
@@ -1005,7 +1012,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return r && r.papel === 'worker' ? paraWorker(r) : null
     },
     workersDaTask: (projetoId, task) => catalogo.lista().filter((r) => r.papel === 'worker' && r.projetoId === projetoId && r.task === task).map(paraWorker),
-    digitar: (id, texto) => digitar(id, texto),
+    digitar: (id, texto) => {
+      digitados.lembrar(id, texto, 'orquestrador')
+      return digitar(id, texto)
+    },
     // Pedido aberto, agente trabalhando, rascunho do Marcus, terminal abrindo ou outro texto sendo digitado: o
     // orquestrador não escreve.
     telaComPedido: async (id) => {
@@ -1139,6 +1149,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     } else if (impedimento) throw new RecusaDoApp(`${impedimento}; o aviso sai quando ele parar`)
     // A leitura da tela esperou: confere de novo, sem pausa até a trava do digitar.
     if (vivos.get(id)?.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
+    digitados.lembrar(id, texto, 'aviso')
     await digitar(id, texto, rascunho)
   }
 
@@ -1162,8 +1173,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const impedimento = impedimentoDaMensagem(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
     if (impedimento) return naoEntregue(impedimento)
     const situacao = vivos.get(id)?.estado === 'working' ? 'na-fila' : 'entregue'
+    const noTerminal = textoParaOTerminal(final)
+    // Dele, mesmo que o texto pareça um aviso do app: o chat não o transforma em evento.
+    digitados.lembrar(id, noTerminal, 'marcus')
     try {
-      await digitar(id, textoParaOTerminal(final))
+      await digitar(id, noTerminal)
     } catch (erro) {
       return naoEntregue((erro as Error).message)
     }
@@ -1771,6 +1785,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     digitarAviso,
     enviarMensagem,
     transcricaoDe,
+    /** Quem digitou este texto no terminal, pela memória do app; nulo quando não foi o app (chat, eventosDoChat.ts). */
+    origemDigitada: (id: string, texto: string) => digitados.origem(id, texto),
 
     /** Roda a conferência de novo (o serviço voltou a responder, ou foi encerrado e outro subiu). */
     conferirServico: (c: ConferenciaDoServico): Promise<Plano> => aplicarConferencia(c),
@@ -1845,7 +1861,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: naBranch?.catalogo ?? null,
         ...comoAbriu(escolha)
       })
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto), escolha), true)
+      const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto)
+      digitados.lembrar(registro.id, abertura, 'abertura')
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
