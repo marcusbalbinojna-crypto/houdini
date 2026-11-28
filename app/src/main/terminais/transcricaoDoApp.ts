@@ -4,6 +4,7 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import type { EntradaDaConversa } from '@shared/protocolo'
 import { LIMITE_DA_CONVERSA } from '../orca/conversa'
+import { type OrigemDe, eventoDoTexto } from './eventosDoChat'
 
 /** Primeira leitura (e arquivo que cresceu muito entre duas): só o fim, como a do completador (transcricao.ts). */
 export const CAUDA_DO_CHAT = 3 * 1024 * 1024
@@ -36,8 +37,12 @@ export function textoDoUsuario(bruto: string): string | null {
   return bruto.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
 }
 
-/** Uma linha da transcrição como entrada da conversa; nula se não é mensagem do Marcus nem do agente. */
-export function entradaDaLinha(linha: string): EntradaDaConversa | null {
+/**
+ * Uma linha da transcrição como entrada da conversa; nula se não é mensagem do Marcus nem do agente. Linha do usuário
+ * que o Marcus não escreveu (aviso do app, notificação do Claude Code) sai com `evento`; `origemDe` é a memória do
+ * motor dos textos que ele digitou nesta sessão (eventosDoChat.ts).
+ */
+export function entradaDaLinha(linha: string, origemDe?: OrigemDe): EntradaDaConversa | null {
   if (!linha.includes('"message"')) return null
   let r: Registro
   try {
@@ -75,7 +80,9 @@ export function entradaDaLinha(linha: string): EntradaDaConversa | null {
     }
   }
   const texto = partes.join('\n')
-  return texto ? { papel: 'user', texto, ferramentas: [] } : null
+  if (!texto) return null
+  const evento = eventoDoTexto(texto, origemDe?.(texto) ?? null)
+  return evento ? { papel: 'user', texto, ferramentas: [], evento } : { papel: 'user', texto, ferramentas: [] }
 }
 
 /**
@@ -93,10 +100,10 @@ export function acrescentar(lista: EntradaDaConversa[], entrada: EntradaDaConver
 }
 
 /** As entradas de um trecho de transcrição, na ordem do arquivo. */
-export function entradasDaTranscricao(conteudo: string): EntradaDaConversa[] {
+export function entradasDaTranscricao(conteudo: string, origemDe?: OrigemDe): EntradaDaConversa[] {
   const lista: EntradaDaConversa[] = []
   for (const linha of conteudo.split('\n')) {
-    const entrada = entradaDaLinha(linha)
+    const entrada = entradaDaLinha(linha, origemDe)
     if (entrada) acrescentar(lista, entrada)
   }
   return lista
@@ -140,7 +147,8 @@ export function criarLeitorDoChat(opcoes: { limite?: number; caudaBytes?: number
   }
 
   return {
-    ler(caminho: string): LeituraDoChat {
+    /** `origemDe`: a memória dos textos que o app digitou na sessão; a classificação vale na hora em que a linha é lida. */
+    ler(caminho: string, origemDe?: OrigemDe): LeituraDoChat {
       let tamanho: number
       try {
         tamanho = statSync(caminho).size
@@ -174,7 +182,7 @@ export function criarLeitorDoChat(opcoes: { limite?: number; caudaBytes?: number
           const antes = lida.entradas.length
           const ultimaAntes = JSON.stringify(lida.entradas[antes - 1] ?? null)
           for (const linha of bytes.subarray(0, ultimaQuebra).toString('utf8').split('\n')) {
-            const entrada = entradaDaLinha(linha)
+            const entrada = entradaDaLinha(linha, origemDe)
             if (entrada) acrescentar(lida.entradas, entrada)
           }
           if (lida.entradas.length !== antes || JSON.stringify(lida.entradas[antes - 1] ?? null) !== ultimaAntes) mudou = true

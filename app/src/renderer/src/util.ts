@@ -1,6 +1,7 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
 import type { EstadoDoNode } from '@shared/fluxo'
 import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
+import type { EventoDaConversa } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -290,13 +291,20 @@ export const nomeDoArquivo = (caminho: string): string => caminho.split(/[\\/]/)
 
 // ---- chat da conversa (sessões do Orca e do app) ----
 
-export type BlocoDaConversa = { tipo: 'mensagem'; entrada: EntradaDaConversa } | { tipo: 'ferramentas'; nomes: string[] }
+export type BlocoDaConversa =
+  | { tipo: 'mensagem'; entrada: EntradaDaConversa }
+  | { tipo: 'ferramentas'; nomes: string[] }
+  | { tipo: 'evento'; evento: EventoDaConversa; texto: string }
 
-/** Entradas só de ferramenta seguidas viram uma linha: "Bash ×3 · Read · Edit". */
+/**
+ * Entradas só de ferramenta seguidas viram uma linha: "Bash ×3 · Read · Edit". Entrada com evento (aviso do app,
+ * notificação do Claude Code) vira linha de evento, nunca balão do Marcus.
+ */
 export function emBlocos(entradas: EntradaDaConversa[]): BlocoDaConversa[] {
   const blocos: BlocoDaConversa[] = []
   for (const e of entradas) {
-    if (e.texto.trim()) blocos.push({ tipo: 'mensagem', entrada: e })
+    if (e.evento) blocos.push({ tipo: 'evento', evento: e.evento, texto: e.texto })
+    else if (e.texto.trim()) blocos.push({ tipo: 'mensagem', entrada: e })
     if (e.ferramentas.length) {
       const ultimo = blocos[blocos.length - 1]
       if (ultimo?.tipo === 'ferramentas' && !e.texto.trim()) ultimo.nomes.push(...e.ferramentas)

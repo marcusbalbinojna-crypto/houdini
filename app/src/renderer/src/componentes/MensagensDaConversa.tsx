@@ -5,6 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Conversa, Sessao } from '@shared/protocolo'
 import { contarFerramentas, emBlocos } from '../util'
 import { Lampada, Markdown } from './basicos'
+import { LinhaDeEvento } from './LinhaDeEvento'
 
 export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conversa: Conversa | null }) {
   const rolagem = useRef<HTMLDivElement>(null)
@@ -41,7 +42,9 @@ export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conv
       {entradas.length >= 60 && <span className="nota-limite">mostrando as últimas 60 entradas</span>}
       {!entradas.length && !daSessao?.erro && <div className="vazio">{daSessao ? 'Sem mensagens na transcrição.' : 'Lendo a conversa…'}</div>}
       {blocos.map((bloco, i) =>
-        bloco.tipo === 'ferramentas' ? (
+        bloco.tipo === 'evento' ? (
+          <LinhaDeEvento key={i} evento={bloco.evento} texto={bloco.texto} />
+        ) : bloco.tipo === 'ferramentas' ? (
           <div key={i} className="ferramentas" aria-label="Ferramentas usadas">
             <Wrench size={12} aria-hidden />
             {contarFerramentas(bloco.nomes).map((f, j) => (
