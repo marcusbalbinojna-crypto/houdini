@@ -1,10 +1,11 @@
 // Projetos do app (Decisões 23 a 25): a lista própria, com a pasta de cada um. Adicionar abre o seletor do Windows
 // no processo de fundo; remover tira só da lista, sem apagar nada no disco nem no Orca.
-import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, LoaderCircle, Pencil, Trash2, X } from 'lucide-react'
+import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, ImagePlus, LoaderCircle, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import type { ProjetoNaTela } from '@shared/protocolo'
 import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { mensagemDeErro, useOrq } from '../estado'
+import { LogoDoProjeto } from './LogoDoProjeto'
 
 const LIMITE_DO_NOME = 80
 
@@ -77,9 +78,25 @@ function SkillsDoProjeto({ projeto, ocupado, aoLiberar }: { projeto: ProjetoNaTe
   )
 }
 
-type PropsDaLinha = { projeto: ProjetoNaTela; ocupado: boolean; aoRenomear(nome: string): Promise<boolean>; aoRemover(): void; aoLiberar(skill: string, liberada: boolean): void }
+/** De onde vem o logo que aparece, dito ao passar o mouse sobre ele. */
+function origemDoLogo(projeto: ProjetoNaTela): string {
+  if (projeto.origemDoLogo === 'escolhido') return 'Logo: a imagem escolhida para este projeto.'
+  const aviso = projeto.logoEscolhido ? 'A imagem escolhida não foi encontrada. ' : ''
+  if (projeto.origemDoLogo === 'repositorio') return `${aviso}Logo: achado no repositório do projeto.`
+  return `${aviso}Sem logo no repositório: aparecem as iniciais.`
+}
 
-function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar }: PropsDaLinha) {
+type PropsDaLinha = {
+  projeto: ProjetoNaTela
+  ocupado: boolean
+  aoRenomear(nome: string): Promise<boolean>
+  aoRemover(): void
+  aoLiberar(skill: string, liberada: boolean): void
+  aoEscolherLogo(): void
+  aoLogoAutomatico(): void
+}
+
+function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar, aoEscolherLogo, aoLogoAutomatico }: PropsDaLinha) {
   const [nome, setNome] = useState<string | null>(null)
   async function salvar() {
     if (nome === null) return
@@ -87,6 +104,9 @@ function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar }: 
   }
   return (
     <li className={`projeto-linha${projeto.pastaExiste ? '' : ' sem-pasta'}`}>
+      <span className="projeto-logo" title={origemDoLogo(projeto)}>
+        <LogoDoProjeto projeto={projeto} tamanho="medio" />
+      </span>
       <div className="projeto-info">
         {nome === null ? (
           <span className="projeto-nome">{projeto.nome}</span>
@@ -122,6 +142,19 @@ function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar }: 
               sem git
             </span>
           )}
+        </span>
+        <span className="projeto-logo-acoes">
+          <button type="button" className="botao fantasma pequeno" onClick={aoEscolherLogo} disabled={ocupado} title="Escolher uma imagem png, jpg, svg, ico ou webp de até 256 KB">
+            <ImagePlus size={13} aria-hidden />
+            Escolher imagem
+          </button>
+          {projeto.logoEscolhido && (
+            <button type="button" className="botao fantasma pequeno" onClick={aoLogoAutomatico} disabled={ocupado} title="Esquecer a imagem escolhida e usar o logo do repositório, ou as iniciais">
+              <RotateCcw size={13} aria-hidden />
+              Voltar ao automático
+            </button>
+          )}
+          {projeto.logoEscolhido && projeto.origemDoLogo !== 'escolhido' && <span className="dica">A imagem escolhida não foi encontrada; vale o automático.</span>}
         </span>
         <SkillsDoProjeto projeto={projeto} ocupado={ocupado} aoLiberar={aoLiberar} />
       </div>
@@ -194,6 +227,21 @@ export function Projetos() {
     }
   }
 
+  /** Logo do projeto: escolher abre o seletor de imagem no processo de fundo; automático esquece a escolhida. */
+  async function trocarLogo(projeto: ProjetoNaTela, automatico: boolean) {
+    setOcupado(true)
+    try {
+      const r = automatico ? await window.orq.logoAutomatico(projeto.id) : await window.orq.escolherLogo(projeto.id)
+      if (!r.ok) {
+        if (r.motivo) avisar(`Não troquei o logo: ${r.motivo}.`, 'erro')
+      } else if (r.aviso) avisar(r.aviso, 'atencao')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+
   /** Primeiro clique: pergunta. Confirmado: o motor recusa (terminal vivo) ou pede a confirmação das tasks (P6). */
   async function remover(alvo: Remocao, confirmado: boolean) {
     setOcupado(true)
@@ -236,6 +284,8 @@ export function Projetos() {
                 aoRenomear={(nome) => renomear(p, nome)}
                 aoRemover={() => setRemocao({ id: p.id, nome: p.nome, tasks: null })}
                 aoLiberar={(skill, liberada) => void liberar(p, skill, liberada)}
+                aoEscolherLogo={() => void trocarLogo(p, false)}
+                aoLogoAutomatico={() => void trocarLogo(p, true)}
               />
             ))}
           </ul>

@@ -686,6 +686,46 @@ button:disabled {
   background: var(--trabalhando-fundo);
 }
 
+/* Logo do projeto: 16 px dentro da etiqueta do Quadro, 28 px no diálogo de Projetos. Sem imagem, as iniciais num
+   quadrado do mesmo tamanho, para a etiqueta não mudar de largura nem de altura quando o logo chega. */
+.logo-projeto {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-1);
+  object-fit: contain;
+  user-select: none;
+}
+.logo-projeto.medio {
+  width: 28px;
+  height: 28px;
+}
+.logo-projeto.iniciais {
+  background: var(--sobre-2);
+  color: var(--texto);
+  font: 600 8.5px/1 var(--f-rotulo);
+  letter-spacing: 0.02em;
+}
+.logo-projeto.iniciais.medio {
+  font-size: 12px;
+}
+/* Na etiqueta em cápsula, o logo encosta na curva da ponta: as iniciais viram círculo, como a própria cápsula. */
+.etiqueta.projeto:has(.logo-projeto) {
+  padding-left: 2px;
+}
+.etiqueta.projeto .logo-projeto.iniciais {
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--orq) 20%, transparent);
+  color: var(--orq);
+}
+.etiqueta-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Modo de gasto da conversa (MODOS_DE_GASTO): uma cor por modo, a mesma no Quadro, na lista e no cabeçalho (S2).
    Sempre com o nome escrito: a cor nunca é o único sinal. Do mais barato ao mais caro, as cores vão do frio (verde,
    azul-esverdeado) ao neutro do Padrão e ao quente (rosa, magenta). */
@@ -3064,6 +3104,19 @@ button:disabled {
 .projeto-acoes {
   display: flex;
   gap: 2px;
+}
+/* O logo atual fica à esquerda do nome, no alto da linha; as ações dele vão numa linha própria, abaixo das marcas. */
+.projeto-logo {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  margin-top: 1px;
+}
+.projeto-logo-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 /* Skills por projeto (P-4): o cabeçalho abre a lista; cada skill é um liga/desliga. Liberada: verde com o visto;
    escondida: neutra com o olho riscado. A cor nunca é o único sinal. */

@@ -14,6 +14,7 @@ import {
   estadoDoGrupo,
   estadoMaisUrgente,
   exibicaoDaSessao,
+  iniciaisDoProjeto,
   indiceAoNavegar,
   papelDaSessao,
   progressoDaSessao,
@@ -428,5 +429,21 @@ describe('chat da conversa', () => {
     expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'terminal' })).toBe('chat')
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {})).toBe('terminal')
     expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {})).toBe('terminal')
+  })
+})
+
+describe('iniciais do projeto', () => {
+  it('uma palavra: a primeira letra; várias: as duas primeiras; hífen, sublinhado e ponto separam; acento fica', () => {
+    expect(iniciaisDoProjeto('orquestrador')).toBe('O')
+    expect(iniciaisDoProjeto('Domínio Contábil')).toBe('DC')
+    expect(iniciaisDoProjeto('Contador Revoltado de Plantão')).toBe('CR')
+    expect(iniciaisDoProjeto('axion-flow')).toBe('AF')
+    expect(iniciaisDoProjeto('axion_worker.cte')).toBe('AW')
+    expect(iniciaisDoProjeto('énfase')).toBe('É')
+    expect(iniciaisDoProjeto('e\u0301dipo rei')).toBe('ÉR')
+    expect(iniciaisDoProjeto('  (teste)  ')).toBe('T')
+    expect(iniciaisDoProjeto('2026 plano')).toBe('2P')
+    expect(iniciaisDoProjeto('')).toBe('?')
+    expect(iniciaisDoProjeto('---')).toBe('?')
   })
 })

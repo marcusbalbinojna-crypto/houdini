@@ -193,6 +193,10 @@ export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesD
     })
   )
 
+  // Logo do projeto: a tela só diz qual projeto; o seletor de imagem do Windows escolhe o arquivo.
+  ipcMain.handle('projeto.escolherLogo', tratar((dados: { projetoId?: unknown }) => motor.escolherLogo(projetoValido(dados?.projetoId))))
+  ipcMain.handle('projeto.logoAutomatico', tratar((dados: { projetoId?: unknown }) => motor.logoAutomatico(projetoValido(dados?.projetoId))))
+
   // ---- trazer para o app: só sessão do Orca; o id do Claude Code só como uuid (Decisão 27) ----
 
   ipcMain.handle('sessao.prepararTrazer', tratar((sessao: unknown) => motor.prepararTrazer(sessaoValida(motor, sessao))))

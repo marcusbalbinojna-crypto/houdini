@@ -4,13 +4,24 @@ import { BellRing, MessagesSquare, Workflow } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { COLUNAS } from '@shared/andamento'
 import { filaDaTask } from '@shared/fila'
-import type { Andamento, ConversaSemTask, TaskCartao } from '@shared/protocolo'
+import type { Andamento, ConversaSemTask, ProjetoNaTela, TaskCartao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { EtiquetaDoGasto } from '../componentes/Gasto'
+import { LogoDoProjeto } from '../componentes/LogoDoProjeto'
 import { useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
 import { linhaDoModo } from '../componentes/FilaDaConversa'
 import { ResumoDoAgora } from './PainelDaTask'
+
+/** Etiqueta do projeto num cartão: o logo (ou as iniciais) antes do nome. */
+function EtiquetaDoProjeto({ projetoId, nome, projetos }: { projetoId: string; nome: string; projetos: ProjetoNaTela[] | undefined }) {
+  return (
+    <span className="etiqueta projeto" title={nome}>
+      <LogoDoProjeto projeto={projetos?.find((p) => p.id === projetoId)} nome={nome} />
+      <span className="etiqueta-texto">{nome}</span>
+    </span>
+  )
+}
 
 function CartaoTask({ task }: { task: TaskCartao }) {
   const { estado, irPara } = useOrq()
@@ -21,7 +32,7 @@ function CartaoTask({ task }: { task: TaskCartao }) {
   return (
     <article className={`cartao-task${task.andamento === 'esperando' || task.andamento === 'a-confirmar' ? ' atencao' : ''}`}>
       <div className="linha">
-        <span className="etiqueta projeto">{task.projeto}</span>
+        <EtiquetaDoProjeto projetoId={task.projetoId} nome={task.projeto} projetos={estado?.projetos} />
         {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
         <EtiquetaDoGasto gasto={task.gasto} />
       </div>
@@ -93,12 +104,12 @@ function CartaoRapido({ task }: { task: TaskCartao }) {
 }
 
 function CartaoSemTask({ conversa }: { conversa: ConversaSemTask }) {
-  const { irPara } = useOrq()
+  const { estado, irPara } = useOrq()
   const agora = useAgora()
   return (
     <article className="cartao-task">
       <div className="linha">
-        <span className="etiqueta projeto">{conversa.projeto}</span>
+        <EtiquetaDoProjeto projetoId={conversa.projetoId} nome={conversa.projeto} projetos={estado?.projetos} />
         <span className="etiqueta atencao">ainda sem task</span>
         <EtiquetaDoGasto gasto={conversa.gasto} />
       </div>

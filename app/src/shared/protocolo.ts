@@ -11,10 +11,28 @@ export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
  * `orcaId`: id do repositório no Orca, que liga as sessões do Orca ao projeto. Ausentes num projeto de formato antigo.
  * `skillsLiberadas`: as skills de `SKILLS_DESLIGADAS_POR_PADRAO` que as sessões do app neste projeto enxergam (P-4).
  */
-export type Projeto = { id: string; nome: string; caminho: string; origem?: 'orca' | 'app'; orcaId?: string | null; skillsLiberadas?: string[] }
+export type Projeto = { id: string; nome: string; caminho: string; origem?: 'orca' | 'app'; orcaId?: string | null; skillsLiberadas?: string[]; logo?: string }
 
-/** Projeto como as telas o veem: com a situação da pasta, conferida a cada 60 s, e as skills liberadas nele. */
-export type ProjetoNaTela = { id: string; nome: string; caminho: string; origem: 'orca' | 'app'; pastaExiste: boolean; git: boolean; skillsLiberadas: string[] }
+/** De onde veio o logo de um projeto: a imagem escolhida pelo Marcus no cadastro ou uma achada no repositório. */
+export type OrigemDoLogo = 'escolhido' | 'repositorio'
+
+/**
+ * Projeto como as telas o veem: com a situação da pasta, conferida a cada 60 s, e as skills liberadas nele.
+ * `logo`: a imagem em data URL (a CSP aceita `data:`), nula quando não há, e a tela mostra as iniciais.
+ * `logoEscolhido`: o Marcus escolheu uma imagem; com `origemDoLogo` diferente de 'escolhido', ela sumiu do disco.
+ */
+export type ProjetoNaTela = {
+  id: string
+  nome: string
+  caminho: string
+  origem: 'orca' | 'app'
+  pastaExiste: boolean
+  git: boolean
+  skillsLiberadas: string[]
+  logo: string | null
+  origemDoLogo: OrigemDoLogo | null
+  logoEscolhido: boolean
+}
 
 /**
  * O botão "Trazer para o app" numa sessão (Decisão 30). `visivel` falso: o botão não aparece e `motivo` é a dica.
@@ -529,6 +547,10 @@ export type PonteOrq = {
   renomearProjeto(projetoId: string, nome: string): Promise<ResultadoDeProjeto>
   /** Libera ou esconde, nas sessões do app deste projeto, uma das skills que o app desliga por padrão (P-4). */
   liberarSkill(projetoId: string, skill: string, liberada: boolean): Promise<ResultadoDeProjeto>
+  /** Abre o seletor de imagem no processo de fundo e grava a escolhida como logo do projeto; a tela não manda caminho. */
+  escolherLogo(projetoId: string): Promise<ResultadoDeProjeto>
+  /** Esquece a imagem escolhida: o logo volta a ser o achado no repositório, ou as iniciais. */
+  logoAutomatico(projetoId: string): Promise<ResultadoDeProjeto>
   /** Confere se a sessão do Orca pode vir e acha a transcrição dela. Não fecha nada. */
   prepararTrazer(sessao: string): Promise<PreparoDoTrazer>
   /** Fecha a sessão no Orca, confirma e retoma a conversa num terminal do app; `sessao` é o terminal novo. */

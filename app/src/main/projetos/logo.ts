@@ -1,0 +1,134 @@
+// O logo de cada projeto no Quadro e no diálogo de Projetos. Resolvido aqui, no processo principal, e entregue às telas
+// como data URL (a CSP aceita `img-src data:`), para a tela nunca ler arquivo nem receber caminho para abrir.
+import { readFileSync, statSync } from 'node:fs'
+import { extname, isAbsolute, join } from 'node:path'
+import type { OrigemDoLogo } from '@shared/protocolo'
+import { normalizarCaminho } from './lista'
+
+/** Acima disto a imagem é ignorada: cai para a próxima candidata ou para as iniciais. */
+export const LIMITE_DO_LOGO = 256 * 1024
+
+/** Formatos aceitos, pela extensão do arquivo. São também os filtros do seletor de imagem. */
+export const TIPOS_DO_LOGO: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp'
+}
+
+const comExtensoes = (base: string, extensoes: string[]): string[] => extensoes.map((e) => `${base}.${e}`)
+
+/**
+ * Onde o app procura o logo de um projeto, em ordem, relativo à pasta dele. Só estes caminhos fixos: o repositório
+ * nunca é varrido. Os ícones quadrados (favicon) vêm antes dos logos porque são feitos para tamanho pequeno, e o logo
+ * de um site costuma ser horizontal (a marca com o nome), ilegível em 18 px.
+ *
+ *   1. public/favicon.svg|png|ico        (Vite, Next, Create React App)
+ *   2. app/public/favicon.svg|png|ico    (o app numa subpasta, como aqui)
+ *   3. favicon.svg|png|ico               (na raiz)
+ *   4. logo.svg|png|webp|jpg             (na raiz)
+ *   5. public/logo.svg|png|webp|jpg
+ *   6. app/public/logo.svg|png|webp|jpg
+ *   7. assets/logo.svg|png|webp|jpg
+ *   8. src/assets/logo.svg|png|webp|jpg
+ *   9. build/icon.png, app/build/icon.png, resources/icon.png   (ícone do electron-builder)
+ */
+export const CANDIDATAS_DE_LOGO: readonly string[] = [
+  ...comExtensoes('public/favicon', ['svg', 'png', 'ico']),
+  ...comExtensoes('app/public/favicon', ['svg', 'png', 'ico']),
+  ...comExtensoes('favicon', ['svg', 'png', 'ico']),
+  ...['', 'public/', 'app/public/', 'assets/', 'src/assets/'].flatMap((pasta) => comExtensoes(`${pasta}logo`, ['svg', 'png', 'webp', 'jpg'])),
+  'build/icon.png',
+  'app/build/icon.png',
+  'resources/icon.png'
+]
+
+/** Logo como as telas o recebem. `origem`: a imagem escolhida pelo Marcus ou uma candidata achada no repositório. */
+export type LogoResolvido = { dados: string; origem: OrigemDoLogo }
+
+/** O disco, trocável nos testes. `info` nulo: não existe ou não é arquivo. */
+export type DiscoDoLogo = { info(caminho: string): { tamanho: number; mtimeMs: number } | null; ler(caminho: string): Buffer }
+
+export const discoReal: DiscoDoLogo = {
+  info: (caminho) => {
+    try {
+      const s = statSync(caminho)
+      return s.isFile() ? { tamanho: s.size, mtimeMs: s.mtimeMs } : null
+    } catch {
+      return null
+    }
+  },
+  ler: (caminho) => readFileSync(caminho)
+}
+
+export const tipoDoLogo = (caminho: string): string | null => TIPOS_DO_LOGO[extname(caminho).toLowerCase()] ?? null
+
+/** Por que esta imagem não serve de logo; nulo quando serve. Usado ao escolher, para recusar com o motivo. */
+export function motivoParaRecusarLogo(caminho: string, disco: DiscoDoLogo = discoReal): string | null {
+  if (!isAbsolute(caminho)) return 'o caminho da imagem precisa ser absoluto'
+  if (!tipoDoLogo(caminho)) return 'a imagem precisa ser png, jpg, svg, ico ou webp'
+  const info = disco.info(caminho)
+  if (!info) return 'a imagem escolhida não existe'
+  if (info.tamanho > LIMITE_DO_LOGO) return `a imagem passa de ${LIMITE_DO_LOGO / 1024} KB; escolha uma menor`
+  if (info.tamanho === 0) return 'a imagem escolhida está vazia'
+  return null
+}
+
+type Lido = { tamanho: number; mtimeMs: number; dados: string | null }
+
+/**
+ * Resolve o logo dos projetos: (a) a imagem escolhida no cadastro; (b) a primeira de `CANDIDATAS_DE_LOGO` que existir;
+ * (c) nenhum, e a tela mostra as iniciais. Imagem que sumiu, vazia, grande demais ou ilegível só cai para a próxima.
+ * Cache por caminho + mtime + tamanho: o ciclo de 60 s confere com `stat` e só relê o arquivo que mudou.
+ */
+export function criarResolvedorDeLogo(disco: DiscoDoLogo = discoReal) {
+  let cache = new Map<string, Lido>()
+  let usados = new Set<string>()
+
+  function dataUrl(caminho: string): string | null {
+    const tipo = tipoDoLogo(caminho)
+    if (!tipo) return null
+    const info = disco.info(caminho)
+    if (!info || info.tamanho === 0 || info.tamanho > LIMITE_DO_LOGO) return null
+    const chave = normalizarCaminho(caminho)
+    usados.add(chave)
+    const guardado = cache.get(chave)
+    if (guardado && guardado.mtimeMs === info.mtimeMs && guardado.tamanho === info.tamanho) return guardado.dados
+    let dados: string | null = null
+    try {
+      const bytes = disco.ler(caminho)
+      dados = bytes.length && bytes.length <= LIMITE_DO_LOGO ? `data:${tipo};base64,${bytes.toString('base64')}` : null
+    } catch {
+      dados = null
+    }
+    cache.set(chave, { ...info, dados })
+    return dados
+  }
+
+  function logoDe(projeto: { caminho: string; logo?: string }): LogoResolvido | null {
+    if (projeto.logo) {
+      const dados = dataUrl(projeto.logo)
+      if (dados) return { dados, origem: 'escolhido' }
+    }
+    for (const relativo of CANDIDATAS_DE_LOGO) {
+      const dados = dataUrl(join(projeto.caminho, relativo))
+      if (dados) return { dados, origem: 'repositorio' }
+    }
+    return null
+  }
+
+  return {
+    logoDe,
+    /** O logo de cada projeto, por id. O cache fica só com o que esta rodada usou: imagem trocada não fica na memória. */
+    logosDe(projetos: { id: string; caminho: string; logo?: string }[]): Map<string, LogoResolvido | null> {
+      usados = new Set()
+      const saida = new Map(projetos.map((p) => [p.id, logoDe(p)]))
+      cache = new Map([...cache].filter(([chave]) => usados.has(chave)))
+      return saida
+    }
+  }
+}
+
+export type ResolvedorDeLogo = ReturnType<typeof criarResolvedorDeLogo>

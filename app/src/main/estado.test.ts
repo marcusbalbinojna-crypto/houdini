@@ -109,7 +109,7 @@ describe('motor', () => {
     await c.ciclo()
     const e = c.motor.estado()
     expect(e.orca).toMatchObject({ aberto: true, versao: '1.4.271' })
-    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto', caminho: c.projeto.caminho, origem: 'orca', pastaExiste: true, git: false, skillsLiberadas: [] }])
+    expect(e.projetos).toEqual([{ id: 'r1', nome: 'projeto', caminho: c.projeto.caminho, origem: 'orca', pastaExiste: true, git: false, skillsLiberadas: [], logo: null, origemDoLogo: null, logoEscolhido: false }])
     expect(e.sessoes.map((s) => [s.id, s.terminal, s.marca])).toEqual([
       ['s2', 'term_2', 'pedido'],
       ['s1', 'term_1', null]
@@ -590,6 +590,7 @@ function cenarioSairDoOrca(opcoes: { projetos?: Projeto[]; repos?: () => { id: s
   let removidos: { orcaId: string | null; caminho: string }[] = []
   let trazidas: { orcaSessionId: string; claudeSessionId: string; terminalApp: string; em: string }[] = []
   let escolhida: string | null = null
+  let imagem: string | null = null
   let pastasQueExistem: ((c: string) => boolean) | null = null
   const montarMotor = () =>
     criarMotor({
@@ -634,6 +635,7 @@ function cenarioSairDoOrca(opcoes: { projetos?: Projeto[]; repos?: () => { id: s
       removidosGuardados: { ler: () => removidos, gravar: (r) => (removidos = r) },
       trazidasGuardadas: { ler: () => trazidas, gravar: (t) => (trazidas = t) },
       escolherPasta: async () => escolhida,
+      escolherImagem: async () => imagem,
       sistema: {
         ehPasta: (c) => (pastasQueExistem ? pastasQueExistem(c) : existsSync(c)),
         temGit: (c) => existsSync(join(c, '.git')),
@@ -661,6 +663,7 @@ function cenarioSairDoOrca(opcoes: { projetos?: Projeto[]; repos?: () => { id: s
       await motor.ciclo()
     },
     escolher: (c: string | null) => (escolhida = c),
+    escolherImagem: (c: string | null) => (imagem = c),
     pastas: (f: (c: string) => boolean) => (pastasQueExistem = f),
     guardados: () => guardados,
     trazidas: () => trazidas,
@@ -793,6 +796,44 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     expect(c.motor().liberarSkill('r1', 'frota-ia', true)).toEqual({ ok: false, motivo: 'esta skill não está na lista das que o app desliga' })
     expect(c.motor().liberarSkill('r-nao', 'logo-design', true)).toEqual({ ok: false, motivo: 'este projeto não está na lista' })
     expect(c.guardados()[0]).toMatchObject({ skillsLiberadas: ['hyperframes'] })
+  })
+
+  it('logo do projeto: o do repositório sozinho, a imagem escolhida por cima, gravada; sumiu, volta ao automático', async () => {
+    const c = cenarioSairDoOrca()
+    await c.ciclo()
+    // Sem imagem no repositório: nenhum logo, e a tela mostra as iniciais.
+    expect(c.motor().estado().projetos[0]).toMatchObject({ logo: null, origemDoLogo: null, logoEscolhido: false })
+    // Um favicon no repositório entra no ciclo de 60 s, sem escolher nada.
+    mkdirSync(join(c.caminho, 'public'), { recursive: true })
+    writeFileSync(join(c.caminho, 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+    await c.ciclo(61_000)
+    expect(c.motor().estado().projetos[0]).toMatchObject({ logo: expect.stringMatching(/^data:image\/svg\+xml;base64,/), origemDoLogo: 'repositorio' })
+    // Escolhida: precisa ser um formato aceito; grava no orquestrador.json e vale na hora.
+    const fora = mkdtempSync(join(tmpdir(), 'teste-orq-logo-'))
+    pastas.push(fora)
+    writeFileSync(join(fora, 'notas.txt'), 'x')
+    c.escolherImagem(join(fora, 'notas.txt'))
+    expect(await c.motor().escolherLogo('r1')).toEqual({ ok: false, motivo: 'a imagem precisa ser png, jpg, svg, ico ou webp' })
+    const escolhida = join(fora, 'marca.png')
+    writeFileSync(escolhida, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    c.escolherImagem(escolhida)
+    expect(await c.motor().escolherLogo('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'escolhido', logoEscolhido: true, logo: 'data:image/png;base64,iVBORw==' } })
+    expect(c.guardados()[0]).toMatchObject({ id: 'r1', logo: escolhida })
+    c.reabrir()
+    await c.ciclo()
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'escolhido', logoEscolhido: true })
+    // Cancelar o seletor não muda nada.
+    c.escolherImagem(null)
+    expect(await c.motor().escolherLogo('r1')).toEqual({ ok: false, motivo: null })
+    // A imagem escolhida sumiu do disco: cai para o automático, sem erro; a escolha continua gravada.
+    rmSync(escolhida)
+    await c.ciclo(61_000)
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio', logoEscolhido: true })
+    // "Voltar ao automático" esquece a escolha.
+    expect(c.motor().logoAutomatico('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'repositorio', logoEscolhido: false } })
+    expect(c.guardados()[0]).not.toHaveProperty('logo')
+    expect(c.motor().logoAutomatico('r-nao')).toEqual({ ok: false, motivo: 'este projeto não está na lista' })
+    expect(await c.motor().escolherLogo('r-nao')).toEqual({ ok: false, motivo: 'este projeto não está na lista' })
   })
 })
 

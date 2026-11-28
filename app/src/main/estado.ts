@@ -56,6 +56,7 @@ import {
   type Removido,
   type SistemaDeArquivos,
   adicionarPasta,
+  definirLogo,
   liberarSkill as liberarNaLista,
   mesclarComOrca,
   migrarProjetosAntigos,
@@ -64,6 +65,7 @@ import {
   situacaoDaPasta,
   removerProjeto as tirarDaLista
 } from './projetos/lista'
+import { type DiscoDoLogo, type LogoResolvido, criarResolvedorDeLogo, motivoParaRecusarLogo } from './projetos/logo'
 import { type AvisoNovo, criarDecisoes, descartarAvisoPendente } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
@@ -115,6 +117,10 @@ export type DepsDoMotor = {
   trazidasGuardadas?: Guardado<Trazida[]>
   /** Seletor de pasta do Windows (Decisão 24). Nulo: cancelado. */
   escolherPasta?: () => Promise<string | null>
+  /** Seletor de imagem do Windows para o logo do projeto, aberto na pasta dele. Nulo: cancelado. */
+  escolherImagem?: (pastaInicial: string) => Promise<string | null>
+  /** Disco onde se procura e se lê o logo dos projetos. Trocável nos testes. */
+  discoDoLogo?: DiscoDoLogo
   /** Trocáveis nos testes: disco (situação das pastas), pasta de casa do Claude Code e relógio do fechamento no Orca. */
   sistema?: SistemaDeArquivos
   casaDoClaude?: string
@@ -151,6 +157,9 @@ export function criarMotor(deps: DepsDoMotor) {
   let trazidas: Trazida[] = deps.trazidasGuardadas?.ler() ?? []
   /** Situação da pasta de cada projeto, conferida no ciclo de 60 s e quando a lista muda (S1, S3). */
   const situacoes = new Map<string, { pastaExiste: boolean; git: boolean }>()
+  /** Logo de cada projeto, resolvido junto da situação da pasta: no ciclo de 60 s e quando a lista muda. */
+  const resolvedorDeLogo = criarResolvedorDeLogo(deps.discoDoLogo)
+  let logos = new Map<string, LogoResolvido | null>()
   /** Sessões do Orca sendo trazidas agora: um segundo clique não começa outro fechamento. */
   const emTrazer = new Set<string>()
   /** Trazidas que reapareceram com terminal no Orca: o log registra uma vez. */
@@ -248,6 +257,7 @@ export function criarMotor(deps: DepsDoMotor) {
   function atualizarSituacoes(): void {
     for (const id of [...situacoes.keys()]) if (!projetos.some((p) => p.id === id)) situacoes.delete(id)
     for (const p of projetos) situacoes.set(p.id, situacaoDaPasta(p.caminho, sistema))
+    logos = resolvedorDeLogo.logosDe(projetos)
   }
 
   /** O Orca só acrescenta à lista do app (Decisão 23); grava só quando mudou. */
@@ -475,7 +485,19 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function naTela(p: ProjetoGuardado): ProjetoNaTela {
     const situacao = situacoes.get(p.id) ?? situacaoDaPasta(p.caminho, sistema)
-    return { id: p.id, nome: p.nome, caminho: p.caminho, origem: p.origem, pastaExiste: situacao.pastaExiste, git: situacao.git, skillsLiberadas: p.skillsLiberadas }
+    const logo = logos.has(p.id) ? logos.get(p.id) : resolvedorDeLogo.logoDe(p)
+    return {
+      id: p.id,
+      nome: p.nome,
+      caminho: p.caminho,
+      origem: p.origem,
+      pastaExiste: situacao.pastaExiste,
+      git: situacao.git,
+      skillsLiberadas: p.skillsLiberadas,
+      logo: logo?.dados ?? null,
+      origemDoLogo: logo?.origem ?? null,
+      logoEscolhido: Boolean(p.logo)
+    }
   }
 
   /**
@@ -788,6 +810,18 @@ export function criarMotor(deps: DepsDoMotor) {
     throw erro
   }
 
+  /** Grava o logo escolhido (ou o automático, com nulo) e devolve o projeto já com a imagem nova. */
+  function gravarLogo(id: string, caminho: string | null): ResultadoDeProjeto {
+    try {
+      const gravou = gravarLista(definirLogo(projetos, id, caminho))
+      recalcular()
+      const projeto = projetos.find((p) => p.id === id)
+      return { ok: true, motivo: null, projeto: projeto ? naTela(projeto) : undefined, aviso: gravou ? null : NAO_GRAVOU }
+    } catch (erro) {
+      return recusaDaLista(erro)
+    }
+  }
+
   return {
     iniciar(): void {
       if (relogio) return
@@ -1012,6 +1046,26 @@ export function criarMotor(deps: DepsDoMotor) {
       } catch (erro) {
         return recusaDaLista(erro)
       }
+    },
+
+    /**
+     * "Escolher imagem": o seletor do Windows escolhe, aberto na pasta do projeto; a tela nunca manda um caminho.
+     * A imagem precisa existir, ter um dos formatos aceitos e caber no teto; gravada, vale já no próximo retrato.
+     */
+    async escolherLogo(id: string): Promise<ResultadoDeProjeto> {
+      const projeto = projetos.find((p) => p.id === id)
+      if (!projeto) return { ok: false, motivo: 'este projeto não está na lista' }
+      if (!deps.escolherImagem) return { ok: false, motivo: 'o seletor de imagem não está disponível' }
+      const escolhida = await deps.escolherImagem(projeto.caminho)
+      if (!escolhida) return { ok: false, motivo: null }
+      const motivo = motivoParaRecusarLogo(escolhida, deps.discoDoLogo)
+      if (motivo) return { ok: false, motivo }
+      return gravarLogo(id, escolhida)
+    },
+
+    /** "Voltar ao automático": esquece a imagem escolhida; o logo volta a ser o do repositório, ou as iniciais. */
+    logoAutomatico(id: string): ResultadoDeProjeto {
+      return gravarLogo(id, null)
     },
 
     // ---- trazer para o app (Decisões 26 a 31) ----
