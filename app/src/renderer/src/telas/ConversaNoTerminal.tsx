@@ -1,24 +1,32 @@
-// Centro da tela de Conversas para sessão do app (Decisão 21): terminal de verdade, sem campo de mensagem nem
-// cartão de pedido (o Marcus responde no terminal). Decisões do orquestrador numa faixa recolhível acima.
-import { BellRing, ChevronDown, ChevronUp, Play, Power, TerminalSquare } from 'lucide-react'
+// Centro da tela de Conversas para sessão do app (Decisão 21). Abre no chat, lido da transcrição do Claude Code, com
+// o campo de mensagem que digita no terminal da sessão; "Terminal" troca para o terminal de verdade, igual ao de
+// antes. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
+// Nas duas vistas ficam as decisões do orquestrador (faixa recolhível), a situação da retomada, o gasto e o encerrar.
+import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { TrocarGasto } from '../componentes/Gasto'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
+import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
-import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, tempoDesde } from '../util'
+import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, temChat, tempoDesde, vistaDaSessao } from '../util'
+import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
 
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
-  const { estado, avisar } = useOrq()
+  const { estado, conversa, avisar, vistas, mudarVista } = useOrq()
   const agora = useAgora()
   const [faixaAberta, setFaixaAberta] = useState(true)
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [expandida, setExpandida] = useState<string | null>(null)
   const visivel = estadoVisivel(sessao)
+  const comChat = temChat(sessao)
+  const vista = vistaDaSessao(sessao, vistas)
+  // Permissão ou pergunta do Claude Code: só se responde no terminal (o chat não digita por cima de um menu).
+  const esperandoNoTerminal = !sessao.encerrada && (sessao.estado === 'waiting' || sessao.estado === 'blocked')
   // O app está trazendo esta sessão de volta do segundo plano (claude stop e --resume): o Retomar espera.
   const trazendo = sessao.retomada?.tipo === 'trazendo'
   // Viva num serviço de terminais de outra versão: o Retomar abriria a conversa duas vezes (Decisão 91).
@@ -59,7 +67,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   }
 
   return (
-    <main className="coluna conversa-terminal" aria-label="Terminal da sessão">
+    <main className={`coluna${vista === 'terminal' ? ' conversa-terminal' : ''}`} aria-label={vista === 'terminal' ? 'Terminal da sessão' : 'Conversa'}>
       <header className="cabeca-conversa">
         <Lampada estado={visivel} rotulo={ROTULO_DO_ESTADO[visivel]} />
         <div className="titulo">
@@ -97,6 +105,19 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             </span>
           </div>
         </div>
+        {comChat && (
+          <div className="alternar-vista" role="group" aria-label="Vista da sessão">
+            <button type="button" aria-pressed={vista === 'chat'} onClick={() => mudarVista(sessao.id, 'chat')} title="As mensagens da conversa, com o campo para escrever">
+              <MessageSquare size={13} aria-hidden />
+              Chat
+            </button>
+            <button type="button" aria-pressed={vista === 'terminal'} onClick={() => mudarVista(sessao.id, 'terminal')} title="O terminal da sessão, como no Claude Code">
+              <TerminalSquare size={13} aria-hidden />
+              Terminal
+              {esperandoNoTerminal && <span className="ponto-esperando" aria-label="esperando você" />}
+            </button>
+          </div>
+        )}
         {sessao.encerrada ? (
           <button
             type="button"
@@ -153,13 +174,36 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
       )}
       {sessao.encerrada && !trazendo && !emOutroServico && (
         <div className="faixa atencao" role="status">
-          A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal
-          e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.
+          {vista === 'terminal'
+            ? 'A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+            : 'A sessão está encerrada: a conversa abaixo é só leitura. "Retomar" reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'}
         </div>
       )}
 
-      {/* A chave muda quando a sessão encerra ou volta: o terminal reanexa ao processo novo. */}
-      <TerminalDaSessao key={`${sessao.id}/${sessao.encerrada ? 'encerrada' : 'viva'}`} sessao={sessao.id} somenteLeitura={sessao.encerrada} />
+      {vista === 'terminal' ? (
+        // A chave muda quando a sessão encerra ou volta: o terminal reanexa ao processo novo.
+        <TerminalDaSessao key={`${sessao.id}/${sessao.encerrada ? 'encerrada' : 'viva'}`} sessao={sessao.id} somenteLeitura={sessao.encerrada} />
+      ) : (
+        <>
+          <MensagensDaConversa sessao={sessao} conversa={conversa} />
+          <div className="rodape-conversa">
+            {esperandoNoTerminal && (
+              <div className="cartao atencao esperando-no-terminal" role="status">
+                <BellRing size={14} color="var(--esperando)" aria-hidden />
+                <span className="texto">
+                  <b>Esperando você no terminal.</b> O Claude pediu uma permissão ou fez uma pergunta que só se responde lá.
+                </span>
+                <button type="button" className="botao primario pequeno" onClick={() => mudarVista(sessao.id, 'terminal')}>
+                  <TerminalSquare size={13} aria-hidden />
+                  Ir para o terminal
+                </button>
+              </div>
+            )}
+            {/* key: cada sessão tem o seu campo; um envio lento para A nunca devolve o texto no campo de B. */}
+            <Compositor key={`campo/${sessao.id}`} sessao={sessao} />
+          </div>
+        </>
+      )}
     </main>
   )
 }

@@ -1,9 +1,9 @@
 // Campo de mensagem (M2) com anexos (M8): colar imagem, arrastar ou escolher arquivo.
-// Desativado pelo mesmo motivo que o motor recusaria (Decisão 6).
+// Desativado pelo mesmo motivo que o motor recusaria (Decisão 6). Na sessão do app, o texto vai ao terminal dela.
 import { CircleCheck, Clock, LoaderCircle, SendHorizontal, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Recibo, Sessao } from '@shared/protocolo'
-import { podeEnviar } from '@shared/regras'
+import { podeEnviar, podeEnviarNoApp } from '@shared/regras'
 import { BotaoDeAnexar, ChipsDeAnexos, useAnexos } from '../componentes/Anexos'
 import { mensagemDeErro } from '../estado'
 
@@ -19,7 +19,7 @@ export function Compositor({ sessao }: { sessao: Sessao }) {
   const [enviando, setEnviando] = useState(false)
   const [recibo, setRecibo] = useState<Recibo | null>(null)
   const campo = useRef<HTMLTextAreaElement>(null)
-  const pode = podeEnviar(sessao)
+  const pode = sessao.origem === 'app' ? podeEnviarNoApp(sessao) : podeEnviar(sessao)
 
   useEffect(() => {
     setTexto('')

@@ -11,7 +11,8 @@ import {
   type PreferenciasDoPainel,
   type Projeto,
   SECOES_DO_PAINEL,
-  type Tela
+  type Tela,
+  type VistaDaConversa
 } from '@shared/protocolo'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
@@ -59,7 +60,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {} },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -106,6 +107,18 @@ export function validarPainel(painel: unknown): PreferenciasDoPainel {
   return Object.fromEntries(SECOES_DO_PAINEL.map((s) => [s, typeof p[s] === 'boolean' ? p[s] : PAINEL_PADRAO[s]])) as PreferenciasDoPainel
 }
 
+/** Sessões com a vista guardada: as escolhidas por último ficam; terminal encerrado há muito tempo sai sozinho. */
+export const LIMITE_DE_VISTAS = 200
+
+/** Vista do centro por sessão do app: só ids de terminal e os dois valores; o resto some. */
+export function validarVistas(vistas: unknown): Record<string, VistaDaConversa> {
+  if (!vistas || typeof vistas !== 'object' || Array.isArray(vistas)) return {}
+  const validas = Object.entries(vistas as Record<string, unknown>).filter(
+    (par): par is [string, VistaDaConversa] => /^[A-Za-z0-9_-]{1,120}$/.test(par[0]) && (par[1] === 'chat' || par[1] === 'terminal')
+  )
+  return Object.fromEntries(validas.slice(-LIMITE_DE_VISTAS))
+}
+
 export function validarPreferencias(valor: unknown): Preferencias {
   const p = (valor ?? {}) as Record<string, unknown>
   const texto = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null)
@@ -114,7 +127,8 @@ export function validarPreferencias(valor: unknown): Preferencias {
     sessao: texto(p.sessao),
     task: texto(p.task),
     lista: validarLista(p.lista, p.filtroDaLista),
-    painel: validarPainel(p.painel)
+    painel: validarPainel(p.painel),
+    vistas: validarVistas(p.vistas)
   }
 }
 

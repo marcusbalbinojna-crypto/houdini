@@ -34,6 +34,7 @@ import type {
 import { type Aviso, avisosEntre, chaveDaDecisao, curto, marcarSessoes } from './avisos'
 import { type Cli, orcaIndisponivel } from './orca/cli'
 import { lerConversa } from './orca/conversa'
+import { criarLeitorDoChat } from './terminais/transcricaoDoApp'
 import * as envio from './orca/envio'
 import { identificar, pastaDaSessao } from './orca/identificar'
 import { lerTela, pedidoIlegivel } from './orca/pedidos'
@@ -165,6 +166,8 @@ export function criarMotor(deps: DepsDoMotor) {
   let listaCortada = false
   const concluidasNaoVistas = new Set<string>()
   const conversasLidas = new Map<string, Conversa>()
+  /** Chat das sessões do app: lembra até onde leu cada transcrição, para ler só o que entrou desde a última vez. */
+  const leitorDoChat = criarLeitorDoChat()
   /** Sessões que saíram da lista enquanto o app estava aberto (AT-019). */
   const fechadas = new Map<string, Sessao>()
 
@@ -581,12 +584,22 @@ export function criarMotor(deps: DepsDoMotor) {
     }
   }
 
+  /**
+   * A conversa de uma sessão do app, da transcrição do Claude Code dela (lida incremental, só os bytes novos). Sem
+   * transcrição (outro agente), vazia e com o motivo; a transcrição que ainda não existe é só uma conversa vazia.
+   */
+  function conversaDoApp(id: string): Conversa {
+    const caminho = deps.app?.()?.transcricaoDe(id) ?? null
+    if (!caminho) return { sessao: id, entradas: [], estado: null, lidaEm: agora(), erro: 'esta sessão não tem transcrição do Claude Code para o chat; use o terminal' }
+    return { sessao: id, entradas: leitorDoChat.ler(caminho).entradas, estado: null, lidaEm: agora(), erro: null }
+  }
+
   async function atualizarConversa(): Promise<void> {
     const id = conversaAberta
     if (!id) return
     let conversa: Conversa
     try {
-      conversa = comTextoInteiro(await lerConversa(orca, id, agora))
+      conversa = sessoesPorId.get(id)?.origem === 'app' ? conversaDoApp(id) : comTextoInteiro(await lerConversa(orca, id, agora))
       conversasLidas.set(id, conversa)
     } catch (erro) {
       const anterior = conversasLidas.get(id)
@@ -801,12 +814,7 @@ export function criarMotor(deps: DepsDoMotor) {
     },
 
     async abrirConversa(id: string): Promise<Conversa> {
-      // Sessão do app mostra o terminal, não o chat lido do Orca.
-      if (sessoesPorId.get(id)?.origem === 'app') {
-        conversaAberta = null
-        concluidasNaoVistas.delete(id)
-        return { sessao: id, entradas: [], estado: null, lidaEm: agora(), erro: null }
-      }
+      // Sessão do app: o chat vem da transcrição do Claude Code dela, no mesmo ritmo e pelo mesmo canal da do Orca.
       conversaAberta = id
       ultimaConversaEnviada = ''
       if (concluidasNaoVistas.delete(id)) recalcular()
@@ -819,6 +827,12 @@ export function criarMotor(deps: DepsDoMotor) {
     },
 
     async enviar(id: string, texto: string, anexos: string[]): Promise<Recibo> {
+      // Sessão do app: digitada no terminal dela, como o Marcus faria lá (o Orca não tem esta sessão).
+      if (sessoesPorId.get(id)?.origem === 'app') {
+        const recibo = await exigirSessaoDoApp(id).enviarMensagem(id, texto, anexos)
+        apressar()
+        return recibo
+      }
       const sessao = await exigirSessao(id)
       const recibo = await envio.enviarMensagem(orca, sessao, texto, anexos)
       apressar()

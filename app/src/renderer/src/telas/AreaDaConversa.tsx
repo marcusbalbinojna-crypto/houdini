@@ -1,59 +1,22 @@
 // Centro da tela de Conversas: a conversa da sessão escolhida, ao vivo, com os cartões que esperam o Marcus.
-import { ArrowDownToLine, BellRing, ChevronDown, ExternalLink, TriangleAlert, Wrench } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { EntradaDaConversa, Sessao } from '@shared/protocolo'
+import { ArrowDownToLine, BellRing, ChevronDown, ExternalLink } from 'lucide-react'
+import { useState } from 'react'
+import type { Sessao } from '@shared/protocolo'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { CartaoDePedido } from '../componentes/CartaoDePedido'
 import { MarcaHoudini } from '../componentes/MarcaHoudini'
+import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { TrazerParaOApp } from '../componentes/TrazerParaOApp'
-import { Lampada, Markdown } from '../componentes/basicos'
+import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, tempoDesde } from '../util'
 import { Compositor } from './Compositor'
 
-type Bloco = { tipo: 'mensagem'; entrada: EntradaDaConversa } | { tipo: 'ferramentas'; nomes: string[] }
-
-/** Entradas só de ferramenta seguidas viram uma linha: "Bash ×3 · Read · Edit". */
-function emBlocos(entradas: EntradaDaConversa[]): Bloco[] {
-  const blocos: Bloco[] = []
-  for (const e of entradas) {
-    if (e.texto.trim()) blocos.push({ tipo: 'mensagem', entrada: e })
-    if (e.ferramentas.length) {
-      const ultimo = blocos[blocos.length - 1]
-      if (ultimo?.tipo === 'ferramentas' && !e.texto.trim()) ultimo.nomes.push(...e.ferramentas)
-      else blocos.push({ tipo: 'ferramentas', nomes: [...e.ferramentas] })
-    }
-  }
-  return blocos
-}
-
-function contar(nomes: string[]): { nome: string; vezes: number }[] {
-  const lista: { nome: string; vezes: number }[] = []
-  for (const nome of nomes) {
-    const ultimo = lista[lista.length - 1]
-    if (ultimo?.nome === nome) ultimo.vezes += 1
-    else lista.push({ nome, vezes: 1 })
-  }
-  return lista
-}
-
 export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
   const { estado, conversa, avisar } = useOrq()
   const agora = useAgora()
-  const rolagem = useRef<HTMLDivElement>(null)
-  const colado = useRef(true)
   const [expandida, setExpandida] = useState<string | null>(null)
   const [trazendo, setTrazendo] = useState<string | null>(null)
-  const entradas = conversa?.sessao === sessao?.id ? (conversa?.entradas ?? []) : []
-
-  useEffect(() => {
-    colado.current = true
-  }, [sessao?.id])
-
-  useLayoutEffect(() => {
-    const el = rolagem.current
-    if (el && colado.current) el.scrollTop = el.scrollHeight
-  }, [entradas.length, sessao?.id, conversa?.lidaEm])
 
   if (!sessao) {
     return (
@@ -74,7 +37,6 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
     sessao.vinculo?.papel === 'orquestrador' ? t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })) : []
   )
   const pedidoAberto = sessao.estado === 'waiting' || sessao.estado === 'blocked'
-  const blocos = emBlocos(entradas)
   // "Trazer para o app" (Decisão 30): o motor diz se o botão aparece, se está ativo e por quê.
   const trazer = sessao.trazer ?? null
   const dicaDoTrazer = trazer?.motivo && (!trazer.visivel || !trazer.pode) ? trazer.motivo.charAt(0).toUpperCase() + trazer.motivo.slice(1) : null
@@ -126,57 +88,7 @@ export function AreaDaConversa({ sessao }: { sessao: Sessao | null }) {
         </button>
       </header>
 
-      <div
-        className="mensagens"
-        ref={rolagem}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          colado.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-        }}
-        aria-live="polite"
-      >
-        {conversa?.sessao === sessao.id && conversa.erro && (
-          <div className="faixa erro" style={{ borderRadius: 7, border: 0 }}>
-            <TriangleAlert size={14} aria-hidden />
-            Não foi possível ler a conversa agora: {conversa.erro}
-          </div>
-        )}
-        {entradas.length >= 60 && <span className="nota-limite">mostrando as últimas 60 entradas</span>}
-        {!entradas.length && !conversa?.erro && <div className="vazio">{conversa?.sessao === sessao.id ? 'Sem mensagens na transcrição.' : 'Lendo a conversa…'}</div>}
-        {blocos.map((bloco, i) =>
-          bloco.tipo === 'ferramentas' ? (
-            <div key={i} className="ferramentas" aria-label="Ferramentas usadas">
-              <Wrench size={12} aria-hidden />
-              {contar(bloco.nomes).map((f, j) => (
-                <span key={j} className="ferramenta">
-                  {f.nome}
-                  {f.vezes > 1 ? ` ×${f.vezes}` : ''}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <Fragment key={i}>
-              {bloco.entrada.papel === 'user' ? (
-                <div className="msg marcus">
-                  <span className="rotulo quem">Você</span>
-                  {bloco.entrada.texto}
-                </div>
-              ) : (
-                <div className="msg agente">
-                  <span className="rotulo quem">{sessao.agente}</span>
-                  <Markdown texto={bloco.entrada.texto} />
-                </div>
-              )}
-            </Fragment>
-          )
-        )}
-        {sessao.estado === 'working' && (
-          <div className="trabalhando-agora">
-            <Lampada estado="working" />
-            trabalhando…
-          </div>
-        )}
-      </div>
+      <MensagensDaConversa sessao={sessao} conversa={conversa} />
 
       <div className="rodape-conversa">
         {/* Chaves diferentes das do campo: iguais, o React deixava o cartão na tela depois de o pedido ser respondido. */}

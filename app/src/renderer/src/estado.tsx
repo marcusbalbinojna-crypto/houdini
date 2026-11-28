@@ -9,7 +9,8 @@ import {
   type PreferenciasDaLista,
   type PreferenciasDoPainel,
   type SecaoDoPainel,
-  type Tela
+  type Tela,
+  type VistaDaConversa
 } from '@shared/protocolo'
 import { alternarSecaoDoPainel } from './util'
 
@@ -33,6 +34,9 @@ type Contexto = {
   /** Painel da task: seções abertas ou recolhidas, iguais para todas as tasks. Guardado nas preferências. */
   painel: PreferenciasDoPainel
   alternarSecao(secao: SecaoDoPainel): void
+  /** Vista do centro (chat ou terminal) escolhida por sessão do app. Guardado nas preferências. */
+  vistas: Record<string, VistaDaConversa>
+  mudarVista(sessao: string, vista: VistaDaConversa): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -51,6 +55,14 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [projetosAbertos, abrirProjetos] = useState(false)
   const [painel, setPainel] = useState<PreferenciasDoPainel>(PAINEL_PADRAO)
   const alternarSecao = useCallback((secao: SecaoDoPainel) => setPainel((atual) => alternarSecaoDoPainel(atual, secao)), [])
+  const [vistas, setVistas] = useState<Record<string, VistaDaConversa>>({})
+  // A escolhida agora vai para o fim: ao passar do limite, saem as escolhidas há mais tempo.
+  const mudarVista = useCallback((sessao: string, vista: VistaDaConversa) => {
+    setVistas((atual) => {
+      const { [sessao]: _antes, ...resto } = atual
+      return { ...resto, [sessao]: vista }
+    })
+  }, [])
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -74,6 +86,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       carregouPreferencias.current = true
       setLista(p.lista)
       setPainel(p.painel)
+      setVistas(p.vistas ?? {})
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
@@ -118,13 +131,13 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!carregouPreferencias.current) return
-    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel }), 400)
+    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel, vistas }), 400)
     return () => window.clearTimeout(espera)
-  }, [nav, lista, painel])
+  }, [nav, lista, painel, vistas])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, lista, mudarLista, projetosAbertos, abrirProjetos, painel, alternarSecao }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao]
+    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, lista, mudarLista, projetosAbertos, abrirProjetos, painel, alternarSecao, vistas, mudarVista }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

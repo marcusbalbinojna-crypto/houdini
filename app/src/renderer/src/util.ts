@@ -1,5 +1,5 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
-import type { Andamento, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -273,3 +273,41 @@ export function tasksDaSessao(sessao: Sessao | null, tasks: TaskCartao[]): TaskC
 }
 
 export const nomeDoArquivo = (caminho: string): string => caminho.split(/[\\/]/).pop() || caminho
+
+// ---- chat da conversa (sessões do Orca e do app) ----
+
+export type BlocoDaConversa = { tipo: 'mensagem'; entrada: EntradaDaConversa } | { tipo: 'ferramentas'; nomes: string[] }
+
+/** Entradas só de ferramenta seguidas viram uma linha: "Bash ×3 · Read · Edit". */
+export function emBlocos(entradas: EntradaDaConversa[]): BlocoDaConversa[] {
+  const blocos: BlocoDaConversa[] = []
+  for (const e of entradas) {
+    if (e.texto.trim()) blocos.push({ tipo: 'mensagem', entrada: e })
+    if (e.ferramentas.length) {
+      const ultimo = blocos[blocos.length - 1]
+      if (ultimo?.tipo === 'ferramentas' && !e.texto.trim()) ultimo.nomes.push(...e.ferramentas)
+      else blocos.push({ tipo: 'ferramentas', nomes: [...e.ferramentas] })
+    }
+  }
+  return blocos
+}
+
+/** A mesma ferramenta seguida conta uma vez só, com quantas vezes. */
+export function contarFerramentas(nomes: string[]): { nome: string; vezes: number }[] {
+  const lista: { nome: string; vezes: number }[] = []
+  for (const nome of nomes) {
+    const ultimo = lista[lista.length - 1]
+    if (ultimo?.nome === nome) ultimo.vezes += 1
+    else lista.push({ nome, vezes: 1 })
+  }
+  return lista
+}
+
+/** Sessão do app com chat: só a do Claude Code, que grava a transcrição que o app lê. As outras ficam no terminal. */
+export const temChat = (sessao: Pick<Sessao, 'origem' | 'agente'>): boolean => sessao.origem === 'app' && sessao.agente === 'claude'
+
+/** A vista do centro de uma sessão do app: a guardada, senão o chat (quando há chat). */
+export function vistaDaSessao(sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>, vistas: Record<string, 'chat' | 'terminal'>): 'chat' | 'terminal' {
+  if (!temChat(sessao)) return 'terminal'
+  return vistas[sessao.id] ?? 'chat'
+}

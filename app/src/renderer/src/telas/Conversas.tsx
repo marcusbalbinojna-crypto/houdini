@@ -1,5 +1,6 @@
 // Tela principal (M1): sessões à esquerda, conversa no centro, task à direita.
-// O centro depende da origem: terminal de verdade para sessão do app, chat lido do Orca para sessão do Orca.
+// O centro depende da origem: sessão do app abre no chat da transcrição dela, com o terminal de verdade a um clique;
+// sessão do Orca, o chat lido do Orca.
 import { useOrq } from '../estado'
 import { AreaDaConversa } from './AreaDaConversa'
 import { ConversaNoTerminal } from './ConversaNoTerminal'

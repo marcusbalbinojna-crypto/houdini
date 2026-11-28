@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
-import type { Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
+import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import { criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
@@ -1251,5 +1251,75 @@ describe('serviço de terminais no retrato (Decisão 102, S1)', () => {
       raizDoRepo, janelaVisivel: () => false, janelaEmFoco: () => false, emitirEstado: () => undefined, emitirConversa: () => undefined, notificar: () => undefined, projetosGuardados: { ler: () => [], gravar: () => undefined } })
     await semServico.ciclo()
     expect(semServico.estado()).not.toHaveProperty('servico')
+  })
+})
+
+describe('chat da sessão do app', () => {
+  it('abre pela transcrição do Claude Code, atualiza sozinho no ciclo lendo só o novo, e o envio vai ao terminal da sessão', async () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'orq-app-chat-'))
+    pastas.push(pasta)
+    const transcricao = join(pasta, 'sess.jsonl')
+    const linha = (type: 'user' | 'assistant', content: unknown) => `${JSON.stringify({ type, message: { role: type, content } })}\n`
+    writeFileSync(transcricao, linha('user', 'oi') + linha('assistant', [{ type: 'text', text: 'Olá!' }]))
+    const doApp = { id: 'T-0000000a', origem: 'app', papelNoApp: 'conversa', encerrada: false, claudeSessionId: 'sess', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${pasta}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null } as Sessao
+    const enviadas: [string, string, string[]][] = []
+    const app = {
+      sessoes: () => [doApp],
+      atualizarAproximados: async () => false,
+      atualizarSubagentes: () => false,
+      trabalhando: () => 0,
+      transcricaoDe: (id: string) => (id === doApp.id ? transcricao : null),
+      enviarMensagem: async (id: string, texto: string, anexos: string[]) => {
+        enviadas.push([id, texto, anexos])
+        return { situacao: 'entregue', motivo: null }
+      }
+    }
+    const emitidas: Conversa[] = []
+    const orca: string[][] = []
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async (args: string[]) => {
+        orca.push(args)
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => true,
+      emitirEstado: () => undefined,
+      emitirConversa: (c) => emitidas.push(c),
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => [], gravar: () => undefined },
+      agora: () => tempo
+    })
+    await motor.ciclo()
+    const aberta = await motor.abrirConversa(doApp.id)
+    expect(aberta.erro).toBeNull()
+    expect(aberta.entradas).toEqual([
+      { papel: 'user', texto: 'oi', ferramentas: [] },
+      { papel: 'assistant', texto: 'Olá!', ferramentas: [] }
+    ])
+    // Nada de `agent read` do Orca para a sessão do app.
+    expect(orca.some((a) => a[0] === 'agent' && a[1] === 'read')).toBe(false)
+
+    appendFileSync(transcricao, linha('user', 'e agora?') + linha('assistant', [{ type: 'tool_use', name: 'Bash', input: {} }]))
+    emitidas.length = 0
+    tempo += 2_000
+    await motor.ciclo()
+    expect(emitidas.at(-1)?.entradas.map((e) => [e.papel, e.texto, e.ferramentas])).toEqual([
+      ['user', 'oi', []],
+      ['assistant', 'Olá!', []],
+      ['user', 'e agora?', []],
+      ['assistant', '', ['Bash']]
+    ])
+    // Sem nada novo, nada é empurrado de novo à tela.
+    emitidas.length = 0
+    tempo += 2_000
+    await motor.ciclo()
+    expect(emitidas).toHaveLength(0)
+
+    expect(await motor.enviar(doApp.id, 'segue', [])).toEqual({ situacao: 'entregue', motivo: null })
+    expect(enviadas).toEqual([[doApp.id, 'segue', []]])
+    expect(orca.some((a) => a[0] === 'terminal' && a[1] === 'send')).toBe(false)
   })
 })

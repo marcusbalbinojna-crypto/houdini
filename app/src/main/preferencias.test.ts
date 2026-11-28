@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
-import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, criarGuarda, validarPreferencias, validarTerminal } from './preferencias'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarPreferencias, validarTerminal } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -74,7 +74,9 @@ describe('lista lateral nas preferências', () => {
       sessao: null,
       task: null,
       lista: { inativasAbertas: true, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] },
-      painel: PAINEL_PADRAO
+      painel: PAINEL_PADRAO,
+      // Sem vista guardada: as sessões do app abrem no chat.
+      vistas: {}
     })
   })
 })
@@ -181,5 +183,24 @@ describe('onde os terminais rodam (M10)', () => {
     expect(guarda.terminal().ondeRodam).toBe('servico')
     expect(guarda.salvarOndeRodam('app')).toBe(true)
     expect(criarGuarda(dados).terminal()).toMatchObject({ ondeRodam: 'app', limiteDeWorkers: 3, argumentosDoAgente: ['--verbose'] })
+  })
+})
+
+describe('vista do centro por sessão do app', () => {
+  it('arquivo antigo, sem o campo, abre tudo no chat; só ids de terminal e os dois valores ficam', () => {
+    expect(validarPreferencias({}).vistas).toEqual({})
+    expect(validarPreferencias({ vistas: ['T-1'] }).vistas).toEqual({})
+    expect(validarPreferencias({ vistas: { 'T-0000000a': 'terminal', 'T-0000000b': 'chat', 'T-0000000c': 'tela', '../x': 'terminal' } }).vistas).toEqual({
+      'T-0000000a': 'terminal',
+      'T-0000000b': 'chat'
+    })
+  })
+
+  it('passou do limite, ficam as escolhidas por último', () => {
+    const muitas = Object.fromEntries(Array.from({ length: LIMITE_DE_VISTAS + 5 }, (_, i) => [`T-${i}`, 'terminal']))
+    const vistas = validarPreferencias({ vistas: muitas }).vistas ?? {}
+    expect(Object.keys(vistas)).toHaveLength(LIMITE_DE_VISTAS)
+    expect(vistas[`T-${LIMITE_DE_VISTAS + 4}`]).toBe('terminal')
+    expect(vistas['T-0']).toBeUndefined()
   })
 })

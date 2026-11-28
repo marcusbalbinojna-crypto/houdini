@@ -10,14 +10,16 @@ import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGanch
 import { type EscolhaDoOrquestrador, GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { REGUA, menuAberto } from '@shared/menu'
 import type { Agente, CatalogoDoAgente } from '@shared/modelos'
-import type { EstadoSessao, Projeto, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
+import type { EstadoSessao, Projeto, Recibo, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
+import { podeEnviarNoApp, textoParaOTerminal } from '@shared/regras'
 import { skillsDesligadas } from '@shared/skillsDoProjeto'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { type UsoNoRetrato, consumoNaConclusao } from '@shared/uso'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
-import { gravarPedido, pedidoDeAbertura, validarPedido } from '../orca/envio'
+import { LIMITE_DO_TEXTO, gravarPedido, pedidoDeAbertura, textoComAnexos, validarAnexos, validarPedido } from '../orca/envio'
+import { pastaDasTranscricoes } from '../orca/transcricao'
 import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
@@ -173,6 +175,8 @@ export type DepsDasSessoesDoApp = {
   catalogoDeModelos?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
   /** Pasta do Codex (`sessions/` com os arquivos de sessão), para achar a sessão de um worker ao retomar. Ausente: CODEX_HOME ou ~/.codex. */
   casaDoCodex?: string
+  /** Pasta de casa do Claude Code (~/.claude fica nela), trocável nos testes. Sem ela, a do usuário. */
+  casaDoClaude?: string
   /** Pasta dos logs do agy (`--log-file`), de onde sai o id da conversa para retomar. Ausente: o agy abre sem log e não é retomado. */
   logsDoAgy?: string
 }
@@ -280,6 +284,19 @@ export function impedimentoNaTela(linhas: string[], exigeCampo: boolean, semApag
   const campo = campoDeEntrada(linhas, semApagado)
   if (campo) return RASCUNHO_NA_TELA
   if (exigeCampo && campo === null) return 'o campo de entrada ainda não apareceu na tela'
+  return null
+}
+
+/**
+ * Por que uma mensagem do Marcus, vinda do chat, não pode ser digitada agora, pela tela. Diferente do aviso, o agente
+ * trabalhando não impede: o Claude Code põe a mensagem na fila do turno. Rascunho no campo impede: digitado por cima,
+ * o texto do chat sairia grudado nele. Nulo: pode.
+ */
+export function impedimentoDaMensagem(linhas: string[], exigeCampo: boolean, semApagado?: string[]): string | null {
+  if (menuAberto(linhas)) return 'o terminal mostra um pedido esperando você; responda por lá'
+  const campo = campoDeEntrada(linhas, semApagado)
+  if (campo) return 'há texto digitado no campo do terminal; envie ou apague por lá antes de mandar pelo chat'
+  if (exigeCampo && campo === null) return 'o campo de entrada do terminal ainda não apareceu; tente em instantes'
   return null
 }
 
@@ -1125,6 +1142,45 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     await digitar(id, texto, rascunho)
   }
 
+  /**
+   * Mensagem do Marcus pelo chat da sessão do app: texto e anexos digitados no terminal com Enter, como ele faria lá.
+   * Recusa com o motivo (nunca em silêncio) quando o terminal não pode receber agora; nada é reenviado sozinho.
+   */
+  async function enviarMensagem(id: string, texto: string, anexos: string[]): Promise<Recibo> {
+    if (typeof texto !== 'string' || texto.length > LIMITE_DO_TEXTO) throw new RecusaDoApp('mensagem vazia ou longa demais')
+    const final = textoComAnexos(texto, validarAnexos(anexos))
+    if (!final) throw new RecusaDoApp('escreva a mensagem ou anexe um arquivo')
+    const naoEntregue = (motivo: string): Recibo => ({ situacao: 'nao-entregue', motivo })
+    const pode = podeEnviarNoApp(paraSessao(exigirRegistro(id)))
+    if (!pode.ok) return naoEntregue(pode.motivo)
+    const vivo = vivos.get(id)
+    if (!vivo) return naoEntregue('o terminal desta sessão não está aberto no app')
+    if (classificando.has(id) || emRetomada.has(id)) return naoEntregue('a sessão deste terminal está mudando (segundo plano); tente quando ela voltar')
+    if (!pronto(vivo)) return naoEntregue('o terminal ainda está abrindo; tente em instantes')
+    if (digitando.has(id)) return naoEntregue('o app está digitando outro texto neste terminal; tente em instantes')
+    const tela = await lerTela(id)
+    const impedimento = impedimentoDaMensagem(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
+    if (impedimento) return naoEntregue(impedimento)
+    const situacao = vivos.get(id)?.estado === 'working' ? 'na-fila' : 'entregue'
+    try {
+      await digitar(id, textoParaOTerminal(final))
+    } catch (erro) {
+      return naoEntregue((erro as Error).message)
+    }
+    return { situacao, motivo: null }
+  }
+
+  /**
+   * A transcrição do Claude Code da sessão em curso: a que os ganchos informaram, se é desta sessão, senão a da pasta
+   * do terminal pelo nome que o Claude Code dá (~/.claude/projects/<pasta>/<id>.jsonl). Nula fora do Claude Code.
+   */
+  function transcricaoDe(id: string): string | null {
+    const r = catalogo.obter(id)
+    if (!r || r.agente !== 'claude' || !r.claudeSessionId) return null
+    if (r.transcricao && basename(r.transcricao) === `${r.claudeSessionId}.jsonl`) return r.transcricao
+    return join(pastaDasTranscricoes(r.pasta, deps.casaDoClaude), `${r.claudeSessionId}.jsonl`)
+  }
+
   // ---- segundo plano do Claude Code (D-002) e retomada ----
 
   const quem = (r: RegistroDeSessao): string => (r.papel === 'orquestrador' ? 'O orquestrador' : r.papel === 'worker' ? 'O worker' : 'A conversa')
@@ -1713,6 +1769,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     atualizarAproximados,
     atualizarSubagentes,
     digitarAviso,
+    enviarMensagem,
+    transcricaoDe,
 
     /** Roda a conferência de novo (o serviço voltou a responder, ou foi encerrado e outro subiu). */
     conferirServico: (c: ConferenciaDoServico): Promise<Plano> => aplicarConferencia(c),

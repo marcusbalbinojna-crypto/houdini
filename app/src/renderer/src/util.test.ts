@@ -4,6 +4,8 @@ import {
   LIMITE_DE_TRAVADA_MS,
   MINIMO_PARA_RECOLHER_WORKERS,
   agruparPorProjeto,
+  contarFerramentas,
+  emBlocos,
   alternarRecolhido,
   alternarSecaoDoPainel,
   duracao,
@@ -20,7 +22,8 @@ import {
   rotuloNaLista,
   separarAtivas,
   separarFixadas,
-  vaiParaInativas
+  vaiParaInativas,
+  vistaDaSessao
 } from './util'
 
 let relogio = 1000
@@ -402,5 +405,28 @@ describe('ordem dos projetos na lateral', () => {
   it('projeto fora do cadastro vai para o fim, em ordem alfabética', () => {
     const todas = [sessao('z', { projeto: 'zeta', atualizadaEm: 9 }), sessao('m', { projeto: 'meio', atualizadaEm: 8 }), sessao('a', { projeto: 'alfa' })]
     expect(agruparPorProjeto(todas, ['alfa']).map((g) => g.projeto)).toEqual(['alfa', 'meio', 'zeta'])
+  })
+})
+
+describe('chat da conversa', () => {
+  const msg = (papel: 'user' | 'assistant', texto: string, ferramentas: string[] = []) => ({ papel, texto, ferramentas })
+
+  it('ferramentas seguidas viram uma linha, com as repetidas contadas: "Bash ×3 · Read"', () => {
+    const blocos = emBlocos([msg('user', 'roda'), msg('assistant', 'Vou rodar.', ['Bash']), msg('assistant', '', ['Bash', 'Bash', 'Read']), msg('assistant', 'Feito.')])
+    expect(blocos.map((b) => b.tipo)).toEqual(['mensagem', 'mensagem', 'ferramentas', 'mensagem'])
+    const linha = blocos[2]
+    expect(linha.tipo === 'ferramentas' && contarFerramentas(linha.nomes)).toEqual([
+      { nome: 'Bash', vezes: 3 },
+      { nome: 'Read', vezes: 1 }
+    ])
+  })
+
+  it('sessão do app do Claude Code abre no chat; a escolha fica por sessão; outro agente e o Orca, no terminal de sempre', () => {
+    const claude = sessao('T-00000001')
+    expect(vistaDaSessao(claude, {})).toBe('chat')
+    expect(vistaDaSessao(claude, { 'T-00000001': 'terminal' })).toBe('terminal')
+    expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'terminal' })).toBe('chat')
+    expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {})).toBe('terminal')
+    expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {})).toBe('terminal')
   })
 })

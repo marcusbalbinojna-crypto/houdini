@@ -2716,6 +2716,58 @@ button:disabled {
 .xterm-caixa .xterm-viewport::-webkit-scrollbar-thumb {
   background: var(--sobre-2);
 }
+/* Chat | Terminal na cabeça da sessão do app: o mesmo desenho das abas, menor, ao lado do Encerrar. */
+.alternar-vista {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--painel);
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+}
+.alternar-vista button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--texto-2);
+  font: 500 12px/1 var(--f-texto);
+  transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
+}
+.alternar-vista button:hover {
+  color: var(--texto);
+  background: var(--elevado);
+}
+.alternar-vista button[aria-pressed='true'] {
+  background: var(--sobre);
+  color: var(--texto);
+  box-shadow: inset 0 0 0 1px var(--linha-forte);
+}
+/* O terminal tem um pedido esperando: um ponto no botão, visto de qualquer vista. */
+.alternar-vista .ponto-esperando {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--esperando);
+}
+/* No chat, o aviso do pedido que só se responde no terminal, acima do campo. */
+.cartao.esperando-no-terminal {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.cartao.esperando-no-terminal .texto {
+  flex: 1;
+  min-width: 0;
+  color: #ffe3b8;
+  font-size: 13px;
+}
 .faixa-decisoes {
   border-bottom: 1px solid var(--linha);
   background: rgba(18, 20, 25, 0.95);

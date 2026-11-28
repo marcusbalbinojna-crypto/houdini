@@ -37,7 +37,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp, impedimentoDaMensagem } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -3200,5 +3200,22 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     s.emitir(doCanal('T-0000abcd', { hook_event_name: 'Stop' }))
     await expect(m.app.digitarAviso('T-0000abcd', 'Outro aviso.')).rejects.toThrow(/nada foi digitado/)
     expect(c.linhas).toHaveLength(1)
+  })
+})
+
+describe('mensagem do chat no terminal da sessão do app', () => {
+  const caixa = (campo: string) => ['● resposta anterior', '─'.repeat(40), `❯ ${campo}`, '─'.repeat(40), '  ? for shortcuts']
+
+  it('campo vazio recebe; agente trabalhando também (o Claude Code põe na fila)', () => {
+    expect(impedimentoDaMensagem(caixa(''), true)).toBeNull()
+    expect(impedimentoDaMensagem(['✻ Pensando… (esc to interrupt)', ...caixa('')], true)).toBeNull()
+  })
+
+  it('não digita por cima de rascunho do Marcus, de menu aberto nem antes de o campo aparecer', () => {
+    expect(impedimentoDaMensagem(caixa('meio escrito'), true)).toMatch(/texto digitado no campo/)
+    expect(impedimentoDaMensagem(['Do you want to proceed?', '❯ 1. Yes', '  2. No', 'Esc to cancel'], true)).toMatch(/pedido esperando você/)
+    expect(impedimentoDaMensagem(['carregando…'], true)).toMatch(/ainda não apareceu/)
+    // O texto em apagado (sugestão do Claude Code) não é rascunho.
+    expect(impedimentoDaMensagem(caixa('sugestão'), true, caixa(''))).toBeNull()
   })
 })

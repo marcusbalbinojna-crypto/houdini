@@ -461,7 +461,21 @@ export const PAINEL_PADRAO: PreferenciasDoPainel = {
   eventos: false
 }
 
-export type Preferencias = { tela: Tela; sessao: string | null; task: string | null; lista: PreferenciasDaLista; painel: PreferenciasDoPainel }
+/** Vista do centro numa sessão do app: o chat (padrão) ou o terminal. */
+export type VistaDaConversa = 'chat' | 'terminal'
+
+/**
+ * `vistas`: a vista escolhida por sessão do app (pelo id do terminal); a sessão que não está aqui abre no chat.
+ * Opcional: arquivo de antes desta versão não tem o campo.
+ */
+export type Preferencias = {
+  tela: Tela
+  sessao: string | null
+  task: string | null
+  lista: PreferenciasDaLista
+  painel: PreferenciasDoPainel
+  vistas?: Record<string, VistaDaConversa>
+}
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
 export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }
