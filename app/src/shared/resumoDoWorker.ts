@@ -25,6 +25,8 @@ export type ApresentacaoDoWorker = {
   tituloInteiro: string
   /** Agente, modelo e effort, para a linha secundária. Nulo quando o título já é isso (sem papel). */
   detalhe: string | null
+  /** Modelo e effort sem o agente ("Opus 5.5 · high"), para a etiqueta da lista; sem modelo conhecido, o agente. */
+  modelo: string
   /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). Vazio na origem `vazio`. */
   resumo: string
   origemDoResumo: OrigemDoResumo
@@ -32,12 +34,17 @@ export type ApresentacaoDoWorker = {
 
 type WorkerParaApresentar = Pick<WorkerDaTask, 'agente' | 'resumo' | 'estado' | 'entrega' | 'modelo'> & Partial<Pick<WorkerDaTask, 'papel' | 'fazendoAgora'>>
 
+/** "Haiku 5.5 · low", sem o agente; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
+export function modeloCurto(worker: Pick<WorkerDaTask, 'agente' | 'modelo'>): string {
+  if (!worker.modelo) return worker.agente || 'Worker'
+  const nivel = worker.modelo.effort ? ` · ${worker.modelo.effort}` : ''
+  return `${rotuloDoModelo(worker.modelo.id)}${nivel}`
+}
+
 /** "claude · Haiku 5.5 · low"; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
 export function linhaDoModelo(worker: Pick<WorkerDaTask, 'agente' | 'modelo'>): string {
   const agente = worker.agente || 'Worker'
-  if (!worker.modelo) return agente
-  const nivel = worker.modelo.effort ? ` · ${worker.modelo.effort}` : ''
-  return `${agente} · ${rotuloDoModelo(worker.modelo.id)}${nivel}`
+  return worker.modelo ? `${agente} · ${modeloCurto(worker)}` : agente
 }
 
 /** A etiqueta `[orq:<task>]` e os prefixos que só repetem que é um worker ("autor:", "worker -"). */
@@ -69,7 +76,7 @@ export function apresentarWorker(worker: WorkerParaApresentar): ApresentacaoDoWo
   const papel = worker.papel ? papelLimpo(worker.papel) : ''
   const modelo = linhaDoModelo(worker)
   const titulo = papel ? cortar(papel, LIMITE_DO_TITULO_DO_WORKER) : modelo
-  const base = { titulo, tituloInteiro: papel || modelo, detalhe: papel ? modelo : null }
+  const base = { titulo, tituloInteiro: papel || modelo, detalhe: papel ? modelo : null, modelo: modeloCurto(worker) }
   if (worker.entrega) {
     return { ...base, resumo: `${worker.entrega.status}: ${worker.entrega.resumo || worker.resumo}`, origemDoResumo: 'entrega' }
   }

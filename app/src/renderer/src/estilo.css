@@ -39,6 +39,13 @@
   --orq-trilho: rgba(124, 200, 242, 0.3);
   --orq-trilho-forte: rgba(124, 200, 242, 0.6);
 
+  /* Lista de conversas: o worker em lilás, par do azul do orquestrador. Só o papel usa estas cores; o estado fica
+     com as da lâmpada e o metadado com os cinzas. */
+  --worker: #b9abf7;
+  --worker-fundo: rgba(185, 171, 247, 0.09);
+  --worker-borda: rgba(185, 171, 247, 0.4);
+  --worker-ramos: rgba(185, 171, 247, 0.05);
+
   --f-texto: 'IBM Plex Sans', 'Segoe UI', sans-serif;
   --f-rotulo: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
   --f-mono: 'JetBrains Mono', Consolas, monospace;
@@ -978,11 +985,28 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--texto-2);
   transition: color var(--rapido) var(--curva);
 }
 .grupo-alternar:hover .rotulo,
 .grupo-alternar:hover .grupo-seta {
+  color: var(--texto);
+}
+/* Contador dos cabeçalhos da lista em cápsula, como os indicadores da logo. */
+.coluna.lateral .grupo-cabeca .contador {
+  flex: none;
+  min-width: 22px;
+  padding: 3px 6px;
+  border-radius: var(--r-pill);
+  background: var(--sobre);
   color: var(--texto-2);
+  font-size: 11px;
+  text-align: center;
+}
+.grupo[data-tom='precisa'] .grupo-cabeca .contador {
+  background: var(--esperando-fundo);
+  box-shadow: inset 0 0 0 1px var(--esperando-borda);
+  color: var(--esperando);
 }
 .grupo-alternar .lampada {
   margin: 0 8px 0 4px;
@@ -1002,13 +1026,16 @@ button:disabled {
 .grupo[data-tom='inativas'] .grupo-alternar {
   min-height: 40px;
 }
-.grupo[data-tom='inativas'] .grupo-corpo .sessao {
-  opacity: 0.74;
+/* Inativa e adormecida recuam pelo título em cinza e pela lâmpada vazada, não por transparência: o texto continua
+   com contraste AA sobre o fundo escuro. */
+.grupo[data-tom='inativas'] .grupo-corpo .sessao .sessao-titulo,
+.sessao[data-adormecida] .sessao-titulo {
+  color: var(--texto-2);
 }
-.grupo[data-tom='inativas'] .grupo-corpo .sessao:hover,
-.grupo[data-tom='inativas'] .grupo-corpo .sessao:focus-visible,
-.grupo[data-tom='inativas'] .grupo-corpo .sessao[aria-current='true'] {
-  opacity: 1;
+.grupo[data-tom='inativas'] .grupo-corpo .sessao:hover .sessao-titulo,
+.grupo[data-tom='inativas'] .grupo-corpo .sessao:focus-visible .sessao-titulo,
+.grupo[data-tom='inativas'] .grupo-corpo .sessao[aria-current='true'] .sessao-titulo {
+  color: var(--texto);
 }
 .subgrupo + .subgrupo {
   margin-top: var(--s-1);
@@ -1046,6 +1073,10 @@ button:disabled {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* Os workers ficam num degrau recuado, levemente lilás: o bloco inteiro lê como "de dentro do orquestrador". */
+.ramos {
+  background: var(--worker-ramos);
 }
 .no,
 .ramo {
@@ -1100,11 +1131,19 @@ button:disabled {
 .sessao .lampada {
   margin-top: 6px;
 }
-.sessao[data-adormecida] {
-  opacity: 0.62;
-}
 .sessao[data-papel='orquestrador'] .sessao-titulo {
   font-weight: 600;
+}
+/* Forma do papel na própria lâmpada: o orquestrador é um nó quadrado de cantos suaves, o worker e a conversa,
+   redondos. A cor continua sendo a do estado. */
+.sessao[data-papel='orquestrador'] .lampada,
+.sessao[data-papel='orquestrador'] .lampada::after {
+  border-radius: 3px;
+}
+.sessao[data-papel='orquestrador'] .lampada {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
 }
 
 /* O trilho sai de baixo da lâmpada do orquestrador e desce até o último worker,
@@ -1246,7 +1285,7 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Agente, modelo e effort do worker com papel: o último da linha, o primeiro a encolher. */
+/* O agente do worker com modelo na etiqueta: o último da linha, o primeiro a encolher. */
 .sessao-meta > .sessao-detalhe {
   flex: 0 1 auto;
   min-width: 0;
@@ -1268,11 +1307,22 @@ button:disabled {
 .sessao-meta .via-workers {
   color: var(--texto-2);
 }
+/* O estado escrito leva a cor da lâmpada só quando pede atenção: trabalhando ou esperando. */
+.sessao-meta .sessao-estado[data-estado='working'] {
+  color: var(--trabalhando);
+}
+.sessao-meta .sessao-estado[data-estado='waiting'],
+.sessao-meta .sessao-estado[data-estado='blocked'] {
+  color: var(--esperando);
+}
 .codigo-conversa {
   font: 400 11px/1.4 var(--f-mono);
   color: var(--texto-3);
   opacity: 0.8;
   user-select: text;
+}
+.sessao-meta .codigo-conversa {
+  opacity: 1;
 }
 .sessao-meta .sem-task {
   color: var(--esperando);
@@ -1360,18 +1410,34 @@ button:disabled {
   border-radius: 2px;
 }
 .progresso-task progress::-webkit-progress-value {
-  background: var(--orq);
+  background: var(--feito);
   border-radius: 2px;
   transition: width var(--medio) var(--curva);
 }
 .progresso-task[data-completo] {
   color: var(--feito);
-}
-.progresso-task[data-completo] progress::-webkit-progress-value {
-  background: var(--feito);
+  font-weight: 500;
 }
 
-/* Papel da sessão: orquestrador com fundo azul (o pai), worker só com contorno,
+/* Modo de gasto dentro da linha: sem moldura, um losango na cor do modo e o nome. A moldura fica para o papel. */
+.sessao-meta .etiqueta-gasto {
+  gap: 5px;
+  height: auto;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.sessao-meta .etiqueta-gasto::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--cor-gasto);
+  transform: rotate(45deg);
+}
+
+/* Papel da sessão: orquestrador em bloco azul cheio (o pai), worker em cápsula lilás com o modelo,
    conversa avulsa sem moldura. Sempre ícone e texto, nunca só a cor. */
 .etiqueta-papel {
   display: inline-flex;
@@ -1387,10 +1453,20 @@ button:disabled {
   color: var(--orq);
   background: var(--orq-fundo);
   box-shadow: inset 0 0 0 1px var(--orq-trilho);
+  font-weight: 600;
 }
 .etiqueta-papel[data-papel='worker'] {
-  color: var(--texto-2);
-  box-shadow: inset 0 0 0 1px var(--linha-forte);
+  padding: 0 7px 0 6px;
+  border-radius: var(--r-pill);
+  color: var(--worker);
+  background: var(--worker-fundo);
+  box-shadow: inset 0 0 0 1px var(--worker-borda);
+}
+.etiqueta-papel[data-com-modelo] {
+  gap: 4px;
+  /* O modelo em condensada: cabe inteiro e sobra lugar para o estado na coluna estreita. */
+  font: 500 12px/1 var(--f-rotulo);
+  letter-spacing: 0.01em;
 }
 .etiqueta-papel[data-papel='conversa'] {
   padding-left: 0;

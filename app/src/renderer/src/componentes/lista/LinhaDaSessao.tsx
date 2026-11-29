@@ -1,8 +1,8 @@
 // Uma linha da lista lateral: lâmpada, título, tempo e, embaixo, o papel (orquestrador, worker ou conversa),
 // o progresso da task (orquestrador), o aviso para o Marcus e o estado com o tempo nele. Na linha de um worker, o
-// título é o papel dele e uma terceira linha discreta diz o resumo (resumoDoWorker.ts). Ao lado, o botão de
-// fixar no topo, que aparece no hover (pelo teclado, a tecla F na linha). Memoizada: só refaz quando a sessão, o
-// tempo ou a seleção mudam.
+// título é o papel dele, a etiqueta do papel traz o modelo ("Opus 5.5 · high") e uma terceira linha discreta diz o
+// resumo (resumoDoWorker.ts). Ao lado, o botão de fixar no topo, que aparece no hover (pelo teclado, a tecla F na
+// linha). Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
 import { BellRing, Bot, CheckCheck, Hourglass, MessageSquare, Moon, Network, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
@@ -16,12 +16,24 @@ const PAPEL: Record<PapelNaLista, { rotulo: string; dica: string; Icone: typeof 
   conversa: { rotulo: 'conversa', dica: 'Conversa avulsa, sem task', Icone: MessageSquare }
 }
 
-export function EtiquetaDoPapel({ papel }: { papel: PapelNaLista }) {
+/**
+ * O papel em etiqueta, com ícone e texto (nunca só a cor). No worker, `modelo` toma o lugar da palavra "worker"
+ * ("Opus 5.5 · high"; sem modelo conhecido, o agente), que fica para o leitor de tela e a dica.
+ */
+export function EtiquetaDoPapel({ papel, modelo, detalhe }: { papel: PapelNaLista; modelo?: string; detalhe?: string }) {
   const { rotulo, dica, Icone } = PAPEL[papel]
+  const titulo = detalhe ? [dica, detalhe].join('\n') : dica
   return (
-    <span className="etiqueta-papel" data-papel={papel} title={dica}>
+    <span className="etiqueta-papel" data-papel={papel} data-com-modelo={modelo ? true : undefined} title={titulo}>
       <Icone size={11} aria-hidden />
-      {rotulo}
+      {modelo ? (
+        <>
+          <span className="sr">{rotulo}: </span>
+          <span className="etiqueta-papel-texto">{modelo}</span>
+        </>
+      ) : (
+        rotulo
+      )}
     </span>
   )
 }
@@ -61,6 +73,8 @@ type Props = {
   tituloDoWorker?: string
   tituloInteiroDoWorker?: string
   detalheDoWorker?: string
+  /** Modelo e effort sem o agente ("Opus 5.5 · high"), na etiqueta do papel; sem modelo conhecido, o agente. */
+  modeloDoWorker?: string
   resumoDoWorker?: string
   exibicao: Exibicao
   /** O rótulo do estado como a linha mostra, com o tempo nele ("trabalhando há 12 min"). */
@@ -86,6 +100,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   tituloDoWorker,
   tituloInteiroDoWorker,
   detalheDoWorker,
+  modeloDoWorker,
   resumoDoWorker,
   exibicao,
   rotulo,
@@ -135,7 +150,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         </span>
         <span className="sessao-meta">
           {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
-          <EtiquetaDoPapel papel={papel} />
+          <EtiquetaDoPapel papel={papel} modelo={modeloDoWorker} detalhe={detalheDoWorker} />
           {totalDeWorkers > 0 && <ProgressoDaTask entregues={entregues} total={totalDeWorkers} />}
           {papel === 'orquestrador' && !tasks.length && <span className="sem-task">sem task</span>}
           {/* O modo da conversa, só na linha do orquestrador dela (M11); conversa sem modo, nada (D-008). */}
@@ -146,19 +161,21 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
               Orca
             </span>
           )}
-          {/* Worker com papel: agente, modelo e effort depois do estado, encolhendo primeiro (não repete o agente). */}
-          {!detalheDoWorker && (
+          {/* Sem o modelo na etiqueta, o agente antes do estado; com ele, o agente vai por último e encolhe primeiro. */}
+          {!modeloDoWorker && (
             <>
               <span>{sessao.agente}</span>
               <span aria-hidden>·</span>
             </>
           )}
-          <span className={exibicao.viaWorkers ? 'via-workers' : undefined}>{rotulo}</span>
+          <span className={exibicao.viaWorkers ? 'sessao-estado via-workers' : 'sessao-estado'} data-estado={exibicao.estado}>
+            {rotulo}
+          </span>
           {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
-          {detalheDoWorker && (
+          {detalheDoWorker && modeloDoWorker && (
             <>
               <span aria-hidden>·</span>
-              <span className="sessao-detalhe">{detalheDoWorker}</span>
+              <span className="sessao-detalhe">{sessao.agente}</span>
             </>
           )}
           {mostrarTasks && (

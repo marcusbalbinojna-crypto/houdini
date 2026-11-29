@@ -14,7 +14,7 @@ export type LinhasDaLista = {
   tempo(s: Sessao): string
   travada(s: Sessao): boolean
   progresso(s: Sessao): { entregues: number; total: number } | null
-  /** Sessão de worker de uma task: título e resumo (resumoDoWorker.ts). Nula nas outras. */
+  /** Sessão de worker de uma task: título, modelo e resumo (resumoDoWorker.ts). Nula nas outras. */
   worker(s: Sessao): ApresentacaoDoWorker | null
   atual: string | null
   fixadas: ReadonlySet<string>
@@ -35,6 +35,7 @@ function Linha({ sessao, nivel, comWorkers, linhas }: { sessao: Sessao; nivel: 0
       tituloDoWorker={worker?.titulo}
       tituloInteiroDoWorker={worker?.tituloInteiro}
       detalheDoWorker={worker?.detalhe ?? undefined}
+      modeloDoWorker={worker?.modelo}
       // Sem a terceira linha quando o resumo só repetiria o título (nem o "Começando…").
       resumoDoWorker={worker ? (resumoNaLista(worker) ?? undefined) : undefined}
       exibicao={linhas.exibicao(sessao)}
