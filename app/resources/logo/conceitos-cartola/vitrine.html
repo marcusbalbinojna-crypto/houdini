@@ -48,7 +48,7 @@
       <h1>Houdini</h1>
       <p class="font-mono">O mágico que tira trabalho da cartola</p>
       <div class="traco"></div>
-      <p class="nota">Sete conceitos e dois minimalistas, todos com a cartola de ponta-cabeça em perspectiva (boca em elipse, copa em cilindro) e a cabeça do coelho saindo dela.
+      <p class="nota">Sete conceitos, duas misturas e dois minimalistas, todos com a cartola de ponta-cabeça em perspectiva (boca em elipse, copa em cilindro) e a cabeça do coelho saindo dela.
       Cada um aparece em 128, 32 e 16 px sobre o fundo escuro do app (#121419) e sobre fundo claro.
       Cor por <span class="font-mono">currentColor</span>; os meios-tons são o mesmo currentColor com opacidade, e só a variante 06 usa o verde fixo.</p>
     </header>
@@ -1953,6 +1953,434 @@
         <div class="divider-line"></div>
       </article>
     </main>
+    <h2 class="secao font-mono">Misturas</h2>
+    <p class="secao-nota">Cartola sólida (01), mais inclinada, com o coelho verde e o brilho do salto (06); o coelho fica mais dentro da cartola e é mais realista.</p>
+    <section class="grade">
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">X1</span><span class="arq font-mono">variante-mix-1.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-escuro128"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-escuro128"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-escuro128)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-escuro128)"><g clip-path="url(#x1-copa-escuro128)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-escuro128)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-escuro128)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-escuro128)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-escuro32"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-escuro32"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-escuro32)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-escuro32)"><g clip-path="url(#x1-copa-escuro32)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-escuro32)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-escuro32)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-escuro32)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-escuro16"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-escuro16"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-escuro16)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-escuro16)"><g clip-path="url(#x1-copa-escuro16)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-escuro16)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-escuro16)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-escuro16)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-claro128"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-claro128"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-claro128)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-claro128)"><g clip-path="url(#x1-copa-claro128)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-claro128)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-claro128)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-claro128)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-claro32"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-claro32"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-claro32)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-claro32)"><g clip-path="url(#x1-copa-claro32)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-claro32)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-claro32)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-claro32)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x1-vis-claro16"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x1-copa-claro16"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x1-aba-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x1-vis-claro16)"><g transform="rotate(12 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g></mask>
+    <mask id="x1-copa-m-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x1-orelha-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M53.2 28 C53 21 54.6 14 57 11.8 C58.6 10.6 58.8 14 57 20 C56.2 23 55 26 54 28.5 Z"/><path d="M46 27 C43 22 41 15 41.2 11 C41.6 8.5 44 11 46 16 C47.4 20 48 24 47.8 27 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x1-copa-m-claro16)"><g clip-path="url(#x1-copa-claro16)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x1-aba-claro16)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x1-vis-claro16)"><g transform="rotate(12 50 50)">
+      <g fill="#5fe3a1" mask="url(#x1-orelha-claro16)"><path d="M45 32 C40 24 37 14 38.5 8 C40 3 45 7 48.5 16 C50.5 21 51 26 50 31 Z"/><path d="M50 31 C50 22 52 12 56.5 9 C60.5 6.5 61 13 58.5 21 C57.5 25 55.5 29 54.5 32 Z"/><path d="M37 47 C35 38 40 30 49 29 C57 28 63 32 65.5 38 C67 42 66 46 62 48 C56 51 41 52 37 47 Z"/></g>
+      <g fill="currentColor"><circle cx="56.5" cy="36.5" r="2"/><ellipse cx="65.6" cy="40.6" rx="1.3" ry="1.1"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="44" cy="55" rx="4.6" ry="3"/><ellipse cx="57" cy="55.4" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Coelho de perfil</h2>
+        <h3 class="font-mono">MISTURA · 01 + 06</h3>
+        <p>A cartola sólida da 01, mais inclinada que a da 06, com o coelho verde fundo dentro dela: só cabeça, orelhas e patas passam da borda. Coelho mais realista, de perfil, com focinho, olho, nariz e a parte de dentro das orelhas em meio-tom. O brilho da 06 fica no canto.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">X2</span><span class="arq font-mono">variante-mix-2.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-escuro128"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-escuro128"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-escuro128)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-escuro128"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-escuro128)"><g clip-path="url(#x2-copa-escuro128)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-escuro128)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-escuro128)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-escuro128)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-escuro32"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-escuro32"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-escuro32)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-escuro32"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-escuro32)"><g clip-path="url(#x2-copa-escuro32)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-escuro32)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-escuro32)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-escuro32)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-escuro16"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-escuro16"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-escuro16)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-escuro16"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-escuro16)"><g clip-path="url(#x2-copa-escuro16)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-escuro16)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-escuro16)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-escuro16)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-claro128"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-claro128"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-claro128)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-claro128"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-claro128)"><g clip-path="url(#x2-copa-claro128)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-claro128)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-claro128)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-claro128)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-claro32"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-claro32"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-claro32)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-claro32"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-claro32)"><g clip-path="url(#x2-copa-claro32)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-claro32)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-claro32)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-claro32)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="x2-vis-claro16"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="x2-copa-claro16"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa folga em volta do coelho e das patas -->
+    <mask id="x2-aba-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+      <g clip-path="url(#x2-vis-claro16)"><g transform="rotate(14 50 50)" fill="#000" stroke="#000" stroke-width="5"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g></g>
+      <g fill="#000" stroke="#000" stroke-width="4"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g></mask>
+    <mask id="x2-copa-m-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <!-- parte de dentro das orelhas em meio-tom -->
+    <mask id="x2-orelha-claro16"><rect width="100" height="100" fill="#fff"/><g fill="#6b6b6b"><path d="M43.6 27 C41 22 40 15 41 10.5 C41.8 8 44 10.5 45 15 C45.8 19 45.6 23.5 45.2 27 Z"/><path d="M56 28 C57 23.5 59.5 19 63 16.3 C65.5 14.5 68 14.2 68.4 15.4 C68.6 16.4 65.5 17.5 62.5 19.5 C59.8 21.4 58 24.5 57.4 28 Z"/></g></mask>
+  </defs>
+  <g transform="translate(50 55) rotate(-20) scale(0.9) translate(-50 -52)">
+    <g fill="currentColor">
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#x2-copa-m-claro16)"><g clip-path="url(#x2-copa-claro16)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#x2-aba-claro16)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    </g>
+    <!-- coelho verde, fundo na cartola: só cabeça e orelhas passam da boca -->
+    <g clip-path="url(#x2-vis-claro16)"><g transform="rotate(14 50 50)">
+      <g fill="#5fe3a1" mask="url(#x2-orelha-claro16)"><path d="M42.5 32 C38 25 36 14 38 7 C39.5 2.5 44.5 5 46.5 13 C47.8 18.5 47.5 26 46.5 31 Z"/><path d="M53.5 31 C54 24 56 17 61 13 C65 10 70 11 71 14 C72 17 67 18 63 21 C60 23.5 58 27 57.5 32 Z"/><path d="M37.5 44 C37.5 35 43 29.5 50 29.5 C57 29.5 62.5 35 62.5 44 C62.5 49 59 52 55 53 L45 53 C41 52 37.5 49 37.5 44 Z"/></g>
+      <g fill="currentColor"><circle cx="45" cy="40" r="1.9"/><circle cx="55" cy="40" r="1.9"/><path d="M48.3 45 H51.7 L50 47 Z"/></g>
+    </g></g>
+    <!-- patas apoiadas na borda da frente -->
+    <g fill="#5fe3a1"><ellipse cx="43.5" cy="55" rx="4.6" ry="3"/><ellipse cx="56.5" cy="55" rx="4.6" ry="3"/></g>
+  </g>
+  <g fill="#5fe3a1"><path d="M84 10 Q85 17 91 18 Q85 19 84 26 Q83 19 77 18 Q83 17 84 10 Z"/></g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Coelho de frente</h2>
+        <h3 class="font-mono">MISTURA · 01 + 06</h3>
+        <p>Mesma cartola inclinada, com o coelho de frente: dois olhos, nariz, uma orelha em pé e a outra dobrada, e as patas segurando a borda. Mais expressivo; em tamanho pequeno os detalhes do rosto somem e fica a silhueta.</p>
+        <div class="divider-line"></div>
+      </article>
+    </section>
     <h2 class="secao font-mono">Minimalistas</h2>
     <p class="secao-nota">O mínimo de formas: silhueta chapada ou traço único, sem detalhe decorativo. O volume vem só da elipse da boca e de uma sombra lateral chapada.</p>
     <section class="grade">
