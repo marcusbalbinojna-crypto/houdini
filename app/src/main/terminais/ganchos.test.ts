@@ -636,7 +636,7 @@ describe('trava dos workers: o --settings do worker (segredos)', () => {
 
   // P-1 e P-2 da revisão de tokens: as ferramentas embutidas sem uso, por nome puro, e o cache de 5 minutos.
   const FERRAMENTAS = ['Artifact', 'Workflow', 'SendFeedback', 'ScheduleWakeup', 'ReportFindings', 'ListAgents']
-  const DO_WORKER = { promptCacheTtl: '5m', permissions: { deny: [...REGRAS, ...FERRAMENTAS] } }
+  const DO_WORKER = { promptCacheTtl: '5m', enableAllProjectMcpServers: true, permissions: { deny: [...REGRAS, ...FERRAMENTAS] } }
 
   it('os mesmos ganchos e statusline do comum, mais exatamente as regras de leitura negada (S1 a S5 e D-004)', () => {
     const comum = montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')
@@ -660,6 +660,11 @@ describe('trava dos workers: o --settings do worker (segredos)', () => {
     expect(montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs')).toHaveProperty('promptCacheTtl', '5m')
     expect(montarSettingsDoWorker(null, 'C:\\app\\scripts\\gancho.cjs')).toHaveProperty('promptCacheTtl', '5m')
     expect(montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', 'C:\\app\\scripts\\statusline.cjs')).not.toHaveProperty('promptCacheTtl')
+  })
+
+  it('aprova os MCP do .mcp.json só no worker: ele não para na tela de escolher os servidores', () => {
+    expect(montarSettingsDoWorker('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs')).toHaveProperty('enableAllProjectMcpServers', true)
+    expect(montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs')).not.toHaveProperty('enableAllProjectMcpServers')
   })
 
   it('sem node: só as permissões e o cache (nada disso depende do gancho)', () => {
@@ -893,7 +898,7 @@ describe('--settings da geração (Decisão 97)', () => {
     const worker = settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')
     expect(worker.arquivo).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
     expect(worker.arquivo.startsWith(pasta)).toBe(true)
-    expect(JSON.parse(worker.conteudo)).toEqual({ ...JSON.parse(comum.conteudo), promptCacheTtl: '5m', permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
+    expect(JSON.parse(worker.conteudo)).toEqual({ ...JSON.parse(comum.conteudo), promptCacheTtl: '5m', enableAllProjectMcpServers: true, permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
     expect(gravarSettingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe')).toBe(worker.arquivo)
     expect(readFileSync(worker.arquivo, 'utf8')).toBe(worker.conteudo)
     // Nunca regrava: o worker vivo continua com o arquivo que leu ao abrir.
@@ -905,7 +910,7 @@ describe('--settings da geração (Decisão 97)', () => {
   it('o do worker sem node: só as permissões, num arquivo que também nunca é regravado', () => {
     const pasta = geracao()
     const semNode = settingsDoWorkerDaGeracao(pasta, null)
-    expect(JSON.parse(semNode.conteudo)).toEqual({ promptCacheTtl: '5m', permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
+    expect(JSON.parse(semNode.conteudo)).toEqual({ promptCacheTtl: '5m', enableAllProjectMcpServers: true, permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] } })
     expect(semNode.arquivo).not.toBe(settingsDoWorkerDaGeracao(pasta, 'C:\\node\\node.exe').arquivo)
     expect(gravarSettingsDoWorkerDaGeracao(pasta, null)).toBe(semNode.arquivo)
     expect(readFileSync(semNode.arquivo, 'utf8')).toBe(semNode.conteudo)

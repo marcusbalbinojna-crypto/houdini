@@ -82,13 +82,16 @@ export const CACHE_DO_WORKER = '5m'
 
 /**
  * O --settings dos workers do Claude: os mesmos ganchos, statusline e skills desligadas do comum, mais a leitura de
- * segredos e as ferramentas sem uso negadas e o cache de 5 minutos. Sem node, só as skills, as permissões e o cache:
+ * segredos e as ferramentas sem uso negadas, o cache de 5 minutos e os MCP do projeto aprovados. Sem node, só as skills, as permissões e o cache:
  * nada disso depende do gancho (a trava de comandos, que mora no gancho, aí fica de fora).
  */
 export function montarSettingsDoWorker(node: string | null, gancho: string, statusline?: string | null, skillsDesligadas: readonly string[] = []): Record<string, unknown> {
   return {
     ...montarSettings(node, gancho, statusline, skillsDesligadas),
     promptCacheTtl: CACHE_DO_WORKER,
+    // Aprova sozinho os servidores do .mcp.json do projeto: cada worktree nova é um projeto novo para o Claude Code, e o
+    // worker parava na tela de escolher os MCP até o Marcus aceitar um por um. Orquestrador e conversa não levam.
+    enableAllProjectMcpServers: true,
     permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER] }
   }
 }
