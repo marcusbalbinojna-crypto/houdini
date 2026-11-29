@@ -207,7 +207,7 @@ export function ListaDeSessoes() {
               <span className="rotulo">Precisa de você</span>
               <span className="contador">{precisam.length}</span>
             </h2>
-            <ArvoreDeSessoes nos={precisam.map((s) => ({ sessao: s, workers: [] }))} linhas={linhas} />
+            <ArvoreDeSessoes nos={precisam.map((s) => ({ sessao: s, workers: [] }))} linhas={linhas} comSubagentes={false} />
           </section>
         )}
 

@@ -676,10 +676,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (evento.hook_event_name === 'SessionStart' && evento.source === 'resume' && !antes.lista.length) antes = { ...antes, lista: lerDaTranscricao(r) }
     const depois = aplicarAosSubagentes(antes, evento, agora())
     subagentes.set(id, depois)
-    const agentId = evento.agent_id
-    if (evento.hook_event_name === 'SubagentStart' && agentId && !antes.lista.some((x) => x.id === agentId) && depois.lista.some((x) => x.id === agentId)) {
-      completarPelaTranscricao(id, agentId, 0)
-    }
+    // Item novo, do SubagentStart ou do resultado do Agent em segundo plano: o .meta.json completa.
+    if (depois.lista === antes.lista) return
+    const ja = new Set(antes.lista.map((x) => x.id))
+    for (const x of depois.lista) if (!ja.has(x.id)) completarPelaTranscricao(id, x.id, 0)
   }
 
   /** Descrição, pai e workflow pelo .meta.json, que aparece pouco depois do SubagentStart (Decisão 43). */

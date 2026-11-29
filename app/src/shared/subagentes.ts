@@ -62,6 +62,12 @@ export const vazioDeSubagentes = (): EstadoDosSubagentes => ({ lista: [], chamad
 const texto = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const campo = (v: unknown, nome: string): unknown => (v && typeof v === 'object' ? (v as Record<string, unknown>)[nome] : undefined)
 
+/**
+ * Resultado do Agent em segundo plano: `status: "async_launched"` (ou `isAsync`). Vale também para o segundo plano
+ * implícito do Claude Code 2.1.332 (sem `run_in_background`; o .meta.json diz `requestShape: "background"`).
+ */
+const lancadoEmSegundoPlano = (resposta: unknown): boolean => campo(resposta, 'status') === 'async_launched' || campo(resposta, 'isAsync') === true
+
 /** Tira os terminados mais antigos até caber no limite. */
 export function limitar(lista: SubagenteDaSessao[], limite = SUBAGENTES_POR_SESSAO): SubagenteDaSessao[] {
   if (lista.length <= limite) return lista
@@ -102,10 +108,16 @@ export function aplicarAosSubagentes(s: EstadoDosSubagentes, e: EventoDeGancho, 
       const descricao = texto(e.tool_input?.description)
       if (!agentId) return { ...s, chamadas: chamadas.filter((c) => c.toolUseId !== e.tool_use_id) }
       if (!s.lista.some((x) => x.id === agentId)) {
-        // Início ainda não chegou: a chamada fica esperando por ele, já com o id.
         const pai = texto(e.agent_id)
         const resto = chamadas.filter((c) => c.toolUseId !== e.tool_use_id)
         const tipo = texto(campo(e.tool_response, 'agentType')) ?? texto(e.tool_input?.subagent_type) ?? 'general-purpose'
+        // Segundo plano lançado: o agente já existe e roda (o resultado só sai depois de ele começar). O item nasce
+        // aqui, trabalhando, sem depender do SubagentStart, que então só confirma (o mesmo id não duplica).
+        if (lancadoEmSegundoPlano(e.tool_response)) {
+          const item: SubagenteDaSessao = { id: agentId, tipo, descricao, estado: 'trabalhando', pai, inicio: agora, fim: null, workflow: null }
+          return { ...s, chamadas: resto, lista: limitar([...s.lista, item]) }
+        }
+        // Início ainda não chegou: a chamada fica esperando por ele, já com o id.
         return { ...s, chamadas: [...resto, { toolUseId: String(e.tool_use_id ?? agentId), tipo, descricao, de: pai, em: agora, agentId }] }
       }
       const restantes = chamadas.filter((c) => c.toolUseId !== e.tool_use_id)
@@ -184,3 +196,84 @@ export function daTranscricao(itens: SubagenteNaTranscricao[], sessaoViva: boole
 /** A sessão saiu: o que ainda trabalhava fica interrompido (Decisão 46). */
 export const interromper = (lista: SubagenteDaSessao[], agora: number): SubagenteDaSessao[] =>
   lista.map((x) => (x.estado === 'trabalhando' ? { ...x, estado: 'interrompido', fim: agora } : x))
+
+// ---- na lista de Conversas ----
+
+/** Lâmpada e rótulo de cada estado, os mesmos do Fluxo (Decisão 46): trabalhando, terminou, interrompido. */
+export const APARENCIA_DO_SUBAGENTE: Record<EstadoDoSubagente, { lampada: 'trabalhando' | 'feito' | 'fechado'; rotulo: string }> = {
+  trabalhando: { lampada: 'trabalhando', rotulo: 'trabalhando' },
+  terminou: { lampada: 'feito', rotulo: 'terminou' },
+  interrompido: { lampada: 'fechado', rotulo: 'interrompido' }
+}
+
+/** Uma linha embaixo da sessão: um subagente, ou um workflow inteiro (os agentes dele numa linha só, como no Fluxo). */
+export type LinhaDeSubagente = {
+  /** Id do agente; no workflow, `wf:<run>`. */
+  id: string
+  /** O tipo do agente (Explore, general-purpose...), ou "Workflow · nome". */
+  titulo: string
+  descricao: string | null
+  estado: EstadoDoSubagente
+}
+
+export type SubagentesNaLista = {
+  /** Os que trabalham (do mais antigo ao mais novo), depois os terminados mais recentes. */
+  linhas: LinhaDeSubagente[]
+  /** Terminados que não couberam: viram o "+N terminados". */
+  maisTerminados: LinhaDeSubagente[]
+  /** Agentes, não linhas: um workflow de 6 conta 6. */
+  total: number
+  trabalhando: number
+  /** "5 subagentes, 4 trabalhando". */
+  resumo: string
+}
+
+/** Terminados que a lista mostra embaixo da sessão; o resto fica no "+N terminados". */
+export const TERMINADOS_NA_LISTA = 2
+
+function linhasDe(lista: SubagenteDaSessao[]): (LinhaDeSubagente & { inicio: number; fim: number | null })[] {
+  const linhas: (LinhaDeSubagente & { inicio: number; fim: number | null })[] = []
+  const workflows = new Map<string, SubagenteDaSessao[]>()
+  for (const x of lista) {
+    if (!x.workflow) {
+      linhas.push({ id: x.id, titulo: x.tipo, descricao: x.descricao, estado: x.estado, inicio: x.inicio, fim: x.fim })
+      continue
+    }
+    workflows.set(x.workflow.id, [...(workflows.get(x.workflow.id) ?? []), x])
+  }
+  for (const [id, membros] of workflows) {
+    const trabalhando = membros.filter((m) => m.estado === 'trabalhando').length
+    const nome = membros.find((m) => m.workflow?.nome)?.workflow?.nome ?? null
+    linhas.push({
+      id: `wf:${id}`,
+      titulo: nome ? `Workflow · ${nome}` : 'Workflow',
+      descricao: `${membros.length} ${membros.length === 1 ? 'agente' : 'agentes'}, ${trabalhando} trabalhando`,
+      estado: trabalhando ? 'trabalhando' : membros.some((m) => m.estado === 'interrompido') ? 'interrompido' : 'terminou',
+      inicio: Math.min(...membros.map((m) => m.inicio)),
+      fim: trabalhando ? null : Math.max(...membros.map((m) => m.fim ?? m.inicio))
+    })
+  }
+  return linhas
+}
+
+/**
+ * O que a lista de Conversas mostra embaixo de uma sessão: todos os que trabalham e os `terminados` mais recentes; os
+ * outros terminados viram "+N terminados". Sessão sem subagentes: nulo (a linha dela fica como sempre foi).
+ */
+export function subagentesNaLista(lista: SubagenteDaSessao[] | undefined, terminados = TERMINADOS_NA_LISTA): SubagentesNaLista | null {
+  if (!lista?.length) return null
+  const todas = linhasDe(lista)
+  const ativos = todas.filter((l) => l.estado === 'trabalhando').sort((a, b) => a.inicio - b.inicio)
+  const fim = todas.filter((l) => l.estado !== 'trabalhando').sort((a, b) => (b.fim ?? b.inicio) - (a.fim ?? a.inicio))
+  const limpa = ({ id, titulo, descricao, estado }: LinhaDeSubagente): LinhaDeSubagente => ({ id, titulo, descricao, estado })
+  const trabalhando = lista.filter((x) => x.estado === 'trabalhando').length
+  const partes = [lista.length === 1 ? '1 subagente' : `${lista.length} subagentes`]
+  if (trabalhando) partes.push(`${trabalhando} trabalhando`)
+  return {
+    linhas: [...ativos, ...fim.slice(0, Math.max(0, terminados))].map(limpa),
+    maisTerminados: fim.slice(Math.max(0, terminados)).map(limpa),
+    total: lista.length,
+    trabalhando,
+    resumo: partes.join(', ')
+  }
+}
