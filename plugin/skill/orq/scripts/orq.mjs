@@ -28,6 +28,7 @@ import {
   definirAgora,
   definirEstrategia,
   definirFase,
+  consumoPorEstrategia,
   lerConversa,
   lerEventos,
   lerTask,
@@ -71,6 +72,8 @@ const AJUDA = `orq: registro de tasks do orquestrador
                   (antes de --modo paralelo: para cada task em andamento da conversa, os arquivos que as branches dos
                    workers dela mudaram e o que está sem commit nas worktrees delas. Só informa. Lista vazia vem com
                    o motivo: sem worker, ou worker sem branch própria (aberto sem --worktree), que o comando não vê)
+  consumo                                  (custo e tokens médios das tasks concluídas por estratégia e por modo de gasto;
+                                           parciais, sem preço e sem consumo gravado ficam em "foraDaMedia")
   estrategia      --task ID --nome <${Object.keys(ESTRATEGIAS).join('|')}> --motivo M
   fase            --task ID --fase <${FASES.join('|')}>
   agora           --task ID --texto "<1 a 3 linhas, até ${LIMITE_DO_AGORA} caracteres: quem faz o quê agora e o que vem depois>"
@@ -546,6 +549,7 @@ async function executar(posicionais, opcoes) {
     exigir(opcoes, 'conversa')
     return { conversa: opcoes.conversa, tasks: tasksDaConversa(projeto, opcoes.conversa).map(naFila), proxima: proximaDaFila(projeto, opcoes.conversa) }
   }
+  if (comando === 'consumo') return consumoPorEstrategia(projeto)
   if (comando === 'estrategia') {
     exigir(opcoes, 'task', 'nome', 'motivo')
     return definirEstrategia(projeto, opcoes.task, opcoes.nome, opcoes.motivo)

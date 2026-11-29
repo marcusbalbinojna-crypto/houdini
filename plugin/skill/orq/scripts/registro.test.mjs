@@ -18,6 +18,7 @@ import {
   branchesDaTask,
   cancelarTask,
   concluirTask,
+  consumoPorEstrategia,
   confirmarTask,
   criarAviso,
   criarDecisao,
@@ -1522,4 +1523,25 @@ test('U2: task concluída antes desta entrega continua sendo lida pelo script (A
   assert.equal(lida.ultimosEventos.at(-1).tipo, 'task-concluida')
   assert.equal('consumo' in lida.ultimosEventos.at(-1), false)
   assert.equal(orq('fila', '--conversa', CONVERSA).tasks.length, 1)
+})
+
+test('consumo: médias por estratégia e por modo, com parcial e sem consumo fora da média', () => {
+  const a = pedidoDoMarcus('a')
+  const b = pedidoDoMarcus('b', { modo: 'paralelo', motivo: 'x' })
+  const c = pedidoDoMarcus('c', { modo: 'paralelo', motivo: 'x' })
+  const d = pedidoDoMarcus('d', { modo: 'paralelo', motivo: 'x' })
+  definirEstrategia(projeto, a.id, 'direto', 'x')
+  definirEstrategia(projeto, b.id, 'direto', 'x')
+  concluirTask(projeto, a.id, CONSUMO)
+  concluirTask(projeto, b.id, { ...CONSUMO, custo: 1.8 })
+  concluirTask(projeto, c.id, PARCIAL)
+  concluirTask(projeto, d.id)
+  const r = consumoPorEstrategia(projeto)
+  assert.equal(r.tasksNaMedia, 2)
+  assert.equal(r.porEstrategia.direto.tasks, 2)
+  assert.equal(r.porEstrategia.direto.custoMedio, 3)
+  assert.equal(r.porEstrategia.direto.tokensMedios, 4_327_300)
+  assert.equal(r.porModo['sem modo'].tasks, 2)
+  assert.deepEqual(r.foraDaMedia.parciais.map((p) => p.task), [c.id])
+  assert.deepEqual(r.foraDaMedia.semConsumo.map((p) => p.task), [d.id])
 })
