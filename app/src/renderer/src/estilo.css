@@ -1533,6 +1533,118 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+/* Cabeçalho enxuto da sessão do app (ConversaNoTerminal): título, papel e modelo numa linha só; o resto no menu ⋯. */
+.cabeca-conversa .titulo.em-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cabeca-conversa .em-linha h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cabeca-conversa .em-linha h1 .logo-provedora {
+  flex: none;
+}
+.cabeca-conversa .em-linha .titulo-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.papel-na-cabeca,
+.modelo-na-cabeca {
+  flex: none;
+  font: 400 11.5px/1 var(--f-mono);
+  color: var(--texto-3);
+  white-space: nowrap;
+}
+.papel-na-cabeca[data-papel='orquestrador'] {
+  color: var(--orq);
+}
+.papel-na-cabeca[data-papel='worker'] {
+  color: var(--worker);
+}
+.modelo-na-cabeca::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--texto-3);
+}
+
+.menu-conversa {
+  position: relative;
+  flex: none;
+}
+.botao-icone {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--texto-2);
+}
+.botao-icone:hover,
+.botao-icone[aria-expanded='true'] {
+  background: var(--elevado);
+  border-color: var(--linha);
+  color: var(--texto);
+}
+.menu-conversa-painel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 300px;
+  padding: 12px;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--r-3);
+  background: var(--painel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+}
+.menu-conversa-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.menu-conversa-info dt {
+  color: var(--texto-3);
+}
+.menu-conversa-info dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--texto-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-conversa-info .mono {
+  font-family: var(--f-mono);
+}
+.menu-conversa-secao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+}
+.menu-conversa-rotulo {
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.menu-conversa-encerrar {
+  align-self: flex-start;
+}
+
 .mensagens {
   flex: 1;
   overflow-y: auto;
