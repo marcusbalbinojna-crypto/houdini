@@ -1,4 +1,4 @@
-/* Houdini: grafite quente e fundo liso. A marca em off-white com a travessa como sinal da frota, lâmpadas de estado,
+/* Houdini: grafite quente e fundo liso. A marca (o coelho na cartola) com a ponta da varinha como sinal da frota, lâmpadas de estado,
    âmbar para o que espera o Marcus, azul só para o orquestrador. Indicadores em cápsula, como a logo. */
 @import '@fontsource/ibm-plex-sans/400.css';
 @import '@fontsource/ibm-plex-sans/500.css';
@@ -188,8 +188,8 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* Marca do Houdini (MarcaHoudini.tsx): hastes em off-white, travessa no sinal da frota. A cor nunca é o único sinal:
-   a faixa de status escreve o mesmo estado e o aria-label da marca repete. */
+/* Marca do Houdini (MarcaHoudini.tsx): o coelho na cartola, com a ponta da varinha no sinal da frota. A cor nunca é
+   o único sinal: a faixa de status escreve o mesmo estado e o aria-label da marca repete. */
 .h-marca {
   --marca-sinal: var(--parado);
   display: block;
@@ -197,14 +197,11 @@ button:disabled {
   flex: none;
   overflow: visible;
 }
-.h-haste {
-  fill: var(--texto);
-}
-.h-travessa {
-  fill: var(--marca-sinal);
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: fill var(--medio) var(--curva);
+.h-ponta {
+  stroke: var(--marca-sinal);
+  stroke-width: 26;
+  stroke-linecap: round;
+  transition: stroke var(--medio) var(--curva);
 }
 .h-marca[data-estado='trabalhando'] {
   --marca-sinal: var(--trabalhando);
@@ -212,33 +209,35 @@ button:disabled {
 .h-marca[data-estado='esperando'] {
   --marca-sinal: var(--esperando);
 }
-.h-marca[data-estado='trabalhando'] .h-travessa,
-.h-marca[data-estado='esperando'] .h-travessa {
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--marca-sinal) 62%, transparent));
+.h-marca[data-estado='trabalhando'] .h-ponta,
+.h-marca[data-estado='esperando'] .h-ponta {
+  filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
 }
-.topo .h-marca[data-estado='trabalhando'] .h-travessa {
-  animation: pulso-travessa 2.4s ease-in-out infinite;
+.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+  animation: pulso-ponta 2.4s ease-in-out infinite;
 }
-@keyframes pulso-travessa {
+@keyframes pulso-ponta {
   50% {
-    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
   }
 }
-.balanca .h-travessa {
+/* Conectando: o coelho balança a cartola enquanto espera. */
+.balanca .h-marca {
+  transform-origin: 50% 100%;
   animation: balanca 1.6s ease-in-out infinite;
 }
 @keyframes balanca {
   0%,
   100% {
-    transform: rotate(-16deg);
+    transform: rotate(-6deg);
   }
   50% {
-    transform: rotate(16deg);
+    transform: rotate(6deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .balanca .h-travessa,
-  .topo .h-marca .h-travessa {
+  .balanca .h-marca,
+  .topo .h-marca .h-ponta {
     animation: none;
   }
 }
@@ -1591,7 +1590,7 @@ button:disabled {
   max-width: 42ch;
   font-size: 13px;
 }
-/* Marca nos estados vazios: em cinza (parada) ou com a travessa balançando (conectando). */
+/* Marca nos estados vazios: em cinza (parada) ou balançando (conectando). */
 .vazio .marca-vazia {
   display: block;
   margin-bottom: 4px;

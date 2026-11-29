@@ -100,7 +100,7 @@ function FaixaDeStatus() {
  * os limites (uma consulta por vez, nada durante a espera de um 429). Gira até a consulta terminar; clique durante
  * o giro não dispara nada novo.
  */
-/** Marca do topo: a travessa acende na cor do estado da frota; o mesmo estado está escrito na faixa ao lado. */
+/** Marca do topo: a ponta da varinha acende na cor do estado da frota; o mesmo estado está escrito na faixa ao lado. */
 function MarcaDoTopo() {
   const { estado } = useOrq()
   const resumo = estado ? resumoDaFrota(estado) : null
@@ -112,7 +112,7 @@ function MarcaDoTopo() {
   )
 }
 
-/** Primeiro instante do app, antes do primeiro retrato: a marca com a travessa balançando. */
+/** Primeiro instante do app, antes do primeiro retrato: a marca balançando. */
 function Conectando() {
   return (
     <div className="vazio" role="status">
@@ -120,7 +120,7 @@ function Conectando() {
         <MarcaHoudini estado="trabalhando" altura={44} />
       </span>
       <h2>Conectando…</h2>
-      <p className="dica">A travessa balança enquanto espera.</p>
+      <p className="dica">O coelho balança enquanto espera.</p>
     </div>
   )
 }

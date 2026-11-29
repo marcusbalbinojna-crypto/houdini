@@ -9,7 +9,7 @@ import { ROTULO_DO_NODE } from '../util'
 import { MarcaHoudini } from './MarcaHoudini'
 import { Lampada } from './basicos'
 
-// O orquestrador não tem ícone do lucide: leva a marca do Houdini (o H conduz, a travessa é o sinal), ver Etapa.
+// O orquestrador não tem ícone do lucide: leva a marca do Houdini (o coelho na cartola; a ponta da varinha é o sinal), ver Etapa.
 export const TIPO: Record<TipoDeNode, { rotulo: string; Icone: typeof Bot | null }> = {
   orquestrador: { rotulo: 'Orquestrador', Icone: null },
   worker: { rotulo: 'Worker', Icone: Bot },

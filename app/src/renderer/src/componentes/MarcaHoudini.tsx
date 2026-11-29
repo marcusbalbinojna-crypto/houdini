@@ -1,6 +1,7 @@
-// Marca do Houdini: o H de duas hastes em cápsula e a travessa solta (app/resources/logo/houdini.svg, conceito 1).
-// As hastes são --texto; a travessa é o sinal da frota (--marca-sinal), na cor do estado.
+// Marca do Houdini: o coelho na cartola do ícone do app (app/resources/logo/houdini.png, mix-2 3d).
+// A arte vem sem a ponta da varinha; a ponta é desenhada aqui e acende no sinal da frota (--marca-sinal), na cor do estado.
 import type { Estado } from '@shared/protocolo'
+import arte from './marca-houdini.png'
 
 export type EstadoDaFrota = 'trabalhando' | 'esperando' | 'parado'
 
@@ -36,16 +37,14 @@ export function MarcaHoudini({ estado, altura, rotulo }: Props) {
       className="h-marca"
       data-estado={estado}
       style={{ height: altura }}
-      viewBox="48 36 160 184"
+      viewBox="0 0 685 947"
       role={rotulo ? 'img' : undefined}
       aria-label={rotulo}
       aria-hidden={rotulo ? undefined : true}
     >
-      <rect className="h-haste" x="52" y="40" width="32" height="176" rx="16" />
-      <rect className="h-haste" x="172" y="40" width="32" height="176" rx="16" />
-      <g transform="rotate(-30 128 128)">
-        <rect className="h-travessa" x="94" y="116" width="68" height="24" rx="12" />
-      </g>
+      <image href={arte} x="0" y="0" width="685" height="947" />
+      {/* Ponta da varinha, no mesmo eixo da haste da arte (cápsula de 26 de largura). */}
+      <line className="h-ponta" x1="670.4" y1="172" x2="638.3" y2="242" />
     </svg>
   )
 }
