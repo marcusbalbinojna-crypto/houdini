@@ -1,4 +1,4 @@
-// Marca do Houdini: o coelho na cartola do ícone do app (app/resources/logo/houdini.png, mix-2 3d).
+// Marca do Houdini: o coelho na cartola do ícone do app (app/resources/logo/houdini.png, mix-2 3d), cortado logo abaixo da aba da cartola.
 // A arte vem sem a ponta da varinha; a ponta é desenhada aqui e acende no sinal da frota (--marca-sinal), na cor do estado.
 import type { Estado } from '@shared/protocolo'
 import arte from './marca-houdini.png'
@@ -37,12 +37,12 @@ export function MarcaHoudini({ estado, altura, rotulo }: Props) {
       className="h-marca"
       data-estado={estado}
       style={{ height: altura }}
-      viewBox="0 0 685 947"
+      viewBox="0 0 685 735"
       role={rotulo ? 'img' : undefined}
       aria-label={rotulo}
       aria-hidden={rotulo ? undefined : true}
     >
-      <image href={arte} x="0" y="0" width="685" height="947" />
+      <image href={arte} x="0" y="0" width="685" height="735.4" />
       {/* Ponta da varinha, no mesmo eixo da haste da arte (cápsula de 26 de largura). */}
       <line className="h-ponta" x1="670.4" y1="172" x2="638.3" y2="242" />
     </svg>

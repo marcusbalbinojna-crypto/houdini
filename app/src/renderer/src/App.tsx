@@ -106,7 +106,7 @@ function MarcaDoTopo() {
   const resumo = estado ? resumoDaFrota(estado) : null
   return (
     <div className="marca">
-      <MarcaHoudini estado={resumo?.estado ?? 'parado'} altura={36} rotulo={resumo ? `Houdini: ${resumo.texto}` : 'Houdini: conectando'} />
+      <MarcaHoudini estado={resumo?.estado ?? 'parado'} altura={44} rotulo={resumo ? `Houdini: ${resumo.texto}` : 'Houdini: conectando'} />
       Houdini
     </div>
   )
