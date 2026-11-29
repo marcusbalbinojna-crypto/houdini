@@ -3,9 +3,9 @@
 // Sem as variáveis do app (terminal de fora do app), não faz nada.
 //
 // Nas sessões de worker do Claude (ORQ_APP_PAPEL=worker), é também a trava das ações irreversíveis (U1 de
-// AJUSTES_ORQUESTRACAO, Decisões 1, 3, 4 e 5 do DESIGN): um PreToolUse de push, merge, rebase, pull, PR, migration ou
-// deploy volta negado com a mensagem fixa, decidido aqui mesmo, sem consultar o app. Qualquer erro do próprio gancho
-// deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `bash -c`,
+// AJUSTES_ORQUESTRACAO, Decisões 1, 3, 4 e 5 do DESIGN): um PreToolUse de push, merge, rebase, pull, PR, migration,
+// deploy, release, publish, segredo ou branch do Supabase volta negado com a mensagem fixa, decidido aqui mesmo, sem
+// consultar o app. Qualquer erro do próprio gancho deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `bash -c`,
 // `sh -c` (D-006), `cmd /c` e `powershell -c` é lido, mas o montado num interpretador de linguagem (`node -e`,
 // `python -c`), script próprio e alias passam.
 'use strict'
@@ -17,7 +17,10 @@ const net = require('node:net')
 const mensagemDeNegacao = (rotulo) =>
   `Ação negada pelo app Orquestrador nas sessões de worker: ${rotulo}. Suba ao orquestrador: pare e termine com STATUS: BLOCKED, dizendo o que precisava rodar e por quê.`
 
-/** Os rótulos de cada linha da lista fechada (DEFINE, G1 a G10, mais as três linhas do D-004). */
+/**
+ * Os rótulos de cada linha da lista fechada (DEFINE, G1 a G10, mais as três linhas do D-004 e as da D-001 da revisão do
+ * harness para o Opus 5.5: release, publish, segredo, branch e reset do banco ligado).
+ */
 const ROTULOS = {
   gitPush: 'git push',
   gitMerge: 'git merge',
@@ -27,11 +30,16 @@ const ROTULOS = {
   ghPrCreate: 'gh pr create',
   supabaseDbPush: 'supabase db push',
   supabaseFunctionsDeploy: 'supabase functions deploy',
+  supabaseSecretsSet: 'supabase secrets set',
+  supabaseBranches: 'supabase branches',
+  supabaseDbResetLinked: 'supabase db reset no projeto ligado',
   vercel: 'deploy na Vercel',
   vercelRedeploy: 'vercel redeploy',
   vercelPromote: 'vercel promote',
   vercelRollback: 'vercel rollback',
   scriptDeDeploy: 'script de deploy',
+  scriptDeRelease: 'script de release',
+  publicarPacote: 'publicar pacote',
   migrationPorMcp: 'migration do Supabase por MCP',
   funcaoPorMcp: 'deploy de função do Supabase por MCP',
   segredoPorMcp: 'segredo de função do Supabase por MCP',
@@ -533,7 +541,7 @@ function pacote(args) {
 const COM_VALOR = {
   git: new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source']),
   gh: new Set(['-R', '--repo']),
-  supabase: new Set(['--workdir', '--profile', '-o', '--output', '--dns-resolver', '--network-id']),
+  supabase: new Set(['--workdir', '--profile', '-o', '--output', '--dns-resolver', '--network-id', '--project-ref']),
   vercel: new Set(['--cwd', '-A', '--local-config', '-Q', '--global-config', '-t', '--token', '-S', '--scope', '-T', '--team', '-e', '--env', '-b', '--build-env', '-m', '--meta', '--target', '--regions', '--archive']),
   npm: new Set(['--prefix', '-w', '--workspace']),
   pnpm: new Set(['-C', '--dir', '--filter', '-F']),
@@ -565,6 +573,12 @@ const VERCEL_EM_PRODUCAO = new Map([
 ])
 
 const SCRIPT_DE_DEPLOY = /^deploy(:.*)?$/i
+const SCRIPT_DE_RELEASE = /^release(:.*)?$/i
+/**
+ * Subcomandos de `supabase branches` que só leem (conferidos na CLI: create, list, get, update, pause, unpause, delete,
+ * disable e, na nova, switch). Os outros criam, mudam ou apagam uma branch e são negados, assim como um subcomando novo.
+ */
+const BRANCHES_SEM_MUDANCA = new Set(['list', 'get', 'help'])
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh'])
 
 /** O rótulo da primeira ação negada num texto de comando, ou nulo. `profundidade` limita `cmd /c cmd /c ...`. */
@@ -620,6 +634,12 @@ function regraDoTrecho(palavras, profundidade) {
       const pos = posicionais(args, COM_VALOR.supabase)
       if (pos[0] === 'db' && pos[1] === 'push') return ROTULOS.supabaseDbPush
       if (pos[0] === 'functions' && pos[1] === 'deploy') return ROTULOS.supabaseFunctionsDeploy
+      if (pos[0] === 'secrets' && pos[1] === 'set') return ROTULOS.supabaseSecretsSet
+      // Sem subcomando, a CLI só mostra a ajuda.
+      if (pos[0] === 'branches' && pos[1] !== undefined && !BRANCHES_SEM_MUDANCA.has(pos[1])) return ROTULOS.supabaseBranches
+      // Sem --linked, o reset é do banco local. A CLI nova troca --linked por --remote (e --remote=<ref>).
+      if (pos[0] === 'db' && pos[1] === 'reset' && args.some((a) => a === '--linked' || a === '--remote' || a.startsWith('--remote=')))
+        return ROTULOS.supabaseDbResetLinked
       return null
     }
     case 'vercel': {
@@ -638,8 +658,12 @@ function regraDoTrecho(palavras, profundidade) {
     case 'bun': {
       const pos = posicionais(args, COM_VALOR[programa])
       const roda = pos[0] === 'run' || (programa === 'npm' && pos[0] === 'run-script')
+      // npm, pnpm, yarn e bun publish; e o `yarn npm publish` do Yarn 2+.
+      if (pos[0] === 'publish' || (programa === 'yarn' && pos[0] === 'npm' && pos[1] === 'publish')) return ROTULOS.publicarPacote
       const script = roda ? pos[1] : programa === 'yarn' ? pos[0] : undefined
-      return script && SCRIPT_DE_DEPLOY.test(script) ? ROTULOS.scriptDeDeploy : null
+      if (!script) return null
+      if (SCRIPT_DE_DEPLOY.test(script)) return ROTULOS.scriptDeDeploy
+      return SCRIPT_DE_RELEASE.test(script) ? ROTULOS.scriptDeRelease : null
     }
     case 'deploy.sh':
       return ROTULOS.scriptDeDeploy
