@@ -52,3 +52,4 @@ O acabamento local desenhou o realce antialiasado com aproximadamente 2,5 px e n
 ## 3d (ajuste local, sem IA)
 
 - `mix-2-codex-3d.png` e `mix-2-codex-3d-transparente.png`: a partir da 3c, a haste foi redesenhada por script (Python/Pillow) como uma barra escura com contorno claro `#ece9e2` de 4 px nos dois lados, sem cobrir a mão, a ponta nem a aba; o realce parcial da 3c foi apagado.
+- Ponta refeita (mesmo arquivo 3d): cápsula clara da mesma largura do contorno da haste (26 px), emendando limpo na barra, sem o degrau e o halo da ponta gerada.
