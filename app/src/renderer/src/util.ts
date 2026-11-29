@@ -332,10 +332,10 @@ export function contarFerramentas(nomes: string[]): { nome: string; vezes: numbe
 /** Sessão do app com chat: só a do Claude Code, que grava a transcrição que o app lê. As outras ficam no terminal. */
 export const temChat = (sessao: Pick<Sessao, 'origem' | 'agente'>): boolean => sessao.origem === 'app' && sessao.agente === 'claude'
 
-/** A vista do centro de uma sessão do app: a guardada, senão o chat (quando há chat). */
+/** A vista do centro de uma sessão do app: a guardada, senão o terminal (pedido do Marcus, 29/11). */
 export function vistaDaSessao(sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>, vistas: Record<string, 'chat' | 'terminal'>): 'chat' | 'terminal' {
   if (!temChat(sessao)) return 'terminal'
-  return vistas[sessao.id] ?? 'chat'
+  return vistas[sessao.id] ?? 'terminal'
 }
 
 /**

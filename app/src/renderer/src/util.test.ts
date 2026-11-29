@@ -440,11 +440,12 @@ describe('chat da conversa', () => {
     ])
   })
 
-  it('sessão do app do Claude Code abre no chat; a escolha fica por sessão; outro agente e o Orca, no terminal de sempre', () => {
+  it('sessão do app do Claude Code abre no terminal; a escolha fica por sessão; outro agente e o Orca, no terminal de sempre', () => {
     const claude = sessao('T-00000001')
-    expect(vistaDaSessao(claude, {})).toBe('chat')
+    expect(vistaDaSessao(claude, {})).toBe('terminal')
+    expect(vistaDaSessao(claude, { 'T-00000001': 'chat' })).toBe('chat')
     expect(vistaDaSessao(claude, { 'T-00000001': 'terminal' })).toBe('terminal')
-    expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'terminal' })).toBe('chat')
+    expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'chat' })).toBe('terminal')
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {})).toBe('terminal')
     expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {})).toBe('terminal')
   })
