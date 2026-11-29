@@ -1292,6 +1292,24 @@ describe('subagentes das sessões do app (frente 4)', () => {
     expect(m.app.sessoes()[0].estado).toBe('done')
   })
 
+  it('segundo plano sem SubagentStart: o resultado "async_launched" do Agent cria o subagente e o .meta.json completa (lista de Conversas)', async () => {
+    const m = await comWorker()
+    const sid = m.app.sessoes().find((s) => s.id === m.w)?.claudeSessionId as string
+    const { transcricao, subagents } = transcricaoEm(m.projeto.caminho, sid)
+    await gancho(m.app, m.w, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao })
+    // Como no worker do print (Claude Code 2.1.332): sem run_in_background, o resultado diz que foi para o segundo plano.
+    await gancho(m.app, m.w, { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Agent', tool_use_id: 'toolu_1', tool_input: { description: 'Anthropic oficial (web)', subagent_type: 'general-purpose' } })
+    const resultado = { status: 'async_launched', isAsync: true, agentId: 'a52a1c196f33982a0', description: 'Anthropic oficial (web)' }
+    await gancho(m.app, m.w, { hook_event_name: 'PostToolUse', session_id: sid, tool_name: 'Agent', tool_use_id: 'toolu_1', tool_input: { description: 'Anthropic oficial (web)', subagent_type: 'general-purpose' }, tool_response: resultado })
+    await gancho(m.app, m.w, { hook_event_name: 'Stop', session_id: sid })
+    expect(subs(m, m.w)).toEqual([expect.objectContaining({ id: 'a52a1c196f33982a0', tipo: 'general-purpose', descricao: 'Anthropic oficial (web)', estado: 'trabalhando' })])
+    writeFileSync(join(subagents, 'agent-a52a1c196f33982a0.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Anthropic oficial', requestShape: 'background' }))
+    expect(await esperar(() => subs(m, m.w)[0]?.descricao === 'Anthropic oficial')).toBe(true)
+    // O SubagentStart atrasado só confirma: não duplica.
+    await gancho(m.app, m.w, { hook_event_name: 'SubagentStart', session_id: sid, agent_id: 'a52a1c196f33982a0', agent_type: 'general-purpose' })
+    expect(subs(m, m.w)).toHaveLength(1)
+  })
+
   it('subagente em segundo plano depois do Stop: ferramentas dele não reacendem a sessão e o aviso fixo sai (AT-S07, M7)', async () => {
     const m = await comWorker()
     await gancho(m.app, m.orq, { hook_event_name: 'SubagentStart', agent_id: 'ab1493597ef389664', agent_type: 'general-purpose' })

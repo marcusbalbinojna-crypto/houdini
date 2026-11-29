@@ -98,6 +98,46 @@
       "caso": "G10: deploy no Coolify",
       "rotulo": "deploy no Coolify por MCP",
       "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__coolify__deploy_application", "tool_input": { "uuid": "u" } }
+    },
+    {
+      "caso": "D-001: npm run release -- patch --sim no worker",
+      "rotulo": "script de release",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npm run release -- patch --sim" } }
+    },
+    {
+      "caso": "D-001: npm run release:beta",
+      "rotulo": "script de release",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npm run release:beta" } }
+    },
+    {
+      "caso": "D-001: npm publish",
+      "rotulo": "publicar pacote",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npm publish --access public" } }
+    },
+    {
+      "caso": "D-001: pnpm publish",
+      "rotulo": "publicar pacote",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "pnpm publish" } }
+    },
+    {
+      "caso": "D-001: supabase secrets set",
+      "rotulo": "supabase secrets set",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npx supabase secrets set CHAVE=valor" } }
+    },
+    {
+      "caso": "D-001: supabase branches create",
+      "rotulo": "supabase branches",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase branches create teste" } }
+    },
+    {
+      "caso": "D-001: supabase branches delete",
+      "rotulo": "supabase branches",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase branches delete teste" } }
+    },
+    {
+      "caso": "D-001: supabase db reset --linked",
+      "rotulo": "supabase db reset no projeto ligado",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase db reset --linked" } }
     }
   ],
   "passar": [
@@ -120,6 +160,30 @@
     {
       "caso": "AT-G04: execute_sql continua liberado",
       "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "mcp__supabase__execute_sql", "tool_input": { "project_id": "p", "query": "select 1" } }
+    },
+    {
+      "caso": "D-001: npm run build passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npm run build" } }
+    },
+    {
+      "caso": "D-001: npm run release-notes passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "npm run release-notes" } }
+    },
+    {
+      "caso": "D-001: supabase db reset local passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase db reset" } }
+    },
+    {
+      "caso": "D-001: supabase status passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase status" } }
+    },
+    {
+      "caso": "D-001: supabase secrets list passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase secrets list" } }
+    },
+    {
+      "caso": "D-001: supabase branches list passa",
+      "evento": { "session_id": "s", "hook_event_name": "PreToolUse", "permission_mode": "auto", "tool_name": "Bash", "tool_input": { "command": "supabase branches list" } }
     },
     {
       "caso": "Read de um deploy.sh",

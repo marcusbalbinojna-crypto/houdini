@@ -1,41 +1,21 @@
-// Uma linha da lista lateral: lâmpada, título, tempo e, embaixo, o papel (orquestrador, worker ou conversa),
-// o progresso da task (orquestrador), o aviso para o Marcus e o estado com o tempo nele. Na linha de um worker, o
-// título é o papel dele, a etiqueta do papel traz o modelo ("Opus 5.5 · high") e uma terceira linha discreta diz o
-// resumo (resumoDoWorker.ts). Ao lado, o botão de fixar no topo, que aparece no hover (pelo teclado, a tecla F na
-// linha). Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
-import { BellRing, Bot, CheckCheck, Hourglass, MessageSquare, Moon, Network, Pin, PinOff } from 'lucide-react'
+// Uma linha da lista lateral, enxuta (pedido do Marcus, 28/11): na primeira, lâmpada, logo da provedora da IA,
+// título e tempo; na segunda, só o que pede olho: o aviso para o Marcus, o progresso da task e o modo de gasto quando
+// não é o Padrão (orquestrador), ou o resumo do worker (resumoDoWorker.ts). Papel, modelo, agente, código da conversa,
+// estado escrito e tasks ficam na dica e no painel; o estado se lê pela cor da lâmpada. Ao lado, o botão de fixar no
+// topo, que aparece no hover (pelo teclado, a tecla F na linha). Memoizada: só refaz quando a sessão, o tempo ou a
+// seleção mudam.
+import { BellRing, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
 import { Lampada } from '../basicos'
 import { EtiquetaDoGasto } from '../Gasto'
+import { LogoDaProvedora } from '../LogoDaProvedora'
 
-const PAPEL: Record<PapelNaLista, { rotulo: string; dica: string; Icone: typeof Network }> = {
-  orquestrador: { rotulo: 'orq', dica: 'Orquestrador: conduz a task e abre os workers', Icone: Network },
-  worker: { rotulo: 'worker', dica: 'Worker: executa uma parte da task do orquestrador', Icone: Bot },
-  conversa: { rotulo: 'conversa', dica: 'Conversa avulsa, sem task', Icone: MessageSquare }
-}
-
-/**
- * O papel em etiqueta, com ícone e texto (nunca só a cor). No worker, `modelo` toma o lugar da palavra "worker"
- * ("Opus 5.5 · high"; sem modelo conhecido, o agente), que fica para o leitor de tela e a dica.
- */
-export function EtiquetaDoPapel({ papel, modelo, detalhe }: { papel: PapelNaLista; modelo?: string; detalhe?: string }) {
-  const { rotulo, dica, Icone } = PAPEL[papel]
-  const titulo = detalhe ? [dica, detalhe].join('\n') : dica
-  return (
-    <span className="etiqueta-papel" data-papel={papel} data-com-modelo={modelo ? true : undefined} title={titulo}>
-      <Icone size={11} aria-hidden />
-      {modelo ? (
-        <>
-          <span className="sr">{rotulo}: </span>
-          <span className="etiqueta-papel-texto">{modelo}</span>
-        </>
-      ) : (
-        rotulo
-      )}
-    </span>
-  )
+const DICA_DO_PAPEL: Record<PapelNaLista, string> = {
+  orquestrador: 'Orquestrador: conduz a task e abre os workers',
+  worker: 'Worker: executa uma parte da task do orquestrador',
+  conversa: 'Conversa avulsa, sem task'
 }
 
 const MARCA: Record<MarcaDaSessao, { rotulo: string; Icone: typeof BellRing }> = {
@@ -117,13 +97,24 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
 }: Props) {
   const papel = papelDaSessao(sessao)
   const tasks = sessao.vinculo?.tasks ?? []
-  // Worker sem papel: o título já é o agente (e o modelo), então a linha de baixo não o repete.
-  const tituloEhOAgente = Boolean(tituloDoWorker) && !detalheDoWorker
   const titulo = tituloDoWorker || sessao.titulo || `${sessao.agente} sem título`
   const inteiro = tituloInteiroDoWorker || titulo
-  const dica = [sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro, resumoDoWorker].filter(Boolean).join('\n')
-  // Embaixo do orquestrador, o worker repete a task dele: só o orquestrador e as linhas soltas mostram.
-  const mostrarTasks = nivel === 0 && tasks.length > 0
+  // O que saiu da linha vai para a dica: papel, modelo/agente, código, estado, tasks e o resumo inteiro.
+  const estado = [rotulo, sessao.adormecida && 'workspace adormecido'].filter(Boolean).join(' · ')
+  const dica = [
+    sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro,
+    DICA_DO_PAPEL[papel],
+    detalheDoWorker || [sessao.agente, modeloDoWorker].filter(Boolean).join(' · '),
+    estado,
+    nivel === 0 && tasks.length > 0 ? `Task: ${tasks.map((t) => t.titulo).join(', ')}` : '',
+    resumoDoWorker
+  ]
+    .filter(Boolean)
+    .join('\n')
+  // Gasto só quando foge do comum: o Padrão não ganha etiqueta.
+  const gasto = papel === 'orquestrador' && sessao.vinculo?.gasto !== 'padrao' ? sessao.vinculo?.gasto : undefined
+  const semTask = papel === 'orquestrador' && !tasks.length
+  const temMeta = Boolean(sessao.marca || totalDeWorkers > 0 || semTask || gasto || sessao.origem === 'orca')
   const fixar = fixada ? 'Desafixar do topo' : 'Fixar no topo'
   return (
     <div className="linha" data-fixada={fixada || undefined}>
@@ -144,49 +135,31 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         title={dica}
       >
         <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
-        <span className="sessao-titulo">{titulo}</span>
+        <span className="sessao-titulo">
+          <LogoDaProvedora agente={sessao.agente} />
+          {titulo}
+        </span>
         <span className="sessao-tempo" title={travada ? `Trabalhando sem sinal novo ${tempo}: pode estar travada` : undefined}>
           {travada && <Hourglass size={11} aria-hidden />}
           {tempo}
           {travada && <span className="sr">, sem sinal novo, pode estar travada</span>}
         </span>
-        <span className="sessao-meta">
-          {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
-          <EtiquetaDoPapel papel={papel} modelo={modeloDoWorker} detalhe={detalheDoWorker} />
-          {totalDeWorkers > 0 && <ProgressoDaTask entregues={entregues} total={totalDeWorkers} />}
-          {papel === 'orquestrador' && !tasks.length && <span className="sem-task">sem task</span>}
-          {/* O modo da conversa, só na linha do orquestrador dela (M11); conversa sem modo, nada (D-008). */}
-          {papel === 'orquestrador' && <EtiquetaDoGasto gasto={sessao.vinculo?.gasto} />}
-          {sessao.conversa && <span className="codigo-conversa">{sessao.conversa}</span>}
-          {sessao.origem === 'orca' && (
-            <span className="origem-orca" title="Sessão aberta no Orca">
-              Orca
-            </span>
-          )}
-          {/* Sem o modelo na etiqueta, o agente antes do estado; com ele, o agente vai por último e encolhe primeiro. */}
-          {!modeloDoWorker && !tituloEhOAgente && (
-            <>
-              <span>{sessao.agente}</span>
-              <span aria-hidden>·</span>
-            </>
-          )}
-          <span className={exibicao.viaWorkers ? 'sessao-estado via-workers' : 'sessao-estado'} data-estado={exibicao.estado}>
-            {rotulo}
+        {/* O estado escrito, só para o leitor de tela: na tela, a cor da lâmpada e a dica. */}
+        <span className="sr">, {estado}</span>
+        {temMeta && (
+          <span className="sessao-meta">
+            {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
+            {totalDeWorkers > 0 && <ProgressoDaTask entregues={entregues} total={totalDeWorkers} />}
+            {semTask && <span className="sem-task">sem task</span>}
+            {/* O modo da conversa, só na linha do orquestrador dela (M11), e só quando não é o Padrão. */}
+            <EtiquetaDoGasto gasto={gasto} />
+            {sessao.origem === 'orca' && (
+              <span className="origem-orca" title="Sessão aberta no Orca">
+                Orca
+              </span>
+            )}
           </span>
-          {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
-          {modeloDoWorker && (
-            <>
-              <span aria-hidden>·</span>
-              <span className="sessao-detalhe">{sessao.agente}</span>
-            </>
-          )}
-          {mostrarTasks && (
-            <>
-              <span aria-hidden>·</span>
-              <span className="sessao-tasks">{tasks.map((t) => t.titulo).join(', ')}</span>
-            </>
-          )}
-        </span>
+        )}
         {resumoDoWorker && <span className="sessao-resumo">{resumoDoWorker}</span>}
       </button>
       {/* Fora do tab: a lista inteira é uma parada só no Tab. Pelo teclado, F na linha faz o mesmo. */}

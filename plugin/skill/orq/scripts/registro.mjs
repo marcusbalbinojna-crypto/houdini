@@ -1157,3 +1157,55 @@ export function lerConversa(projeto, conversa) {
   const arquivo = join(pastaOrq(projeto), 'conversas', `${conversa}.json`)
   return existsSync(arquivo) ? lerJson(arquivo) : null
 }
+
+/** Soma de todos os tokens de um consumo gravado (entrada, saída, cache e raciocínio). */
+function totalDeTokens(tokens) {
+  return Object.values(tokens ?? {}).reduce((soma, n) => soma + (Number.isFinite(n) ? n : 0), 0)
+}
+
+function agruparConsumo(itens, chave) {
+  const grupos = {}
+  for (const item of itens) {
+    const g = (grupos[item[chave]] ??= { tasks: 0, custoTotal: 0, tokensTotal: 0 })
+    g.tasks += 1
+    g.custoTotal += item.custo
+    g.tokensTotal += item.tokens
+  }
+  for (const g of Object.values(grupos)) {
+    g.custoMedio = Math.round((g.custoTotal / g.tasks) * 10000) / 10000
+    g.tokensMedios = Math.round(g.tokensTotal / g.tasks)
+    g.custoTotal = Math.round(g.custoTotal * 10000) / 10000
+  }
+  return grupos
+}
+
+/**
+ * Consumo das tasks concluídas por estratégia e por modo de gasto da conversa. Só entram na média os consumos completos e
+ * com preço; os parciais, os sem preço e as tasks concluídas sem consumo gravado ficam listados à parte. O modo é o atual
+ * da conversa (campo `gasto`), não o da época da task: se o Marcus trocou o modo no meio, a task conta no modo novo.
+ */
+export function consumoPorEstrategia(projeto) {
+  const completos = []
+  const parciais = []
+  const semConsumo = []
+  for (const task of listarTasks(projeto)) {
+    if (task.erro || task.estado !== 'concluida' || task.fila?.rapida) continue
+    const evento = lerEventos(pastaTask(projeto, task.id), Infinity).findLast((e) => e.tipo === 'task-concluida')
+    const consumo = evento?.consumo
+    const estrategia = task.estrategia?.nome ?? 'sem estratégia'
+    const modo = lerConversa(projeto, task.conversa)?.gasto ?? 'sem modo'
+    if (!consumo) {
+      semConsumo.push({ task: task.id, estrategia, modo })
+      continue
+    }
+    const item = { task: task.id, estrategia, modo, custo: consumo.custo ?? 0, tokens: totalDeTokens(consumo.tokens) }
+    if (consumo.parcial || consumo.semPreco) parciais.push({ ...item, motivo: consumo.parcial ? consumo.motivoParcial || 'parcial' : 'sem preço' })
+    else completos.push(item)
+  }
+  return {
+    tasksNaMedia: completos.length,
+    porEstrategia: agruparConsumo(completos, 'estrategia'),
+    porModo: agruparConsumo(completos, 'modo'),
+    foraDaMedia: { parciais, semConsumo }
+  }
+}

@@ -1082,6 +1082,22 @@ button:disabled {
 .ramo {
   position: relative;
 }
+/* Cada orquestrador (com os workers dele) e cada sessão solta numa caixa própria, com folga entre as caixas:
+   pedido do Marcus (28/11), as linhas vizinhas se misturavam. */
+.arvore {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.no {
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.no:hover {
+  border-color: var(--linha-forte);
+}
 
 .sessao {
   position: relative;
@@ -1256,6 +1272,120 @@ button:disabled {
   border-bottom-left-radius: 6px;
 }
 
+/* ---------- subagentes de uma sessão (SubagentesDaSessao): um degrau abaixo da linha dela, mais miúdos ---------- */
+
+.subagentes {
+  --recuo-sub: calc(var(--s-4) + 18px);
+  position: relative;
+}
+.subagentes[data-nivel='1'] {
+  --recuo-sub: calc(var(--s-4) + 38px);
+}
+/* Orquestrador com workers: o trilho dele passa por aqui até a linha dos workers. */
+.subagentes[data-com-workers]::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--s-4) + 4px);
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--orq-trilho);
+  pointer-events: none;
+}
+.no:hover .subagentes[data-com-workers]::before {
+  border-color: var(--orq-trilho-forte);
+}
+.alternar-subagentes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px var(--s-4) 2px var(--recuo-sub);
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  font: 400 11px/1.4 var(--f-mono);
+  text-align: left;
+  transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
+}
+.alternar-subagentes:hover {
+  background: var(--elevado);
+  color: var(--texto-2);
+}
+.alternar-subagentes:focus-visible,
+.subagente:focus-visible {
+  outline-offset: -2px;
+}
+.alternar-subagentes[aria-expanded='true'] .grupo-seta {
+  transform: rotate(90deg);
+}
+.alternar-subagentes .lampada {
+  width: 7px;
+  height: 7px;
+}
+.subagentes-lista {
+  margin: 0 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.subagente {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px var(--s-4) 1px calc(var(--recuo-sub) + 18px);
+  border: 0;
+  background: transparent;
+  color: var(--texto-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  transition: background var(--rapido) var(--curva), opacity var(--rapido) var(--curva);
+}
+.subagente:hover {
+  background: var(--elevado);
+}
+.subagente .lampada {
+  flex: none;
+  width: 7px;
+  height: 7px;
+}
+/* Como a linha da sessão: a descrição é o texto e o tipo fica no lugar do tempo, em mono discreto. O estado se lê
+   pela cor da lâmpada; o escrito fica na dica e no leitor de tela. */
+.subagente-descricao {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagente-tipo {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11px/1.4 var(--f-mono);
+  color: var(--texto-3);
+}
+/* Terminado e interrompido mais apagados: o que roda é o que importa. */
+.subagente[data-estado='terminou'],
+.subagente[data-estado='interrompido'] {
+  opacity: 0.6;
+}
+.subagente[data-estado='terminou']:hover,
+.subagente[data-estado='interrompido']:hover,
+.subagente[data-estado='terminou']:focus-visible,
+.subagente[data-estado='interrompido']:focus-visible {
+  opacity: 1;
+}
+.subagentes-mais {
+  padding: 0 var(--s-4) 2px calc(var(--recuo-sub) + 18px);
+  font: 400 10.5px/1.4 var(--f-mono);
+  color: var(--texto-3);
+}
+
 .sessao-titulo {
   min-width: 0;
   font-size: 13.5px;
@@ -1279,18 +1409,20 @@ button:disabled {
 .sessao-meta > * {
   flex: none;
 }
-.sessao-meta > .sessao-tasks {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* O logo da provedora da IA antes do título, na cor da marca. */
+.sessao-titulo .logo-provedora {
+  flex: none;
+  vertical-align: -1.5px;
+  margin-right: 6px;
 }
-/* O agente do worker com modelo na etiqueta: o último da linha, o primeiro a encolher. */
-.sessao-meta > .sessao-detalhe {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.logo-provedora[data-provedora='claude'] {
+  color: var(--logo-claude);
+}
+.logo-provedora[data-provedora='openai'] {
+  color: var(--logo-openai);
+}
+.logo-provedora[data-provedora='gemini'] {
+  color: var(--logo-gemini);
 }
 /* O resumo do worker (resumoDoWorker.ts): uma linha discreta, cortada; o inteiro na dica e no painel. */
 .sessao-resumo {
@@ -1302,18 +1434,6 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* Rótulo derivado: o orquestrador está quieto, mas os workers dele não. */
-.sessao-meta .via-workers {
-  color: var(--texto-2);
-}
-/* O estado escrito leva a cor da lâmpada só quando pede atenção: trabalhando ou esperando. */
-.sessao-meta .sessao-estado[data-estado='working'] {
-  color: var(--trabalhando);
-}
-.sessao-meta .sessao-estado[data-estado='waiting'],
-.sessao-meta .sessao-estado[data-estado='blocked'] {
-  color: var(--esperando);
 }
 .codigo-conversa {
   font: 400 11px/1.4 var(--f-mono);
@@ -1437,42 +1557,6 @@ button:disabled {
   transform: rotate(45deg);
 }
 
-/* Papel da sessão: orquestrador em bloco azul cheio (o pai), worker em cápsula lilás com o modelo,
-   conversa avulsa sem moldura. Sempre ícone e texto, nunca só a cor. */
-.etiqueta-papel {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 17px;
-  padding: 0 5px 0 4px;
-  border-radius: var(--r-1);
-  font: 500 11px/1 var(--f-mono);
-  letter-spacing: 0.02em;
-}
-.etiqueta-papel[data-papel='orquestrador'] {
-  color: var(--orq);
-  background: var(--orq-fundo);
-  box-shadow: inset 0 0 0 1px var(--orq-trilho);
-  font-weight: 600;
-}
-.etiqueta-papel[data-papel='worker'] {
-  padding: 0 7px 0 6px;
-  border-radius: var(--r-pill);
-  color: var(--worker);
-  background: var(--worker-fundo);
-  box-shadow: inset 0 0 0 1px var(--worker-borda);
-}
-.etiqueta-papel[data-com-modelo] {
-  gap: 4px;
-  /* O modelo em condensada: cabe inteiro e sobra lugar para o estado na coluna estreita. */
-  font: 500 12px/1 var(--f-rotulo);
-  letter-spacing: 0.01em;
-}
-.etiqueta-papel[data-papel='conversa'] {
-  padding-left: 0;
-  color: var(--texto-3);
-}
-
 .marca-aviso {
   display: inline-flex;
   align-items: center;
@@ -1561,6 +1645,118 @@ button:disabled {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Cabeçalho enxuto da sessão do app (ConversaNoTerminal): título, papel e modelo numa linha só; o resto no menu ⋯. */
+.cabeca-conversa .titulo.em-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cabeca-conversa .em-linha h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cabeca-conversa .em-linha h1 .logo-provedora {
+  flex: none;
+}
+.cabeca-conversa .em-linha .titulo-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.papel-na-cabeca,
+.modelo-na-cabeca {
+  flex: none;
+  font: 400 11.5px/1 var(--f-mono);
+  color: var(--texto-3);
+  white-space: nowrap;
+}
+.papel-na-cabeca[data-papel='orquestrador'] {
+  color: var(--orq);
+}
+.papel-na-cabeca[data-papel='worker'] {
+  color: var(--worker);
+}
+.modelo-na-cabeca::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--texto-3);
+}
+
+.menu-conversa {
+  position: relative;
+  flex: none;
+}
+.botao-icone {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--texto-2);
+}
+.botao-icone:hover,
+.botao-icone[aria-expanded='true'] {
+  background: var(--elevado);
+  border-color: var(--linha);
+  color: var(--texto);
+}
+.menu-conversa-painel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 300px;
+  padding: 12px;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--r-3);
+  background: var(--painel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+}
+.menu-conversa-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.menu-conversa-info dt {
+  color: var(--texto-3);
+}
+.menu-conversa-info dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--texto-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-conversa-info .mono {
+  font-family: var(--f-mono);
+}
+.menu-conversa-secao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--linha);
+}
+.menu-conversa-rotulo {
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.menu-conversa-encerrar {
+  align-self: flex-start;
 }
 
 .mensagens {

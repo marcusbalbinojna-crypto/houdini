@@ -1,12 +1,17 @@
 // Centro da tela de Conversas para sessão do app (Decisão 21). Abre no chat, lido da transcrição do Claude Code, com
 // o campo de mensagem que digita no terminal da sessão; "Terminal" troca para o terminal de verdade, igual ao de
 // antes. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
-// Nas duas vistas ficam as decisões do orquestrador (faixa recolhível), a situação da retomada, o gasto e o encerrar.
+// Nas duas vistas ficam as decisões do orquestrador (faixa recolhível) e a situação da retomada. O cabeçalho mostra só
+// título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
 import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
+import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { TrocarGasto } from '../componentes/Gasto'
+import { LogoDaProvedora } from '../componentes/LogoDaProvedora'
+import { MenuDaConversa } from '../componentes/MenuDaConversa'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { Lampada } from '../componentes/basicos'
@@ -33,6 +38,13 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const emOutroServico = sessao.retomada?.tipo === 'em-outro-servico'
   // Reanexada do serviço depois de reiniciar o app, sem ganchos nem orq.mjs (onda 1, M11, AT-S16).
   const semLigacao = sessao.retomada?.tipo === 'sem-ligacao'
+  // O modelo ao lado do título: o do orquestrador vem da abertura do processo; o do worker, da task dele.
+  const worker = sessao.vinculo?.papel === 'worker' ? workerDaSessao(sessao.id, estado?.tasks ?? []) : null
+  const modelo = worker?.modelo
+    ? modeloCurto(worker)
+    : sessao.abertura?.modelo
+      ? [rotuloDoModelo(sessao.abertura.modelo), sessao.abertura.effort].filter(Boolean).join(' · ')
+      : null
   const pendentes =
     sessao.vinculo?.papel === 'orquestrador'
       ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
@@ -70,40 +82,19 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
     <main className={`coluna${vista === 'terminal' ? ' conversa-terminal' : ''}`} aria-label={vista === 'terminal' ? 'Terminal da sessão' : 'Conversa'}>
       <header className="cabeca-conversa">
         <Lampada estado={visivel} rotulo={ROTULO_DO_ESTADO[visivel]} />
-        <div className="titulo">
-          <h1 title={sessao.conversa ? `${sessao.titulo} · ${sessao.conversa}` : sessao.titulo}>{sessao.titulo || `${sessao.agente} sem título`}</h1>
-          <div className="sub">
-            <span className="etiqueta projeto">{sessao.projeto}</span>
-            {sessao.conversa && (
-              <span className="codigo-conversa" title="Código da conversa">
-                {sessao.conversa}
-              </span>
-            )}
-            {sessao.vinculo?.papel === 'orquestrador' && sessao.vinculo.conversa && (
-              <TrocarGasto
-                projetoId={sessao.vinculo.projetoId}
-                conversa={sessao.vinculo.conversa}
-                gasto={sessao.vinculo.gasto ?? null}
-                avisoPendente={Boolean(sessao.vinculo.avisoDeGastoPendente)}
-              />
-            )}
-            <span className="etiqueta">
-              <TerminalSquare size={11} aria-hidden /> terminal do app
+        <div className="titulo em-linha">
+          <h1 title={sessao.conversa ? `${sessao.titulo} · ${sessao.conversa}` : sessao.titulo}>
+            <LogoDaProvedora agente={sessao.agente} tamanho={14} />
+            <span className="titulo-texto">{sessao.titulo || `${sessao.agente} sem título`}</span>
+          </h1>
+          {/* Ao lado do título, só o papel e o modelo; o resto foi para o menu ⋯ (pedido do Marcus, 29/11). */}
+          {sessao.vinculo?.papel && <span className="papel-na-cabeca" data-papel={sessao.vinculo.papel}>{sessao.vinculo.papel}</span>}
+          {modelo && <span className="modelo-na-cabeca">{modelo}</span>}
+          {semLigacao && (
+            <span className="etiqueta atencao" title={sessao.retomada?.texto}>
+              sem ligação com o app
             </span>
-            {semLigacao && (
-              <span className="etiqueta atencao" title={sessao.retomada?.texto}>
-                sem ligação com o app
-              </span>
-            )}
-            <span>{sessao.agente}</span>
-            <span>·</span>
-            <span>{sessao.workspace}</span>
-            <span>·</span>
-            <span>
-              {ROTULO_DO_ESTADO[visivel]}
-              {sessao.estadoAproximado ? ' (aproximado)' : ''} · {tempoDesde(sessao.desde || sessao.atualizadaEm, agora)}
-            </span>
-          </div>
+          )}
         </div>
         {comChat && (
           <div className="alternar-vista" role="group" aria-label="Vista da sessão">
@@ -118,7 +109,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             </button>
           </div>
         )}
-        {sessao.encerrada ? (
+        {/* Encerrada, o Retomar fica à vista: é o que a faixa de baixo manda clicar. */}
+        {sessao.encerrada && (
           <button
             type="button"
             className="botao primario pequeno"
@@ -129,12 +121,47 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             <Play size={13} aria-hidden />
             Retomar
           </button>
-        ) : (
-          <button type="button" className={`botao pequeno${confirmarEncerrar ? ' atencao' : ''}`} onClick={() => void encerrar()} title="Encerra o processo do agente neste terminal">
-            <Power size={13} aria-hidden />
-            {confirmarEncerrar ? 'Confirmar encerrar' : 'Encerrar'}
-          </button>
         )}
+        <MenuDaConversa>
+          <dl className="menu-conversa-info">
+            <dt>Projeto</dt>
+            <dd>{sessao.projeto}</dd>
+            {sessao.conversa && (
+              <>
+                <dt>Conversa</dt>
+                <dd className="mono">{sessao.conversa}</dd>
+              </>
+            )}
+            <dt>Agente</dt>
+            <dd>{sessao.agente} · terminal do app</dd>
+            <dt>Estado</dt>
+            <dd>
+              {ROTULO_DO_ESTADO[visivel]}
+              {sessao.estadoAproximado ? ' (aproximado)' : ''} · {tempoDesde(sessao.desde || sessao.atualizadaEm, agora)}
+            </dd>
+            <dt>Pasta</dt>
+            <dd className="mono quebra" title={sessao.workspace}>
+              {sessao.workspace}
+            </dd>
+          </dl>
+          {sessao.vinculo?.papel === 'orquestrador' && sessao.vinculo.conversa && (
+            <div className="menu-conversa-secao">
+              <span className="menu-conversa-rotulo">Modo de gasto</span>
+              <TrocarGasto
+                projetoId={sessao.vinculo.projetoId}
+                conversa={sessao.vinculo.conversa}
+                gasto={sessao.vinculo.gasto ?? null}
+                avisoPendente={Boolean(sessao.vinculo.avisoDeGastoPendente)}
+              />
+            </div>
+          )}
+          {!sessao.encerrada && (
+            <button type="button" className={`botao pequeno menu-conversa-encerrar${confirmarEncerrar ? ' atencao' : ''}`} onClick={() => void encerrar()} title="Encerra o processo do agente neste terminal">
+              <Power size={13} aria-hidden />
+              {confirmarEncerrar ? 'Confirmar encerrar' : 'Encerrar'}
+            </button>
+          )}
+        </MenuDaConversa>
       </header>
 
       {pendentes.length > 0 && (
