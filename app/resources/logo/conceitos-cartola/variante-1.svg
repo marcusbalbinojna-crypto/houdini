@@ -1,26 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
   <title>Houdini, variante 1: cartola sólida</title>
   <defs>
-    <!-- folga entre o coelho e a aba -->
-    <mask id="v1-folga">
-      <rect width="100" height="100" fill="#fff"/>
-      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
-    </mask>
-    <!-- fita da cartola, recortada na copa -->
-    <mask id="v1-fita">
-      <rect width="100" height="100" fill="#fff"/>
-      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
-    </mask>
+    <clipPath id="v1-vis"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="v1-copa"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa uma folga em volta do coelho -->
+    <mask id="v1-aba"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g><g clip-path="url(#v1-vis)" fill="#000" stroke="#000" stroke-width="5"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g></mask>
+    <!-- copa: folga sob a aba e fita curva -->
+    <mask id="v1-copa-m"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
   </defs>
   <g fill="currentColor">
-    <g mask="url(#v1-folga)">
-      <circle cx="50" cy="48" r="13"/>
-      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
-      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
-    </g>
-    <g mask="url(#v1-fita)">
-      <rect x="16" y="47" width="68" height="10" rx="5"/>
-      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
-    </g>
+    <!-- interior da cartola, em meio-tom -->
+    <g opacity=".35"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <!-- copa: lado direito em meio-tom sugere o cilindro -->
+    <g mask="url(#v1-copa-m)"><g clip-path="url(#v1-copa)">
+      <rect width="64" height="100"/>
+      <rect x="64" width="36" height="100" opacity=".45"/>
+    </g></g>
+    <!-- aba em elipse -->
+    <g mask="url(#v1-aba)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    <!-- coelho saindo da boca -->
+    <g clip-path="url(#v1-vis)"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g>
   </g>
 </svg>

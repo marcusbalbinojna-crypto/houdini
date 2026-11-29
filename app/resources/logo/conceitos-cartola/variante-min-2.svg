@@ -1,7 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
   <title>Houdini, minimalista 2: traço único</title>
-  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
-  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
-        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
-           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+  <defs>
+    <clipPath id="m2-copa"><path d="M30 58 V81 A20 5 0 0 0 70 81 V58 Z"/></clipPath>
+    <mask id="m2-atras"><rect width="100" height="100" fill="#fff"/><path d="M42.5 56 V52 C42.5 50 39 48.5 39 43 A11 11 0 0 1 41.6 35.9 C37 25 37 10 42 10 C47 10 48.5 24 47 31.2 A11 11 0 0 1 53.5 31.5 C53 23 55 10.5 59.5 11 C64.5 11.5 63.5 25 58.6 36.2 A11 11 0 0 1 61 43 C61 48.5 57.5 50 57.5 52 V56 Z" fill="#000" stroke="#000" stroke-width="9"/></mask>
+  </defs>
+  <!-- sombra chapada na parede direita da copa -->
+  <g clip-path="url(#m2-copa)"><rect x="61" y="56" width="12" height="32" fill="currentColor" opacity=".4"/></g>
+  <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- boca da cartola: uma elipse, com a borda de trás escondida pelo coelho -->
+    <ellipse cx="50" cy="52" rx="35" ry="8" mask="url(#m2-atras)"/>
+    <!-- coelho: cabeça e orelhas numa linha só -->
+    <path d="M42.5 56 V52 C42.5 50 39 48.5 39 43 A11 11 0 0 1 41.6 35.9 C37 25 37 10 42 10 C47 10 48.5 24 47 31.2 A11 11 0 0 1 53.5 31.5 C53 23 55 10.5 59.5 11 C64.5 11.5 63.5 25 58.6 36.2 A11 11 0 0 1 61 43 C61 48.5 57.5 50 57.5 52 V56"/>
+    <!-- copa -->
+    <path d="M30 58.6 V81 A20 5 0 0 0 70 81 V58.6"/>
+  </g>
 </svg>

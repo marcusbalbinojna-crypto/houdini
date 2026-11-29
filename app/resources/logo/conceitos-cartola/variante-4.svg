@@ -1,31 +1,158 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
-  <title>Houdini, variante 4: matriz de pontos</title>
+  <title>Houdini, variante 4: meio-tom de pontos</title>
+  <defs>
+    <clipPath id="v4-vis"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="v4-copa"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <!-- aba: abre a boca e deixa uma folga em volta do coelho -->
+    <mask id="v4-aba"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g><g clip-path="url(#v4-vis)" fill="#000" stroke="#000" stroke-width="5"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g></mask>
+    <!-- copa: folga sob a aba e fita curva -->
+    <mask id="v4-copa-m"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="52" rx="38.5" ry="11.5"/><path d="M25 66 A25 6 0 0 0 75 66 V70 A25 6 0 0 1 25 70 Z"/></g></mask>
+    <mask id="v4-int"><rect width="100" height="100" fill="#fff"/><g clip-path="url(#v4-vis)" fill="#000" stroke="#000" stroke-width="4"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g></mask>
+    <clipPath id="v4-boca"><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+  </defs>
   <g fill="currentColor">
-    <circle cx="38" cy="12" r="5"/>
-    <circle cx="62" cy="12" r="5"/>
-    <circle cx="40" cy="24" r="5"/>
-    <circle cx="60" cy="24" r="5"/>
-    <circle cx="40" cy="36" r="5"/>
-    <circle cx="50" cy="36" r="5"/>
-    <circle cx="60" cy="36" r="5"/>
-    <circle cx="14" cy="50" r="5"/>
-    <circle cx="26" cy="50" r="5"/>
-    <circle cx="38" cy="50" r="5"/>
-    <circle cx="50" cy="50" r="5"/>
-    <circle cx="62" cy="50" r="5"/>
-    <circle cx="74" cy="50" r="5"/>
-    <circle cx="86" cy="50" r="5"/>
-    <circle cx="32" cy="62" r="2.6"/>
-    <circle cx="44" cy="62" r="2.6"/>
-    <circle cx="56" cy="62" r="2.6"/>
-    <circle cx="68" cy="62" r="2.6"/>
-    <circle cx="32" cy="74" r="5"/>
-    <circle cx="44" cy="74" r="5"/>
-    <circle cx="56" cy="74" r="5"/>
-    <circle cx="68" cy="74" r="5"/>
-    <circle cx="32" cy="86" r="5"/>
-    <circle cx="44" cy="86" r="5"/>
-    <circle cx="56" cy="86" r="5"/>
-    <circle cx="68" cy="86" r="5"/>
+    <!-- interior pontilhado -->
+    <g mask="url(#v4-int)"><g clip-path="url(#v4-boca)">
+      <circle cx="28" cy="47.5" r="1.15"/>
+      <circle cx="32" cy="47.5" r="1.15"/>
+      <circle cx="36" cy="47.5" r="1.15"/>
+      <circle cx="40" cy="47.5" r="1.15"/>
+      <circle cx="44" cy="47.5" r="1.15"/>
+      <circle cx="48" cy="47.5" r="1.15"/>
+      <circle cx="52" cy="47.5" r="1.15"/>
+      <circle cx="56" cy="47.5" r="1.15"/>
+      <circle cx="60" cy="47.5" r="1.15"/>
+      <circle cx="64" cy="47.5" r="1.15"/>
+      <circle cx="68" cy="47.5" r="1.15"/>
+      <circle cx="72" cy="47.5" r="1.15"/>
+      <circle cx="28" cy="51" r="1.15"/>
+      <circle cx="32" cy="51" r="1.15"/>
+      <circle cx="36" cy="51" r="1.15"/>
+      <circle cx="40" cy="51" r="1.15"/>
+      <circle cx="44" cy="51" r="1.15"/>
+      <circle cx="48" cy="51" r="1.15"/>
+      <circle cx="52" cy="51" r="1.15"/>
+      <circle cx="56" cy="51" r="1.15"/>
+      <circle cx="60" cy="51" r="1.15"/>
+      <circle cx="64" cy="51" r="1.15"/>
+      <circle cx="68" cy="51" r="1.15"/>
+      <circle cx="72" cy="51" r="1.15"/>
+      <circle cx="28" cy="54.5" r="1.15"/>
+      <circle cx="32" cy="54.5" r="1.15"/>
+      <circle cx="36" cy="54.5" r="1.15"/>
+      <circle cx="40" cy="54.5" r="1.15"/>
+      <circle cx="44" cy="54.5" r="1.15"/>
+      <circle cx="48" cy="54.5" r="1.15"/>
+      <circle cx="52" cy="54.5" r="1.15"/>
+      <circle cx="56" cy="54.5" r="1.15"/>
+      <circle cx="60" cy="54.5" r="1.15"/>
+      <circle cx="64" cy="54.5" r="1.15"/>
+      <circle cx="68" cy="54.5" r="1.15"/>
+      <circle cx="72" cy="54.5" r="1.15"/>
+    </g></g>
+    <!-- copa em meio-tom: os pontos encolhem rumo à borda da sombra -->
+    <g mask="url(#v4-copa-m)"><g clip-path="url(#v4-copa)">
+      <circle cx="27.0" cy="54.0" r="2.1"/>
+      <circle cx="27.0" cy="58.6" r="2.1"/>
+      <circle cx="27.0" cy="63.2" r="2.1"/>
+      <circle cx="27.0" cy="67.8" r="2.1"/>
+      <circle cx="27.0" cy="72.4" r="2.1"/>
+      <circle cx="27.0" cy="77.0" r="2.1"/>
+      <circle cx="27.0" cy="81.6" r="2.1"/>
+      <circle cx="27.0" cy="86.2" r="2.1"/>
+      <circle cx="27.0" cy="90.8" r="2.1"/>
+      <circle cx="31.6" cy="54.0" r="2.6"/>
+      <circle cx="31.6" cy="58.6" r="2.6"/>
+      <circle cx="31.6" cy="63.2" r="2.6"/>
+      <circle cx="31.6" cy="67.8" r="2.6"/>
+      <circle cx="31.6" cy="72.4" r="2.6"/>
+      <circle cx="31.6" cy="77.0" r="2.6"/>
+      <circle cx="31.6" cy="81.6" r="2.6"/>
+      <circle cx="31.6" cy="86.2" r="2.6"/>
+      <circle cx="31.6" cy="90.8" r="2.6"/>
+      <circle cx="36.2" cy="54.0" r="2.6"/>
+      <circle cx="36.2" cy="58.6" r="2.6"/>
+      <circle cx="36.2" cy="63.2" r="2.6"/>
+      <circle cx="36.2" cy="67.8" r="2.6"/>
+      <circle cx="36.2" cy="72.4" r="2.6"/>
+      <circle cx="36.2" cy="77.0" r="2.6"/>
+      <circle cx="36.2" cy="81.6" r="2.6"/>
+      <circle cx="36.2" cy="86.2" r="2.6"/>
+      <circle cx="36.2" cy="90.8" r="2.6"/>
+      <circle cx="40.8" cy="54.0" r="2.6"/>
+      <circle cx="40.8" cy="58.6" r="2.6"/>
+      <circle cx="40.8" cy="63.2" r="2.6"/>
+      <circle cx="40.8" cy="67.8" r="2.6"/>
+      <circle cx="40.8" cy="72.4" r="2.6"/>
+      <circle cx="40.8" cy="77.0" r="2.6"/>
+      <circle cx="40.8" cy="81.6" r="2.6"/>
+      <circle cx="40.8" cy="86.2" r="2.6"/>
+      <circle cx="40.8" cy="90.8" r="2.6"/>
+      <circle cx="45.4" cy="54.0" r="2.6"/>
+      <circle cx="45.4" cy="58.6" r="2.6"/>
+      <circle cx="45.4" cy="63.2" r="2.6"/>
+      <circle cx="45.4" cy="67.8" r="2.6"/>
+      <circle cx="45.4" cy="72.4" r="2.6"/>
+      <circle cx="45.4" cy="77.0" r="2.6"/>
+      <circle cx="45.4" cy="81.6" r="2.6"/>
+      <circle cx="45.4" cy="86.2" r="2.6"/>
+      <circle cx="45.4" cy="90.8" r="2.6"/>
+      <circle cx="50.0" cy="54.0" r="2.6"/>
+      <circle cx="50.0" cy="58.6" r="2.6"/>
+      <circle cx="50.0" cy="63.2" r="2.6"/>
+      <circle cx="50.0" cy="67.8" r="2.6"/>
+      <circle cx="50.0" cy="72.4" r="2.6"/>
+      <circle cx="50.0" cy="77.0" r="2.6"/>
+      <circle cx="50.0" cy="81.6" r="2.6"/>
+      <circle cx="50.0" cy="86.2" r="2.6"/>
+      <circle cx="50.0" cy="90.8" r="2.6"/>
+      <circle cx="54.6" cy="54.0" r="2.4"/>
+      <circle cx="54.6" cy="58.6" r="2.4"/>
+      <circle cx="54.6" cy="63.2" r="2.4"/>
+      <circle cx="54.6" cy="67.8" r="2.4"/>
+      <circle cx="54.6" cy="72.4" r="2.4"/>
+      <circle cx="54.6" cy="77.0" r="2.4"/>
+      <circle cx="54.6" cy="81.6" r="2.4"/>
+      <circle cx="54.6" cy="86.2" r="2.4"/>
+      <circle cx="54.6" cy="90.8" r="2.4"/>
+      <circle cx="59.2" cy="54.0" r="2.05"/>
+      <circle cx="59.2" cy="58.6" r="2.05"/>
+      <circle cx="59.2" cy="63.2" r="2.05"/>
+      <circle cx="59.2" cy="67.8" r="2.05"/>
+      <circle cx="59.2" cy="72.4" r="2.05"/>
+      <circle cx="59.2" cy="77.0" r="2.05"/>
+      <circle cx="59.2" cy="81.6" r="2.05"/>
+      <circle cx="59.2" cy="86.2" r="2.05"/>
+      <circle cx="59.2" cy="90.8" r="2.05"/>
+      <circle cx="63.8" cy="54.0" r="1.7"/>
+      <circle cx="63.8" cy="58.6" r="1.7"/>
+      <circle cx="63.8" cy="63.2" r="1.7"/>
+      <circle cx="63.8" cy="67.8" r="1.7"/>
+      <circle cx="63.8" cy="72.4" r="1.7"/>
+      <circle cx="63.8" cy="77.0" r="1.7"/>
+      <circle cx="63.8" cy="81.6" r="1.7"/>
+      <circle cx="63.8" cy="86.2" r="1.7"/>
+      <circle cx="63.8" cy="90.8" r="1.7"/>
+      <circle cx="68.4" cy="54.0" r="1.35"/>
+      <circle cx="68.4" cy="58.6" r="1.35"/>
+      <circle cx="68.4" cy="63.2" r="1.35"/>
+      <circle cx="68.4" cy="67.8" r="1.35"/>
+      <circle cx="68.4" cy="72.4" r="1.35"/>
+      <circle cx="68.4" cy="77.0" r="1.35"/>
+      <circle cx="68.4" cy="81.6" r="1.35"/>
+      <circle cx="68.4" cy="86.2" r="1.35"/>
+      <circle cx="68.4" cy="90.8" r="1.35"/>
+      <circle cx="73.0" cy="54.0" r="1.0"/>
+      <circle cx="73.0" cy="58.6" r="1.0"/>
+      <circle cx="73.0" cy="63.2" r="1.0"/>
+      <circle cx="73.0" cy="67.8" r="1.0"/>
+      <circle cx="73.0" cy="72.4" r="1.0"/>
+      <circle cx="73.0" cy="77.0" r="1.0"/>
+      <circle cx="73.0" cy="81.6" r="1.0"/>
+      <circle cx="73.0" cy="86.2" r="1.0"/>
+      <circle cx="73.0" cy="90.8" r="1.0"/>
+    </g></g>
+    <g mask="url(#v4-aba)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    <g clip-path="url(#v4-vis)"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g>
   </g>
 </svg>

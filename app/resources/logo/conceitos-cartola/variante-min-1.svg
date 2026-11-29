@@ -1,10 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
   <title>Houdini, minimalista 1: silhueta chapada</title>
-  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <defs>
+    <clipPath id="m1-vis"><rect width="100" height="51"/><ellipse cx="50" cy="51" rx="23" ry="5"/></clipPath>
+    <clipPath id="m1-copa"><path d="M25 52 V82 A25 6 0 0 0 75 82 V52 Z"/></clipPath>
+    <mask id="m1-aba"><rect width="100" height="100" fill="#fff"/><g fill="#000"><ellipse cx="50" cy="51" rx="23" ry="5"/></g><g clip-path="url(#m1-vis)" fill="#000" stroke="#000" stroke-width="5"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g></mask>
+  </defs>
   <g fill="currentColor">
-    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
-    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
-    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
-    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+    <!-- copa, com a sombra chapada à direita -->
+    <g clip-path="url(#m1-copa)"><rect width="64" height="100"/><rect x="64" width="36" height="100" opacity=".4"/></g>
+    <g mask="url(#m1-aba)"><ellipse cx="50" cy="52" rx="37" ry="9"/></g>
+    <!-- boca: o mesmo tom chapado da sombra -->
+    <g opacity=".4"><ellipse cx="50" cy="51" rx="23" ry="5"/></g>
+    <g clip-path="url(#m1-vis)"><circle cx="50" cy="43" r="11.5"/><ellipse cx="43" cy="22" rx="5.5" ry="12.5" transform="rotate(-10 43 22)"/><ellipse cx="58.5" cy="21.5" rx="5.5" ry="12.5" transform="rotate(14 58.5 21.5)"/></g>
   </g>
 </svg>
