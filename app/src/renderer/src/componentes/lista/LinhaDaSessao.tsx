@@ -73,7 +73,7 @@ type Props = {
   tituloDoWorker?: string
   tituloInteiroDoWorker?: string
   detalheDoWorker?: string
-  /** Modelo e effort sem o agente ("Opus 5.5 · high"), na etiqueta do papel; sem modelo conhecido, o agente. */
+  /** Modelo e effort sem o agente ("Opus 5.5 · high"), na etiqueta do papel; sem modelo conhecido, ausente. */
   modeloDoWorker?: string
   resumoDoWorker?: string
   exibicao: Exibicao
@@ -117,6 +117,8 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
 }: Props) {
   const papel = papelDaSessao(sessao)
   const tasks = sessao.vinculo?.tasks ?? []
+  // Worker sem papel: o título já é o agente (e o modelo), então a linha de baixo não o repete.
+  const tituloEhOAgente = Boolean(tituloDoWorker) && !detalheDoWorker
   const titulo = tituloDoWorker || sessao.titulo || `${sessao.agente} sem título`
   const inteiro = tituloInteiroDoWorker || titulo
   const dica = [sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro, resumoDoWorker].filter(Boolean).join('\n')
@@ -162,7 +164,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
             </span>
           )}
           {/* Sem o modelo na etiqueta, o agente antes do estado; com ele, o agente vai por último e encolhe primeiro. */}
-          {!modeloDoWorker && (
+          {!modeloDoWorker && !tituloEhOAgente && (
             <>
               <span>{sessao.agente}</span>
               <span aria-hidden>·</span>
@@ -172,7 +174,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
             {rotulo}
           </span>
           {sessao.adormecida && <Moon size={11} aria-label="workspace adormecido" />}
-          {detalheDoWorker && modeloDoWorker && (
+          {modeloDoWorker && (
             <>
               <span aria-hidden>·</span>
               <span className="sessao-detalhe">{sessao.agente}</span>

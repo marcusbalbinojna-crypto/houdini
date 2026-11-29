@@ -60,6 +60,11 @@ describe('título do worker', () => {
     expect(apresentarWorker(worker({ papel: '   ', modelo: null, agente: '' })).titulo).toBe('Worker')
   })
 
+  it('modelo para a etiqueta da lista: sem o agente; nulo sem modelo conhecido, para o agente não aparecer duas vezes', () => {
+    expect(apresentarWorker(worker()).modelo).toBe('Opus 5.5 · high')
+    expect(apresentarWorker(worker({ modelo: null, agente: 'codex' })).modelo).toBeNull()
+  })
+
   it('linhaDoModelo: sem effort escolhido, só agente e modelo; modelo padrão dito assim', () => {
     expect(linhaDoModelo({ agente: 'claude', modelo: { id: 'claude-haiku-5-5', effort: null, motivo: null } })).toBe('claude · Haiku 5.5')
     expect(linhaDoModelo({ agente: 'claude', modelo: { id: null, effort: 'low', motivo: null } })).toBe('claude · modelo padrão · low')

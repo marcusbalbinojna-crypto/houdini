@@ -25,8 +25,8 @@ export type ApresentacaoDoWorker = {
   tituloInteiro: string
   /** Agente, modelo e effort, para a linha secundária. Nulo quando o título já é isso (sem papel). */
   detalhe: string | null
-  /** Modelo e effort sem o agente ("Opus 5.5 · high"), para a etiqueta da lista; sem modelo conhecido, o agente. */
-  modelo: string
+  /** Modelo e effort sem o agente ("Opus 5.5 · high"), para a etiqueta da lista; nulo sem modelo conhecido (Orca). */
+  modelo: string | null
   /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). Vazio na origem `vazio`. */
   resumo: string
   origemDoResumo: OrigemDoResumo
@@ -76,7 +76,7 @@ export function apresentarWorker(worker: WorkerParaApresentar): ApresentacaoDoWo
   const papel = worker.papel ? papelLimpo(worker.papel) : ''
   const modelo = linhaDoModelo(worker)
   const titulo = papel ? cortar(papel, LIMITE_DO_TITULO_DO_WORKER) : modelo
-  const base = { titulo, tituloInteiro: papel || modelo, detalhe: papel ? modelo : null, modelo: modeloCurto(worker) }
+  const base = { titulo, tituloInteiro: papel || modelo, detalhe: papel ? modelo : null, modelo: worker.modelo ? modeloCurto(worker) : null }
   if (worker.entrega) {
     return { ...base, resumo: `${worker.entrega.status}: ${worker.entrega.resumo || worker.resumo}`, origemDoResumo: 'entrega' }
   }

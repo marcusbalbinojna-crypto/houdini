@@ -35,7 +35,8 @@ function Linha({ sessao, nivel, comWorkers, linhas }: { sessao: Sessao; nivel: 0
       tituloDoWorker={worker?.titulo}
       tituloInteiroDoWorker={worker?.tituloInteiro}
       detalheDoWorker={worker?.detalhe ?? undefined}
-      modeloDoWorker={worker?.modelo}
+      // O modelo vai na etiqueta só quando o título é o papel: sem papel, o título já é "agente · modelo".
+      modeloDoWorker={worker?.detalhe ? (worker.modelo ?? undefined) : undefined}
       // Sem a terceira linha quando o resumo só repetiria o título (nem o "Começando…").
       resumoDoWorker={worker ? (resumoNaLista(worker) ?? undefined) : undefined}
       exibicao={linhas.exibicao(sessao)}
