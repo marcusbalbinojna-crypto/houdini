@@ -1322,7 +1322,7 @@ button:disabled {
   border: 0;
   background: transparent;
   color: var(--texto-2);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.35;
   text-align: left;
   transition: background var(--rapido) var(--curva), opacity var(--rapido) var(--curva);
@@ -1335,35 +1335,23 @@ button:disabled {
   width: 7px;
   height: 7px;
 }
-.subagente-icone {
-  flex: none;
-  color: var(--texto-3);
-}
-/* O tipo tem teto e a descrição, que diz o que cada um faz, fica com o resto (o inteiro dos dois na dica). */
-.subagente-tipo {
-  flex: 0 0 auto;
-  max-width: 30%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 500 11px/1.4 var(--f-mono);
-  color: var(--texto-2);
-}
+/* Como a linha da sessão: a descrição é o texto e o tipo fica no lugar do tempo, em mono discreto. O estado se lê
+   pela cor da lâmpada; o escrito fica na dica e no leitor de tela. */
 .subagente-descricao {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--texto-3);
 }
-.subagente-estado {
-  flex: none;
-  font: 400 10.5px/1.4 var(--f-mono);
+.subagente-tipo {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11px/1.4 var(--f-mono);
   color: var(--texto-3);
-}
-.subagente-estado[data-estado='trabalhando'] {
-  color: var(--trabalhando);
 }
 /* Terminado e interrompido mais apagados: o que roda é o que importa. */
 .subagente[data-estado='terminou'],

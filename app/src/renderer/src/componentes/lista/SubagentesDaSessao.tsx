@@ -1,9 +1,11 @@
 // Os subagentes de uma sessão do app, embaixo da linha dela (frente 4 na lista de Conversas): uma linha fina que
-// recolhe todos ("5 subagentes, 4 trabalhando") e, aberta, uma linha por subagente com o tipo, a descrição e o estado,
-// com a lâmpada e os rótulos do Fluxo. Os que trabalham aparecem todos; dos terminados, os mais recentes, e o resto
-// num "+N terminados". Clicar num deles abre a sessão que o disparou, como no Fluxo. Aberta enquanto algum trabalha;
+// recolhe todos ("5 subagentes, 4 trabalhando") e, aberta, uma linha por subagente na linguagem enxuta da linha da
+// sessão: a lâmpada (estado pela cor, com a do Fluxo), a descrição e, no lugar do tempo, o tipo (Explore,
+// general-purpose). O estado escrito ("trabalhando", "terminou", "interrompido", os rótulos do Fluxo) fica na dica e
+// no leitor de tela. Os que trabalham aparecem todos; dos terminados, os mais recentes, apagados, e o resto num
+// "+N terminados". Clicar num deles abre a sessão que o disparou, como no Fluxo. Aberta enquanto algum trabalha;
 // quando todos terminam, recolhe sozinha, salvo se o Marcus abriu ou recolheu à mão.
-import { ChevronRight, Sparkle } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { memo, useId, useMemo, useState } from 'react'
 import { APARENCIA_DO_SUBAGENTE, type SubagenteDaSessao, subagentesNaLista } from '@shared/subagentes'
 import { Lampada } from '../basicos'
@@ -58,17 +60,13 @@ export const SubagentesDaSessao = memo(function SubagentesDaSessao({ sessao, nom
                 className="subagente"
                 data-nav=""
                 data-estado={l.estado}
-                title={`${l.titulo}\n${descricao}\n${rotulo}`}
+                title={[descricao, `${l.titulo} · ${rotulo}`].join('\n')}
                 aria-label={`Subagente ${l.titulo}: ${descricao}, ${rotulo}. Abre a conversa`}
                 onClick={() => aoEscolher(sessao)}
               >
                 <Lampada estado={estado} />
-                <Sparkle className="subagente-icone" size={10} aria-hidden />
-                <span className="subagente-tipo">{l.titulo}</span>
                 <span className="subagente-descricao">{descricao}</span>
-                <span className="subagente-estado" data-estado={l.estado}>
-                  {rotulo}
-                </span>
+                <span className="subagente-tipo">{l.titulo}</span>
               </button>
             </li>
           )
