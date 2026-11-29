@@ -1082,6 +1082,22 @@ button:disabled {
 .ramo {
   position: relative;
 }
+/* Cada orquestrador (com os workers dele) e cada sessão solta numa caixa própria, com folga entre as caixas:
+   pedido do Marcus (28/11), as linhas vizinhas se misturavam. */
+.arvore {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.no {
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.no:hover {
+  border-color: var(--linha-forte);
+}
 
 .sessao {
   position: relative;
