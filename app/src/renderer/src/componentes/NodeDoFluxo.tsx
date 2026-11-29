@@ -95,7 +95,16 @@ export function Etapa({ data }: NodeProps<NoDoMapa>) {
           <span className="estado">{rotuloDoEstado(data)}</span>
           <Lampada estado={data.estado} />
         </div>
-        <h4>{data.titulo}</h4>
+        {/* Contexto usado pela sessão, da statusline, na ponta da linha do título (a cabeça não tem espaço com "esperando
+            você"); sem dado (Orca, Codex, agy, antes da primeira resposta), o título fica sozinho, como antes. */}
+        {data.contexto ? (
+          <div className="node-titulo">
+            <h4>{data.titulo}</h4>
+            <span className="node-ctx">{data.contexto}</span>
+          </div>
+        ) : (
+          <h4>{data.titulo}</h4>
+        )}
         {/* Worker com papel: agente, modelo e effort numa linha menor; o título é o papel (resumoDoWorker.ts). */}
         {data.detalhe && <span className="node-detalhe">{data.detalhe}</span>}
         {/* Sem texto (o resumo só repetiria o título), sem linha; "Começando…" em tom apagado. */}

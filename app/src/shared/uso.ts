@@ -208,6 +208,33 @@ export function lerStatusline(anterior: LeituraDeCota | null, conta: string, rat
   }
 }
 
+/**
+ * Contexto usado por uma sessão do Claude Code, pela statusline: `usadoPct` é o `context_window.used_percentage` (só a
+ * entrada da resposta mais recente: input, cache gravado e cache lido) e `janela`, o `context_window_size` em tokens.
+ */
+export type ContextoDaSessao = { usadoPct: number; janela: number | null }
+
+/**
+ * O `context_window` repassado pelo `statusline.cjs`. Sem o bloco, ou com o percentual nulo (começo da sessão, antes
+ * da primeira resposta, ou logo depois de um /clear): sem dado.
+ */
+export function contextoDaStatusline(contextWindow: unknown): ContextoDaSessao | null {
+  const c = contextWindow && typeof contextWindow === 'object' && !Array.isArray(contextWindow) ? (contextWindow as Record<string, unknown>) : null
+  const usado = pct(c?.used_percentage)
+  if (usado === null) return null
+  const janela = c?.context_window_size
+  return { usadoPct: usado, janela: typeof janela === 'number' && Number.isFinite(janela) && janela > 0 ? janela : null }
+}
+
+/** "ctx 37%": o rótulo discreto do Fluxo e do painel. */
+export const rotuloDoContexto = (c: ContextoDaSessao): string => `ctx ${Math.round(c.usadoPct)}%`
+
+/** "37% da janela de 200 mil tokens usados na resposta mais recente": a dica do rótulo. */
+export function dicaDoContexto(c: ContextoDaSessao): string {
+  const janela = c.janela ? ` da janela de ${formatarTokens(c.janela)} tokens` : ' da janela de contexto'
+  return `${Math.round(c.usadoPct)}%${janela} usados na resposta mais recente`
+}
+
 // ---- Antigravity (agy): cota pelo `agy -p /usage --output-format json`, como o Orca faz ----
 
 /** Abaixo disto o agy não tem o comando /usage no modo `-p` (o Orca exige o mesmo). */

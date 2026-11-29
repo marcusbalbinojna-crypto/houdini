@@ -14,7 +14,7 @@ import type { EstadoSessao, Projeto, Recibo, Sessao, SituacaoDeRetomada } from '
 import { podeEnviarNoApp, textoParaOTerminal } from '@shared/regras'
 import { skillsDesligadas } from '@shared/skillsDoProjeto'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
-import { type UsoNoRetrato, consumoNaConclusao } from '@shared/uso'
+import { type ContextoDaSessao, type UsoNoRetrato, consumoNaConclusao, contextoDaStatusline } from '@shared/uso'
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
@@ -405,6 +405,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   /** Situação de retomada de cada terminal, para a tela (trazendo de volta, falhou, não retomada). Só em memória. */
   const situacoes = new Map<string, SituacaoDeRetomada>()
   /**
+   * Contexto usado por terminal vivo, pela última statusline, com a sessão do Claude Code de quando chegou: depois de
+   * um /clear, o número da sessão anterior não aparece até a statusline nova. Só em memória; sai com o processo.
+   */
+  const contextos = new Map<string, { sessao: string | null; contexto: ContextoDaSessao }>()
+  /**
    * Terminais (ou conversas, `conversa:<projeto>/<C>`) sendo retomados agora, com espera no meio (claude stop): um
    * segundo Retomar não abre outro processo, e nenhum aviso é digitado neles.
    */
@@ -449,7 +454,30 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   /** Statusline de um terminal vivo, pelo canal do app ou pelo do serviço (tracker de uso, Decisão 55). */
   function aoStatuslineDoTerminal(terminal: string, conta: string, dados: Record<string, unknown>): void {
     const registro = catalogo.obter(terminal)
-    if (registro && vivos.has(terminal)) deps.aoStatusline?.(terminal, registro.claudeSessionId, conta, dados)
+    if (!registro || !vivos.has(terminal)) return
+    guardarContexto(terminal, dados)
+    deps.aoStatusline?.(terminal, registro.claudeSessionId, conta, dados)
+  }
+
+  /** O `context_window` da statusline vai para a sessão (Fluxo e painel); a tela só é avisada quando o número muda. */
+  function guardarContexto(terminal: string, dados: Record<string, unknown>): void {
+    const contexto = contextoDaStatusline(dados.context_window)
+    const sessao = typeof dados.session_id === 'string' && dados.session_id ? dados.session_id : null
+    const antes = contextos.get(terminal)
+    if (!contexto) {
+      if (antes && contextos.delete(terminal)) deps.aoMudar()
+      return
+    }
+    if (antes && antes.sessao === sessao && antes.contexto.usadoPct === contexto.usadoPct && antes.contexto.janela === contexto.janela) return
+    contextos.set(terminal, { sessao, contexto })
+    deps.aoMudar()
+  }
+
+  /** O contexto do terminal vivo, se é da sessão do Claude Code em curso (depois de um /clear, só o da nova). */
+  function contextoDe(r: RegistroDeSessao): ContextoDaSessao | null {
+    const c = contextos.get(r.id)
+    if (!c) return null
+    return c.sessao && r.claudeSessionId && c.sessao !== r.claudeSessionId ? null : c.contexto
   }
 
   const canal = criarCanal(
@@ -556,6 +584,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     retomadas.delete(id)
     vivos.delete(id)
     vivosFora.delete(id)
+    contextos.delete(id)
     // A situação de quem estava vivo fora do app não vale mais para o processo que acabou.
     const situacao = situacoes.get(id)?.tipo
     if (situacao === 'sem-ligacao' || situacao === 'em-outro-servico') situacoes.delete(id)
@@ -1713,6 +1742,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     // Como o processo do orquestrador abriu (Decisão 78); registro de antes da feature: tudo nulo, padrão do Claude Code.
     const abertura = r.papel === 'orquestrador' ? { gasto: ehGasto(r.gasto) ? r.gasto : null, modelo: r.modelo ?? null, effort: r.effort ?? null } : null
     const estado: EstadoSessao = vivo?.estado ?? 'done'
+    const contexto = vivo ? contextoDe(r) : null
     return {
       id: r.id,
       origem: 'app',
@@ -1743,7 +1773,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       subagentes: subagentesDe(r, Boolean(vivo)),
       abertura,
       retomada: situacoes.get(r.id) ?? null,
-      ...(r.papel === 'worker' && vivo ? { fazendoAgora: fazendoAgoraDe(r.id) } : {})
+      ...(r.papel === 'worker' && vivo ? { fazendoAgora: fazendoAgoraDe(r.id) } : {}),
+      ...(contexto ? { contexto } : {})
     }
   }
 

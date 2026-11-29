@@ -12,6 +12,7 @@ export type Formato =
   | 'turn-context-codex'
   | 'session-meta-codex'
   | 'statusline'
+  | 'statusline-contexto'
   | 'meta-subagente'
   | 'journal-workflow'
   | 'job-daemon'
@@ -25,6 +26,7 @@ export const FORMATOS: Record<Formato, { nome: string; efeito: string }> = {
   'turn-context-codex': { nome: 'modelo do Codex (turn_context do rollout-*.jsonl)', efeito: 'o custo do Codex fica sem preço' },
   'session-meta-codex': { nome: 'começo da sessão do Codex (session_meta do rollout-*.jsonl)', efeito: 'o worker do Codex não é ligado à task' },
   statusline: { nome: 'statusline do Claude Code (rate_limits)', efeito: 'a cota do Claude fica sem dado' },
+  'statusline-contexto': { nome: 'statusline do Claude Code (context_window)', efeito: 'o Fluxo e o painel ficam sem o contexto usado por sessão' },
   'meta-subagente': { nome: 'subagente do Claude Code (agent-<id>.meta.json)', efeito: 'o Fluxo mostra o subagente sem tipo nem descrição' },
   'journal-workflow': { nome: 'journal de workflow (subagents/workflows/wf_*/journal.jsonl)', efeito: 'agente de workflow que terminou continua como trabalhando' },
   'job-daemon': { nome: 'job do daemon do Claude Code (~/.claude/jobs/<id>/state.json)', efeito: 'o app não percebe a sessão que foi para o segundo plano' },
@@ -137,6 +139,20 @@ export function faltasNaStatusline(rateLimits: unknown): string[] {
     const j = objeto(r[chave])
     if (j) faltas.push(...semNumero(j, `rate_limits.${chave}.`, ['used_percentage', 'resets_at']))
   }
+  return faltas
+}
+
+/**
+ * `context_window` da statusline do Claude Code, como o `statusline.cjs` repassa: o tamanho da janela e o percentual
+ * usado. O bloco vem em toda statusline; `used_percentage` nulo é normal (antes da primeira resposta, depois de um
+ * /clear). O bloco sumido, ou um dos dois campos sumido, não.
+ */
+export function faltasNoContextoDaStatusline(contextWindow: unknown): string[] {
+  const c = objeto(contextWindow)
+  if (!c) return ['context_window']
+  const faltas: string[] = []
+  if (!numero(c.used_percentage) && c.used_percentage !== null) faltas.push('context_window.used_percentage')
+  if (!numero(c.context_window_size)) faltas.push('context_window.context_window_size')
   return faltas
 }
 

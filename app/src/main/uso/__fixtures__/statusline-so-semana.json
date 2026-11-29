@@ -3,5 +3,6 @@
   "model": { "id": "claude-haiku-5-5", "display_name": "Haiku 5.5" },
   "version": "2.1.331",
   "cost": { "total_cost_usd": 0.0021 },
+  "context_window": { "context_window_size": 200000, "used_percentage": 3, "remaining_percentage": 97 },
   "rate_limits": { "seven_day": { "used_percentage": 90, "resets_at": 1795590000 } }
 }

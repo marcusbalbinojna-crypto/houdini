@@ -2,5 +2,6 @@
   "session_id": "d10158fa-c82d-4d48-9568-f0cfeb778827",
   "model": { "id": "claude-haiku-5-5", "display_name": "Haiku 5.5" },
   "version": "2.1.331",
-  "cost": { "total_cost_usd": 0 }
+  "cost": { "total_cost_usd": 0 },
+  "context_window": { "total_input_tokens": 0, "total_output_tokens": 0, "context_window_size": 200000, "used_percentage": null, "remaining_percentage": null, "current_usage": null }
 }

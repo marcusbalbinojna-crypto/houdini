@@ -2373,12 +2373,14 @@ button:disabled {
   color: var(--texto-2);
 }
 .worker-modelo,
-.worker-effort {
+.worker-effort,
+.worker-ctx {
   margin-left: 8px;
   font: 400 11.5px/1.4 var(--f-mono);
   color: var(--texto-2);
 }
-.worker-effort {
+.worker-effort,
+.worker-ctx {
   color: var(--texto-3);
 }
 .worker-motivo {
@@ -2971,6 +2973,23 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Com o contexto usado ("ctx 37%"), o título encolhe com reticências e o rótulo fica na ponta, no tom do estado. */
+.node-titulo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 3px;
+}
+.node-titulo h4 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.node-ctx {
+  flex: none;
+  font: 400 10.5px/1 var(--f-mono);
+  color: var(--texto-3);
 }
 /* O worker tem uma linha a mais embaixo do título: ALTURA_DO_WORKER em fluxo.ts. */
 .node[data-tipo='worker'] {

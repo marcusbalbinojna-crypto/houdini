@@ -5,7 +5,7 @@ import { ROTULO_DO_GASTO } from './gasto'
 import { rotuloDoEffort, rotuloDoModelo } from './modelos'
 import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
 import { apresentarWorker } from './resumoDoWorker'
-import { type ConsumoDaTask, consumoDoWorker, textoDoWorker } from './uso'
+import { type ConsumoDaTask, type ContextoDaSessao, consumoDoWorker, dicaDoContexto, rotuloDoContexto, textoDoWorker } from './uso'
 import type { SubagenteDaSessao } from './subagentes'
 
 export type EstadoDoNode = 'trabalhando' | 'esperando' | 'parado' | 'feito' | 'fechado'
@@ -35,6 +35,8 @@ export type NodeDoFluxo = {
   rotuloDoEstado?: string
   /** Subagente ainda trabalhando: quando começou, para a dica dizer "começou há" pelo relógio da tela (`dicaNoMomento`). */
   comecouEm?: number
+  /** Orquestrador e worker do Claude com statusline: "ctx 37%" discreto na cabeça do node (a frase inteira vai na dica). */
+  contexto?: string
   alvo: AlvoDoNode
 }
 
@@ -67,7 +69,7 @@ export const TRABALHANDO_VISIVEIS = 4
 export const SESSOES_COM_SUBAGENTES = new Set<'orquestrador' | 'worker'>(['orquestrador', 'worker'])
 
 type SessaoDoFluxo = Pick<Sessao, 'id' | 'estado' | 'subagentes'> &
-  Partial<Pick<Sessao, 'origem' | 'papelNoApp' | 'conversa' | 'atualizadaEm' | 'abertura' | 'encerrada' | 'fechada'>>
+  Partial<Pick<Sessao, 'origem' | 'papelNoApp' | 'conversa' | 'atualizadaEm' | 'abertura' | 'encerrada' | 'fechada' | 'contexto'>>
 
 function estadoDaSessao(estado: EstadoDoWorker | null): EstadoDoNode {
   if (estado === 'working') return 'trabalhando'
@@ -285,6 +287,10 @@ function sessaoDoOrquestrador(task: TaskCartao, sessoes: SessaoDoFluxo[]): strin
   return daConversa.sort((a, b) => (b.atualizadaEm ?? 0) - (a.atualizadaEm ?? 0))[0]?.id ?? null
 }
 
+/** O contexto usado, só com dado (sessão viva do Claude que já mandou statusline): o rótulo e a linha a mais na dica. */
+const comContexto = (c: ContextoDaSessao | null | undefined, dica: string): Pick<NodeDoFluxo, 'contexto' | 'dica'> =>
+  c ? { contexto: rotuloDoContexto(c), dica: `${dica}\n${dicaDoContexto(c)}` } : { dica }
+
 /** A sessão do orquestrador no retrato, como `montarFluxo` acha: para a faixa saber que conversa abrir. */
 export function alvoDoOrquestrador(task: TaskCartao, sessoes: SessaoDoFluxo[]): AlvoDoNode {
   const id = sessaoDoOrquestrador(task, sessoes)
@@ -331,7 +337,7 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
     tipo: 'orquestrador',
     titulo: tituloDoOrquestrador(task, sessaoDoOrq?.abertura ?? null),
     texto: textoDoOrquestrador,
-    dica: dicaDoOrquestrador(task, sessaoDoOrq?.abertura ?? null, textoDoOrquestrador),
+    ...comContexto(sessaoDoOrq?.contexto, dicaDoOrquestrador(task, sessaoDoOrq?.abertura ?? null, textoDoOrquestrador)),
     estado: estadoDoOrq,
     ...(estadoDoOrq === 'fechado' && visivel.rotulo ? { rotuloDoEstado: visivel.rotulo } : {}),
     alvo: alvoDoOrq
@@ -357,7 +363,7 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
       ...(apresentacao.detalhe ? { detalhe: apresentacao.detalhe } : {}),
       texto,
       ...(apresentacao.origemDoResumo === 'comecando' ? { textoApagado: true } : {}),
-      dica: dicaDoWorker(worker, texto, consumo, cortado),
+      ...comContexto(sessao?.contexto, dicaDoWorker(worker, texto, consumo, cortado)),
       estado,
       ...(estado === 'fechado' && doWorker.rotulo ? { rotuloDoEstado: doWorker.rotulo } : {}),
       alvo
