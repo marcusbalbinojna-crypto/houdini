@@ -15,6 +15,7 @@ import {
   TIPOS_DO_ORQUESTRADOR,
   acrescentarEvento,
   ajustarTask,
+  analisarWorktrees,
   branchesDaTask,
   cancelarTask,
   concluirTask,
@@ -27,6 +28,7 @@ import {
   definirAgora,
   definirEstrategia,
   definirFase,
+  desfazerJuncoesNodeModules,
   fecharConfirmacaoDaCancelada,
   filaDe,
   garantirQuadro,
@@ -45,6 +47,7 @@ import {
   proximaDaFila,
   recusaDeConcluir,
   registrarConversa,
+  removerWorktrees,
   responderDecisao,
   situacaoNaFila,
   slug,
@@ -1544,4 +1547,204 @@ test('consumo: médias por estratégia e por modo, com parcial e sem consumo for
   assert.equal(r.porModo['sem modo'].tasks, 2)
   assert.deepEqual(r.foraDaMedia.parciais.map((p) => p.task), [c.id])
   assert.deepEqual(r.foraDaMedia.semConsumo.map((p) => p.task), [d.id])
+})
+
+// ---- worktrees: varredura das worktrees já integradas ----
+
+/**
+ * Repositório git de verdade com a pasta `.claude/worktrees` do app: `main` com `app/` (subpasta de primeiro nível)
+ * e o registro fora do git. `fora` é uma pasta temporária fora do projeto, apagada no fim do teste.
+ */
+function repositorioDeWorktrees(t) {
+  const g = (...args) => execFileSync('git', ['-C', projeto, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  g('init', '-q', '-b', 'main')
+  g('config', 'user.name', 'Teste')
+  g('config', 'user.email', 'teste@exemplo.invalid')
+  g('config', 'commit.gpgsign', 'false')
+  writeFileSync(join(projeto, '.gitignore'), '.claude/\nnode_modules/\n')
+  mkdirSync(join(projeto, 'app'))
+  writeFileSync(join(projeto, 'app', 'app.txt'), 'app\n')
+  g('add', '.')
+  g('commit', '-q', '-m', 'início')
+  const fora = mkdtempSync(join(tmpdir(), 'orq-fora-'))
+  t.after(() => rmSync(fora, { recursive: true, force: true }))
+  const pasta = join(projeto, '.claude', 'worktrees')
+  mkdirSync(pasta, { recursive: true })
+  return {
+    g,
+    fora,
+    pasta,
+    /** Worktree como o app cria: em `.claude/worktrees/<nome>`, branch nova saindo de `de`. */
+    worktree(nome, branch, de = 'main') {
+      const caminho = join(pasta, nome)
+      g('worktree', 'add', '-q', caminho, '-b', branch, de)
+      return caminho
+    },
+    commitNa(caminho, arquivo) {
+      writeFileSync(join(caminho, arquivo), `${arquivo}\n`)
+      execFileSync('git', ['-C', caminho, 'add', arquivo], { stdio: 'ignore' })
+      execFileSync('git', ['-C', caminho, 'commit', '-q', '-m', `muda ${arquivo}`], { stdio: 'ignore' })
+    }
+  }
+}
+
+const porNome = (itens) => Object.fromEntries(itens.map((i) => [i.nome, i]))
+const existeBranch = (branch) => spawnSync('git', ['-C', projeto, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0
+const worktreesCli = (...args) => spawnSync(process.execPath, [ORQ, 'worktrees', ...args, '--projeto', projeto], { encoding: 'utf8', cwd: tmpdir() })
+
+/** O cenário dos testes de worktrees: uma de cada caso. */
+function cenarioDeWorktrees(t) {
+  const r = repositorioDeWorktrees(t)
+  // Conversa integrada e limpa, com o registro dizendo a branchBase.
+  registrarConversa(projeto, 'C-wt0001', { branch: 'orq/conversa/C-wt0001', branchBase: 'main' })
+  const integrada = r.worktree('conversa-C-wt0001', 'orq/conversa/C-wt0001')
+  // Conversa sem registro (base main) com arquivo sem commit.
+  const suja = r.worktree('conversa-C-wt0002', 'orq/conversa/C-wt0002')
+  writeFileSync(join(suja, 'rascunho.txt'), 'sem commit\n')
+  // Conversa com commit que não está na base.
+  const adiante = r.worktree('conversa-C-wt0003', 'orq/conversa/C-wt0003')
+  r.commitNa(adiante, 'novo.txt')
+  // Conversa integrada, mas com task em andamento.
+  registrarConversa(projeto, 'C-wt0004', { branch: 'orq/conversa/C-wt0004', branchBase: 'main' })
+  r.worktree('conversa-C-wt0004', 'orq/conversa/C-wt0004')
+  const ativa = criarTask(projeto, { titulo: 'ativa', pedido: 'p', conversa: 'C-wt0004', trecho: 't', criterios: ['c'] }).task
+  // Worker de uma task: a branch dele entrou na branch da conversa da task (a base dele), que não entrou na main.
+  registrarConversa(projeto, 'C-wt0005', { branch: 'orq/conversa/C-wt0005', branchBase: 'main' })
+  r.g('branch', 'orq/conversa/C-wt0005', 'main')
+  const doWorker = criarTask(projeto, { titulo: 'do worker', pedido: 'p', conversa: 'C-wt0005', trecho: 't', criterios: ['c'] }).task
+  const worker = r.worktree(`${doWorker.id}-w`, `orq/${doWorker.id}/w`, 'orq/conversa/C-wt0005')
+  r.commitNa(worker, 'w.txt')
+  r.g('branch', '-f', 'orq/conversa/C-wt0005', `orq/${doWorker.id}/w`)
+  // Worktree que não é do app, mesmo integrada.
+  r.worktree('feature', 'feat/qualquer')
+  // Worktree fora de .claude/worktrees: fora da varredura.
+  r.g('worktree', 'add', '-q', join(r.fora, 'de-fora'), '-b', 'orq/conversa/C-wt0009', 'main')
+  // Pastas soltas.
+  mkdirSync(join(r.pasta, 'solta-vazia'))
+  mkdirSync(join(r.pasta, 'solta-cheia'))
+  writeFileSync(join(r.pasta, 'solta-cheia', 'resto.txt'), 'resto\n')
+  return { ...r, integrada, suja, adiante, ativa, doWorker, worker }
+}
+
+test('worktrees: lista cada item de .claude/worktrees com remover ou fica e o motivo', (t) => {
+  const c = cenarioDeWorktrees(t)
+  const analise = analisarWorktrees(projeto, { aqui: tmpdir() })
+  const itens = porNome(analise.itens)
+  assert.deepEqual(Object.keys(itens).sort(), [
+    'conversa-C-wt0001',
+    'conversa-C-wt0002',
+    'conversa-C-wt0003',
+    'conversa-C-wt0004',
+    `${c.doWorker.id}-w`,
+    'feature',
+    'solta-cheia',
+    'solta-vazia'
+  ].sort())
+
+  assert.equal(itens['conversa-C-wt0001'].acao, 'remover')
+  assert.equal(itens['conversa-C-wt0001'].tipo, 'conversa')
+  assert.equal(itens['conversa-C-wt0001'].base, 'main')
+  assert.deepEqual([itens['conversa-C-wt0002'].acao, itens['conversa-C-wt0002'].motivo], ['fica', '1 arquivo sem commit'])
+  assert.deepEqual([itens['conversa-C-wt0003'].acao, itens['conversa-C-wt0003'].motivo], ['fica', '1 commit fora da base main'])
+  assert.deepEqual([itens['conversa-C-wt0004'].acao, itens['conversa-C-wt0004'].motivo], ['fica', `conversa com task ${c.ativa.id} em andamento`])
+  const doWorker = itens[`${c.doWorker.id}-w`]
+  assert.deepEqual([doWorker.tipo, doWorker.dono, doWorker.base, doWorker.acao, doWorker.motivo], [
+    'worker',
+    c.doWorker.id,
+    'orq/conversa/C-wt0005',
+    'fica',
+    `task ${c.doWorker.id} em andamento`
+  ])
+  assert.deepEqual([itens.feature.acao, itens.feature.motivo, itens.feature.branch], ['fica', 'não é do app', 'feat/qualquer'])
+  assert.deepEqual([itens['solta-vazia'].acao, itens['solta-vazia'].motivo], ['remover', 'pasta solta vazia'])
+  assert.deepEqual([itens['solta-cheia'].acao, itens['solta-cheia'].motivo], ['fica', 'pasta solta com 1 item (conferir à mão)'])
+  assert.deepEqual([analise.remover, analise.fica], [2, 6])
+
+  // Task do worker concluída: a branch dele está na branch da conversa, que é a base dele (não a main).
+  concluirTask(projeto, c.doWorker.id)
+  assert.equal(porNome(analisarWorktrees(projeto, { aqui: tmpdir() }).itens)[`${c.doWorker.id}-w`].acao, 'remover')
+
+  // A worktree de onde o comando roda nunca sai, nem rodando de uma subpasta dela.
+  const daqui = porNome(analisarWorktrees(projeto, { aqui: join(c.integrada, 'app') }).itens)['conversa-C-wt0001']
+  assert.deepEqual([daqui.acao, daqui.motivo], ['fica', 'é a worktree de onde o comando está rodando'])
+
+  // Só listar não muda nada; a linha de comando dá a mesma análise em JSON e um texto para ler.
+  const json = worktreesCli('--json')
+  assert.equal(json.status, 0, json.stderr)
+  assert.deepEqual(JSON.parse(json.stdout).itens.map((i) => `${i.nome}:${i.acao}`), analisarWorktrees(projeto, { aqui: tmpdir() }).itens.map((i) => `${i.nome}:${i.acao}`))
+  const texto = worktreesCli()
+  assert.match(texto.stdout, /remover \(3\):\n {2}conversa-C-wt0001 \[orq\/conversa\/C-wt0001\]: integrada em main/)
+  assert.match(texto.stdout, /só a lista: nada foi removido/)
+  assert.ok(existsSync(c.integrada) && existsSync(join(c.pasta, 'solta-vazia')))
+  assert.match(worktreesCli('--base', 'main').stderr, /worktrees não aceita --base/)
+})
+
+test('worktrees --remover: tira só os "remover", mantém as branches e o resto, e limpa o registro do git', (t) => {
+  const c = cenarioDeWorktrees(t)
+  concluirTask(projeto, c.doWorker.id)
+  const r = removerWorktrees(projeto, { aqui: tmpdir() })
+  assert.deepEqual(r.saiu.map((i) => i.nome).sort(), ['conversa-C-wt0001', `${c.doWorker.id}-w`, 'solta-vazia'].sort())
+  assert.deepEqual(r.ficou.map((i) => i.nome).sort(), ['conversa-C-wt0002', 'conversa-C-wt0003', 'conversa-C-wt0004', 'feature', 'solta-cheia'].sort())
+  assert.equal(r.aviso, undefined)
+  assert.ok(!existsSync(c.integrada) && !existsSync(c.worker) && !existsSync(join(c.pasta, 'solta-vazia')))
+  assert.ok(existsSync(join(c.suja, 'rascunho.txt')) && existsSync(join(c.pasta, 'solta-cheia', 'resto.txt')))
+  // Nenhuma branch apagada; as worktrees removidas saíram do registro do git, a de fora ficou.
+  for (const b of ['orq/conversa/C-wt0001', `orq/${c.doWorker.id}/w`, 'orq/conversa/C-wt0002', 'feat/qualquer']) assert.ok(existeBranch(b), b)
+  const lista = c.g('worktree', 'list', '--porcelain')
+  assert.doesNotMatch(lista, /conversa-C-wt0001|-w\n/)
+  assert.match(lista, /de-fora/)
+  // Rodar de novo não acha mais nada para tirar.
+  assert.equal(analisarWorktrees(projeto, { aqui: tmpdir() }).remover, 0)
+})
+
+test('worktrees --remover: junção node_modules para uma pasta de fora sai sem apagar o conteúdo do alvo', { skip: process.platform !== 'win32' && 'junção (mklink /J) só no Windows' }, (t) => {
+  const r = repositorioDeWorktrees(t)
+  registrarConversa(projeto, 'C-wt0001', { branch: 'orq/conversa/C-wt0001', branchBase: 'main' })
+  const wt = r.worktree('conversa-C-wt0001', 'orq/conversa/C-wt0001')
+  const alvo = join(r.fora, 'node_modules-do-repo')
+  const alvoDoApp = join(r.fora, 'node_modules-do-app')
+  for (const pasta of [alvo, alvoDoApp]) {
+    mkdirSync(join(pasta, 'pacote'), { recursive: true })
+    writeFileSync(join(pasta, 'pacote', 'index.js'), 'module.exports = 1\n')
+  }
+  const juncoes = [join(wt, 'node_modules'), join(wt, 'app', 'node_modules')]
+  execFileSync('cmd.exe', ['/d', '/c', 'mklink', '/J', juncoes[0], alvo], { stdio: 'ignore' })
+  execFileSync('cmd.exe', ['/d', '/c', 'mklink', '/J', juncoes[1], alvoDoApp], { stdio: 'ignore' })
+  // Se o teste falhar no meio, a junção sai antes da limpeza recursiva da pasta do projeto.
+  t.after(() => {
+    for (const j of juncoes) if (existsSync(j)) execFileSync('cmd.exe', ['/d', '/c', 'rmdir', j], { stdio: 'ignore' })
+  })
+  // A junção é ignorada pelo .gitignore: a worktree conta como limpa.
+  assert.equal(porNome(analisarWorktrees(projeto, { aqui: tmpdir() }).itens)['conversa-C-wt0001'].acao, 'remover')
+
+  const saida = worktreesCli('--remover', '--json')
+  assert.equal(saida.status, 0, saida.stderr)
+  const { saiu, ficou } = JSON.parse(saida.stdout)
+  assert.deepEqual(ficou, [])
+  assert.deepEqual(saiu.map((i) => i.nome), ['conversa-C-wt0001'])
+  assert.deepEqual(saiu[0].juncoesDesfeitas.sort(), juncoes.sort())
+  assert.ok(!existsSync(wt))
+  assert.equal(readFileSync(join(alvo, 'pacote', 'index.js'), 'utf8'), 'module.exports = 1\n')
+  assert.equal(readFileSync(join(alvoDoApp, 'pacote', 'index.js'), 'utf8'), 'module.exports = 1\n')
+  assert.ok(existeBranch('orq/conversa/C-wt0001'))
+})
+
+test('worktrees: pasta solta com junção avisa que o link sai antes de apagar; desfazerJuncoesNodeModules só tira o link', { skip: process.platform !== 'win32' && 'junção (mklink /J) só no Windows' }, (t) => {
+  const r = repositorioDeWorktrees(t)
+  const solta = join(r.pasta, 'solta')
+  mkdirSync(join(solta, 'app'), { recursive: true })
+  const alvo = join(r.fora, 'alvo')
+  mkdirSync(alvo)
+  writeFileSync(join(alvo, 'importante.txt'), 'fica\n')
+  const juncao = join(solta, 'app', 'node_modules')
+  execFileSync('cmd.exe', ['/d', '/c', 'mklink', '/J', juncao, alvo], { stdio: 'ignore' })
+  t.after(() => {
+    if (existsSync(juncao)) execFileSync('cmd.exe', ['/d', '/c', 'rmdir', juncao], { stdio: 'ignore' })
+  })
+  const item = porNome(analisarWorktrees(projeto, { aqui: tmpdir() }).itens).solta
+  assert.equal(item.acao, 'fica')
+  assert.equal(item.motivo, `pasta solta com 1 item (conferir à mão); tem link, desfazer antes de apagar: ${juncao}`)
+  assert.deepEqual(desfazerJuncoesNodeModules(solta), [juncao])
+  assert.ok(!existsSync(juncao) && existsSync(join(solta, 'app')))
+  assert.equal(readFileSync(join(alvo, 'importante.txt'), 'utf8'), 'fica\n')
 })
