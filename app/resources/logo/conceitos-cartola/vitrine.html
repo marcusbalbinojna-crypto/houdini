@@ -36,6 +36,9 @@
   .logo-card p { font-size: 14px; line-height: 1.65; opacity: .72; font-weight: 300; text-wrap: balance; }
   .divider-line { width: 0; height: 1px; background: #1A1A1A; opacity: .2; margin-top: 24px; transition: width .7s cubic-bezier(.16,1,.3,1); }
   .logo-card:hover .divider-line { width: 100%; }
+  .secao { max-width: 1340px; width: 100%; font-size: 12px; font-weight: 400; letter-spacing: .24em; text-transform: uppercase; opacity: .55; border-top: 1px solid #DDD; padding-top: 18px; margin: 24px 0 36px; }
+  .secao-nota { max-width: 1340px; width: 100%; font-size: 14px; opacity: .65; margin: -24px 0 36px; }
+  .grade + .secao { margin-top: 96px; }
   footer { margin-top: 96px; text-align: center; font-size: 11px; opacity: .4; text-transform: uppercase; letter-spacing: .2em; line-height: 2; }
 </style>
 </head>
@@ -45,10 +48,11 @@
       <h1>Houdini</h1>
       <p class="font-mono">O mágico que tira trabalho da cartola</p>
       <div class="traco"></div>
-      <p class="nota">Sete conceitos, todos com a cartola de ponta-cabeça (abertura para cima) e o coelho saindo dela.
+      <p class="nota">Sete conceitos e dois minimalistas, todos com a cartola de ponta-cabeça (abertura para cima) e o coelho saindo dela.
       Cada um aparece em 128, 32 e 16 px sobre o fundo escuro do app (#121419) e sobre fundo claro.
       Cor por <span class="font-mono">currentColor</span>; só a variante 06 usa o verde fixo.</p>
     </header>
+    <h2 class="secao font-mono">Conceitos</h2>
     <main class="grade">
       <article class="logo-card">
         <div class="cab"><span class="num font-mono">01</span><span class="arq font-mono">variante-1.svg</span></div>
@@ -425,7 +429,7 @@
 </div><span>16px</span></div></div>
         <h2>Disco vazado</h2>
         <h3 class="font-mono">ESPAÇO NEGATIVO</h3>
-        <p>A cena inteira é recortada num disco cheio, como um palco sob o holofote. O que não foi desenhado é a cartola e o coelho. Funciona bem como selo e avatar.</p>
+        <p>A cena inteira é recortada num disco cheio, como um palco sob o holofote. O que não foi desenhado é a cartola e o coelho. Funciona bem como selo e avatar; em 16 px fica no limite: a cartola aparece, as orelhas quase somem.</p>
         <div class="divider-line"></div>
       </article>
       <article class="logo-card">
@@ -1013,6 +1017,116 @@
         <div class="divider-line"></div>
       </article>
     </main>
+    <h2 class="secao font-mono">Minimalistas</h2>
+    <p class="secao-nota">O mínimo de formas: silhueta chapada ou traço único, sem detalhe decorativo.</p>
+    <section class="grade">
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">M1</span><span class="arq font-mono">variante-min-1.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma silhueta só: orelhas apoiadas na aba, copa embaixo -->
+  <g fill="currentColor">
+    <ellipse cx="40" cy="30" rx="7.5" ry="19" transform="rotate(-8 40 30)"/>
+    <ellipse cx="60" cy="30" rx="7.5" ry="19" transform="rotate(10 60 30)"/>
+    <rect x="14" y="47" width="72" height="11" rx="5.5"/>
+    <path d="M28 56 H72 V83 Q72 89 66 89 H34 Q28 89 28 83 Z"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Silhueta chapada</h2>
+        <h3 class="font-mono">MINIMALISTA · FORMA ÚNICA</h3>
+        <p>Quatro formas que viram uma silhueta só: as duas orelhas apoiadas direto na aba, sem cabeça, sem fita, sem folga. É a que mais aguenta redução e a mais fácil de gravar.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">M2</span><span class="arq font-mono">variante-min-2.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- uma linha fechada: aba, orelha, orelha, aba, copa -->
+  <path fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
+        d="M14 50 H30 C28 30 30 11 37 11 C44 11 46 30 44 50 H56 C54 30 56 11 63 11 C70 11 72 30 70 50 H86
+           Q72 50 72 61 V82 Q72 88 66 88 H34 Q28 88 28 82 V61 Q28 50 14 50 Z"/>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Traço único</h2>
+        <h3 class="font-mono">MINIMALISTA · UMA LINHA</h3>
+        <p>Uma linha fechada, sem tirar a caneta: corre pela aba, sobe e desce nas duas orelhas, segue a aba e dá a volta na copa. O coelho e a cartola são o mesmo gesto.</p>
+        <div class="divider-line"></div>
+      </article>
+    </section>
     <footer class="font-mono">Feito com a skill logo-generator<br>2026</footer>
   </div>
 </body>
