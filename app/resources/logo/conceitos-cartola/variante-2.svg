@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <title>Houdini, variante 2: monolinha em perspectiva</title>
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>

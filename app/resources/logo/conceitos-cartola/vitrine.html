@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Houdini — Exploração do logo cartola com coelho</title>
+<!-- Feita a partir do showcase_template.html da skill logo-generator.
+     Sem React/Tailwind por CDN: HTML estático com os SVGs embutidos, para abrir offline. -->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background: #FAFAFA; color: #1A1A1A; overflow-x: hidden;
+  }
+  .font-mono { font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace; }
+  .pagina { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 80px 48px; }
+  header { text-align: center; margin-bottom: 72px; max-width: 760px; }
+  header h1 { font-size: 72px; font-weight: 200; letter-spacing: .06em; margin-bottom: 24px; }
+  header p { font-size: 12px; opacity: .45; text-transform: uppercase; letter-spacing: .2em; margin-bottom: 28px; }
+  header .traco { width: 48px; height: 1px; background: #1A1A1A; opacity: .3; margin: 0 auto 28px; }
+  header .nota { font-size: 14px; line-height: 1.6; opacity: .65; text-transform: none; letter-spacing: 0; font-family: inherit; }
+  .grade { max-width: 1340px; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 56px 48px; }
+  .logo-card { display: flex; flex-direction: column; transition: transform .7s cubic-bezier(.16,1,.3,1); }
+  .logo-card:hover { transform: translateY(-4px); }
+  .cab { display: flex; justify-content: space-between; font-size: 11px; opacity: .45; letter-spacing: .12em; margin-bottom: 12px; }
+  .previa { display: flex; align-items: flex-end; gap: 28px; padding: 22px 24px 14px; }
+  .previa.escuro { background: #121419; color: #ece9e2; border-radius: 14px 14px 0 0; }
+  .previa.claro { background: #FFFFFF; color: #1A1A1A; border: 1px solid #E6E6E6; border-top: 0; border-radius: 0 0 14px 14px; margin-bottom: 26px; }
+  .tam { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .tam span { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; opacity: .45; }
+  .alvo svg { display: block; }
+  .logo-card h2 { font-size: 18px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 6px; }
+  .logo-card h3 { font-size: 11px; font-weight: 400; opacity: .5; letter-spacing: .16em; margin-bottom: 16px; }
+  .logo-card p { font-size: 14px; line-height: 1.65; opacity: .72; font-weight: 300; text-wrap: balance; }
+  .divider-line { width: 0; height: 1px; background: #1A1A1A; opacity: .2; margin-top: 24px; transition: width .7s cubic-bezier(.16,1,.3,1); }
+  .logo-card:hover .divider-line { width: 100%; }
+  footer { margin-top: 96px; text-align: center; font-size: 11px; opacity: .4; text-transform: uppercase; letter-spacing: .2em; line-height: 2; }
+</style>
+</head>
+<body>
+  <div class="pagina">
+    <header>
+      <h1>Houdini</h1>
+      <p class="font-mono">O mágico que tira trabalho da cartola</p>
+      <div class="traco"></div>
+      <p class="nota">Sete conceitos, todos com a cartola de ponta-cabeça (abertura para cima) e o coelho saindo dela.
+      Cada um aparece em 128, 32 e 16 px sobre o fundo escuro do app (#121419) e sobre fundo claro.
+      Cor por <span class="font-mono">currentColor</span>; só a variante 06 usa o verde fixo.</p>
+    </header>
+    <main class="grade">
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">01</span><span class="arq font-mono">variante-1.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-escuro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-escuro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-escuro128)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-escuro128)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-escuro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-escuro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-escuro32)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-escuro32)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-escuro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-escuro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-escuro16)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-escuro16)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-claro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-claro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-claro128)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-claro128)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-claro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-claro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-claro32)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-claro32)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <!-- folga entre o coelho e a aba -->
+    <mask id="v1-folga-claro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="44" width="74" height="16" rx="8" fill="#000"/>
+    </mask>
+    <!-- fita da cartola, recortada na copa -->
+    <mask id="v1-fita-claro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="20" y="63" width="60" height="4" rx="2" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="currentColor">
+    <g mask="url(#v1-folga-claro16)">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="6" ry="15" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="6" ry="15" transform="rotate(14 59 25)"/>
+    </g>
+    <g mask="url(#v1-fita-claro16)">
+      <rect x="16" y="47" width="68" height="10" rx="5"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </g>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Cartola sólida</h2>
+        <h3 class="font-mono">GEOMÉTRICO SÓLIDO</h3>
+        <p>Três massas: orelhas, aba e copa. Uma folga fina separa o coelho da aba e uma fita vazada marca a cartola. É a leitura mais direta e a que mais pesa em tamanho pequeno.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">02</span><span class="arq font-mono">variante-2.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orelhas -->
+    <ellipse cx="41" cy="21" rx="5" ry="11.5" transform="rotate(-12 41 21)"/>
+    <ellipse cx="60" cy="21" rx="5" ry="11.5" transform="rotate(15 60 21)"/>
+    <!-- cabeça saindo da abertura -->
+    <path d="M37 53 V46 A13 13 0 0 1 63 46 V53"/>
+    <!-- borda da frente da abertura (a de trás fica escondida pela cabeça) -->
+    <path d="M17 49 A33 8 0 0 0 83 49"/>
+    <!-- copa -->
+    <path d="M28 55 L30.5 82 Q31 88 36 88 H64 Q69 88 69.5 82 L72 55"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Monolinha em perspectiva</h2>
+        <h3 class="font-mono">LINHA / CONTORNO</h3>
+        <p>A abertura vira uma elipse vista de cima, e o coelho nasce de dentro dela: a borda de trás some atrás da cabeça. Um traço só, de espessura constante, com cara de ícone de interface.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">03</span><span class="arq font-mono">variante-3.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-escuro128">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-escuro128)"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-escuro32">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-escuro32)"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-escuro16">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-escuro16)"/>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-claro128">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-claro128)"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-claro32">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-claro32)"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <mask id="v3-vazado-claro16">
+      <circle cx="50" cy="50" r="42" fill="#fff"/>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- coelho vazado -->
+        <circle cx="50" cy="47" r="13"/>
+        <ellipse cx="41.5" cy="24" rx="8" ry="15" transform="rotate(-10 41.5 24)"/>
+        <ellipse cx="59.5" cy="24" rx="8" ry="15" transform="rotate(14 59.5 24)"/>
+      </g>
+      <g fill="#000" transform="translate(50 49) scale(0.8) translate(-50 -49)">
+        <!-- folga cheia entre coelho e aba -->
+        <rect x="12" y="44" width="76" height="17" rx="8.5" fill="#fff"/>
+        <!-- aba e copa vazadas -->
+        <rect x="15" y="47" width="70" height="11" rx="5.5"/>
+        <path d="M29 56 H71 L72 79 Q72.5 85 66.5 85 H33.5 Q27.5 85 28 79 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <circle cx="50" cy="50" r="42" fill="currentColor" mask="url(#v3-vazado-claro16)"/>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Disco vazado</h2>
+        <h3 class="font-mono">ESPAÇO NEGATIVO</h3>
+        <p>A cena inteira é recortada num disco cheio, como um palco sob o holofote. O que não foi desenhado é a cartola e o coelho. Funciona bem como selo e avatar.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">04</span><span class="arq font-mono">variante-4.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Matriz de pontos</h2>
+        <h3 class="font-mono">PONTOS</h3>
+        <p>Grade de 12 em 12, com as orelhas abrindo para fora. A fita aparece como uma fileira de pontos menores. Cada ponto é um agente: o trabalho sai da cartola em unidades.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">05</span><span class="arq font-mono">variante-5.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-escuro128">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-escuro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-escuro128)">
+    <g clip-path="url(#v5-silhueta-escuro128)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-escuro32">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-escuro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-escuro32)">
+    <g clip-path="url(#v5-silhueta-escuro32)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-escuro16">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-escuro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-escuro16)">
+    <g clip-path="url(#v5-silhueta-escuro16)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-claro128">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-claro128">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-claro128)">
+    <g clip-path="url(#v5-silhueta-claro128)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-claro32">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-claro32">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-claro32)">
+    <g clip-path="url(#v5-silhueta-claro32)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <defs>
+    <clipPath id="v5-silhueta-claro16">
+      <circle cx="50" cy="48" r="13"/>
+      <ellipse cx="42" cy="25" rx="7.5" ry="15.5" transform="rotate(-10 42 25)"/>
+      <ellipse cx="59" cy="25" rx="7.5" ry="15.5" transform="rotate(14 59 25)"/>
+      <path d="M29 55 H71 L72.5 82 Q73 88 67 88 H33 Q27 88 27.5 82 Z"/>
+    </clipPath>
+    <mask id="v5-folga-claro16">
+      <rect width="100" height="100" fill="#fff"/>
+      <rect x="13" y="43.5" width="74" height="17" rx="8.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#v5-folga-claro16)">
+    <g clip-path="url(#v5-silhueta-claro16)" stroke="currentColor">
+      <line x1="10" y1="11.0" x2="90" y2="11.0" stroke-width="2.6"/>
+      <line x1="10" y1="16.5" x2="90" y2="16.5" stroke-width="2.73"/>
+      <line x1="10" y1="22.0" x2="90" y2="22.0" stroke-width="2.86"/>
+      <line x1="10" y1="27.5" x2="90" y2="27.5" stroke-width="2.99"/>
+      <line x1="10" y1="33.0" x2="90" y2="33.0" stroke-width="3.11"/>
+      <line x1="10" y1="38.5" x2="90" y2="38.5" stroke-width="3.24"/>
+      <line x1="10" y1="44.0" x2="90" y2="44.0" stroke-width="3.37"/>
+      <line x1="10" y1="49.5" x2="90" y2="49.5" stroke-width="3.5"/>
+      <line x1="10" y1="55.0" x2="90" y2="55.0" stroke-width="3.63"/>
+      <line x1="10" y1="60.5" x2="90" y2="60.5" stroke-width="3.76"/>
+      <line x1="10" y1="66.0" x2="90" y2="66.0" stroke-width="3.89"/>
+      <line x1="10" y1="71.5" x2="90" y2="71.5" stroke-width="4.01"/>
+      <line x1="10" y1="77.0" x2="90" y2="77.0" stroke-width="4.14"/>
+      <line x1="10" y1="82.5" x2="90" y2="82.5" stroke-width="4.27"/>
+      <line x1="10" y1="88.0" x2="90" y2="88.0" stroke-width="4.4"/>
+    </g>
+  </g>
+  <rect x="16" y="47" width="68" height="10" rx="5" fill="currentColor"/>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Linhas que se materializam</h2>
+        <h3 class="font-mono">LINHAS + GEOMETRIA</h3>
+        <p>Traços horizontais que afinam de baixo para cima: o coelho vai ganhando corpo ao sair da cartola. A aba sólida ancora o desenho. É a mais “mágica”, e a mais delicada em 16 px.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">06</span><span class="arq font-mono">variante-6.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>O salto, com acento verde</h2>
+        <h3 class="font-mono">COMPOSIÇÃO MISTA</h3>
+        <p>A cartola inclina e o coelho já saltou, solto acima da aba, no verde #5fe3a1 do Houdini atual, com um brilho de quatro pontas. A única variante com cor fixa.</p>
+        <div class="divider-line"></div>
+      </article>
+      <article class="logo-card">
+        <div class="cab"><span class="num font-mono">07</span><span class="arq font-mono">variante-7.svg</span></div>
+        <div class="previa escuro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div><div class="previa claro"><div class="tam"><div class="alvo" style="width:128px;height:128px"><svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>128px</span></div><div class="tam"><div class="alvo" style="width:32px;height:32px"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>32px</span></div><div class="tam"><div class="alvo" style="width:16px;height:16px"><svg width="16" height="16" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>
+</div><span>16px</span></div></div>
+        <h2>Monograma H</h2>
+        <h3 class="font-mono">LETRA + SÍMBOLO</h3>
+        <p>As orelhas são as hastes de cima do H, a aba é a travessa e a copa fecha as hastes de baixo. Lê como cartola com coelho e como a inicial de Houdini.</p>
+        <div class="divider-line"></div>
+      </article>
+    </main>
+    <footer class="font-mono">Feito com a skill logo-generator<br>2026</footer>
+  </div>
+</body>
+</html>

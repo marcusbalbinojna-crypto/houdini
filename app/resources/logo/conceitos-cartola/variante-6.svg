@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <title>Houdini, variante 6: o salto, com acento verde</title>
+  <!-- cartola inclinada -->
+  <g fill="currentColor" transform="rotate(-9 48 70)">
+    <rect x="14" y="52" width="66" height="10" rx="5"/>
+    <path d="M27 60 H67 L68.5 84 Q69 90 63 90 H31 Q25 90 25.5 84 Z"/>
+  </g>
+  <!-- coelho saltando, em verde -->
+  <g fill="#5fe3a1">
+    <circle cx="49" cy="40" r="11"/>
+    <ellipse cx="42" cy="19" rx="5.5" ry="13" transform="rotate(-12 42 19)"/>
+    <ellipse cx="57" cy="19" rx="5.5" ry="13" transform="rotate(16 57 19)"/>
+    <!-- brilho -->
+    <path d="M80 18 Q81 25 87 26 Q81 27 80 34 Q79 27 73 26 Q79 25 80 18 Z"/>
+  </g>
+</svg>

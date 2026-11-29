@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <title>Houdini, variante 7: monograma H</title>
+  <g fill="currentColor">
+    <!-- orelhas: hastes de cima do H -->
+    <ellipse cx="36" cy="30" rx="7" ry="18" transform="rotate(-8 36 30)"/>
+    <ellipse cx="64" cy="30" rx="7" ry="18" transform="rotate(10 64 30)"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <!-- aba: travessa do H -->
+    <path d="M18 52 H82"/>
+    <!-- copa: hastes de baixo do H, fechadas no fundo -->
+    <path d="M36 61 V78 Q36 86 44 86 H56 Q64 86 64 78 V61"/>
+  </g>
+</svg>

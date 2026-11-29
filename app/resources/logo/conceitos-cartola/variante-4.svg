@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">
+  <title>Houdini, variante 4: matriz de pontos</title>
+  <g fill="currentColor">
+    <circle cx="38" cy="12" r="5"/>
+    <circle cx="62" cy="12" r="5"/>
+    <circle cx="40" cy="24" r="5"/>
+    <circle cx="60" cy="24" r="5"/>
+    <circle cx="40" cy="36" r="5"/>
+    <circle cx="50" cy="36" r="5"/>
+    <circle cx="60" cy="36" r="5"/>
+    <circle cx="14" cy="50" r="5"/>
+    <circle cx="26" cy="50" r="5"/>
+    <circle cx="38" cy="50" r="5"/>
+    <circle cx="50" cy="50" r="5"/>
+    <circle cx="62" cy="50" r="5"/>
+    <circle cx="74" cy="50" r="5"/>
+    <circle cx="86" cy="50" r="5"/>
+    <circle cx="32" cy="62" r="2.6"/>
+    <circle cx="44" cy="62" r="2.6"/>
+    <circle cx="56" cy="62" r="2.6"/>
+    <circle cx="68" cy="62" r="2.6"/>
+    <circle cx="32" cy="74" r="5"/>
+    <circle cx="44" cy="74" r="5"/>
+    <circle cx="56" cy="74" r="5"/>
+    <circle cx="68" cy="74" r="5"/>
+    <circle cx="32" cy="86" r="5"/>
+    <circle cx="44" cy="86" r="5"/>
+    <circle cx="56" cy="86" r="5"/>
+    <circle cx="68" cy="86" r="5"/>
+  </g>
+</svg>
