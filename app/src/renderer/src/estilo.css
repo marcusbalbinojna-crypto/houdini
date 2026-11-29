@@ -1279,18 +1279,20 @@ button:disabled {
 .sessao-meta > * {
   flex: none;
 }
-.sessao-meta > .sessao-tasks {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* O logo da provedora da IA antes do título, na cor da marca. */
+.sessao-titulo .logo-provedora {
+  flex: none;
+  vertical-align: -1.5px;
+  margin-right: 6px;
 }
-/* O agente do worker com modelo na etiqueta: o último da linha, o primeiro a encolher. */
-.sessao-meta > .sessao-detalhe {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.logo-provedora[data-provedora='claude'] {
+  color: var(--logo-claude);
+}
+.logo-provedora[data-provedora='openai'] {
+  color: var(--logo-openai);
+}
+.logo-provedora[data-provedora='gemini'] {
+  color: var(--logo-gemini);
 }
 /* O resumo do worker (resumoDoWorker.ts): uma linha discreta, cortada; o inteiro na dica e no painel. */
 .sessao-resumo {
@@ -1302,18 +1304,6 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* Rótulo derivado: o orquestrador está quieto, mas os workers dele não. */
-.sessao-meta .via-workers {
-  color: var(--texto-2);
-}
-/* O estado escrito leva a cor da lâmpada só quando pede atenção: trabalhando ou esperando. */
-.sessao-meta .sessao-estado[data-estado='working'] {
-  color: var(--trabalhando);
-}
-.sessao-meta .sessao-estado[data-estado='waiting'],
-.sessao-meta .sessao-estado[data-estado='blocked'] {
-  color: var(--esperando);
 }
 .codigo-conversa {
   font: 400 11px/1.4 var(--f-mono);
@@ -1435,42 +1425,6 @@ button:disabled {
   border-radius: 1px;
   background: var(--cor-gasto);
   transform: rotate(45deg);
-}
-
-/* Papel da sessão: orquestrador em bloco azul cheio (o pai), worker em cápsula lilás com o modelo,
-   conversa avulsa sem moldura. Sempre ícone e texto, nunca só a cor. */
-.etiqueta-papel {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 17px;
-  padding: 0 5px 0 4px;
-  border-radius: var(--r-1);
-  font: 500 11px/1 var(--f-mono);
-  letter-spacing: 0.02em;
-}
-.etiqueta-papel[data-papel='orquestrador'] {
-  color: var(--orq);
-  background: var(--orq-fundo);
-  box-shadow: inset 0 0 0 1px var(--orq-trilho);
-  font-weight: 600;
-}
-.etiqueta-papel[data-papel='worker'] {
-  padding: 0 7px 0 6px;
-  border-radius: var(--r-pill);
-  color: var(--worker);
-  background: var(--worker-fundo);
-  box-shadow: inset 0 0 0 1px var(--worker-borda);
-}
-.etiqueta-papel[data-com-modelo] {
-  gap: 4px;
-  /* O modelo em condensada: cabe inteiro e sobra lugar para o estado na coluna estreita. */
-  font: 500 12px/1 var(--f-rotulo);
-  letter-spacing: 0.01em;
-}
-.etiqueta-papel[data-papel='conversa'] {
-  padding-left: 0;
-  color: var(--texto-3);
 }
 
 .marca-aviso {
