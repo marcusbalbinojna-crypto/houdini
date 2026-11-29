@@ -215,13 +215,17 @@ export const MINIMO_PARA_RECOLHER_WORKERS = 1
 
 /**
  * Andamento das tasks do orquestrador: quantos workers já entregaram, de quantos. Vale a task em curso (as não
- * concluídas); com todas concluídas, todas. Nulo quando não é orquestrador ou a task ainda não abriu worker.
+ * concluídas); com todas concluídas, todas. Worker fechado sem entrega (abertura que morreu e foi refeita, ou
+ * encerrado sem entregar) não conta: ele nunca vai entregar e deixaria o total maior que o trabalho de verdade.
+ * Nulo quando não é orquestrador ou a task ainda não tem worker que conte.
  */
 export function progressoDaSessao(sessao: Sessao, tasks: TaskCartao[]): { entregues: number; total: number } | null {
   if (sessao.vinculo?.papel !== 'orquestrador') return null
   const daSessao = tasksDaSessao(sessao, tasks)
   const emCurso = daSessao.filter((t) => t.estado !== 'concluida' && t.estado !== 'cancelada')
-  const workers = (emCurso.length ? emCurso : daSessao).flatMap((t) => t.workers)
+  const workers = (emCurso.length ? emCurso : daSessao)
+    .flatMap((t) => t.workers)
+    .filter((w) => w.entrega || w.estado !== 'fechada')
   if (!workers.length) return null
   return { entregues: workers.filter((w) => w.entrega).length, total: workers.length }
 }

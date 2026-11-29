@@ -317,6 +317,13 @@ describe('ideia 3: progresso da task na linha do orquestrador', () => {
     expect(progressoDaSessao(o, [antiga, task('t2', 'concluida', [w('b', true)])])).toEqual({ entregues: 2, total: 2 })
   })
 
+  it('worker fechado sem entrega (abertura que morreu e foi refeita) não entra no total', () => {
+    const fechado = (chave: string, entregue: boolean): WorkerDaTask => ({ ...w(chave, entregue), estado: 'fechada' })
+    const tasks = [task('t1', 'confirmada', [fechado('mapa', true), fechado('a1', false), fechado('a2', false), w('a3', false)])]
+    expect(progressoDaSessao(orq('o'), tasks)).toEqual({ entregues: 1, total: 2 })
+    expect(progressoDaSessao(orq('o'), [task('t1', 'confirmada', [fechado('a1', false)])])).toBeNull()
+  })
+
   it('sem worker aberto, ou sessão que não é orquestrador, não mostra progresso', () => {
     expect(progressoDaSessao(orq('o'), [task('t1', 'confirmada', [])])).toBeNull()
     expect(progressoDaSessao(worker('w'), [task('t1', 'confirmada', [w('a', true)])])).toBeNull()
