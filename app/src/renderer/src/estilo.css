@@ -1272,6 +1272,120 @@ button:disabled {
   border-bottom-left-radius: 6px;
 }
 
+/* ---------- subagentes de uma sessão (SubagentesDaSessao): um degrau abaixo da linha dela, mais miúdos ---------- */
+
+.subagentes {
+  --recuo-sub: calc(var(--s-4) + 18px);
+  position: relative;
+}
+.subagentes[data-nivel='1'] {
+  --recuo-sub: calc(var(--s-4) + 38px);
+}
+/* Orquestrador com workers: o trilho dele passa por aqui até a linha dos workers. */
+.subagentes[data-com-workers]::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--s-4) + 4px);
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--orq-trilho);
+  pointer-events: none;
+}
+.no:hover .subagentes[data-com-workers]::before {
+  border-color: var(--orq-trilho-forte);
+}
+.alternar-subagentes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px var(--s-4) 2px var(--recuo-sub);
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  font: 400 11px/1.4 var(--f-mono);
+  text-align: left;
+  transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
+}
+.alternar-subagentes:hover {
+  background: var(--elevado);
+  color: var(--texto-2);
+}
+.alternar-subagentes:focus-visible,
+.subagente:focus-visible {
+  outline-offset: -2px;
+}
+.alternar-subagentes[aria-expanded='true'] .grupo-seta {
+  transform: rotate(90deg);
+}
+.alternar-subagentes .lampada {
+  width: 7px;
+  height: 7px;
+}
+.subagentes-lista {
+  margin: 0 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.subagente {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 22px;
+  padding: 1px var(--s-4) 1px calc(var(--recuo-sub) + 18px);
+  border: 0;
+  background: transparent;
+  color: var(--texto-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  transition: background var(--rapido) var(--curva), opacity var(--rapido) var(--curva);
+}
+.subagente:hover {
+  background: var(--elevado);
+}
+.subagente .lampada {
+  flex: none;
+  width: 7px;
+  height: 7px;
+}
+/* Como a linha da sessão: a descrição é o texto e o tipo fica no lugar do tempo, em mono discreto. O estado se lê
+   pela cor da lâmpada; o escrito fica na dica e no leitor de tela. */
+.subagente-descricao {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagente-tipo {
+  flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11px/1.4 var(--f-mono);
+  color: var(--texto-3);
+}
+/* Terminado e interrompido mais apagados: o que roda é o que importa. */
+.subagente[data-estado='terminou'],
+.subagente[data-estado='interrompido'] {
+  opacity: 0.6;
+}
+.subagente[data-estado='terminou']:hover,
+.subagente[data-estado='interrompido']:hover,
+.subagente[data-estado='terminou']:focus-visible,
+.subagente[data-estado='interrompido']:focus-visible {
+  opacity: 1;
+}
+.subagentes-mais {
+  padding: 0 var(--s-4) 2px calc(var(--recuo-sub) + 18px);
+  font: 400 10.5px/1.4 var(--f-mono);
+  color: var(--texto-3);
+}
+
 .sessao-titulo {
   min-width: 0;
   font-size: 13.5px;

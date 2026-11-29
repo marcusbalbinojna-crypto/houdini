@@ -11,6 +11,7 @@ import {
   interromper,
   limitar,
   mesclarMeta,
+  subagentesNaLista,
   vazioDeSubagentes
 } from './subagentes'
 
@@ -148,6 +149,35 @@ describe('aplicarAosSubagentes: casos de borda', () => {
     expect(s.lista.some((x) => x.id === 'a59')).toBe(true)
   })
 
+  it('segundo plano sem SubagentStart (worker do print, Claude Code 2.1.332): o resultado "async_launched" já cria o item trabalhando', () => {
+    // Cinco Agent na mesma resposta, sem run_in_background: os PreToolUse saem enquanto o modelo escreve, os
+    // resultados todos juntos. Nenhum SubagentStart: mesmo assim os cinco aparecem, cada um com a sua descrição.
+    const nomes: [string, string, string][] = [
+      ['t1', 'Explore', 'Inventário local'],
+      ['t2', 'general-purpose', 'Anthropic oficial (web)'],
+      ['t3', 'general-purpose', 'Ferramentas para o Hub (web)'],
+      ['t4', 'general-purpose', 'Ferramentas para o Orquestrador (web)'],
+      ['t5', 'general-purpose', 'Uso real relatado (web)']
+    ]
+    const eventos: EventoDeGancho[] = [
+      ...nomes.map(([t, tipo, d]) => pre(t, d, tipo)),
+      ...nomes.map(([t, tipo, d], i): EventoDeGancho => ({ hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_use_id: t, tool_input: { description: d, subagent_type: tipo }, tool_response: { status: 'async_launched', isAsync: true, agentId: `a${i}`, description: d } })),
+      { hook_event_name: 'Stop' }
+    ]
+    let s = aplicar(eventos)
+    expect(s.lista.map((x) => [x.id, x.tipo, x.descricao, x.estado])).toEqual(nomes.map(([, tipo, d], i) => [`a${i}`, tipo, d, 'trabalhando']))
+    expect(s.chamadas).toEqual([])
+    // O SubagentStart que chegar depois só confirma; o SubagentStop termina.
+    s = aplicar([inicio('a1'), fim('a1')], s)
+    expect(s.lista).toHaveLength(5)
+    expect(porId(s).a1.estado).toBe('terminou')
+  })
+
+  it('resultado do Agent em primeiro plano sem início conhecido não cria item (só a chamada espera o início)', () => {
+    const s = aplicar([pre('t1', 'um'), { hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_use_id: 't1', tool_input: { description: 'um' }, tool_response: { status: 'completed', agentId: 'a1' } }])
+    expect(s.lista).toEqual([])
+  })
+
   it('evento que não é de subagente devolve o mesmo estado', () => {
     const s = vazioDeSubagentes()
     expect(aplicarAosSubagentes(s, { hook_event_name: 'Stop' }, 1)).toBe(s)
@@ -195,5 +225,64 @@ describe('mesclarMeta, daTranscricao e interromper', () => {
   it('limitar não mexe em lista dentro do limite', () => {
     const lista = [item]
     expect(limitar(lista)).toBe(lista)
+  })
+})
+
+describe('subagentesNaLista (lista de Conversas)', () => {
+  const sub = (id: string, estado: SubagenteDaSessao['estado'], inicio: number, fim: number | null = null, extra: Partial<SubagenteDaSessao> = {}): SubagenteDaSessao => ({
+    id,
+    tipo: 'general-purpose',
+    descricao: `faz ${id}`,
+    estado,
+    pai: null,
+    inicio,
+    fim,
+    workflow: null,
+    ...extra
+  })
+
+  it('sessão sem subagentes: nulo (a linha dela fica como hoje)', () => {
+    expect(subagentesNaLista(undefined)).toBeNull()
+    expect(subagentesNaLista([])).toBeNull()
+  })
+
+  it('o caso do print: cinco em segundo plano, todos trabalhando, na ordem de início, com tipo e descrição', () => {
+    const lista = [sub('b', 'trabalhando', 2), sub('a', 'trabalhando', 1, null, { tipo: 'Explore', descricao: 'Inventário local' }), sub('c', 'trabalhando', 3), sub('d', 'trabalhando', 4), sub('e', 'trabalhando', 5)]
+    const m = subagentesNaLista(lista)
+    expect(m?.linhas.map((l) => [l.id, l.titulo, l.estado])).toEqual([
+      ['a', 'Explore', 'trabalhando'],
+      ['b', 'general-purpose', 'trabalhando'],
+      ['c', 'general-purpose', 'trabalhando'],
+      ['d', 'general-purpose', 'trabalhando'],
+      ['e', 'general-purpose', 'trabalhando']
+    ])
+    expect(m?.linhas[0].descricao).toBe('Inventário local')
+    expect(m).toMatchObject({ total: 5, trabalhando: 5, resumo: '5 subagentes, 5 trabalhando', maisTerminados: [] })
+  })
+
+  it('todos os ativos e só os terminados mais recentes; o resto vira "+N terminados"', () => {
+    const lista = [sub('t1', 'terminou', 1, 10), sub('t2', 'terminou', 2, 30), sub('i1', 'interrompido', 3, 20), sub('t3', 'terminou', 4, 40), sub('w1', 'trabalhando', 5), sub('w2', 'trabalhando', 6)]
+    const m = subagentesNaLista(lista)
+    expect(m?.linhas.map((l) => l.id)).toEqual(['w1', 'w2', 't3', 't2'])
+    expect(m?.maisTerminados.map((l) => l.id)).toEqual(['i1', 't1'])
+    expect(m?.resumo).toBe('6 subagentes, 2 trabalhando')
+    expect(subagentesNaLista(lista, 0)?.linhas.map((l) => l.id)).toEqual(['w1', 'w2'])
+  })
+
+  it('só terminados: o resumo não fala em trabalhando; um só, no singular', () => {
+    expect(subagentesNaLista([sub('a', 'terminou', 1, 2)])).toMatchObject({ resumo: '1 subagente', trabalhando: 0, total: 1 })
+  })
+
+  it('agentes de um workflow viram uma linha só, como no Fluxo, mas contam um a um no total', () => {
+    const wf = { id: 'wf_1', nome: 'revisao' }
+    const lista = [sub('x', 'trabalhando', 1, null, { tipo: 'workflow-subagent', workflow: wf }), sub('y', 'terminou', 2, 3, { tipo: 'workflow-subagent', workflow: wf }), sub('z', 'terminou', 4, 5)]
+    const m = subagentesNaLista(lista)
+    expect(m?.linhas).toEqual([
+      { id: 'wf:wf_1', titulo: 'Workflow · revisao', descricao: '2 agentes, 1 trabalhando', estado: 'trabalhando' },
+      { id: 'z', titulo: 'general-purpose', descricao: 'faz z', estado: 'terminou' }
+    ])
+    expect(m).toMatchObject({ total: 3, trabalhando: 1 })
+    const parado = subagentesNaLista([sub('x', 'interrompido', 1, 2, { workflow: wf }), sub('y', 'terminou', 2, 3, { workflow: wf })])
+    expect(parado?.linhas[0]).toMatchObject({ estado: 'interrompido', descricao: '2 agentes, 0 trabalhando' })
   })
 })
