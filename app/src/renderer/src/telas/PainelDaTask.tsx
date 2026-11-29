@@ -12,9 +12,11 @@ import {
   type ConsumoNaTela,
   type Tokens,
   consumoDoWorker,
+  dicaDoContexto,
   formatarCusto,
   formatarTokens,
   linhaDeConsumo,
+  rotuloDoContexto,
   textoDoWorker,
   totalDeTokens
 } from '@shared/uso'
@@ -334,6 +336,8 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
   const comAvisoPendente = respondidas.filter((d) => !d.avisadaEm)
   const recentes = [...comAvisoPendente, ...respondidas.filter((d) => d.avisadaEm).slice(-3).reverse()]
   const vivas = new Set((estado?.sessoes ?? []).map((s) => s.id))
+  /** Contexto usado por sessão, da statusline (só as vivas do Claude que já mandaram uma). */
+  const contextos = new Map((estado?.sessoes ?? []).flatMap((s) => (s.contexto ? [[s.id, s.contexto] as const] : [])))
   const consumo = estado?.uso?.tasks[task.chave]
   const situacao = situacaoDe(task)
   const fila = filaDaTask(task)
@@ -443,6 +447,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             const aberta = w.sessao !== null && vivas.has(w.sessao)
             // Título e resumo da mesma fonte que a lista e o Fluxo usam (resumoDoWorker.ts).
             const ap = apresentarWorker(w)
+            const ctx = w.sessao !== null ? contextos.get(w.sessao) : undefined
             const nome = (
               <span className={`worker-nome${ap.detalhe ? ' secundario' : ''}`}>
                 {w.agente}
@@ -454,6 +459,12 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
                     </span>
                     <span className="worker-effort">{rotuloDoEffort(w.modelo.effort)}</span>
                   </>
+                )}
+                {/* Contexto usado pela sessão do worker, da statusline; sem dado (Orca, Codex, agy), nada. */}
+                {ctx && (
+                  <span className="worker-ctx" title={dicaDoContexto(ctx)}>
+                    {rotuloDoContexto(ctx)}
+                  </span>
                 )}
               </span>
             )

@@ -6,6 +6,7 @@ import {
   consumoNaConclusao,
   contaDoClaude,
   contaDoCodex,
+  contextoDaStatusline,
   cotaDoCodex,
   cotaNaTela,
   curtoDaJanela,
@@ -175,6 +176,16 @@ describe('cota (M8 a M11, Decisões 55 a 58)', () => {
     expect(idade(agora, agora + 3 * 60_000)).toBe('há 3 min')
     expect(idade(agora, agora + 5 * 3_600_000)).toBe('há 5 h')
     expect(idade(agora, agora + 3 * 86_400_000)).toBe('há 3 d')
+  })
+})
+
+describe('contexto usado pela statusline', () => {
+  it('lê o percentual e a janela; percentual nulo ou bloco ausente é sem dado; janela inválida fica nula', () => {
+    expect(contextoDaStatusline({ used_percentage: 37, context_window_size: 200000 })).toEqual({ usadoPct: 37, janela: 200000 })
+    expect(contextoDaStatusline({ used_percentage: 140, context_window_size: 0 })).toEqual({ usadoPct: 100, janela: null })
+    expect(contextoDaStatusline({ used_percentage: null, context_window_size: 200000 })).toBeNull()
+    expect(contextoDaStatusline(undefined)).toBeNull()
+    expect(contextoDaStatusline([37])).toBeNull()
   })
 })
 

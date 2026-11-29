@@ -1,7 +1,7 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
 import type { Gasto } from './gasto'
 import type { SubagenteDaSessao } from './subagentes'
-import type { ResultadoDoRecarregar, UsoNoRetrato } from './uso'
+import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
@@ -162,6 +162,11 @@ export type Sessao = {
    * markdown (lida pela cauda, com cache). Nula sem texto ainda; ausente nas outras sessões.
    */
   fazendoAgora?: string | null
+  /**
+   * Sessão do app viva, do Claude Code: o contexto que a resposta mais recente ocupou, lido da statusline (só em
+   * memória). Nulo ou ausente: sem dado (sessão do Orca, Codex, Antigravity, ou a statusline ainda não chegou).
+   */
+  contexto?: ContextoDaSessao | null
 }
 
 /**

@@ -294,7 +294,7 @@ export function conferirFormatos(o: OpcoesDaConferencia): ResultadoDaConferencia
  * que o trate como prompt, gasta cota; as transcrições lidas pelo "Trazer para o app" são as mesmas `<sessão>.jsonl`.
  */
 export const FORA_DA_CONFERENCIA = [
-  'statusline do Claude Code (rate_limits): chega pelo stdin da sessão, não fica em disco; o app avisa ao receber (U4) e o teste usa as amostras de __fixtures__',
+  'statusline do Claude Code (rate_limits e context_window): chega pelo stdin da sessão, não fica em disco; o app avisa ao receber (U4), um aviso para a cota e outro para o contexto usado, e o teste usa as amostras de __fixtures__',
   'evento de gancho (hook_event_name, tool_name, agent_id): chega pelo stdin, não fica em disco; coberto pela amostra test/amostras/ganchos-subagentes.json',
   'resposta do agy -p /usage: consulta a rede e, numa versão que a trate como prompt, gasta cota; coberta por __fixtures__/agy-usage.json, e o chip já diz "a consulta falhou" em vez de zero',
   'transcrições lidas pelo "Trazer para o app" (orca/identificar.ts, orca/transcricao.ts): são as mesmas <sessão>.jsonl, só os blocos de texto do usuário e do assistente'
