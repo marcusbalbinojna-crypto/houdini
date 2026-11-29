@@ -126,6 +126,24 @@ describe('montarFluxo', () => {
     expect(Object.keys(fluxo.posicoes)).toHaveLength(fluxo.nodes.length)
     expect(fluxo.posicoes.orquestrador.y).toBeLessThan(fluxo.posicoes['worker:a'].y)
   })
+
+  it('contexto usado: "ctx 37%" no orquestrador e no worker com dado, a frase na dica; sem dado, nada (e a dica de antes)', () => {
+    const comCtx = [
+      { id: 'sessao-orq', estado: 'working' as const, contexto: { usadoPct: 37.4, janela: 200000 } },
+      { id: 'sessao-a', estado: 'working' as const, contexto: { usadoPct: 8, janela: null } },
+      { id: 'sessao-b', estado: 'done' as const, contexto: null }
+    ]
+    const { nodes } = montarFluxo(task(), comCtx)
+    const no = (id: string) => nodes.find((n) => n.id === id)!
+    expect(no('orquestrador').contexto).toBe('ctx 37%')
+    expect(no('orquestrador').dica.split('\n').at(-1)).toBe('37% da janela de 200 mil tokens usados na resposta mais recente')
+    expect(no('worker:a').contexto).toBe('ctx 8%')
+    expect(no('worker:a').dica.split('\n').at(-1)).toBe('8% da janela de contexto usados na resposta mais recente')
+    const semDado = montarFluxo(task(), sessoes).nodes
+    expect(no('worker:b')).not.toHaveProperty('contexto')
+    expect(no('worker:b').dica).toBe(semDado.find((n) => n.id === 'worker:b')!.dica)
+    expect(semDado.every((n) => !('contexto' in n))).toBe(true)
+  })
 })
 
 describe('modelo e effort no node do worker (U1)', () => {

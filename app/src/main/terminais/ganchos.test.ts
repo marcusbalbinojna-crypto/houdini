@@ -805,7 +805,7 @@ describe('statusline do app (tracker de uso)', () => {
     expect(Object.keys(montarSettings('C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs'))).toEqual(['hooks'])
   })
 
-  it('repassa só session_id, version, model.id, rate_limits e a conta; a saída padrão fica vazia (M13, AT-U11)', async () => {
+  it('repassa só session_id, version, model.id, rate_limits, os dois campos do context_window e a conta; a saída padrão fica vazia (M13, AT-U11)', async () => {
     const recebidos: [string, string, Record<string, unknown>][] = []
     const canal = criarCanal({ aoGancho: () => undefined, aoComando: async () => null, aoStatusline: (t, conta, dados) => recebidos.push([t, conta, dados]) })
     await canal.iniciar()
@@ -818,9 +818,29 @@ describe('statusline do app (tracker de uso)', () => {
       [
         'T-0000abcd',
         'C:\\contas\\a',
-        { session_id: 'd10158fa-c82d-4d48-9568-f0cfeb778827', version: '2.1.331', model: 'claude-haiku-5-5', rate_limits: { five_hour: { used_percentage: 12, resets_at: 1795548000 }, seven_day: { used_percentage: 90, resets_at: 1795590000 } } }
+        {
+          session_id: 'd10158fa-c82d-4d48-9568-f0cfeb778827',
+          version: '2.1.331',
+          model: 'claude-haiku-5-5',
+          rate_limits: { five_hour: { used_percentage: 12, resets_at: 1795548000 }, seven_day: { used_percentage: 90, resets_at: 1795590000 } },
+          // Do bloco, só o percentual e o tamanho: os totais e o current_usage ficam fora.
+          context_window: { used_percentage: 3, context_window_size: 200000 }
+        }
       ]
     ])
+  })
+
+  it('sem context_window, não inventa o bloco; com o percentual nulo (começo da sessão), repassa o nulo', async () => {
+    const recebidos: Record<string, unknown>[] = []
+    const canal = criarCanal({ aoGancho: () => undefined, aoComando: async () => null, aoStatusline: (_t, _conta, dados) => recebidos.push(dados) })
+    await canal.iniciar()
+    fechar.push(() => canal.fechar())
+    const ficha = canal.novaFicha('T-0000abcd')
+    const env = { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: 'T-0000abcd', ORQ_APP_FICHA: ficha }
+    const amostra = JSON.parse(AMOSTRA_DA_STATUSLINE)
+    await rodarStatusline(env, JSON.stringify({ ...amostra, context_window: undefined }))
+    await rodarStatusline(env, JSON.stringify({ ...amostra, context_window: { context_window_size: 200000, used_percentage: null, current_usage: null } }))
+    expect(recebidos.map((d) => d.context_window)).toEqual([undefined, { used_percentage: null, context_window_size: 200000 }])
   })
 
   it('sem o app no ar ou fora de um terminal do app: sai com 0, rápido e sem imprimir', async () => {

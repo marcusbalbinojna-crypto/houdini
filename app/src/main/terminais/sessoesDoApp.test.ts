@@ -291,6 +291,36 @@ describe('sessões do app', () => {
     expect(m.processos[0].args).toContain('--settings')
   })
 
+  it('contexto usado: o context_window da statusline chega à sessão; some com o /clear até a próxima e com o processo', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const env = m.app.ambienteDoTerminal(sessao)!
+    const statusline = (dados: Record<string, unknown>) => enviar(env.ORQ_APP_CANAL, { tipo: 'statusline', terminal: sessao, ficha: env.ORQ_APP_FICHA, conta: '', dados })
+    const daSessao = () => m.app.sessoes().find((s) => s.id === sessao)
+    const claudeSessionId = daSessao()!.claudeSessionId
+    // Sem statusline ainda: nada.
+    expect(daSessao()!.contexto).toBeUndefined()
+    // Antes da primeira resposta o percentual vem nulo: continua sem dado.
+    await statusline({ session_id: claudeSessionId, context_window: { used_percentage: null, context_window_size: 200000 } })
+    expect(daSessao()!.contexto).toBeUndefined()
+    const antes = m.mudancas()
+    await statusline({ session_id: claudeSessionId, context_window: { used_percentage: 37, context_window_size: 200000 } })
+    expect(daSessao()!.contexto).toEqual({ usadoPct: 37, janela: 200000 })
+    expect(m.mudancas()).toBeGreaterThan(antes)
+    // O mesmo número de novo não avisa a tela.
+    const depois = m.mudancas()
+    await statusline({ session_id: claudeSessionId, context_window: { used_percentage: 37, context_window_size: 200000 } })
+    expect(m.mudancas()).toBe(depois)
+    // /clear: a sessão do Claude Code muda e o número da anterior não vale mais; volta com a statusline da nova.
+    await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'clear', session_id: 'sessao-nova' })
+    expect(daSessao()!.contexto).toBeUndefined()
+    await statusline({ session_id: 'sessao-nova', context_window: { used_percentage: 4, context_window_size: 1000000 } })
+    expect(daSessao()!.contexto).toEqual({ usadoPct: 4, janela: 1000000 })
+    // O processo saiu: a sessão encerrada não mostra contexto.
+    m.processos[0].sair(0)
+    expect(daSessao()?.contexto).toBeUndefined()
+  })
+
   it('permissão recusada com Esc (sem gancho): o pedido some da tela e a sessão volta a parada', async () => {
     let tempo = 1_000_000
     const m = await montar(undefined, () => tempo)

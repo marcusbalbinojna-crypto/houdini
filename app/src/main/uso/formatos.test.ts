@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { textoDoAviso } from '@shared/formatos'
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import { lerMeta, lerTodosOsMetas } from '../terminais/subagentes'
 import { RATE_LIMITS_DO_CODEX, gravarLinhas, linhaDoAssistente, rollout } from './__fixtures__/gerar'
@@ -24,6 +25,8 @@ const pasta = () => {
 }
 
 const SESSAO = '11111111-2222-4333-8444-555555555555'
+/** O `context_window` como o `statusline.cjs` repassa. */
+const CONTEXTO = { used_percentage: 3, context_window_size: 200000 }
 const semUso = (linha: string) => linha.replace('"usage"', '"uso"')
 
 describe('registro dos formatos não reconhecidos', () => {
@@ -129,13 +132,25 @@ describe('serviço de uso: o retrato leva os formatos ao rodapé', () => {
   it('statusline: sem rate_limits é normal; com as janelas renomeadas, avisa pelo terminal', () => {
     const { servico } = servicoCom(null)
     servico.retrato()
-    servico.lerStatusline('', { session_id: SESSAO, rate_limits: undefined }, 'T-1')
-    servico.lerStatusline('', { session_id: SESSAO, rate_limits: { five_hour: { used_percentage: 12, resets_at: 1795548000 } } }, 'T-1')
+    servico.lerStatusline('', { session_id: SESSAO, rate_limits: undefined, context_window: CONTEXTO }, 'T-1')
+    servico.lerStatusline('', { session_id: SESSAO, rate_limits: { five_hour: { used_percentage: 12, resets_at: 1795548000 } }, context_window: CONTEXTO }, 'T-1')
     expect(servico.retrato().formatos).toEqual([])
     servico.mudou()
-    servico.lerStatusline('', { session_id: SESSAO, rate_limits: { cinco_horas: { used_percentage: 12, resets_at: 1795548000 } } }, 'T-2')
+    servico.lerStatusline('', { session_id: SESSAO, rate_limits: { cinco_horas: { used_percentage: 12, resets_at: 1795548000 } }, context_window: CONTEXTO }, 'T-2')
     expect(servico.mudou()).toBe(true)
     expect(servico.retrato().formatos?.map((f) => [f.formato, f.campos, f.origem])).toEqual([['statusline', ['rate_limits.five_hour'], 'T-2']])
+  })
+
+  it('statusline: percentual nulo (começo da sessão) é normal; o context_window sumido ou renomeado avisa', () => {
+    const { servico } = servicoCom(null)
+    servico.retrato()
+    servico.lerStatusline('', { session_id: SESSAO, context_window: { used_percentage: null, context_window_size: 200000 } }, 'T-1')
+    expect(servico.retrato().formatos).toEqual([])
+    servico.lerStatusline('', { session_id: SESSAO }, 'T-2')
+    servico.lerStatusline('', { session_id: SESSAO, context_window: { usado: 37, context_window_size: 200000 } }, 'T-3')
+    const avisos = servico.retrato().formatos ?? []
+    expect(avisos.map((f) => [f.formato, f.campos, f.origem])).toEqual([['statusline-contexto', ['context_window', 'context_window.used_percentage'], 'T-3']])
+    expect(textoDoAviso(avisos[0])).toContain('o Fluxo e o painel ficam sem o contexto usado por sessão')
   })
 
   it('aviso anotado fora do serviço (subagentes) também refaz o retrato', () => {

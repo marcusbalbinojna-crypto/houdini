@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { lerEventos, listarConversas, listarTasks, pastaTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
-import { faltasNaStatusline, textoDoAviso } from '@shared/formatos'
+import { faltasNaStatusline, faltasNoContextoDaStatusline, textoDoAviso } from '@shared/formatos'
 import type { Projeto } from '@shared/protocolo'
 import {
   type ConsumoDaTask,
@@ -106,7 +106,7 @@ type Gravado = {
   agy?: EstadoDoAgy | null
 }
 
-export type DadosDaStatusline = { session_id?: unknown; version?: unknown; model?: unknown; rate_limits?: unknown }
+export type DadosDaStatusline = { session_id?: unknown; version?: unknown; model?: unknown; rate_limits?: unknown; context_window?: unknown }
 
 export type DepsDoUso = {
   /** `<userData>/uso.json`. */
@@ -833,6 +833,8 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       const anterior = cotas.get(chave) ?? null
       // Sem `rate_limits` é normal (começo da sessão, conta de API); com ele, as janelas precisam ser reconhecidas.
       if (dados?.rate_limits != null) anotarFormato('statusline', faltasNaStatusline(dados.rate_limits), terminal, 1, agora())
+      // O contexto usado (Fluxo e painel) é das sessões; aqui só a conferência: o bloco vem em toda statusline.
+      if (dados) anotarFormato('statusline-contexto', faltasNoContextoDaStatusline(dados.context_window), terminal, 1, agora())
       const nova = lerJanelasDaStatusline(anterior, chave, dados?.rate_limits, agora(), terminal)
       if (!nova || nova === anterior) return
       cotas.set(chave, nova)
