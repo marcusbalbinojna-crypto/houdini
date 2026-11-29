@@ -18,5 +18,5 @@
     "noEmit": true,
     "paths": { "@shared/*": ["./src/shared/*"] }
   },
-  "include": ["electron.vite.config.mts", "vite.servico.config.mts", "vitest.config.mts", "vitest.aceite.mts", "src/main/**/*", "src/servico/**/*", "src/preload/**/*", "src/shared/**/*", "test/**/*.ts"]
+  "include": ["electron.vite.config.mts", "vite.servico.config.mts", "vitest.config.mts", "vitest.aceite.mts", "src/main/**/*", "src/servico/**/*", "src/preload/**/*", "src/shared/**/*", "test/**/*.ts", "playwright.config.ts", "e2e/**/*.ts"]
 }

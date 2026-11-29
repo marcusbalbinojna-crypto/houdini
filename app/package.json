@@ -16,6 +16,7 @@
     "aceite:terminal": "node scripts/aceite.mjs terminal",
     "servico": "node scripts/servico.mjs",
     "check": "npm run typecheck && npm run test",
+    "e2e": "npm run build && playwright test",
     "release": "node scripts/release.mjs",
     "release:ensaio": "node scripts/release.mjs --ensaio",
     "ensaio:atualizacao": "node scripts/ensaio-atualizacao.mjs",
@@ -39,6 +40,7 @@
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^24.0.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
