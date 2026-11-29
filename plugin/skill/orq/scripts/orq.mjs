@@ -13,6 +13,7 @@ import {
   MODOS,
   acrescentarEvento,
   ajustarTask,
+  analisarWorktrees,
   branchesDaTask,
   cancelarTask,
   concluirTask,
@@ -39,6 +40,7 @@ import {
   proporTask,
   proximaDaFila,
   recusaDeConcluir,
+  removerWorktrees,
   situacaoNaFila,
   tasksDaConversa,
   textoDoAgora
@@ -81,6 +83,14 @@ const AJUDA = `orq: registro de tasks do orquestrador
   evento          --task ID --tipo <tipo> [--resumo R] [--chave valor]...
                   (merge local feito: --tipo integracao --resumo R --branch B --base BASE --commits "..." --arquivos "...")
   listar          [--task ID]
+  worktrees       [--json] [--remover]
+                  (cada item de .claude/worktrees do repositório, com "remover" ou "fica" e o motivo. Worktree do app
+                   (orq/conversa/C-xxx ou orq/<task>/<nome>) sai com a branch contida na base (branchBase da conversa;
+                   no worker, a branch da conversa da task; sem registro, main), nada sem commit, nenhuma task da
+                   conversa ou a própria task do worker em andamento, pendente ou a confirmar, e não sendo a pasta de
+                   onde o comando roda. Branch que não é orq/... sempre fica. Pasta solta vazia sai; com conteúdo, fica.
+                   Sem --remover só lista. Com --remover tira só os "remover": desfaz as junções node_modules, git
+                   worktree remove sem --force, rmdir da pasta vazia, git worktree prune no fim. Nunca apaga branch)
 
   --agora "<texto>" em evento, estrategia, decisao, task concluir, worker abrir e worker encerrar (este com --task ID):
                   grava o resumo do agora na mesma chamada, depois da ação e com a mesma regra do comando agora.
@@ -105,7 +115,7 @@ Toda chamada aceita --projeto <caminho da raiz do projeto>; sem ela, usa a pasta
 Tipos de evento: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`
 
 const REPETIVEIS = new Set(['criterio', 'opcao'])
-const SEM_VALOR = new Set(['remover-worktree', 'rapida'])
+const SEM_VALOR = new Set(['remover-worktree', 'rapida', 'json', 'remover'])
 const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar', 'mover'])
 
 /** Comando de worker: vai ao app pelo canal local. O esperar segura a conexão até o limite. */
@@ -450,6 +460,22 @@ async function consumoParaConclusao(task) {
   }
 }
 
+/** Saída de `worktrees` para ler no terminal: uma linha por item, primeiro os que saem. */
+function textoDasWorktrees(r) {
+  const linha = (i) => `  ${i.nome}${i.branch ? ` [${i.branch}]` : ''}: ${i.feito ?? i.motivo}`
+  const bloco = (titulo, itens) => (itens.length ? [`${titulo} (${itens.length}):`, ...itens.map(linha)] : [`${titulo}: nenhum`])
+  const cabeca = `worktrees em ${r.pasta}`
+  if (r.saiu) return [cabeca, ...bloco('saiu', r.saiu), ...bloco('ficou', r.ficou), ...(r.aviso ? [`aviso: ${r.aviso}`] : [])].join('\n')
+  return [
+    cabeca,
+    ...bloco('remover', r.itens.filter((i) => i.acao === 'remover')),
+    ...bloco('fica', r.itens.filter((i) => i.acao === 'fica')),
+    'só a lista: nada foi removido (com --remover, sai o que está em "remover")'
+  ].join('\n')
+}
+
+const OPCOES_DE_WORKTREES = new Set(['projeto', 'json', 'remover'])
+
 async function executar(posicionais, opcoes) {
   const [comando, acao] = posicionais
   if (comando === 'worker') return worker(acao, opcoes)
@@ -550,6 +576,11 @@ async function executar(posicionais, opcoes) {
     return { conversa: opcoes.conversa, tasks: tasksDaConversa(projeto, opcoes.conversa).map(naFila), proxima: proximaDaFila(projeto, opcoes.conversa) }
   }
   if (comando === 'consumo') return consumoPorEstrategia(projeto)
+  if (comando === 'worktrees' && !acao) {
+    recusarOpcoesDesconhecidas(opcoes, OPCOES_DE_WORKTREES, 'worktrees')
+    const resultado = opcoes.remover ? removerWorktrees(projeto) : analisarWorktrees(projeto)
+    return opcoes.json ? resultado : textoDasWorktrees(resultado)
+  }
   if (comando === 'estrategia') {
     exigir(opcoes, 'task', 'nome', 'motivo')
     return definirEstrategia(projeto, opcoes.task, opcoes.nome, opcoes.motivo)

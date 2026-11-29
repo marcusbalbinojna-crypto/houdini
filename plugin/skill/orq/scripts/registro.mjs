@@ -1,15 +1,20 @@
 // Formato e leitura/escrita da pasta de uma task. Fonte única: usado pelo worker do plugin
 // e pelo script orq.mjs. Node puro, sem dependências.
+import { execFileSync } from 'node:child_process'
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
+  rmdirSync,
+  unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
 export const FASES = ['brainstorm', 'define', 'design', 'build', 'ship']
 
@@ -1207,5 +1212,296 @@ export function consumoPorEstrategia(projeto) {
     porEstrategia: agruparConsumo(completos, 'estrategia'),
     porModo: agruparConsumo(completos, 'modo'),
     foraDaMedia: { parciais, semConsumo }
+  }
+}
+
+// ---- worktrees: varredura das worktrees de conversa e de worker já integradas (SKILL, passo 6) ----
+
+/** git numa pasta. Devolve a saída ou, em erro, nulo e a primeira linha do erro. Nunca lança. */
+function gitNa(pasta, args) {
+  try {
+    const saida = execFileSync('git', ['-C', pasta, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
+    return { ok: true, saida, erro: null }
+  } catch (erro) {
+    return { ok: false, saida: null, erro: String(erro.stderr || erro.message).trim().split('\n')[0].replace(/\r$/, '') }
+  }
+}
+
+/** Caminho comparável: absoluto, real quando existe, sem barra no fim e, no Windows, sem diferença de caixa. */
+function chaveDoCaminho(caminho) {
+  let absoluto = resolve(caminho)
+  try {
+    absoluto = realpathSync.native(absoluto)
+  } catch {
+    // Pasta que não existe mais: fica o caminho como veio.
+  }
+  absoluto = absoluto.replace(/[\\/]+$/, '')
+  return process.platform === 'win32' ? absoluto.toLowerCase() : absoluto
+}
+
+const dentroDe = (caminho, pasta) => {
+  const c = chaveDoCaminho(caminho)
+  const p = chaveDoCaminho(pasta)
+  return c === p || c.startsWith(p + sep)
+}
+
+/** Entradas de `git worktree list --porcelain`: caminho, branch (nula se destacada), travada e sem pasta. */
+function worktreesRegistradas(projeto) {
+  const r = gitNa(projeto, ['worktree', 'list', '--porcelain'])
+  if (!r.ok) throw new ErroRegistro(`a pasta ${projeto} não é um repositório git (${r.erro})`)
+  const entradas = []
+  for (const linha of r.saida.split('\n').map((l) => l.replace(/\r$/, ''))) {
+    if (linha.startsWith('worktree ')) entradas.push({ caminho: resolve(linha.slice('worktree '.length)), branch: null, travada: false })
+    const atual = entradas.at(-1)
+    if (!atual) continue
+    if (linha.startsWith('branch refs/heads/')) atual.branch = linha.slice('branch refs/heads/'.length)
+    else if (linha === 'locked' || linha.startsWith('locked ')) atual.travada = true
+  }
+  return entradas
+}
+
+/**
+ * Links (junções, no Windows) na raiz da pasta e nas subpastas de primeiro nível, mais os `node_modules` delas. O
+ * `git worktree remove` seguiria qualquer um e apagaria o conteúdo do alvo.
+ */
+function linksNaRaizENoPrimeiroNivel(pasta) {
+  const candidatos = [join(pasta, 'node_modules')]
+  let itens = []
+  try {
+    itens = readdirSync(pasta, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  for (const item of itens) {
+    const caminho = join(pasta, item.name)
+    if (item.name === 'node_modules' || item.name === '.git') continue
+    if (item.isSymbolicLink()) candidatos.push(caminho)
+    else if (item.isDirectory()) {
+      candidatos.push(join(caminho, 'node_modules'))
+      try {
+        for (const sub of readdirSync(caminho, { withFileTypes: true })) if (sub.isSymbolicLink()) candidatos.push(join(caminho, sub.name))
+      } catch {
+        // Pasta sem leitura: o git worktree remove recusa depois, se for o caso.
+      }
+    }
+  }
+  return [...new Set(candidatos)].filter((c) => {
+    try {
+      return lstatSync(c).isSymbolicLink()
+    } catch {
+      return false
+    }
+  })
+}
+
+/**
+ * Desfaz as junções `node_modules` na raiz da worktree e nas subpastas de primeiro nível (`app/node_modules`), a mesma
+ * regra do app (`desfazerJuncoesNodeModules`): o `git worktree remove` as seguiria e apagaria o `node_modules` do
+ * repositório principal. Só tira o link: no Windows, `cmd /c rmdir` sem `/s`; fora dele, `unlink`. Nunca recursivo.
+ * Devolve os links desfeitos.
+ */
+export function desfazerJuncoesNodeModules(pasta) {
+  const desfeitas = []
+  for (const link of linksNaRaizENoPrimeiroNivel(pasta).filter((c) => basename(c) === 'node_modules')) {
+    if (process.platform === 'win32') execFileSync('cmd.exe', ['/d', '/c', 'rmdir', link], { stdio: 'ignore', windowsHide: true })
+    else unlinkSync(link)
+    let sobrou = true
+    try {
+      lstatSync(link)
+    } catch {
+      sobrou = false
+    }
+    if (sobrou) throw new ErroRegistro(`a junção ${link} não saiu`)
+    desfeitas.push(link)
+  }
+  return desfeitas
+}
+
+/** Situações em que a task ainda pode mexer na worktree. A confirmar entra por cautela. */
+const ATIVAS = ['em-andamento', 'pendente', 'a-confirmar']
+
+/** Tasks ativas numa frase: "task x em andamento; task y pendente". */
+const frasesDasAtivas = (tasks) => tasks.map((t) => `task ${t.id} ${situacaoNaFila(t).replace('-', ' ')}`).join('; ')
+
+/** Primeira branch da lista que existe no repositório. */
+function primeiraQueExiste(projeto, nomes) {
+  return nomes.find((n) => typeof n === 'string' && n && !n.startsWith('-') && gitNa(projeto, ['rev-parse', '--verify', '--quiet', `refs/heads/${n}`]).ok) ?? null
+}
+
+/**
+ * Dono e base de uma worktree do app, pelo registro do repositório. Conversa (`orq/conversa/C-xxx`): a base é a
+ * `branchBase` da conversa. Worker (`orq/<task>/<nome>`): a base é a branch da conversa da task, onde o worker é
+ * integrado (o app cria a worktree dele a partir dela); sem ela no repositório, a `branchBase`. Sem registro, `main`.
+ */
+function donoEBase(projeto, branch) {
+  const daConversa = /^orq\/conversa\/(C-[a-z0-9]{4,12})$/.exec(branch)
+  if (daConversa) {
+    const id = daConversa[1]
+    const conversa = lerConversa(projeto, id)
+    const ativas = tasksDaConversa(projeto, id).filter((t) => ATIVAS.includes(situacaoNaFila(t)))
+    return { tipo: 'conversa', dono: id, base: conversa?.branchBase || 'main', ativas }
+  }
+  const doWorker = /^orq\/([^/]+)\/([^/]+)$/.exec(branch)
+  if (!doWorker || doWorker[1] === 'conversa') return null
+  const id = doWorker[1]
+  let task = null
+  try {
+    task = lerTask(projeto, id)
+  } catch {
+    // Task fora do registro deste repositório: base main, sem dona ativa.
+  }
+  const conversa = task?.conversa ? lerConversa(projeto, task.conversa) : null
+  const base = primeiraQueExiste(projeto, [conversa?.branch, conversa?.branchBase]) ?? (conversa?.branchBase || 'main')
+  return { tipo: 'worker', dono: id, base, ativas: task && ATIVAS.includes(situacaoNaFila(task)) ? [task] : [] }
+}
+
+/** Arquivos sem commit numa worktree (rastreados ou novos), ou o erro do git. */
+function semCommit(pasta) {
+  const status = gitNa(pasta, ['status', '--porcelain', '--untracked-files=all'])
+  return status.ok ? { n: status.saida.split('\n').filter((l) => l.trim()).length, erro: null } : { n: 0, erro: status.erro }
+}
+
+/** Motivos para uma worktree registrada do app ficar. Lista vazia: pode sair. */
+function motivosParaFicar(projeto, entrada, info, aqui) {
+  const motivos = []
+  if (entrada.travada) motivos.push('worktree travada (git worktree lock)')
+  if (aqui && dentroDe(aqui, entrada.caminho)) motivos.push('é a worktree de onde o comando está rodando')
+  if (!gitNa(projeto, ['rev-parse', '--verify', '--quiet', `${info.base}^{commit}`]).ok) motivos.push(`a base ${info.base} não existe no repositório`)
+  else if (!gitNa(projeto, ['merge-base', '--is-ancestor', `refs/heads/${entrada.branch}`, info.base]).ok) {
+    const fora = Number(gitNa(projeto, ['rev-list', '--count', `refs/heads/${entrada.branch}`, '--not', info.base, '--']).saida?.trim() || 0)
+    motivos.push(fora === 1 ? `1 commit fora da base ${info.base}` : `${fora} commits fora da base ${info.base}`)
+  }
+  const pendente = semCommit(entrada.caminho)
+  if (pendente.erro) motivos.push(`git status falhou: ${pendente.erro}`)
+  else if (pendente.n) motivos.push(pendente.n === 1 ? '1 arquivo sem commit' : `${pendente.n} arquivos sem commit`)
+  if (info.ativas.length) motivos.push(`${info.tipo === 'conversa' ? 'conversa com ' : ''}${frasesDasAtivas(info.ativas)}`)
+  const outrosLinks = linksNaRaizENoPrimeiroNivel(entrada.caminho).filter((c) => basename(c) !== 'node_modules')
+  if (outrosLinks.length) motivos.push(`link que o git seguiria ao remover: ${outrosLinks.join(', ')} (conferir à mão)`)
+  return motivos
+}
+
+function analisarRegistrada(repositorio, entrada, nome, aqui) {
+  const item = { nome, caminho: entrada.caminho, branch: entrada.branch }
+  if (!entrada.branch || !entrada.branch.startsWith('orq/')) return { ...item, tipo: 'outra', acao: 'fica', motivo: 'não é do app' }
+  const info = donoEBase(repositorio, entrada.branch)
+  if (!info) return { ...item, tipo: 'outra', acao: 'fica', motivo: 'não é do app (branch orq/ fora do padrão)' }
+  const motivos = motivosParaFicar(repositorio, entrada, info, aqui)
+  return {
+    ...item,
+    tipo: info.tipo,
+    dono: info.dono,
+    base: info.base,
+    acao: motivos.length ? 'fica' : 'remover',
+    motivo: motivos.length ? motivos.join('; ') : `integrada em ${info.base}, nada sem commit, sem task ativa`
+  }
+}
+
+/**
+ * Cada item de `.claude/worktrees` do repositório, com `acao` (`remover` ou `fica`) e o motivo. Worktree registrada do
+ * app sai quando a branch está contida na base, não há nada sem commit, a conversa ou a task dona não tem task ativa
+ * e não é a pasta de onde o comando roda (`aqui`). Worktree de outra origem (branch que não é `orq/...`) sempre fica.
+ * Pasta solta (não registrada) vazia sai; com conteúdo, fica para conferir à mão. Worktrees registradas fora de
+ * `.claude/worktrees` não entram. Só lê: não muda nada.
+ */
+export function analisarWorktrees(projeto, { aqui = process.cwd() } = {}) {
+  const registradas = worktreesRegistradas(resolve(projeto))
+  // A primeira entrada é o repositório principal, também quando --projeto aponta uma worktree dele.
+  const repositorio = registradas[0]?.caminho ?? resolve(projeto)
+  const pasta = join(repositorio, '.claude', 'worktrees')
+  const chaveDaPasta = chaveDoCaminho(pasta)
+  const daPasta = new Map()
+  for (const entrada of registradas.slice(1)) {
+    if (chaveDoCaminho(dirname(entrada.caminho)) === chaveDaPasta) daPasta.set(chaveDoCaminho(entrada.caminho), entrada)
+  }
+
+  const itens = []
+  const vistas = new Set()
+  for (const item of existsSync(pasta) ? readdirSync(pasta, { withFileTypes: true }) : []) {
+    const caminho = join(pasta, item.name)
+    const chave = chaveDoCaminho(caminho)
+    const entrada = daPasta.get(chave)
+    if (entrada) {
+      vistas.add(chave)
+      itens.push(analisarRegistrada(repositorio, { ...entrada, caminho }, item.name, aqui))
+    } else if (item.isSymbolicLink()) itens.push({ nome: item.name, caminho, tipo: 'link-solto', acao: 'fica', motivo: 'link solto (conferir à mão)' })
+    else if (!item.isDirectory()) itens.push({ nome: item.name, caminho, tipo: 'arquivo-solto', acao: 'fica', motivo: 'arquivo solto (conferir à mão)' })
+    else {
+      const n = readdirSync(caminho).length
+      // Quem for apagar à mão precisa desfazer antes os links, ou apaga o conteúdo do alvo.
+      const links = n ? linksNaRaizENoPrimeiroNivel(caminho) : []
+      const comLinks = links.length ? `; tem link, desfazer antes de apagar: ${links.join(', ')}` : ''
+      itens.push(
+        n
+          ? { nome: item.name, caminho, tipo: 'pasta-solta', acao: 'fica', motivo: `pasta solta com ${n} ${n === 1 ? 'item' : 'itens'} (conferir à mão)${comLinks}` }
+          : { nome: item.name, caminho, tipo: 'pasta-solta', acao: 'remover', motivo: 'pasta solta vazia' }
+      )
+    }
+  }
+  // Registro cuja pasta já não existe: o git worktree prune do fim o limpa, e a branch fica.
+  for (const [chave, entrada] of daPasta) {
+    if (vistas.has(chave)) continue
+    itens.push({ nome: basename(entrada.caminho), caminho: entrada.caminho, branch: entrada.branch, tipo: 'registro-sem-pasta', acao: 'remover', motivo: 'registro sem pasta: sai no git worktree prune' })
+  }
+  itens.sort((a, b) => a.nome.localeCompare(b.nome))
+  return {
+    repositorio,
+    pasta,
+    remover: itens.filter((i) => i.acao === 'remover').length,
+    fica: itens.filter((i) => i.acao === 'fica').length,
+    itens
+  }
+}
+
+/**
+ * A mesma análise de `analisarWorktrees` e a remoção só dos itens `remover`: desfaz as junções `node_modules`, roda
+ * `git worktree remove` sem `--force` (recusa do git vira `fica` com o erro) e apaga a pasta solta vazia com `rmdir`
+ * não recursivo. Nunca apaga branch. No fim, `git worktree prune`.
+ */
+export function removerWorktrees(projeto, { aqui = process.cwd() } = {}) {
+  const analise = analisarWorktrees(projeto, { aqui })
+  const saiu = []
+  const ficou = []
+  for (const item of analise.itens) {
+    if (item.acao !== 'remover') {
+      ficou.push(item)
+      continue
+    }
+    try {
+      if (item.tipo === 'pasta-solta') {
+        rmdirSync(item.caminho)
+        saiu.push({ ...item, feito: 'pasta vazia apagada' })
+        continue
+      }
+      if (item.tipo === 'registro-sem-pasta') {
+        saiu.push({ ...item, feito: 'registro limpo pelo git worktree prune, branch mantida' })
+        continue
+      }
+      // Confere de novo logo antes: nada sem commit pode ter aparecido desde a análise.
+      const pendente = semCommit(item.caminho)
+      if (pendente.erro || pendente.n) {
+        ficou.push({ ...item, acao: 'fica', motivo: pendente.erro ? `git status falhou: ${pendente.erro}` : 'apareceu arquivo sem commit antes da remoção' })
+        continue
+      }
+      const juncoes = desfazerJuncoesNodeModules(item.caminho)
+      const desfeitas = juncoes.length ? { juncoesDesfeitas: juncoes } : {}
+      const r = gitNa(analise.repositorio, ['worktree', 'remove', item.caminho])
+      if (!r.ok) {
+        ficou.push({ ...item, acao: 'fica', motivo: `o git recusou a remoção: ${r.erro}`, ...desfeitas })
+        continue
+      }
+      // No Windows, pasta em uso por um processo fica vazia: o git já tirou os arquivos e o registro.
+      const feito = existsSync(item.caminho) ? 'worktree removida, branch mantida; a pasta vazia ficou (em uso)' : 'worktree removida, branch mantida'
+      saiu.push({ ...item, feito, ...desfeitas })
+    } catch (erro) {
+      ficou.push({ ...item, acao: 'fica', motivo: `falhou ao remover: ${String(erro.message).split('\n')[0]}` })
+    }
+  }
+  const prune = gitNa(analise.repositorio, ['worktree', 'prune'])
+  return {
+    repositorio: analise.repositorio,
+    pasta: analise.pasta,
+    saiu,
+    ficou,
+    ...(prune.ok ? {} : { aviso: `git worktree prune falhou: ${prune.erro}` })
   }
 }
