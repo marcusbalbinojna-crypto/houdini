@@ -98,6 +98,17 @@ describe('lerMenu', () => {
     expect(menuAberto(['● O rodapé diz "↑/↓ to navigate · Esc to cancel".', '─'.repeat(120), '❯ ', '─'.repeat(120), '  Esc to cancel'])).toBe(false)
   })
 
+  it('menuAberto reconhece a caixa de permissão do OpenCode (tela real do 2.4.3), e não as outras telas dele', () => {
+    const telas = JSON.parse(readFileSync(join(__dirname, '..', 'main', 'terminais', '__fixtures__', 'opencode-telas.json'), 'utf8')) as Record<string, string[]>
+    expect(menuAberto(telas.permissao)).toBe(true)
+    for (const outra of ['parado', 'trabalhando', 'retomadaPresa']) expect(menuAberto(telas[outra])).toBe(false)
+    // O título sem os botões abaixo (resposta que cita o texto) não é pedido; os botões sem o título também não.
+    expect(menuAberto(['● A caixa diz "△ Permission required".', '  ┃  Ask anything…'])).toBe(false)
+    expect(menuAberto(['  ┃   Allow once   Always allow   Reject', '  ┃  △ Permission required'])).toBe(false)
+    // Sem número, nada de opções lidas: o cartão mostra a tela crua.
+    expect(lerMenu(telas.permissao)).toBeNull()
+  })
+
   it('a assinatura da tela crua muda com qualquer linha', () => {
     expect(assinaturaDaTela(['a', 'b'])).toBe(assinaturaDaTela(['a', 'b  ']))
     expect(assinaturaDaTela(['a', 'b'])).not.toBe(assinaturaDaTela(['a', 'c']))

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { pastaDoDia } from '../uso/arquivos'
 import type { RegistroDeSessao } from './catalogo'
-import { argumentosDeRetomadaExterna, idDaSessaoExterna, idDoCodexPelosRollouts, idNoLogDoAgy, logDoAgy } from './sessaoExterna'
+import { argumentosDeRetomadaExterna, idDaSessaoExterna, idDoCodexPelosRollouts, idNoLogDoAgy, logDoAgy, nomeDoAgente } from './sessaoExterna'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -90,6 +90,17 @@ describe('linha de retomada do Codex e do agy', () => {
     ])
     expect(argumentosDeRetomadaExterna('agy', AGY_ID, { modelo: null, effort: null })).toEqual(['--conversation', AGY_ID])
   })
+
+  it('OpenCode: --standalone e --session com o id gravado, sem modelo nem effort na linha (vão na config)', () => {
+    const id = 'ses_01a22daf848bAbCdEfGhIjKlMn'
+    expect(argumentosDeRetomadaExterna('opencode', id, { modelo: 'opencode-go/glm-5.3', effort: null }, 'C:/x.log')).toEqual(['--standalone', '--session', id])
+  })
+
+  it('o nome de cada agente externo; o OpenCode não vira Antigravity por exclusão', () => {
+    expect(nomeDoAgente('codex')).toBe('Codex')
+    expect(nomeDoAgente('agy')).toBe('Antigravity')
+    expect(nomeDoAgente('opencode')).toBe('OpenCode')
+  })
 })
 
 describe('id da sessão do agy pelo log', () => {
@@ -134,6 +145,13 @@ describe('idDaSessaoExterna', () => {
     const agy = registro({ id: 'T-0000000c', agente: 'agy' })
     expect(idDaSessaoExterna(agy, { casaDoCodex: pasta(), logsDoAgy: logs })).toBe(AGY_ID)
     expect(idDaSessaoExterna(agy, { casaDoCodex: pasta(), logsDoAgy: null })).toBeNull()
+  })
+
+  it('OpenCode: o id gravado na abertura; sem ele, nulo (nada a descobrir, nem log do agy)', () => {
+    const logs = pasta()
+    gravarLogDoAgy(logDoAgy(logs, 'T-0000000d'), AGY_ID)
+    expect(idDaSessaoExterna(registro({ id: 'T-0000000d', agente: 'opencode', sessaoDoAgente: 'ses_01a22daf848bAbCdEfGhIjKlMn' }), { casaDoCodex: pasta(), logsDoAgy: logs })).toBe('ses_01a22daf848bAbCdEfGhIjKlMn')
+    expect(idDaSessaoExterna(registro({ id: 'T-0000000d', agente: 'opencode' }), { casaDoCodex: pasta(), logsDoAgy: logs })).toBeNull()
   })
 
   it('Claude Code: nulo (usa o claudeSessionId)', () => {

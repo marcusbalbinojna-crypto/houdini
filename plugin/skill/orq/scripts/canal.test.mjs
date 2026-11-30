@@ -107,10 +107,11 @@ test('a recusa do app para modelo ou effort fora da lista sai com código 1 e o 
   }
 })
 
-test('a ajuda mostra os três agentes, --modelo com os quatro ids do Claude, --effort com os cinco níveis e --motivo-modelo (AT-M11, AT-M22)', async () => {
+test('a ajuda mostra os quatro agentes, --modelo com os quatro ids do Claude, --effort com os cinco níveis e --motivo-modelo (AT-M11, AT-M22)', async () => {
   const r = await orq([], {})
   const ajuda = r.saida + r.erro
-  assert.match(ajuda, /--agente claude\|codex\|agy/)
+  assert.match(ajuda, /--agente claude\|codex\|agy\|opencode/)
+  assert.match(ajuda, /OpenCode: provedor\/modelo do "opencode models", obrigatório e sem --effort; gratuitos e Contributor recusados/)
   assert.match(ajuda, /--modelo <id>/)
   assert.match(ajuda, /Claude: claude-opus-5-5\|claude-sonnet-5-5\|claude-haiku-5-5\|claude-fable-5-2, effort low\.\.max/)
   assert.match(ajuda, /Codex: ids gpt-\*/)

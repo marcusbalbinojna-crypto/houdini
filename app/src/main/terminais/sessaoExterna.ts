@@ -1,5 +1,6 @@
-// Sessão do próprio CLI de um worker do Codex ou do agy: qual é, e a linha que a retoma depois que o app reiniciou.
-// O Claude Code abre com o id que o app escolhe (`--session-id`); o Codex e o agy escolhem o deles, e o app descobre:
+// Sessão do próprio CLI de um worker do Codex, do agy ou do OpenCode: qual é, e a linha que a retoma depois que o app
+// reiniciou. O Claude Code abre com o id que o app escolhe (`--session-id`), e o OpenCode também (`--session ses_...`,
+// que cria a sessão com esse id; gravado no registro na abertura). O Codex e o agy escolhem o deles, e o app descobre:
 //   Codex: o arquivo de sessão em `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` da mesma pasta, aberto na hora do
 //          registro e com o pedido do app (a mesma ligação do tracker de uso, `ligarCodex`). Retoma com
 //          `codex resume <id>`.
@@ -12,6 +13,7 @@ import type { Agente } from '@shared/modelos'
 import { metaDoRollout, rolloutsDoDia } from '../uso/arquivos'
 import { ligarCodex } from '../uso/ligacoes'
 import type { RegistroDeSessao } from './catalogo'
+import { argumentosDoOpencode } from './opencode'
 
 export type AgenteExterno = Exclude<Agente, 'claude'>
 
@@ -57,16 +59,20 @@ export function idDaSessaoExterna(r: RegistroDeSessao, onde: { casaDoCodex: stri
   if (r.agente === 'claude') return null
   if (r.sessaoDoAgente) return r.sessaoDoAgente
   if (r.agente === 'codex') return idDoCodexPelosRollouts(r, onde.casaDoCodex)
+  // OpenCode: o id é escolhido pelo app e gravado na abertura; sem ele não há o que descobrir.
+  if (r.agente === 'opencode') return null
   return onde.logsDoAgy ? idNoLogDoAgy(logDoAgy(onde.logsDoAgy, r.id)) : null
 }
 
 /**
- * Linha que retoma a sessão do Codex ou do agy, sem pedido (abre parado, esperando). Modelo e effort como na abertura
+ * Linha que retoma a sessão do Codex, do agy ou do OpenCode, sem pedido (abre parado, esperando). Modelo e effort como na abertura
  * (`argumentosDoAgenteExterno`), já conferidos contra o catálogo do agente.
  * Codex: `codex resume -m <modelo> -c model_reasoning_effort=<nível> <id>`.
  * agy: `agy --conversation <id> --model <modelo> --effort <nível> [--log-file <log>]`.
+ * OpenCode: `opencode --standalone --session <id>`; o modelo vai na config do ambiente, como na abertura.
  */
 export function argumentosDeRetomadaExterna(agente: AgenteExterno, id: string, escolha: { modelo: string | null; effort: string | null }, log: string | null = null): string[] {
+  if (agente === 'opencode') return argumentosDoOpencode(id)
   if (agente === 'codex') {
     const args = ['resume']
     if (escolha.modelo) args.push('-m', escolha.modelo)
@@ -81,4 +87,4 @@ export function argumentosDeRetomadaExterna(agente: AgenteExterno, id: string, e
   return args
 }
 
-export const nomeDoAgente = (agente: AgenteExterno): string => (agente === 'codex' ? 'Codex' : 'Antigravity')
+export const nomeDoAgente = (agente: AgenteExterno): string => ({ codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode' })[agente]

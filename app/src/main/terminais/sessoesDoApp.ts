@@ -30,6 +30,7 @@ import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type R
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
 import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
 import { type PonteDoCanal, criarPonteDoCanal } from './servico/ponteDoCanal'
+import { ambienteDoOpencode, novoIdDeSessaoDoOpencode, segredoNaPasta, telaProntaParaOPedido } from './opencode'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -55,6 +56,11 @@ export const FERRAMENTAS_FORA_DO_ORQUESTRADOR = ['SendFeedback', 'ScheduleWakeup
 
 /** Sem gancho nenhum até aqui depois de abrir, o estado passa a ser lido da tela. */
 const ESPERA_DO_PRIMEIRO_GANCHO_MS = 20_000
+/** Pedido inicial do OpenCode: a tela é olhada a cada meio segundo, até 60 s. */
+const INTERVALO_DO_PEDIDO_DO_OPENCODE_MS = 500
+const LIMITE_DO_PEDIDO_DO_OPENCODE_MS = 60_000
+/** Até aqui o pedido espera o rodapé mostrar o modelo da config (no 2.4.3 ele aparece ~2 s depois de abrir). */
+const ESPERA_DO_MODELO_DO_OPENCODE_MS = 15_000
 const AGRUPAMENTO_DA_TELA_MS = 12
 const COLUNAS = 120
 const LINHAS = 32
@@ -173,7 +179,7 @@ export type DepsDasSessoesDoApp = {
   retratoDoUso?(): UsoNoRetrato
   agora?: () => number
   log?: (mensagem: string) => void
-  /** Modelos que o Codex ou o agy instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
+  /** Modelos que o Codex, o agy ou o OpenCode instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
   catalogoDeModelos?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
   /** Pasta do Codex (`sessions/` com os arquivos de sessão), para achar a sessão de um worker ao retomar. Ausente: CODEX_HOME ou ~/.codex. */
   casaDoCodex?: string
@@ -237,8 +243,11 @@ const SAIDA_LOGO_AO_RETOMAR_MS = 20_000
 /** Retomada automática: espera o primeiro gancho do terminal recém-aberto, até isto, antes de abrir o próximo. */
 const ESPERA_DA_ABERTURA_MS = 5_000
 
-/** O rodapé do Claude Code mostra "esc to interrupt" enquanto o agente trabalha. */
-const TRABALHANDO_NA_TELA = /esc to interrupt/i
+/**
+ * O rodapé do Claude Code (e do Codex) mostra "esc to interrupt" enquanto o agente trabalha; o do OpenCode, "esc
+ * interrupt" (V2 2.4.3). Parado, nenhum dos dois mostra.
+ */
+const TRABALHANDO_NA_TELA = /esc (to )?interrupt/i
 
 /** Rodapé de trabalho nas últimas linhas com texto da tela. */
 export const trabalhandoNaTela = (linhas: string[]): boolean =>
@@ -911,6 +920,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean, retomada = false): void {
     const comando = localizarAgente(registro.agente)
     if (!comando) throw new RecusaDoApp(`não achei o ${registro.agente} (procurei em ~/.local/bin e no PATH)`)
+    const doAgente = registro.agente === 'opencode' ? variaveisDoOpencode(registro.pasta, registro.modelo ?? null) : {}
     // Um pedido de encerrar de antes (processo que não saiu) não cala as paradas do processo novo.
     saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
@@ -928,7 +938,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         // passa à ligação `servico` quando abre (`aoAbrir`); um serviço da onda 1 o deixa como está (M22). O papel diz
         // ao gancho se a trava dos workers vale nesta sessão (U1 de AJUSTES_ORQUESTRACAO, Decisão 1); o serviço o
         // mantém, porque só põe as variáveis do canal por cima.
-        variaveis: { ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: registro.papel },
+        variaveis: { ...doAgente, ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: registro.papel },
         // O modo em vigor (Decisão 93): no serviço, o processo sobrevive ao app; falha de abertura chega como saída -1.
         ...(doServico
           ? {
@@ -986,7 +996,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return logDoAgy(deps.logsDoAgy, r.id)
   }
 
-  /** Codex e agy: o id da sessão do CLI, o gravado ou descoberto agora (e então gravado no registro). */
+  /** Codex, agy e OpenCode: o id da sessão do CLI, o gravado ou descoberto agora (e então gravado no registro). */
   function sessaoExterna(r: RegistroDeSessao): string | null {
     const id = idDaSessaoExterna(r, { casaDoCodex: deps.casaDoCodex ?? casaPadraoDoCodex(), logsDoAgy: deps.logsDoAgy ?? null })
     if (id && id !== r.sessaoDoAgente) {
@@ -996,11 +1006,26 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return id
   }
 
+  /**
+   * OpenCode, na abertura e na retomada: recusa a pasta com arquivo de segredo (o grep dele não respeita o `read: deny`)
+   * e devolve a config segura do ambiente, com o modelo gravado (o OpenCode sempre abre com um, `conferirEscolha`).
+   */
+  function variaveisDoOpencode(pasta: string, modelo: string | null): Record<string, string> {
+    if (!modelo) throw new RecusaDoApp('o OpenCode abre só com um modelo escolhido (--modelo provedor/modelo)')
+    const segredo = segredoNaPasta(pasta)
+    if (segredo) throw new RecusaDoApp(`a pasta do worker tem ${segredo}; o OpenCode não abre em pasta com .env, chave ou certificado (o grep dele lê esses arquivos)`)
+    return ambienteDoOpencode(modelo)
+  }
+
   const semSessaoExterna = (r: RegistroDeSessao): string => `não achei a sessão do ${nomeDoAgente(r.agente as Exclude<Agente, 'claude'>)} deste terminal para retomar`
 
   function abrirNovo(novo: NovoTerminal): RegistroDeSessao {
     const id = novoId()
+    // OpenCode: a pasta e o modelo conferidos antes de existir registro (a abertura confere de novo, como a retomada).
+    if (novo.agente === 'opencode') variaveisDoOpencode(novo.pasta, novo.modelo)
     const claudeSessionId = novo.agente === 'claude' ? randomUUID() : null
+    // O OpenCode abre com o id que o app escolhe (`--session`, que cria), já gravado para a retomada.
+    const sessaoDoAgente = novo.agente === 'opencode' ? novoIdDeSessaoDoOpencode(agora()) : null
     const registro = catalogo.criar({
       id,
       agente: novo.agente,
@@ -1015,14 +1040,47 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       orquestrador: novo.orquestrador,
       worktree: novo.worktree,
       modelo: novo.modelo,
-      effort: novo.effort
+      effort: novo.effort,
+      ...(sessaoDoAgente ? { sessaoDoAgente } : {})
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro))
+      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro), sessaoDoAgente)
     if (novo.pedido) digitados.lembrar(id, novo.pedido, 'abertura')
     iniciarProcesso(registro, argumentos, true)
+    if (novo.agente === 'opencode' && novo.pedido && novo.modelo) {
+      pedidosDoOpencode.add(id)
+      void entregarPedidoDoOpencode(id, novo.pedido, novo.modelo).finally(() => pedidosDoOpencode.delete(id))
+    }
     return registro
+  }
+
+  /** Workers do OpenCode cujo pedido inicial ainda não foi digitado: o orquestrador não escreve neles antes. */
+  const pedidosDoOpencode = new Set<string>()
+
+  /**
+   * O pedido inicial do OpenCode, digitado como o Marcus faria assim que a TUI mostra o campo vazio com o modelo da
+   * config no rodapé (`telaProntaParaOPedido`). Depois de `ESPERA_DO_MODELO_DO_OPENCODE_MS` sem o modelo no rodapé,
+   * basta o campo. Processo que saiu ou tela que não ficou pronta a tempo: fica no log, e o orquestrador vê o worker
+   * parado.
+   */
+  async function entregarPedidoDoOpencode(id: string, pedido: string, modelo: string): Promise<void> {
+    // Por voltas, não pelo relógio: a pausa é a dos testes também.
+    for (let volta = 1; volta * INTERVALO_DO_PEDIDO_DO_OPENCODE_MS <= LIMITE_DO_PEDIDO_DO_OPENCODE_MS; volta += 1) {
+      await pausa(INTERVALO_DO_PEDIDO_DO_OPENCODE_MS)
+      const vivo = vivos.get(id)
+      if (!vivo || !gerente.vivo(id)) return log(`terminal ${id}: o OpenCode saiu antes de receber o pedido inicial`)
+      if (!vivo.abriu || digitando.has(id)) continue
+      const { linhas } = await lerTela(id)
+      if (!telaProntaParaOPedido(linhas, modelo, volta * INTERVALO_DO_PEDIDO_DO_OPENCODE_MS > ESPERA_DO_MODELO_DO_OPENCODE_MS)) continue
+      try {
+        await digitar(id, pedido)
+      } catch (erro) {
+        log(`terminal ${id}: o pedido inicial do OpenCode não foi digitado: ${(erro as Error).message}`)
+      }
+      return
+    }
+    log(`terminal ${id}: a tela do OpenCode não ficou pronta para o pedido inicial em ${LIMITE_DO_PEDIDO_DO_OPENCODE_MS / 1000} s`)
   }
 
   // ---- workers ----
@@ -1075,12 +1133,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       digitados.lembrar(id, texto, 'orquestrador')
       return digitar(id, texto)
     },
-    // Pedido aberto, agente trabalhando, rascunho do Marcus, terminal abrindo ou outro texto sendo digitado: o
-    // orquestrador não escreve.
+    // Pedido aberto, agente trabalhando, rascunho do Marcus, terminal abrindo, outro texto sendo digitado ou o pedido
+    // inicial do OpenCode ainda por digitar: o orquestrador não escreve.
     telaComPedido: async (id) => {
       const tela = await lerTela(id)
       const vivo = vivos.get(id)
-      return !vivo || !pronto(vivo) || digitando.has(id) || impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado) !== null
+      return !vivo || !pronto(vivo) || digitando.has(id) || pedidosDoOpencode.has(id) || impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado) !== null
     },
     async encerrar(id) {
       if (gerente.vivo(id)) saidasSemAviso.add(id)
@@ -1411,7 +1469,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   async function abrirRetomando(id: string): Promise<void> {
     const r = exigirRegistro(id)
     if (gerente.vivo(id)) throw new RecusaDoApp('esta sessão já está aberta')
-    // Codex e agy não têm segundo plano: direto.
+    // Codex, agy e OpenCode não têm segundo plano: direto.
     if (r.agente !== 'claude') return retomarDireto(id)
     if (!r.claudeSessionId) throw new RecusaDoApp('esta sessão não tem o id do Claude Code para retomar')
     await pararSegundoPlano(seguirContinuacao(r) ?? r.claudeSessionId)
@@ -1537,7 +1595,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       throw new RecusaDoApp('a mesma conversa já está aberta em outro terminal do app')
     }
     if (r.agente !== 'claude') {
-      // Codex e agy: a sessão do CLI, com o modelo e o effort gravados; abre parado, sem pedido.
+      // Codex, agy e OpenCode: a sessão do CLI, com o modelo e o effort gravados; abre parado, sem pedido.
       const externa = sessaoExterna(r)
       if (!externa) throw new RecusaDoApp(semSessaoExterna(r))
       const registro = catalogo.obter(id) as RegistroDeSessao

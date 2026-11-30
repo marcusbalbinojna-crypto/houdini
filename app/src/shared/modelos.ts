@@ -28,17 +28,17 @@ export const ehNivelDeEffort = (valor: unknown): valor is NivelDeEffort => typeo
 export const rotuloDoEffort = (nivel: string | null): string => (nivel === null ? 'effort padrão' : `effort ${nivel}`)
 
 // ---- Modelos por agente (task codex-e-antigravity-modelos-uso-e-reset) ----
-// O Claude tem a lista fixa acima. Codex e Antigravity (agy) mudam por conta e por versão: o processo de fundo lê a
-// lista na hora (`~/.codex/models_cache.json` ou `codex debug models`; `agy models`) e cai na lista fixa daqui se a
-// leitura falhar. As funções abaixo são puras: o parse da saída e a conferência do pedido.
+// O Claude tem a lista fixa acima. Codex, Antigravity (agy) e OpenCode mudam por conta e por versão: o processo de
+// fundo lê a lista na hora (`~/.codex/models_cache.json` ou `codex debug models`; `agy models`; `opencode models`) e
+// cai na lista fixa daqui se a leitura falhar. As funções abaixo são puras: o parse da saída e a conferência do pedido.
 
-export const AGENTES = ['claude', 'codex', 'agy'] as const
+export const AGENTES = ['claude', 'codex', 'agy', 'opencode'] as const
 
 export type Agente = (typeof AGENTES)[number]
 
 export const ehAgente = (valor: unknown): valor is Agente => typeof valor === 'string' && (AGENTES as readonly string[]).includes(valor)
 
-export const ROTULO_DO_AGENTE: Record<Agente, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }
+export const ROTULO_DO_AGENTE: Record<Agente, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', opencode: 'OpenCode' }
 
 /**
  * Um modelo que o agente aceita. `efforts`: os níveis que ele aceita em `--effort` (Claude e agy) ou em
@@ -109,7 +109,56 @@ export const CATALOGO_FIXO_DO_AGY: CatalogoDoAgente = {
   ]
 }
 
-export const CATALOGO_FIXO: Record<Agente, CatalogoDoAgente> = { claude: CATALOGO_DO_CLAUDE, codex: CATALOGO_FIXO_DO_CODEX, agy: CATALOGO_FIXO_DO_AGY }
+/**
+ * Id do OpenCode: `provedor/modelo` (`opencode models`), só minúsculas, dígitos, ponto e hífen dos dois lados. Sem
+ * `#variante` (o effort é recusado) e sem nada que o cmd.exe interprete. O modelo não vai na linha de comando: vai na
+ * config injetada (`OPENCODE_CONFIG_CONTENT`), porque a TUI da V2 não tem `--model`.
+ */
+const ID_DO_OPENCODE = /^[a-z0-9][a-z0-9.-]{0,39}\/[a-z0-9][a-z0-9.-]{0,79}$/
+
+/**
+ * Modelos do OpenCode que o app não oferece (D-002 da task do OpenCode): os gratuitos, que usam o que recebem para
+ * treinar, e os "Contributor", com desconto em troca dos prompts. O `OPENCODE_DISABLE_FREE_MODELS=1` já some com os
+ * `-free`; os Contributor ficam na lista e saem aqui. `big-pickle` é gratuito sem `free` no nome.
+ */
+export const modeloBloqueadoDoOpencode = (id: string): boolean => {
+  const nome = id.slice(id.indexOf('/') + 1)
+  return /(^|[-.])(free|contributor)($|[-.])/.test(nome) || /^big-pickle($|[-.])/.test(nome)
+}
+
+const doOpencode = (id: string): ModeloDoAgente => ({ id, rotulo: id, efforts: [] })
+
+/**
+ * Lista fixa do OpenCode (`opencode models` do `@opencode/cli` 2.4.3, 30/11/2026, integração `opencode-go`, sem os
+ * Contributor). Vale quando a leitura falha. O catálogo real depende das integrações em que o Marcus fez login.
+ */
+export const CATALOGO_FIXO_DO_OPENCODE: CatalogoDoAgente = {
+  agente: 'opencode',
+  fonte: 'fixo',
+  modelos: [
+    'opencode-go/claude-haiku-5-5',
+    'opencode-go/deepseek-v4-pro',
+    'opencode-go/deepseek-v4.1-flash',
+    'opencode-go/gemini-4-argon',
+    'opencode-go/glm-5.3',
+    'opencode-go/glm-5.3-flash',
+    'opencode-go/gpt-5.6-luna',
+    'opencode-go/gpt-6-luna',
+    'opencode-go/grok-4.7',
+    'opencode-go/kimi-k3',
+    'opencode-go/kimi-k3.1-pro',
+    'opencode-go/minimax-m3',
+    'opencode-go/qwen3.8-max',
+    'opencode-go/qwen4-max'
+  ].map(doOpencode)
+}
+
+export const CATALOGO_FIXO: Record<Agente, CatalogoDoAgente> = {
+  claude: CATALOGO_DO_CLAUDE,
+  codex: CATALOGO_FIXO_DO_CODEX,
+  agy: CATALOGO_FIXO_DO_AGY,
+  opencode: CATALOGO_FIXO_DO_OPENCODE
+}
 
 /**
  * Lista do Codex a partir do `~/.codex/models_cache.json` (`{ models: [...] }`) ou do `codex debug models` (o mesmo
@@ -145,16 +194,37 @@ export function catalogoDoAgy(texto: string): ModeloDoAgente[] | null {
   return modelos.length ? modelos : null
 }
 
+/**
+ * Lista do OpenCode a partir da saída do `opencode models`: um `provedor/modelo` por linha. Fora os gratuitos e os
+ * Contributor (`modeloBloqueadoDoOpencode`) e o que não tem a forma do id. Nula: nada legível.
+ */
+export function catalogoDoOpencode(texto: string): ModeloDoAgente[] | null {
+  const modelos: ModeloDoAgente[] = []
+  for (const linha of texto.split(/\r?\n/)) {
+    const id = linha.trim()
+    if (!ID_DO_OPENCODE.test(id) || modeloBloqueadoDoOpencode(id) || modelos.some((x) => x.id === id)) continue
+    modelos.push(doOpencode(id))
+  }
+  return modelos.length ? modelos : null
+}
+
 /** O pedido de modelo e effort conferido contra o catálogo do agente; `recusa` diz por que não vale. */
 export type ConferenciaDaEscolha = { modelo: string | null; effort: string | null } | { recusa: string }
 
 /**
  * Confere `--modelo` e `--effort` de um worker contra o catálogo do agente. Nulo é "não pediu" (o padrão do agente).
  * Com modelo, o effort tem de ser um dos níveis dele; sem modelo, um nível que algum modelo do catálogo aceita. No
- * agy, id com nível embutido não leva `--effort`.
+ * agy, id com nível embutido não leva `--effort`. O OpenCode exige `--modelo` (sem ele abriria no padrão da config
+ * do Marcus, que pode ser um gratuito ou Contributor) e não aceita `--effort`; gratuitos e Contributor são recusados
+ * mesmo que um catálogo os traga.
  */
 export function conferirEscolha(catalogo: CatalogoDoAgente, modelo: string | null, effort: string | null): ConferenciaDaEscolha {
   const nome = ROTULO_DO_AGENTE[catalogo.agente]
+  if (catalogo.agente === 'opencode') {
+    if (effort !== null) return { recusa: 'o OpenCode não aceita --effort; escolha só o --modelo' }
+    if (modelo === null) return { recusa: `o OpenCode exige --modelo (provedor/modelo); aceita ${catalogo.modelos.map((m) => m.id).join(', ')}` }
+    if (modeloBloqueadoDoOpencode(modelo)) return { recusa: `o modelo ${modelo} do OpenCode é gratuito ou Contributor e fica bloqueado (usa o que recebe para treinar)` }
+  }
   const achado = modelo === null ? null : (catalogo.modelos.find((m) => m.id === modelo) ?? null)
   if (modelo !== null && !achado) return { recusa: `--modelo do ${nome} aceita ${catalogo.modelos.map((m) => m.id).join(', ')}` }
   if (effort === null) return { modelo, effort }
