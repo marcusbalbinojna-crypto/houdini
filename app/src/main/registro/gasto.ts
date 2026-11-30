@@ -28,7 +28,7 @@ export type DepsDosAvisosDeGasto = {
   agora?: () => number
 }
 
-type JsonDaConversa = { gasto?: unknown; gastoAvisado?: unknown; claudeSessionId?: unknown }
+type JsonDaConversa = { gasto?: unknown; gastoAvisado?: unknown; claudeSessionId?: unknown; orquestradorOpencode?: unknown }
 
 const motivoDe = (erro: unknown): string => String((erro as Error)?.message ?? erro)
 
@@ -104,6 +104,8 @@ export function criarAvisosDeGasto(deps: DepsDosAvisosDeGasto) {
       if (!ehGasto(gasto)) throw new Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoDe(projetoId)
       const atual = lerConversa(projeto.caminho, conversa) as JsonDaConversa | null
+      // Orquestrador no OpenCode (ensaio): o modo não decide o modelo dele, e a troca no meio fica fora desta versão.
+      if (atual?.orquestradorOpencode === true) throw new Recusa('a conversa com o orquestrador no OpenCode (experimental) não troca de modo de gasto no meio')
       if (!atual || typeof atual.claudeSessionId !== 'string' || !atual.claudeSessionId) throw new Recusa('só conversas abertas no app têm modo de gasto')
       if (atual.gasto === gasto) throw new Recusa('a conversa já está neste modo')
       gravar(projeto.caminho, conversa, { gasto, gastoTrocadoEm: new Date(agora()).toISOString() })

@@ -8,11 +8,15 @@ import {
   ID_DE_SESSAO_DO_OPENCODE,
   PERMISSOES_DO_OPENCODE,
   ambienteDoOpencode,
+  ambienteDoOrquestradorNoOpencode,
   argumentosDoOpencode,
+  campoDoOpencode,
   configDoOpencode,
   criarExportadorDoOpencode,
   ehArquivoDeSegredo,
+  impedimentoNoOpencode,
   novoIdDeSessaoDoOpencode,
+  permissoesDoOrquestradorNoOpencode,
   segredoNaPasta,
   telaProntaParaOPedido,
   ultimaRespostaDoOpencode
@@ -206,5 +210,110 @@ describe('última resposta do OpenCode pelo export da sessão', () => {
     expect(await exportar('ses_x; rm')).toBeNull()
     expect(chamadas).toHaveLength(3)
     expect(await criarExportadorDoOpencode(async () => saida, () => null)(id)).toBeNull()
+  })
+})
+
+/**
+ * A avaliação do OpenCode 2.4.3, como está no código embutido (`rI` e `Hp`): `\` vira `/`, sem diferenciar maiúsculas,
+ * `*` casa qualquer coisa, um ` *` no fim torna os argumentos opcionais, e a última regra que casa vence. Sem regra
+ * nenhuma, `ask`.
+ */
+function efeito(regras: readonly { action: string; resource: string; effect: string }[], action: string, recurso: string): string {
+  const casa = (texto: string, padrao: string) => {
+    let r = padrao
+      .replace(/\\/g, '/')
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*')
+      .replace(/\?/g, '.')
+    if (r.endsWith(' .*')) r = `${r.slice(0, -3)}( .*)?`
+    return new RegExp(`^${r}$`, 'si').test(texto.replace(/\\/g, '/'))
+  }
+  return regras.findLast((x) => casa(action, x.action) && casa(recurso, x.resource))?.effect ?? 'ask'
+}
+
+describe('orquestrador no OpenCode (ensaio fechado)', () => {
+  const pastas = { skill: 'C:\\Users\\M\\.claude\\skills\\orq', projeto: 'C:\\Projetos\\hub' }
+  const regras = permissoesDoOrquestradorNoOpencode(pastas)
+
+  it('shell: só o orq.mjs da skill, o git e os checks sem perguntar; o resto pergunta; o que sai da máquina ou apaga história é negado', () => {
+    for (const comando of [
+      'node ~/.claude/skills/orq/scripts/orq.mjs worker esperar --task t --limite 540',
+      'node C:/Users/M/.claude/skills/orq/scripts/orq.mjs task ver --id t',
+      'node C:\\Users\\M\\.claude\\skills\\orq\\scripts\\orq.mjs decisao listar',
+      'node "C:/Users/M/.claude/skills/orq/scripts/orq.mjs" worker listar',
+      'node $HOME/.claude/skills/orq/scripts/orq.mjs fila --conversa C-1',
+      'git status',
+      'git -C C:/Projetos/hub merge --no-ff orq/x',
+      'npm run check',
+      'npm --prefix app run check',
+      'npx vitest run src/a.test.ts'
+    ]) {
+      expect(efeito(regras, 'shell', comando), comando).toBe('allow')
+    }
+    for (const comando of ['rm -rf dist', 'node -e "1"', 'node outro.mjs', 'npm install', 'powershell -c x']) expect(efeito(regras, 'shell', comando), comando).toBe('ask')
+    for (const comando of ['git push origin main', 'git reset --hard HEAD~1', 'git clean -fdx', 'git -C C:/p push', 'git -C C:/p reset --hard', 'curl https://x', 'ssh host']) {
+      expect(efeito(regras, 'shell', comando), comando).toBe('deny')
+    }
+  })
+
+  it('segredos negados para ler e editar (o orquestrador abre em projeto com .env); os de exemplo voltam a ler', () => {
+    for (const arquivo of ['.env', 'C:/Projetos/hub/.env', 'app/.env.local', 'C:/Projetos/hub/supabase/prod.env', 'chave.pem']) {
+      expect(efeito(regras, 'read', arquivo), arquivo).toBe('deny')
+      expect(efeito(regras, 'edit', arquivo), arquivo).toBe('deny')
+    }
+    expect(efeito(regras, 'read', 'C:/Projetos/hub/.env.example')).toBe('allow')
+    expect(efeito(regras, 'read', 'src/app.ts')).toBe('allow')
+    expect(efeito(regras, 'edit', 'C:/Projetos/hub/.claude/orq/tasks/t/brief.md')).toBe('allow')
+  })
+
+  it('pasta de fora negada, menos a do projeto (registro e worktrees) e a da skill; execute, rede e subagente negados', () => {
+    expect(efeito(regras, 'external_directory', 'C:/Projetos/hub/.claude/orq/*')).toBe('allow')
+    expect(efeito(regras, 'external_directory', 'C:\\Projetos\\hub\\.claude\\worktrees\\x\\*')).toBe('allow')
+    expect(efeito(regras, 'external_directory', 'C:/Users/M/.claude/skills/orq/references/*')).toBe('allow')
+    for (const fora of ['C:/Projetos/flow/*', 'C:/Users/M/.ssh/*', 'C:/Projetos/hub-outro/*', 'C:/Users/M/.claude/skills/orchestration/*']) {
+      expect(efeito(regras, 'external_directory', fora), fora).toBe('deny')
+    }
+    for (const action of ['execute', 'webfetch', 'websearch', 'browser', 'subagent']) expect(efeito(regras, action, 'qualquer'), action).toBe('deny')
+  })
+
+  it('só a skill orq: as outras (~/.agents/skills e ~/.config/opencode/skills, que entram mesmo sem as do Claude) somem da lista do modelo', () => {
+    expect(efeito(regras, 'skill', 'orq')).toBe('allow')
+    for (const outra of ['orchestration', 'orca-cli', 'frontend-design', 'opencode', 'browser', 'orq-falsa']) expect(efeito(regras, 'skill', outra), outra).toBe('deny')
+  })
+
+  it('config: o modelo, a skill orq pela chave skills (barras normais) e as permissões dele; ambiente com as skills do Claude desligadas', () => {
+    const config = JSON.parse(ambienteDoOrquestradorNoOpencode('opencode-go/hy4', pastas).OPENCODE_CONFIG_CONTENT)
+    expect(config).toMatchObject({ model: 'opencode-go/hy4', enabled_providers: ['opencode-go'], update: 'disable', skills: ['C:/Users/M/.claude/skills/orq'] })
+    expect(config.agents.title).toEqual({ model: 'opencode-go/hy4' })
+    expect(config.permissions).toEqual(regras)
+    expect(ambienteDoOrquestradorNoOpencode('opencode-go/hy4', pastas)).toMatchObject(AMBIENTE_FIXO_DO_OPENCODE)
+    // O worker segue sem a chave skills e com as permissões dele.
+    expect(configDoOpencode('opencode-go/glm-5.3-flash')).not.toHaveProperty('skills')
+    expect(configDoOpencode('opencode-go/glm-5.3-flash').permissions).toBe(PERMISSOES_DO_OPENCODE)
+  })
+})
+
+describe('campo do OpenCode para os avisos do orquestrador', () => {
+  /** A tela de trabalho sem o rodapé de trabalho: a mesma caixa, parada no meio da sessão. */
+  const paradoNaSessao = TELAS.trabalhando.map((l) => (/esc interrupt/.test(l) ? '  …/worktrees/T-0000000a   shift+tab agents  ctrl+p commands' : l))
+  const comRascunho = paradoNaSessao.map((l, i) => (i === 34 ? '  ┃  me explica o plano antes' : l))
+
+  it('vazio na tela inicial (o exemplo apagado conta como vazio) e no meio da sessão, onde a TUI não desenha exemplo', () => {
+    expect(campoDoOpencode(TELAS.parado)).toEqual({ vazio: true })
+    expect(campoDoOpencode(paradoNaSessao)).toEqual({ vazio: true })
+    expect(impedimentoNoOpencode(TELAS.parado)).toBeNull()
+    expect(impedimentoNoOpencode(paradoNaSessao)).toBeNull()
+  })
+
+  it('rascunho do Marcus no campo: espera (o app não guarda nem limpa o campo do OpenCode)', () => {
+    expect(campoDoOpencode(comRascunho)).toEqual({ vazio: false })
+    expect(impedimentoNoOpencode(comRascunho)).toBe('há texto no campo do OpenCode (rascunho), que o app não guarda')
+  })
+
+  it('trabalhando, permissão aberta ou caixa fora da tela: não digita', () => {
+    expect(impedimentoNoOpencode(TELAS.trabalhando)).toBe('a tela mostra o agente trabalhando')
+    expect(impedimentoNoOpencode(TELAS.permissao)).toBe('a tela mostra um pedido aberto')
+    expect(campoDoOpencode(TELAS.permissao)).toBeNull()
+    expect(impedimentoNoOpencode([])).toBe('o campo de entrada do OpenCode não está na tela')
   })
 })

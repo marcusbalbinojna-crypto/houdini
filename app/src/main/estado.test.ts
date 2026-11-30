@@ -365,6 +365,37 @@ describe('motor', () => {
     expect(motor.vinculoDoTerminal('T-0000000a', proposta.id)).toMatchObject({ confirmada: false })
   })
 
+  it('orquestrador no OpenCode (ensaio): o terminal gravado na conversa abre worker; o worker do OpenCode, não', async () => {
+    const c = cenario()
+    const base = { origem: 'app', encerrada: false, claudeSessionId: null, estadoAproximado: true, agente: 'opencode', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }
+    const orq = { ...base, id: 'T-0000000a', papelNoApp: 'orquestrador', conversa: 'C-abc123' } as Sessao
+    const worker = { ...base, id: 'T-0000000b', papelNoApp: 'worker', conversa: null } as Sessao
+    const app = { sessoes: () => [orq, worker], atualizarAproximados: async () => false, atualizarSubagentes: () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: (a) => c.avisos.push(a),
+      projetosGuardados: { ler: () => [c.projeto], gravar: () => undefined },
+      agora: () => tempo
+    })
+    registrarConversa(c.projeto.caminho, 'C-abc123', { agente: 'opencode', origem: 'app', claudeSessionId: null, terminalApp: 'T-0000000a', orquestradorOpencode: true })
+    const { task } = criarTask(c.projeto.caminho, { titulo: 'Exportar CSV', pedido: 'Botão de exportar', criterios: ['abre no Excel'], conversa: 'C-abc123' })
+    tempo += 10_100
+    motor.marcarApp()
+    await motor.ciclo()
+    expect(motor.estado().tasks.find((t) => t.id === task.id)).toMatchObject({ orquestrador: 'T-0000000a', orquestradorEstado: 'done' })
+    expect(motor.vinculoDoTerminal('T-0000000a', task.id)).toMatchObject({ projetoId: 'r1', task: task.id, confirmada: true })
+    expect(motor.vinculoDoTerminal('T-0000000b', task.id)).toBeNull()
+  })
+
   it('aviso guardado na pasta da task sai pelo ciclo para o orquestrador do app parado, uma vez; com ele fora, a task espera', async () => {
     const c = cenario()
     let encerrada = true

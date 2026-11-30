@@ -7,7 +7,7 @@ import { mensagemDeErro, useOrq } from '../estado'
 import { BotaoDeAnexar, ChipsDeAnexos, useAnexos } from './Anexos'
 import { ChipDeCota } from './Cota'
 import { ResumoDoPerfil, SeletorDeGasto } from './Gasto'
-import { ResumoDoModoOpencode, SwitchDoOpencode } from './ModoOpencode'
+import { ResumoDoModoOpencode, ResumoDoOrquestradorNoOpencode, SwitchDoOpencode, SwitchDoOrquestradorNoOpencode } from './ModoOpencode'
 import { useAdicionarPasta } from './Projetos'
 
 export function NovaConversa() {
@@ -28,6 +28,8 @@ export function NovaConversa() {
   // Modo OpenCode: começa desligado a cada abertura, como o gasto; some sem o opencode instalado (e pelo Orca).
   const [opencode, setOpencode] = useState(false)
   const comOpencode = comModo && estado?.opencodeInstalado === true
+  // Orquestrador no OpenCode (ensaio fechado): interruptor separado do Modo OpenCode, nas mesmas condições.
+  const [orquestradorOpencode, setOrquestradorOpencode] = useState(false)
   // Um print sozinho já é pedido: o orquestrador lê a imagem.
   const temPedido = Boolean(pedido.trim()) || anexos.length > 0
   const campo = useRef<HTMLTextAreaElement>(null)
@@ -58,7 +60,14 @@ export function NovaConversa() {
     if (!temPedido || !projeto || bloqueio || enviando) return
     setEnviando(true)
     try {
-      const { conversa, sessao } = await window.orq.novaConversa(projeto, pedido, anexos, comModo ? gasto : undefined, comOpencode ? opencode : undefined)
+      const { conversa, sessao } = await window.orq.novaConversa(
+        projeto,
+        pedido,
+        anexos,
+        comModo ? gasto : undefined,
+        comOpencode ? opencode : undefined,
+        comOpencode && orquestradorOpencode ? true : undefined
+      )
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
       abrirNovaConversa(false)
       if (sessao) irPara({ tela: 'conversas', sessao })
@@ -114,6 +123,7 @@ export function NovaConversa() {
                 <div className="linha-gasto">
                   <SeletorDeGasto valor={gasto} mudar={setGasto} desativado={enviando} />
                   {comOpencode && <SwitchDoOpencode ligado={opencode} mudar={setOpencode} desativado={enviando} />}
+                  {comOpencode && <SwitchDoOrquestradorNoOpencode ligado={orquestradorOpencode} mudar={setOrquestradorOpencode} desativado={enviando} />}
                   {/* A cota que o modo vai gastar, igual à da faixa de baixo (D-006, Decisão 84). */}
                   <span className="cota-da-janela">
                     <ChipDeCota provedor="claude" nome="Claude" />
@@ -121,9 +131,11 @@ export function NovaConversa() {
                     <ChipDeCota provedor="agy" nome="Antigravity" />
                   </span>
                 </div>
-                {/* Com o Modo OpenCode, o perfil do gasto vale só para o orquestrador: os workers são os da tabela. */}
-                <ResumoDoPerfil gasto={gasto} soOrquestrador={comOpencode && opencode} />
+                {/* Com o Modo OpenCode, o perfil do gasto vale só para o orquestrador: os workers são os da tabela. Com os dois
+                    interruptores, o gasto não decide modelo nenhum, e o perfil não aparece. */}
+                {!(comOpencode && opencode && orquestradorOpencode) && <ResumoDoPerfil gasto={gasto} soOrquestrador={comOpencode && opencode} />}
                 {comOpencode && opencode && <ResumoDoModoOpencode />}
+                {comOpencode && orquestradorOpencode && <ResumoDoOrquestradorNoOpencode />}
               </>
             ) : (
               <span className="dica">Pelo Orca a conversa abre sem modo de gasto.</span>

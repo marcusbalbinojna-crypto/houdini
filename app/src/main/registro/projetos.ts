@@ -16,7 +16,7 @@ import {
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
-import { ehModoOpencode } from '@shared/modoOpencode'
+import { ehModoOpencode, ehOrquestradorNoOpencode } from '@shared/modoOpencode'
 import type {
   AvisoGuardado,
   ConversaSemTask,
@@ -58,7 +58,25 @@ export type ConversaLida = {
   gastoAvisado?: Gasto | null
   /** Modo OpenCode (`opencode: true` no JSON). Opcional só para leituras montadas à mão; ausente vale desligado. */
   opencode?: boolean
+  /**
+   * Orquestrador no OpenCode (ensaio fechado, `orquestradorOpencode: true` e `agente: 'opencode'` no JSON): a conversa
+   * não tem `claudeSessionId`, e o orquestrador é o terminal do app gravado em `terminalApp`. Opcional só para leituras
+   * montadas à mão; ausente vale o Claude.
+   */
+  orquestradorOpencode?: boolean
+  /** O terminal do app que abriu a conversa (`T-xxxxxxxx`). Só a conversa com o orquestrador no OpenCode liga por ele. */
+  terminalApp?: string | null
 }
+
+/** A conversa abriu o orquestrador no OpenCode: as duas marcas que o app grava juntas, nunca uma sem a outra. */
+const comOrquestradorNoOpencode = (c: ConversaLida): boolean => c.orquestradorOpencode === true && Boolean(c.terminalApp)
+
+/**
+ * A sessão é o orquestrador do OpenCode que o app abriu para esta conversa: terminal do app, aberto como orquestrador,
+ * no OpenCode, o mesmo terminal gravado na conversa e o catálogo dizendo que é desta conversa.
+ */
+const ehOrquestradorOpencodeDaConversa = (s: Sessao, c: ConversaLida): boolean =>
+  s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.agente === 'opencode' && s.id === c.terminalApp && s.conversa === c.id
 
 export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
 
@@ -125,7 +143,10 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
         claudeSessionId: texto(c.claudeSessionId),
         gasto: ehGasto(c.gasto) ? c.gasto : null,
         gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null,
-        opencode: ehModoOpencode(c.opencode)
+        opencode: ehModoOpencode(c.opencode),
+        // As duas marcas, para um `agente` editado à mão sozinho não tirar a conversa do Claude.
+        orquestradorOpencode: ehOrquestradorNoOpencode(c.orquestradorOpencode) && c.agente === 'opencode',
+        terminalApp: texto(c.terminalApp)
       })
     )
     return { projeto, tasks, conversas, erro: null }
@@ -185,6 +206,12 @@ const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(
  */
 export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
   const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
+  // Orquestrador no OpenCode (ensaio): sem id do Claude Code, só o terminal gravado na conversa, e só se o app o abriu
+  // como orquestrador do OpenCode desta mesma conversa. Um worker (do OpenCode ou não) que edite o `terminalApp` para
+  // o dele não vira orquestrador; nem o orquestrador de outra conversa. Nenhuma pista do Claude ou do Orca vale aqui.
+  if (comOrquestradorNoOpencode(conversa)) {
+    return doProjeto.find((s) => ehOrquestradorOpencodeDaConversa(s, conversa) && !s.encerrada) ?? null
+  }
   // Conversa do app: o terminal em que a mesma sessão do Claude Code está viva. Depois de um /clear o terminal
   // passa a ter outra sessão e deixa de ser o orquestrador (AT-T14). Terminal encerrado não recebe aviso.
   // Só um terminal que o app abriu como orquestrador assume a conversa: um worker que edite o arquivo da conversa
@@ -215,6 +242,9 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
  * por `/clear` (outra sessão) não volta a parecer orquestrador. Havendo mais de um, vale o mais recente.
  */
 export function orquestradorEncerrado(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
+  if (comOrquestradorNoOpencode(conversa)) {
+    return sessoes.find((s) => s.projetoId === projetoId && !s.fechada && s.encerrada && ehOrquestradorOpencodeDaConversa(s, conversa)) ?? null
+  }
   if (!conversa.claudeSessionId) return null
   const candidatos = sessoes.filter(
     (s) =>
@@ -402,6 +432,9 @@ export function montarTasks(
       const conversa = texto(t.conversa)
       if (conversa) conversasComTask.add(conversa)
       const orquestrador = conversa ? (sessaoDe.get(conversa) ?? null) : null
+      // Retomável pela sessão do Claude Code gravada ou, com o orquestrador no OpenCode, pelo terminal gravado.
+      const lidaDaConversa = conversa ? conversaPorId.get(conversa) : undefined
+      const retomavel = Boolean(lidaDaConversa && (lidaDaConversa.claudeSessionId || comOrquestradorNoOpencode(lidaDaConversa)))
       const eventos = lida.eventos.map(paraEvento)
       const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch)
       const decisoes = lida.decisoes.map(paraDecisao)
@@ -435,7 +468,7 @@ export function montarTasks(
         conversa,
         orquestrador: orquestrador?.id ?? null,
         orquestradorEstado: orquestrador?.estado ?? null,
-        orquestradorRetomavel: !orquestrador && Boolean(conversa && conversaPorId.get(conversa)?.claudeSessionId) && base.estado !== 'concluida' && base.estado !== 'cancelada',
+        orquestradorRetomavel: !orquestrador && retomavel && base.estado !== 'concluida' && base.estado !== 'cancelada',
         resumoDoAgora: resumoDoAgora(t.agora),
         gasto: (conversa ? conversaPorId.get(conversa)?.gasto : null) ?? null,
         ...(conversa && conversaPorId.get(conversa)?.opencode ? { opencode: true } : {}),

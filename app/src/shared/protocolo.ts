@@ -570,7 +570,8 @@ export type PonteOrq = {
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
   /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
   /** `opencode`: o Modo OpenCode ligado na janela; como o gasto, só nos terminais do app. */
-  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto, opencode?: boolean): Promise<{ conversa: string; sessao?: string }>
+  /** `orquestradorOpencode`: o interruptor experimental (ensaio fechado); o orquestrador abre no OpenCode, só no app. */
+  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto, opencode?: boolean, orquestradorOpencode?: boolean): Promise<{ conversa: string; sessao?: string }>
   /** Troca o modo de gasto da conversa (U4): grava e avisa o orquestrador, agora ou quando ele parar. */
   trocarGasto(projetoId: string, conversa: string, gasto: Gasto): Promise<Entrega>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */

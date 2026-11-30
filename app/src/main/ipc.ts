@@ -134,14 +134,16 @@ export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesD
 
   ipcMain.handle(
     'conversa.nova',
-    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown; opencode?: unknown }) => {
+    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown; opencode?: unknown; orquestradorOpencode?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
       // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos cinco valores de GASTOS (M4).
       exigir(dados.gasto === undefined || ehGasto(dados.gasto), MENSAGEM_DO_GASTO)
       // Modo OpenCode: ausente (chamada antiga) é desligado; com, só true ou false.
       exigir(dados.opencode === undefined || typeof dados.opencode === 'boolean', 'o Modo OpenCode aceita true ou false')
-      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto, dados.opencode === true)
+      // Orquestrador no OpenCode (ensaio): ausente é o Claude; com, só true ou false.
+      exigir(dados.orquestradorOpencode === undefined || typeof dados.orquestradorOpencode === 'boolean', 'o orquestrador no OpenCode aceita true ou false')
+      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto, dados.opencode === true, dados.orquestradorOpencode === true)
     })
   )
 
