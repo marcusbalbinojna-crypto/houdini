@@ -10,11 +10,14 @@ import {
   ambienteDoOpencode,
   argumentosDoOpencode,
   configDoOpencode,
+  criarExportadorDoOpencode,
   ehArquivoDeSegredo,
   novoIdDeSessaoDoOpencode,
   segredoNaPasta,
-  telaProntaParaOPedido
+  telaProntaParaOPedido,
+  ultimaRespostaDoOpencode
 } from './opencode'
+import type { SaidaDoComando } from '../comandoCurto'
 
 /** Telas reais da TUI do OpenCode 2.4.3 (ver `_origem` no arquivo). */
 const TELAS = JSON.parse(readFileSync(resolve(__dirname, '__fixtures__', 'opencode-telas.json'), 'utf8')) as Record<'parado' | 'trabalhando' | 'permissao' | 'retomadaPresa', string[]>
@@ -154,5 +157,54 @@ describe('tela do OpenCode pronta para o pedido inicial', () => {
     for (const tela of [TELAS.trabalhando, TELAS.permissao, TELAS.retomadaPresa, []]) {
       expect(telaProntaParaOPedido(tela, 'opencode-go/glm-5.3-flash', true)).toBe(false)
     }
+  })
+})
+
+/** Export real da sessão do worker T-bb9a63a0 (ver `_origem` no arquivo). */
+const EXPORT = JSON.parse(readFileSync(resolve(__dirname, '__fixtures__', 'opencode-export.json'), 'utf8')) as { messages: Record<string, unknown>[] }
+const FIM_DO_WORKER = 'STATUS: DONE\nSUMMARY: Criado `teste-opencode.txt` na raiz do worktree com a linha única `ola do opencode` e arquivos da raiz conferidos via listagem.'
+
+describe('última resposta do OpenCode pelo export da sessão', () => {
+  it('a sessão real: o texto inteiro da última resposta, sem raciocínio nem ferramentas, e o turno fechado', () => {
+    expect(ultimaRespostaDoOpencode(EXPORT)).toEqual({ texto: FIM_DO_WORKER, parado: true })
+  })
+
+  it('export lido antes da marca idle: a resposta já gravada, ainda não parado', () => {
+    expect(ultimaRespostaDoOpencode({ ...EXPORT, messages: EXPORT.messages.slice(0, -1) })).toEqual({ texto: FIM_DO_WORKER, parado: false })
+  })
+
+  it('turno novo sem texto (interrompido, só ferramentas): vazio, não a resposta do turno anterior', () => {
+    const pedido = { id: 'msg_novo', type: 'user', text: 'continue', files: [], agents: [] }
+    const ferramentas = EXPORT.messages[1]
+    expect(ultimaRespostaDoOpencode({ ...EXPORT, messages: [...EXPORT.messages, pedido, ferramentas] })).toEqual({ texto: '', parado: false })
+  })
+
+  it('várias partes de texto na mesma resposta saem juntas; JSON sem a forma do export é nulo', () => {
+    const resposta = { type: 'assistant', content: [{ type: 'text', text: 'um' }, { type: 'reasoning', text: 'x' }, { type: 'text', text: 'dois' }] }
+    expect(ultimaRespostaDoOpencode({ messages: [resposta, { type: 'idle' }] })).toEqual({ texto: 'um\n\ndois', parado: true })
+    expect(ultimaRespostaDoOpencode(null)).toBeNull()
+    expect(ultimaRespostaDoOpencode({ info: {} })).toBeNull()
+  })
+
+  it('o exportador roda `session export --standalone <id>` com o ambiente fixo e lê o JSON; falha vira nulo', async () => {
+    const chamadas: { exe: string; args: string[]; env?: Record<string, string> }[] = []
+    let saida: SaidaDoComando = { codigo: 0, saida: JSON.stringify(EXPORT), erro: '', estourou: false }
+    const exportar = criarExportadorDoOpencode(
+      async (exe, args, opcoes) => {
+        chamadas.push({ exe, args, env: opcoes?.env })
+        return saida
+      },
+      () => 'C:/bin/opencode.exe'
+    )
+    const id = 'ses_01a22dd55c68HnXWOMX4h9TrCA'
+    expect(ultimaRespostaDoOpencode(await exportar(id))?.texto).toBe(FIM_DO_WORKER)
+    expect(chamadas).toEqual([{ exe: 'C:/bin/opencode.exe', args: ['session', 'export', '--standalone', id], env: { ...AMBIENTE_FIXO_DO_OPENCODE } }])
+    saida = { codigo: 1, saida: '', erro: `Session not found: ${id}`, estourou: false }
+    expect(await exportar(id)).toBeNull()
+    saida = { codigo: 0, saida: 'não é json', erro: '', estourou: false }
+    expect(await exportar(id)).toBeNull()
+    expect(await exportar('ses_x; rm')).toBeNull()
+    expect(chamadas).toHaveLength(3)
+    expect(await criarExportadorDoOpencode(async () => saida, () => null)(id)).toBeNull()
   })
 })

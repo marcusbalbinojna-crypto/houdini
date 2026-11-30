@@ -42,6 +42,7 @@ import { type Fontes, type Garantido, type Procura, apagarVivo, encerrarAForca, 
 import { criarTroca, esperarATroca, retomarAoAbrir } from './terminais/servico/troca'
 import { executarProcesso } from './terminais/titulos'
 import { comandoCurto } from './comandoCurto'
+import { criarExportadorDoOpencode } from './terminais/opencode'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
@@ -270,6 +271,8 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     catalogoDeModelos: (agente) => modelosDosAgentes.de(agente),
     // Log de cada agy aberto pelo app: dele sai o id da conversa para retomar depois de reiniciar.
     logsDoAgy: join(dados, 'agy'),
+    // A última resposta de um worker OpenCode, que não tem ganchos: lida do export da sessão quando ele para.
+    exportarDoOpencode: criarExportadorDoOpencode(comandoCurto, () => localizarAgente('opencode')),
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
   })
 }

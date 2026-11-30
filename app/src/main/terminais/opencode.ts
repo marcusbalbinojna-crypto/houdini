@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { menuAberto } from '@shared/menu'
+import type { ComandoCurto } from '../comandoCurto'
 
 /**
  * Ambiente de todo processo do OpenCode aberto pelo app (worker e `opencode models`): sem os modelos gratuitos, sem a
@@ -147,4 +148,57 @@ export function telaProntaParaOPedido(linhas: string[], modelo: string, semConfe
     const rodape = RODAPE_DO_CAMPO.exec(l)
     return rodape !== null && !/unavailable/i.test(rodape[1]) && soLetrasEDigitos(rodape[1]).startsWith(nome)
   })
+}
+
+/**
+ * Linha que exporta a sessão do worker em JSON (`opencode session export`): só leitura, sem prompt nem cota. Com
+ * `--standalone`, como o `opencode models`: não sobe o serviço de fundo. Vale de qualquer pasta (o id basta).
+ */
+export const argumentosDoExportDoOpencode = (sessao: string): string[] => ['session', 'export', '--standalone', sessao]
+
+type ParteDoExport = { type?: unknown; text?: unknown }
+type MensagemDoExport = { type?: unknown; content?: unknown }
+
+/**
+ * A última resposta do agente numa sessão exportada (`opencode session export`, V2 2.4.3): o texto inteiro (as partes
+ * `text`, sem raciocínio nem ferramentas) da última mensagem `assistant` com texto depois do último pedido do usuário.
+ * `texto` vazio: o turno não respondeu com texto (interrompido, só ferramentas). `parado`: a sessão termina com a
+ * marca `idle`, o turno fechou e o banco já tem a resposta final. Nulo: o JSON não tem a forma do export.
+ */
+export function ultimaRespostaDoOpencode(exportado: unknown): { texto: string; parado: boolean } | null {
+  const mensagens = (exportado as { messages?: unknown } | null)?.messages
+  if (!Array.isArray(mensagens)) return null
+  const lista = mensagens as MensagemDoExport[]
+  const parado = lista.length > 0 && lista[lista.length - 1]?.type === 'idle'
+  for (let i = lista.length - 1; i >= 0; i -= 1) {
+    const m = lista[i]
+    if (m?.type === 'user') break
+    if (m?.type !== 'assistant' || !Array.isArray(m.content)) continue
+    const partes = (m.content as ParteDoExport[]).filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text as string)
+    if (partes.length) return { texto: partes.join('\n\n'), parado }
+  }
+  return { texto: '', parado }
+}
+
+/** Sessão longa (saídas de ferramenta inteiras) passa fácil de alguns MB; o tempo cobre o `--standalone` subir. */
+const LIMITE_DO_EXPORT_BYTES = 64 * 1024 * 1024
+const TEMPO_DO_EXPORT_MS = 20_000
+
+/**
+ * Lê a sessão do OpenCode pelo export, com o mesmo ambiente fixo dos workers. Devolve o JSON lido; nulo: sem o
+ * `opencode`, sessão não achada, tempo ou tamanho estourado, ou saída que não é JSON.
+ */
+export function criarExportadorDoOpencode(comando: ComandoCurto, localizar: () => string | null) {
+  return async (sessao: string): Promise<unknown> => {
+    if (!ID_DE_SESSAO_DO_OPENCODE.test(sessao)) return null
+    const opencode = localizar()
+    if (!opencode) return null
+    const r = await comando(opencode, argumentosDoExportDoOpencode(sessao), { tempoMs: TEMPO_DO_EXPORT_MS, limiteBytes: LIMITE_DO_EXPORT_BYTES, env: { ...AMBIENTE_FIXO_DO_OPENCODE } })
+    if (r.codigo !== 0 || r.estourou) return null
+    try {
+      return JSON.parse(r.saida)
+    } catch {
+      return null
+    }
+  }
 }
