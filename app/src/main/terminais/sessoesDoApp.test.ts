@@ -2022,6 +2022,90 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     expect(guardados(m.projeto)).toEqual([expect.objectContaining({ tipo: 'worker-interrompido', texto: avisoDeWorkerInterrompido(m.w, 'importar') })])
   })
 
+  it('OpenCode: abre com --standalone --session e a config segura; digita o pedido quando a tela mostra o modelo; estado pela tela; retoma pela mesma sessão; recusa pasta com .env', async () => {
+    const telas = JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'opencode-telas.json'), 'utf8')) as Record<'parado' | 'trabalhando' | 'permissao', string[]>
+    const desenhar = (linhas: string[]) => `\x1b[2J\x1b[H${linhas.filter((l) => l.trim()).join('\r\n')}`
+    let tempo = 1_000_000
+    // Só as voltas do pedido inicial (500 ms) esperam o teste soltar; as outras pausas passam direto.
+    const voltas: (() => void)[] = []
+    const pausa = (ms: number) => (ms === 500 ? new Promise<void>((r) => voltas.push(r)) : Promise.resolve())
+    const ate = async (condicao: () => boolean) => {
+      for (let i = 0; i < 200 && !condicao(); i += 1) await new Promise((r) => setTimeout(r, 10))
+      expect(condicao()).toBe(true)
+    }
+    const soltar = async (n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        await ate(() => voltas.length > 0)
+        voltas.shift()!()
+        await new Promise((r) => setTimeout(r, 20))
+      }
+    }
+    const m = await comWorker(() => tempo, { pausa })
+    const pedido = 'Você é um worker da task importar (OC). Leia o brief em'
+    const r = await m.comando({ comando: 'abrir', task: 'importar', papel: 'OC', brief: 'briefs/b.md', agente: 'opencode', modelo: 'opencode-go/glm-5.3-flash' })
+    expect(r.ok, r.motivo).toBe(true)
+    const oc = (r.resultado as { id: string }).id
+    const p = m.processos[m.processos.length - 1]
+    const arquivoDoCatalogo = join(m.projeto.caminho, 'dados', 'sessoes.json')
+    const sessao = criarCatalogo(arquivoDoCatalogo).obter(oc)?.sessaoDoAgente as string
+    expect(sessao).toMatch(/^ses_[0-9A-Za-z]{26}$/)
+    // Sem pedido, sem modelo e sem --auto na linha; a config vai no ambiente.
+    expect(p.args.slice(-3)).toEqual(['--standalone', '--session', sessao])
+    expect(p.args.join(' ')).not.toMatch(/--auto|--prompt|worker da task|glm/)
+    expect(JSON.parse(p.env.OPENCODE_CONFIG_CONTENT)).toMatchObject({ model: 'opencode-go/glm-5.3-flash', enabled_providers: ['opencode-go'], permissions: expect.any(Array) })
+    expect(p.env).toMatchObject({ OPENCODE_DISABLE_FREE_MODELS: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', ORQ_APP_TERMINAL: oc })
+
+    // A TUI ainda no modelo padrão do servidor: o pedido espera, e o orquestrador não escreve antes dele.
+    p.produzir(desenhar(telas.parado.map((l) => l.replace('GLM-5.3-Flash OpenCode Go', 'Gemini 4 Neon OpenCode'))))
+    await soltar(3)
+    expect(p.escritas).toEqual([])
+    const antes = await m.comando({ comando: 'enviar', id: oc, texto: 'continue' })
+    expect(antes.ok).toBe(false)
+    // O modelo da config no rodapé: o pedido é digitado, e o Enter separado.
+    p.produzir(desenhar(telas.parado))
+    await soltar(1)
+    await ate(() => p.escritas.length === 2)
+    expect(p.escritas[0]).toContain(pedido)
+    expect(p.escritas[1]).toBe('\r')
+
+    // Estado pela tela, depois da espera do primeiro gancho (o OpenCode não tem ganchos).
+    const estado = () => m.app.sessoes().find((s) => s.id === oc)?.estado
+    tempo += 25_000
+    p.produzir(desenhar(telas.permissao))
+    await m.app.atualizarAproximados()
+    expect(estado()).toBe('waiting')
+    // Com a caixa de permissão na tela, nada é digitado: um Enter aprovaria o comando.
+    const naPermissao = await m.comando({ comando: 'enviar', id: oc, texto: 'continue' })
+    expect(naPermissao.ok).toBe(false)
+    expect(p.escritas).toHaveLength(2)
+    p.produzir(desenhar(telas.trabalhando))
+    await m.app.atualizarAproximados()
+    expect(estado()).toBe('working')
+    p.produzir(desenhar(telas.parado))
+    tempo += 5_000
+    await m.app.atualizarAproximados()
+    expect(estado()).toBe('done')
+
+    // Retomar: a mesma sessão, a mesma config, sem pedido.
+    p.sair(0)
+    m.app.retomar(oc)
+    const retomado = m.processos[m.processos.length - 1]
+    expect(retomado).not.toBe(p)
+    expect(retomado.args.slice(-3)).toEqual(['--standalone', '--session', sessao])
+    expect(JSON.parse(retomado.env.OPENCODE_CONFIG_CONTENT).model).toBe('opencode-go/glm-5.3-flash')
+    expect(voltas).toEqual([])
+
+    // Um .env na pasta: nem abre outro worker (sem registro novo) nem retoma este.
+    writeFileSync(join(m.projeto.caminho, '.env'), 'SEGREDO=1')
+    const registros = criarCatalogo(arquivoDoCatalogo).lista().length
+    const recusado = await m.comando({ comando: 'abrir', task: 'importar', papel: 'OC2', brief: 'briefs/b.md', agente: 'opencode', modelo: 'opencode-go/glm-5.3-flash' })
+    expect(recusado.ok).toBe(false)
+    expect(recusado.motivo).toContain('a pasta do worker tem .env')
+    expect(criarCatalogo(arquivoDoCatalogo).lista()).toHaveLength(registros)
+    retomado.sair(0)
+    expect(() => m.app.retomar(oc)).toThrow('a pasta do worker tem .env')
+  })
+
   it('Codex e agy abertos quando o app saiu voltam na mesma sessão do CLI (codex resume, agy --conversation), com o modelo gravado', async () => {
     const m = await comWorker()
     const abrir = async (papel: string, extra: Record<string, unknown>) => {

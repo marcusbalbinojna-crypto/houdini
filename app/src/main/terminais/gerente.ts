@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Agente } from '@shared/modelos'
 import { type Espelho, type RetratoComPosicao, criarEspelho } from './espelho'
+import { argumentosDoOpencode } from './opencode'
 
 /**
  * O processo de um terminal: o do `node-pty` (modo "app") ou o processo remoto do serviço de terminais (Decisão 93),
@@ -90,8 +91,21 @@ export function localizarAgente(agente: Agente): string | null {
  * Codex: `codex -m <modelo> -c model_reasoning_effort=<nível> <pedido>` (o `-c` é TOML do `config.toml`).
  * agy: `agy --model <modelo> --effort <nível> -i <pedido>` (`-i` abre interativo já com o pedido; sem ele, o
  * `-p` seria uma rodada só, sem terminal). `log`: o `--log-file` do agy, de onde o app lê o id da conversa para retomar.
+ * OpenCode: `opencode --standalone --session <id>` (`opencode.ts`), sem o pedido: o app o digita quando a tela mostra o
+ * modelo da config (o `--prompt` sairia antes, com o padrão do servidor). O modelo não vai na linha (a TUI da V2 não
+ * tem `--model`): vai na config injetada no ambiente. `sessao`: o id que o app escolheu para ele.
  */
-export function argumentosDoAgenteExterno(agente: Exclude<Agente, 'claude'>, pedido: string, escolha: { modelo: string | null; effort: string | null }, log: string | null = null): string[] {
+export function argumentosDoAgenteExterno(
+  agente: Exclude<Agente, 'claude'>,
+  pedido: string,
+  escolha: { modelo: string | null; effort: string | null },
+  log: string | null = null,
+  sessao: string | null = null
+): string[] {
+  if (agente === 'opencode') {
+    if (!sessao) throw new Error('o OpenCode abre com o id de sessão escolhido pelo app')
+    return argumentosDoOpencode(sessao)
+  }
   const args: string[] = []
   if (agente === 'codex') {
     if (escolha.modelo) args.push('-m', escolha.modelo)

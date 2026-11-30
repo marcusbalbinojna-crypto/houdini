@@ -92,7 +92,7 @@ export type DepsDosWorkers = {
   limitePorTask: number
   pausa?: (ms: number) => Promise<void>
   /**
-   * Modelos que o Codex ou o agy instalados aceitam agora (lidos do agente, com a lista fixa de `@shared/modelos` se a
+   * Modelos que o Codex, o agy ou o OpenCode instalados aceitam agora (lidos do agente, com a lista fixa de `@shared/modelos` se a
    * leitura falhar). Ausente: a lista fixa.
    */
   catalogoDe?: (agente: Exclude<Agente, 'claude'>) => Promise<CatalogoDoAgente>
@@ -142,7 +142,7 @@ export type EscolhaDoWorker = { modelo: string | null; effort: string | null; mo
 /**
  * Modelo, effort e motivo pedidos para o worker (Decisão 38, revista na v1.1), conferidos antes de qualquer efeito
  * (worktree, terminal, evento). Comparação com `!== undefined`: `--modelo ""` e `--effort ""` são recusados, não
- * viram o padrão. Claude: as listas fixas. Codex e agy: o catálogo do agente (`catalogo`), lido na hora.
+ * viram o padrão. Claude: as listas fixas. Codex, agy e OpenCode: o catálogo do agente (`catalogo`), lido na hora.
  */
 export function escolhaDoPedido(m: MensagemDoCanal, agente: Agente, catalogo: CatalogoDoAgente = CATALOGO_FIXO[agente]): EscolhaDoWorker {
   const pediu = { modelo: m.modelo !== undefined, effort: m.effort !== undefined, motivo: m.motivoModelo !== undefined }
@@ -231,7 +231,7 @@ export function criarWorkers(deps: DepsDosWorkers) {
     const papel = texto(m.papel, 'papel', 200)
     if (!SEGURO_NA_LINHA_DE_COMANDO.test(papel)) throw new RecusaDeWorker('o papel não pode ter aspas, %, ^, &, |, <, >, ! nem quebras de linha')
     const agente = m.agente === undefined ? 'claude' : m.agente
-    if (!ehAgente(agente)) throw new RecusaDeWorker('agente aceita claude, codex ou agy')
+    if (!ehAgente(agente)) throw new RecusaDeWorker('agente aceita claude, codex, agy ou opencode')
     const catalogo = agente === 'claude' ? CATALOGO_FIXO.claude : deps.catalogoDe ? await deps.catalogoDe(agente) : CATALOGO_FIXO[agente]
     const { modelo, effort, motivo } = escolhaDoPedido(m, agente, catalogo)
     if (m.worktree !== undefined && m.pasta !== undefined) throw new RecusaDeWorker('use --worktree ou --pasta, não os dois')

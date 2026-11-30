@@ -61,6 +61,16 @@ describe('linha do Codex e do agy', () => {
     // O Codex não tem log: ignorado.
     expect(argumentosDoAgenteExterno('codex', 'faça', { modelo: null, effort: null }, 'C:/x.log')).toEqual(['faça'])
   })
+
+  it('OpenCode: --standalone e --session com o id do app; pedido e modelo fora da linha, nunca --auto', () => {
+    const sessao = 'ses_01a22daf848bAbCdEfGhIjKlMn'
+    const args = argumentosDoAgenteExterno('opencode', 'faça', { modelo: 'opencode-go/glm-5.3', effort: null }, null, sessao)
+    expect(args).toEqual(['--standalone', '--session', sessao])
+    expect(args.join(' ')).not.toMatch(/faça|glm|--auto|--prompt/)
+    // O log do agy não entra; sem o id da sessão, não abre.
+    expect(argumentosDoAgenteExterno('opencode', 'faça', { modelo: 'opencode-go/glm-5.3', effort: null }, 'C:/x.log', sessao)).toEqual(['--standalone', '--session', sessao])
+    expect(() => argumentosDoAgenteExterno('opencode', 'faça', { modelo: 'opencode-go/glm-5.3', effort: null })).toThrow('id de sessão')
+  })
 })
 
 describe('gerente de terminais', () => {

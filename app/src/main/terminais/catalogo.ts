@@ -22,7 +22,8 @@ export type RegistroDeSessao = {
   claudeSessionId: string | null
   sessoesAnteriores: string[]
   /**
-   * Codex e agy: o id da sessão do próprio CLI (`codex resume <id>`, `agy --conversation <id>`), descoberto depois de
+   * Codex, agy e OpenCode: o id da sessão do próprio CLI (`codex resume <id>`, `agy --conversation <id>`,
+   * `opencode --session <id>`; o do OpenCode é escolhido pelo app na abertura), os outros descobertos depois de
    * abrir (`sessaoExterna.ts`) e gravado na primeira retomada. Ausente ou nulo: ainda não descoberto.
    */
   sessaoDoAgente?: string | null

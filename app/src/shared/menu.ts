@@ -46,6 +46,19 @@ export function assinaturaDe(pergunta: string, opcoes: Pick<OpcaoDeMenu, 'tecla'
 /** Assinatura da tela crua, para quando o menu não foi reconhecido: muda com qualquer linha. */
 export const assinaturaDaTela = (linhas: string[]): string => resumo(linhas.map((l) => l.trimEnd()).join('\n'))
 
+/** Título e botões da caixa de permissão do OpenCode (V2 2.4.3): "△ Permission required" e "Allow once   Always allow   Reject". */
+const TITULO_DA_PERMISSAO = /Permission required/
+const BOTOES_DA_PERMISSAO = /Allow once\s+Always allow\s+Reject/
+
+/**
+ * A caixa de permissão do OpenCode está aberta: o título e, abaixo dele, a linha dos três botões, nas últimas linhas
+ * com texto. Não tem número nem o rodapé do Claude Code; um Enter ali aprovaria o comando com o botão em foco.
+ */
+function permissaoDoOpencode(finais: string[]): boolean {
+  const titulo = finais.findLastIndex((l) => TITULO_DA_PERMISSAO.test(l))
+  return titulo >= 0 && finais.slice(titulo + 1).some((l) => BOTOES_DA_PERMISSAO.test(l))
+}
+
 /** A seta de seleção do Claude Code numa opção numerada ("❯ 1. Yes"); sem TERM ela vira ">" ou "›". */
 const CURSOR_NA_OPCAO = /^\s*[❯›>]\s*\d+\.\s+\S/
 /** Linha que começa com o marcador do campo de entrada (ou da seta), com ou sem texto. */
@@ -59,6 +72,7 @@ const MARCADOR = /^\s*[❯›>]/
  */
 export function menuAberto(linhas: string[]): boolean {
   const finais = linhas.filter((l) => l.trim()).slice(-15)
+  if (permissaoDoOpencode(finais)) return true
   let rodape = -1
   for (let i = finais.length - 1; i >= Math.max(0, finais.length - 5); i -= 1) {
     if (RODAPE.test(finais[i])) {

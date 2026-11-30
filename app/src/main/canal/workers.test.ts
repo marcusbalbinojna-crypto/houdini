@@ -16,7 +16,7 @@ type OpcoesDoCenario = {
   confirmada?: boolean
   limite?: number
   destino?: Partial<VinculoDoOrquestrador> | null
-  catalogos?: Partial<Record<'codex' | 'agy', CatalogoDoAgente>>
+  catalogos?: Partial<Record<'codex' | 'agy' | 'opencode', CatalogoDoAgente>>
   /** Consumo por `projetoId/task` que o tracker devolveria; `semTracker`: o app não ligou a dependência. */
   consumos?: Record<string, ConsumoNaConclusao>
   semTracker?: boolean
@@ -90,7 +90,7 @@ function cenario(opcoes: OpcoesDoCenario = {}) {
     },
     limitePorTask: opcoes.limite ?? 8,
     pausa: () => new Promise((r) => setImmediate(r)),
-    ...(opcoes.catalogos ? { catalogoDe: async (agente: 'codex' | 'agy') => opcoes.catalogos?.[agente] ?? { agente, modelos: [], fonte: 'fixo' as const } } : {}),
+    ...(opcoes.catalogos ? { catalogoDe: async (agente: 'codex' | 'agy' | 'opencode') => opcoes.catalogos?.[agente] ?? { agente, modelos: [], fonte: 'fixo' as const } } : {}),
     ...(opcoes.semTracker
       ? {}
       : {
@@ -149,7 +149,7 @@ describe('comandos de worker', () => {
     const d = cenario()
     await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: 'C:/Windows/win.ini' })).rejects.toThrow(/dentro do projeto/)
     await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: 'nao-existe.md' })).rejects.toThrow(/não encontrado/)
-    await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, agente: 'gpt' })).rejects.toThrow('agente aceita claude, codex ou agy')
+    await expect(d.pedir('abrir', { task: 'importar', papel: 'a', brief: c.brief, agente: 'gpt' })).rejects.toThrow('agente aceita claude, codex, agy ou opencode')
   })
 
   it('worktree: o worker roda nela; encerrar com remoção remove a pasta (AT-T11)', async () => {
@@ -425,9 +425,46 @@ describe('modelo e effort do worker (U1)', () => {
     nadaCriado(d)
   })
 
-  it('agente fora dos três é recusado', async () => {
+  it('OpenCode: abre com o provedor/modelo do catálogo lido e registra worker-iniciado; sem modelo, com effort, fora do catálogo, gratuito ou Contributor, recusa sem criar nada', async () => {
+    const lido: CatalogoDoAgente = {
+      agente: 'opencode',
+      fonte: 'lido',
+      modelos: [
+        { id: 'opencode-go/glm-5.3', rotulo: 'opencode-go/glm-5.3', efforts: [] },
+        { id: 'opencode-go/muse-spark-1.3-contributor', rotulo: 'x', efforts: [] }
+      ]
+    }
+    const c = cenario({ catalogos: { opencode: lido } })
+    await abrir(c, { agente: 'opencode', modelo: 'opencode-go/glm-5.3', motivoModelo: 'mecânico e barato' })
+    expect(c.abertos[0]).toMatchObject({ agente: 'opencode', modelo: 'opencode-go/glm-5.3', effort: null })
+    expect(c.eventos[0]).toMatchObject({ tipo: 'worker-iniciado', agente: 'opencode', modelo: 'opencode-go/glm-5.3', motivoModelo: 'mecânico e barato' })
+    const d = cenario({ catalogos: { opencode: lido } })
+    for (const [dados, recusa] of [
+      [{}, 'o OpenCode exige --modelo (provedor/modelo); aceita opencode-go/glm-5.3'],
+      [{ modelo: 'opencode-go/glm-5.3', effort: 'high' }, 'o OpenCode não aceita --effort'],
+      [{ modelo: 'opencode-go/kimi-k3' }, '--modelo do OpenCode aceita opencode-go/glm-5.3'],
+      [{ modelo: 'opencode-go/muse-spark-1.3-contributor' }, 'gratuito ou Contributor'],
+      [{ modelo: 'opencode/big-pickle' }, 'gratuito ou Contributor']
+    ] as const) {
+      await expect(abrir(d, { agente: 'opencode', worktree: 'w', ...dados })).rejects.toThrow(recusa)
+    }
+    nadaCriado(d)
+  })
+
+  it('OpenCode: com pedido aberto na tela (a caixa de permissão), o orquestrador não escreve', async () => {
+    const c = cenario({ catalogos: { opencode: { agente: 'opencode', fonte: 'lido', modelos: [{ id: 'opencode-go/glm-5.3', rotulo: 'x', efforts: [] }] } } })
+    const { id } = (await abrir(c, { agente: 'opencode', modelo: 'opencode-go/glm-5.3' })) as { id: string }
+    c.workers.get(id)!.estado = 'done'
+    c.comPedido(true)
+    await expect(c.pedir('enviar', { id, texto: 'continue' })).rejects.toThrow(`o worker ${id} tem um pedido aberto na tela; só o Marcus responde`)
+    expect(c.digitados).toEqual([])
+    c.comPedido(false)
+    expect(await c.pedir('enviar', { id, texto: 'continue' })).toEqual({ enviado: true })
+  })
+
+  it('agente fora dos quatro é recusado', async () => {
     const c = cenario()
-    await expect(abrir(c, { agente: 'gemini' })).rejects.toThrow('agente aceita claude, codex ou agy')
+    await expect(abrir(c, { agente: 'gemini' })).rejects.toThrow('agente aceita claude, codex, agy ou opencode')
     nadaCriado(c)
   })
 
