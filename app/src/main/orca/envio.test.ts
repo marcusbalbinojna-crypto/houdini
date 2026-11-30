@@ -328,4 +328,13 @@ describe('pedidoDeAbertura', () => {
     // Sem modo, byte a byte a linha de sempre (M12).
     expect(pedidoDeAbertura('C-abc123', projeto, naBranch, null)).toBe(pedidoDeAbertura('C-abc123', projeto, naBranch))
   })
+
+  it('com o Modo OpenCode: a frase dele logo depois da do gasto, antes de "Leia o pedido"; desligado, nada muda', () => {
+    expect(pedidoDeAbertura('C-abc123', projeto, null, 'economico', true)).toBe(
+      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Modo de gasto: Econômico (gasto=economico). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
+    )
+    const naBranch = { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' }
+    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao', true)).toContain('Modo de gasto: Padrão (gasto=padrao). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus em C:/Projetos/p/')
+    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao', false)).toBe(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao'))
+  })
 })

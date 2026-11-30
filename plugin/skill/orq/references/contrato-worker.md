@@ -61,7 +61,7 @@ Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem 
 
 ### Tipos de trabalho
 
-- **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-5`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê.
+- **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-5`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê. A exceção é o Modo OpenCode (abaixo), em que o build também vai ao OpenCode.
 - **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. O erro aqui só aparece depois que outros já dependem dele.
 - **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. Em volume, quando há várias sub-perguntas ou áreas independentes de leitura, abra **um worker só**, que reparte a leitura em subagentes em paralelo (ferramenta Agent, `Explore` ou `general-purpose`) e junta os achados; não abra um worker por sub-pergunta. Veja "Levantar fatos com subagentes", abaixo.
 - **Mecânico com checagem**: trabalho em código com padrão dado e checagem que pega erro, como o mesmo ajuste em vários arquivos ou testes num padrão que já existe.
@@ -109,6 +109,25 @@ Ler e levantar fatos em volume é trabalho de subagente, não de vários workers
 
 É o critério de antes dos modos: a coluna Padrão da tabela como ponto de partida, sem o teto de um degrau, e o motivo não cita modo. Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais. Suba o build para `xhigh` em unidade de risco ou depois de uma entrega devolvida. Use `claude-fable-5-2` quando for necessário: o problema já derrubou um worker no Opus 5.5 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco; o motivo diz qual dos dois. O Codex é opcional no mecânico, como no Padrão.
 
+### Modo OpenCode
+
+Ligado pelo Marcus na janela Nova conversa, ao lado do modo de gasto. Você fica sabendo pela frase `Modo OpenCode: ligado (opencode=true).`, que a mensagem que abriu a conversa traz logo depois da do modo de gasto e antes de "Leia o pedido", e pelo campo `opencode: true` de `.claude/orq/conversas/C-xxxxxx.json`, a fonte da verdade. Sem a frase e sem o campo, o modo está desligado e nada desta seção vale. Ele é escolhido na abertura e não troca no meio da conversa.
+
+Com o modo, **todo worker** de todas as tasks da conversa abre no OpenCode, só nos modelos pagos do OpenCode Go desta tabela. É a mesma tabela de `MODELOS_DO_MODO_OPENCODE` em `app/src/shared/modoOpencode.ts`; o teste `scripts/perfis.test.mjs` falha se as duas divergirem. Todos retêm 0 dias e não treinam com o que recebem.
+
+| Trabalho | Principal | Reserva |
+|---|---|---|
+| Build | `opencode-go/kimi-k3.1-pro` | `opencode-go/glm-5.3` |
+| Julgamento | `opencode-go/qwen4-max` | `opencode-go/glm-5.3` |
+| Levantar fatos | `opencode-go/mimo-v2.6-flash` | `opencode-go/glm-5.3-flash` |
+| Mecânico com checagem | `opencode-go/glm-5.3-flash` | `opencode-go/glm-5.3` |
+
+- **Como abrir:** `orq.mjs worker abrir --agente opencode --modelo <a coluna Principal do trabalho> --motivo-modelo "Modo OpenCode: ..."`, sem `--effort` (o OpenCode recusa), e com `--worktree <nome>` quando o worker edita código. Os tipos de trabalho são os de "Tipos de trabalho", acima; o build também vai ao OpenCode.
+- **Reserva:** só quando o principal falhar (o worker encerra com erro do modelo, ou devolve a mesma entrega errada duas vezes) ou a cota do Go dele acabar. O motivo diz qual dos dois.
+- **O app recusa** abrir worker de outro agente (Claude, Codex, Antigravity) nessa conversa, e modelo do OpenCode fora da tabela; a recusa lista os aceitos. Se o OpenCode recusar o id da tabela (a conta não tem o modelo), use a reserva e diga no motivo; se recusar os dois, grave uma nota e suba uma decisão (categoria `tecnica`).
+- **Você continua no Claude**, no modelo e effort do modo de gasto (a skill só roda no Claude Code). O modo de gasto não decide mais os workers: a tabela "Perfis" vale só para a linha do orquestrador, e a linha "Fable 5.2" não se aplica. Subagentes seguem não forçados.
+- Valem as regras do OpenCode de "Codex e Antigravity", abaixo: pasta sem `.env` nem chave (use `--worktree` também em worker que só lê, se o app recusar a pasta do projeto) e cada comando de shell espera o Marcus aprovar na tela.
+
 ### O que o modelo do worker não controla
 
 - `/workflow:build` pode fixar o Opus 5.5 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
@@ -119,7 +138,7 @@ Ler e levantar fatos em volume é trabalho de subagente, não de vários workers
 - **Os modelos vêm do agente instalado.** O app confere `--modelo` e `--effort` contra a lista que o próprio agente dá na hora (Codex: `~/.codex/models_cache.json` ou `codex debug models`; agy: `agy models`; OpenCode: `opencode models`) e, se a leitura falhar, contra uma lista fixa. Se recusar o id da tabela (a conta não tem o modelo, ou ele saiu), a recusa traz a lista aceita: escolha o mais próximo e diga no motivo.
 - **Codex** (`gpt-*`): `--effort` aceita `low`, `medium`, `high`, `xhigh`, `max` e, na maioria, `ultra` (raciocínio máximo com delegação automática; não use em mecânico). Os `luna` são os baratos, para tarefa fácil; `sol` é o de uso geral; `astra` é o mais capaz e o mais caro, só se o mecânico exigir raciocínio (e aí pense se não é trabalho do Claude).
 - **Antigravity** (`gemini-*`, mas também `claude-*-low|medium|high` e `gpt-oss-*`): o id já traz o nível no fim (`gemini-4-hydrogen-medium`); com esse id, não passe `--effort` (o app recusa). Só os ids sem nível no fim (`gemini-pro-orchestrator*`) aceitam `--effort`. Não use os `claude-*` do agy: gastam a cota do agy para rodar o mesmo Claude que você abre direto.
-- **OpenCode** (`--agente opencode`, ids `provedor/modelo` do `opencode models`, como `opencode-go/glm-5.3`): `--modelo` é obrigatório e `--effort` é recusado; os gratuitos (`*-free`, Big Pickle) e os `*-contributor` são recusados (treinam com o que recebem). Ele não entra nos perfis dos modos de gasto: só quando o Marcus pedir. O app recusa abrir (e retomar) o OpenCode em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep dele lê esses arquivos; use uma worktree limpa. Todo comando de shell dele pede aprovação na tela e quem aprova é o Marcus: enquanto a caixa "Permission required" estiver aberta, `worker enviar` é recusado e o worker fica como "esperando você". O pedido inicial é digitado pelo app uns segundos depois de abrir (quando a tela mostra o modelo), não vai na linha de comando.
+- **OpenCode** (`--agente opencode`, ids `provedor/modelo` do `opencode models`, como `opencode-go/glm-5.3`): `--modelo` é obrigatório e `--effort` é recusado; os gratuitos (`*-free`, Big Pickle) e os `*-contributor` são recusados (treinam com o que recebem). Ele não entra nos perfis dos modos de gasto: só quando o Marcus pedir ou com o Modo OpenCode (acima). O app recusa abrir (e retomar) o OpenCode em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep dele lê esses arquivos; use uma worktree limpa. Todo comando de shell dele pede aprovação na tela e quem aprova é o Marcus: enquanto a caixa "Permission required" estiver aberta, `worker enviar` é recusado e o worker fica como "esperando você". O pedido inicial é digitado pelo app uns segundos depois de abrir (quando a tela mostra o modelo), não vai na linha de comando.
 - **Cota.** O rodapé do app mostra a cota do Claude, a do Codex e a do Antigravity, com o horário em que cada limite volta. Antes de mandar trabalho grande ao Codex ou ao agy, confira o chip; se o limite de 5 horas ou da semana estiver acima de 90%, use a alternativa. O OpenCode não tem chip nem consumo no app.
 - **Retomada.** Depois de reiniciar, o app retoma os workers do Codex, do agy e do OpenCode na mesma sessão do CLI, parados; quando não acha a sessão, o aviso diz "não foi retomado" e você decide abrir outro.
 

@@ -1510,6 +1510,20 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     expect(m.processos).toHaveLength(0)
   })
 
+  it('Modo OpenCode: grava opencode true ao lado do gasto e diz na linha de abertura; o orquestrador continua no Claude, no perfil do gasto', async () => {
+    const m = await montar()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true)
+    expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico', opencode: true, agente: 'claude' })
+    expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(m.processos[0].args.at(-1)).toContain('Modo de gasto: Econômico (gasto=economico). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus')
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ agente: 'claude', papel: 'orquestrador' })
+    // Desligado (ou chamada antiga): nem o campo, nem a frase.
+    const sem = m.app.novaConversa(m.projeto, 'x', [], 'economico', false)
+    expect(lerJsonDaConversa(m.projeto.caminho, sem.conversa)).not.toHaveProperty('opencode')
+    expect(m.processos[1].args.at(-1)).not.toContain('Modo OpenCode')
+    expect(() => m.app.novaConversa(m.projeto, 'x', [], 'economico', 'true' as unknown as boolean)).toThrow('o Modo OpenCode aceita true ou false')
+  })
+
   it('chamada sem gasto (antiga): abre em Padrão (AT-G07)', async () => {
     const m = await montar()
     const { conversa } = m.app.novaConversa(m.projeto, 'x')

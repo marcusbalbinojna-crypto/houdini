@@ -147,6 +147,8 @@ export const CATALOGO_FIXO_DO_OPENCODE: CatalogoDoAgente = {
     'opencode-go/grok-4.7',
     'opencode-go/kimi-k3',
     'opencode-go/kimi-k3.1-pro',
+    // Do Modo OpenCode (fatos); estava no `opencode models` de 30/11/2026 e faltava aqui.
+    'opencode-go/mimo-v2.6-flash',
     'opencode-go/minimax-m3',
     'opencode-go/qwen3.8-max',
     'opencode-go/qwen4-max'

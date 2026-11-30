@@ -16,6 +16,7 @@ import {
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
+import { ehModoOpencode } from '@shared/modoOpencode'
 import type {
   AvisoGuardado,
   ConversaSemTask,
@@ -55,6 +56,8 @@ export type ConversaLida = {
   gasto?: Gasto | null
   /** O último modo que o orquestrador ficou sabendo; diferente de `gasto` = aviso pendente (Decisão 81). */
   gastoAvisado?: Gasto | null
+  /** Modo OpenCode (`opencode: true` no JSON). Opcional só para leituras montadas à mão; ausente vale desligado. */
+  opencode?: boolean
 }
 
 export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
@@ -121,7 +124,8 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
         orcaSessionId: texto(c.orcaSessionId),
         claudeSessionId: texto(c.claudeSessionId),
         gasto: ehGasto(c.gasto) ? c.gasto : null,
-        gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null
+        gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null,
+        opencode: ehModoOpencode(c.opencode)
       })
     )
     return { projeto, tasks, conversas, erro: null }
@@ -374,7 +378,15 @@ export function montarTasks(
       if (dono) {
         donoNaLista.set(c.id, dono)
         const gasto = c.gasto ?? null
-        vinculos.set(dono.id, { papel: 'orquestrador', projetoId: projeto.id, tasks: [], conversa: c.id, gasto, avisoDeGastoPendente: gasto !== null && gasto !== (c.gastoAvisado ?? null) })
+        vinculos.set(dono.id, {
+          papel: 'orquestrador',
+          projetoId: projeto.id,
+          tasks: [],
+          conversa: c.id,
+          gasto,
+          avisoDeGastoPendente: gasto !== null && gasto !== (c.gastoAvisado ?? null),
+          ...(c.opencode ? { opencode: true } : {})
+        })
       }
     }
     const conversaPorId = new Map(conversasLidas.map((c) => [c.id, c]))
@@ -426,6 +438,7 @@ export function montarTasks(
         orquestradorRetomavel: !orquestrador && Boolean(conversa && conversaPorId.get(conversa)?.claudeSessionId) && base.estado !== 'concluida' && base.estado !== 'cancelada',
         resumoDoAgora: resumoDoAgora(t.agora),
         gasto: (conversa ? conversaPorId.get(conversa)?.gasto : null) ?? null,
+        ...(conversa && conversaPorId.get(conversa)?.opencode ? { opencode: true } : {}),
         workers,
         decisoes,
         avisosPendentes: pendentes,
@@ -446,7 +459,7 @@ export function montarTasks(
       const sessao = sessaoDe.get(c.id)
       // Conversa fechada e sem task não volta a aparecer: não há o que acompanhar nela.
       if (conversasComTask.has(c.id) || !sessao) continue
-      conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id, gasto: c.gasto ?? null })
+      conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id, gasto: c.gasto ?? null, ...(c.opencode ? { opencode: true } : {}) })
     }
   }
   return { tasks, conversas, vinculos, orquestradores }

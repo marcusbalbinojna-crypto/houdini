@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { CatalogoDoAgente } from '@shared/modelos'
+import { MODELOS_ACEITOS_NO_MODO_OPENCODE, MODELOS_DO_MODO_OPENCODE } from '@shared/modoOpencode'
 import type { ConsumoNaConclusao } from '@shared/uso'
 import { type PedidoDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, criarWorkers } from './workers'
 
@@ -22,6 +23,8 @@ type OpcoesDoCenario = {
   semTracker?: boolean
   /** O descarte do aviso de parada lança (o registro falhou). */
   avisoLidoFalha?: boolean
+  /** A conversa da task está no Modo OpenCode. */
+  opencode?: boolean
 }
 
 function cenario(opcoes: OpcoesDoCenario = {}) {
@@ -30,7 +33,7 @@ function cenario(opcoes: OpcoesDoCenario = {}) {
   mkdirSync(join(projeto, '.claude', 'orq', 'tasks', 'importar'), { recursive: true })
   const brief = join(projeto, '.claude', 'orq', 'tasks', 'importar', 'brief-mapa.md')
   writeFileSync(brief, '# Brief')
-  const orquestrador: VinculoDoOrquestrador = { projetoId: 'r1', projetoCaminho: projeto, task: 'importar', confirmada: opcoes.confirmada ?? true, concluida: false, pasta: projeto }
+  const orquestrador: VinculoDoOrquestrador = { projetoId: 'r1', projetoCaminho: projeto, task: 'importar', confirmada: opcoes.confirmada ?? true, concluida: false, pasta: projeto, ...(opcoes.opencode ? { opencode: true } : {}) }
   // Segunda task do mesmo orquestrador (a que nasce de dividir `importar`), para o `worker mover`.
   const destino: VinculoDoOrquestrador | null = opcoes.destino === null ? null : { ...orquestrador, task: 'dividida', confirmada: true, ...opcoes.destino }
   const workers = new Map<string, WorkerDoApp>()
@@ -460,6 +463,44 @@ describe('modelo e effort do worker (U1)', () => {
     expect(c.digitados).toEqual([])
     c.comPedido(false)
     expect(await c.pedir('enviar', { id, texto: 'continue' })).toEqual({ enviado: true })
+  })
+
+  it('Modo OpenCode: só abre o OpenCode num modelo da tabela (principal ou reserva); outro agente, modelo fora da tabela ou effort, recusa com os aceitos e sem criar nada', async () => {
+    const tabela = MODELOS_ACEITOS_NO_MODO_OPENCODE.map((id) => ({ id, rotulo: id, efforts: [] }))
+    // O catálogo lido tem também um pago fora da tabela: o modo recusa mesmo assim.
+    const lido: CatalogoDoAgente = { agente: 'opencode', fonte: 'lido', modelos: [...tabela, { id: 'opencode-go/grok-4.7', rotulo: 'x', efforts: [] }] }
+    const c = cenario({ opencode: true, catalogos: { opencode: lido } })
+    for (const [i, { principal, reserva }] of Object.values(MODELOS_DO_MODO_OPENCODE).entries()) {
+      await abrir(c, { agente: 'opencode', modelo: principal, motivoModelo: 'Padrão, Modo OpenCode: da tabela', worktree: `p${i}` })
+      await abrir(c, { agente: 'opencode', modelo: reserva, motivoModelo: 'Padrão, Modo OpenCode: reserva', worktree: `r${i}` })
+    }
+    expect(c.abertos.map((a) => [a.agente, a.modelo, a.effort])).toEqual(
+      Object.values(MODELOS_DO_MODO_OPENCODE).flatMap((m) => [
+        ['opencode', m.principal, null],
+        ['opencode', m.reserva, null]
+      ])
+    )
+
+    const d = cenario({ opencode: true, catalogos: { opencode: lido } })
+    const aceitos = MODELOS_ACEITOS_NO_MODO_OPENCODE.join(', ')
+    for (const [dados, recusa] of [
+      [{}, `a conversa está no Modo OpenCode: todo worker abre com --agente opencode e um destes modelos: ${aceitos}`],
+      [{ modelo: 'claude-opus-5-5', effort: 'high' }, `a conversa está no Modo OpenCode: todo worker abre com --agente opencode e um destes modelos: ${aceitos}`],
+      [{ agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium' }, '--agente opencode'],
+      [{ agente: 'agy', modelo: 'gemini-4-hydrogen-medium' }, '--agente opencode'],
+      [{ agente: 'opencode' }, `no Modo OpenCode o --modelo aceita só ${aceitos}`],
+      [{ agente: 'opencode', modelo: 'opencode-go/grok-4.7' }, `no Modo OpenCode o --modelo aceita só ${aceitos}`],
+      [{ agente: 'opencode', modelo: 'opencode-go/qwen4-max', effort: 'high' }, 'o OpenCode não aceita --effort']
+    ] as const) {
+      await expect(abrir(d, { worktree: 'w', ...dados })).rejects.toThrow(recusa)
+    }
+    nadaCriado(d)
+
+    // Sem o modo, nada muda: o Claude abre, e o pago fora da tabela também.
+    const e = cenario({ catalogos: { opencode: lido } })
+    await abrir(e, { modelo: 'claude-opus-5-5', effort: 'high' })
+    await abrir(e, { agente: 'opencode', modelo: 'opencode-go/grok-4.7', worktree: 'w' })
+    expect(e.abertos.map((a) => a.agente)).toEqual(['claude', 'opencode'])
   })
 
   it('agente fora dos quatro é recusado', async () => {

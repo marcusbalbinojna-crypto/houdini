@@ -134,6 +134,8 @@ export type DepsDoMotor = {
   servico?: () => EstadoDoServico | null
   /** Versão e atualização para a tela (Decisão 109). Sem ela, o retrato não leva `atualizacao`. */
   atualizacao?: () => EstadoDaAtualizacao | null
+  /** O `opencode` está instalado? Sem ela, o retrato não leva `opencodeInstalado` e a janela não mostra o Modo OpenCode. */
+  opencodeInstalado?: () => boolean
   agora?: () => number
   log?: (mensagem: string) => void
   /** Diário em disco das esperas dos avisos ao orquestrador (`avisos-recusados.jsonl` em userData). */
@@ -466,6 +468,7 @@ export function criarMotor(deps: DepsDoMotor) {
     estadoAtual = {
       agora: tempo,
       terminaisDoApp: Boolean(deps.app?.()),
+      ...(deps.opencodeInstalado ? { opencodeInstalado: deps.opencodeInstalado() } : {}),
       orca: situacaoDoOrca,
       skill: { estado: skill, aviso: skill === 'ok' ? null : AVISO_DA_SKILL[skill] },
       projetos: projetos.map(naTela),
@@ -964,7 +967,13 @@ export function criarMotor(deps: DepsDoMotor) {
      * `gasto`: o modo escolhido na janela (ausente = Padrão). Só vale nos terminais do app; pelo Orca a conversa abre
      * sem modo e nada é gravado (Decisão 82).
      */
-    async novaConversa(projetoId: string, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL): Promise<{ conversa: string; sessao?: string }> {
+    async novaConversa(
+      projetoId: string,
+      pedido: string,
+      anexos: string[] = [],
+      gasto: unknown = GASTO_INICIAL,
+      opencode = false
+    ): Promise<{ conversa: string; sessao?: string }> {
       if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
       if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
@@ -973,7 +982,7 @@ export function criarMotor(deps: DepsDoMotor) {
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
       if (app) {
-        const aberta = app.novaConversa(projeto, pedido, anexos, gasto)
+        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode)
         registroSujo = true
         recalcular()
         return aberta
@@ -1187,7 +1196,9 @@ export function criarMotor(deps: DepsDoMotor) {
         confirmada: t.estado === 'confirmada' && t.situacao !== 'pendente',
         concluida: t.estado === 'concluida' || t.estado === 'cancelada',
         pendente: t.situacao === 'pendente',
-        pasta: sessao.worktreeId.split('::').slice(1).join('::')
+        pasta: sessao.worktreeId.split('::').slice(1).join('::'),
+        // Modo OpenCode da conversa da task: o canal recusa worker de outro agente ou fora da tabela.
+        opencode: t.opencode === true
       }
     },
 

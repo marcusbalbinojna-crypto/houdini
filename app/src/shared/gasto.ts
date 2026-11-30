@@ -145,8 +145,11 @@ const textoDoDestino = (d: DestinoDoTrabalho): string =>
 export function resumoDoPerfil(g: Gasto): string {
   const perfil = PERFIS[g]
   const workers = (Object.keys(ROTULO_DO_TRABALHO) as TrabalhoDoWorker[]).map((t) => `${ROTULO_DO_TRABALHO[t]} ${textoDoDestino(perfil.workers[t])}`)
-  return [`orquestrador ${textoDaEscolha(perfil.orquestrador)}`, ...workers, ROTULO_DO_FABLE[perfil.fable]].join(' · ')
+  return [resumoDoOrquestrador(g), ...workers, ROTULO_DO_FABLE[perfil.fable]].join(' · ')
 }
+
+/** Só a parte do orquestrador ("orquestrador Opus 5.5 medium"): com o Modo OpenCode, os workers vêm da outra tabela. */
+export const resumoDoOrquestrador = (g: Gasto): string => `orquestrador ${textoDaEscolha(PERFIS[g].orquestrador)}`
 
 /** A frase da linha de abertura, logo antes de "Leia o pedido" (Decisão 77). Só caracteres seguros na linha de comando. */
 export const fraseDoGasto = (g: Gasto): string => `Modo de gasto: ${ROTULO_DO_GASTO[g]} (gasto=${g}).`

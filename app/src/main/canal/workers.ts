@@ -14,6 +14,7 @@ import {
   ehModeloDoClaude,
   ehNivelDeEffort
 } from '@shared/modelos'
+import { recusaDoModoOpencode } from '@shared/modoOpencode'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { ConsumoNaConclusao } from '@shared/uso'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
@@ -36,6 +37,11 @@ export type VinculoDoOrquestrador = {
   pendente?: boolean
   /** Pasta onde o orquestrador roda. */
   pasta: string
+  /**
+   * A conversa da task está no Modo OpenCode (`opencode: true` no `C-xxxxxx.json`): só abre worker do OpenCode, num
+   * modelo da tabela de `@shared/modoOpencode`. Ausente vale desligado.
+   */
+  opencode?: boolean
 }
 
 export type WorkerDoApp = {
@@ -232,6 +238,12 @@ export function criarWorkers(deps: DepsDosWorkers) {
     if (!SEGURO_NA_LINHA_DE_COMANDO.test(papel)) throw new RecusaDeWorker('o papel não pode ter aspas, %, ^, &, |, <, >, ! nem quebras de linha')
     const agente = m.agente === undefined ? 'claude' : m.agente
     if (!ehAgente(agente)) throw new RecusaDeWorker('agente aceita claude, codex, agy ou opencode')
+    // Modo OpenCode: outro agente, ou modelo fora da tabela, é recusado antes de ler o catálogo (nada de efeito
+    // ainda), com a lista dos aceitos. O catálogo ainda confere se a conta tem o modelo; o effort ele já recusa.
+    if (vinculo.opencode) {
+      const recusa = recusaDoModoOpencode(agente, typeof m.modelo === 'string' ? m.modelo : null)
+      if (recusa) throw new RecusaDeWorker(recusa)
+    }
     const catalogo = agente === 'claude' ? CATALOGO_FIXO.claude : deps.catalogoDe ? await deps.catalogoDe(agente) : CATALOGO_FIXO[agente]
     const { modelo, effort, motivo } = escolhaDoPedido(m, agente, catalogo)
     if (m.worktree !== undefined && m.pasta !== undefined) throw new RecusaDeWorker('use --worktree ou --pasta, não os dois')

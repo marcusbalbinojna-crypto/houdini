@@ -7,6 +7,7 @@ import { type KeyboardEvent, createContext, useContext, useId, useState } from '
 import { type AlvoDoNode, ENTRE_NIVEIS, type EstadoDoNode, type NodeDoFluxo, TRONCO, type TipoDeNode, dicaNoMomento } from '@shared/fluxo'
 import { ROTULO_DO_NODE } from '../util'
 import { MarcaHoudini } from './MarcaHoudini'
+import { LogoDoOpencode } from './ModoOpencode'
 import { Lampada } from './basicos'
 
 // O orquestrador não tem ícone do lucide: leva a marca do Houdini (o coelho na cartola; a ponta da varinha é o sinal), ver Etapa.
@@ -92,6 +93,7 @@ export function Etapa({ data }: NodeProps<NoDoMapa>) {
             <MarcaHoudini estado={data.estado === 'trabalhando' || data.estado === 'esperando' ? data.estado : 'parado'} altura={15} />
           )}
           <span className="tipo">{rotulo}</span>
+          {data.opencode && <LogoDoOpencode tamanho={12} titulo="Modo OpenCode: os workers abrem no OpenCode Go" />}
           <span className="estado">{rotuloDoEstado(data)}</span>
           <Lampada estado={data.estado} />
         </div>

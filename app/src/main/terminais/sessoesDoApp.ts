@@ -2037,12 +2037,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
     /**
      * Nova conversa no app (M2): o pedido vai para o arquivo da conversa; o orquestrador abre com a skill orq, no
-     * modelo e effort do modo de gasto escolhido (M3 a M7). Sem `gasto`, vale o Padrão.
+     * modelo e effort do modo de gasto escolhido (M3 a M7). Sem `gasto`, vale o Padrão. `opencode`: o Modo OpenCode,
+     * gravado como `opencode: true` e dito na linha de abertura; o orquestrador continua no Claude.
      */
-    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL): { conversa: string; sessao: string } {
+    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL, opencode = false): { conversa: string; sessao: string } {
       // Pedido, anexos e modo conferidos antes de tudo: com qualquer recusa, nada é gravado (M4).
       const validado = validarPedido(pedido, anexos)
       if (!ehGasto(gasto)) throw new RecusaDoApp(MENSAGEM_DO_GASTO)
+      if (typeof opencode !== 'boolean') throw new RecusaDoApp('o Modo OpenCode aceita true ou false')
       const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
@@ -2052,7 +2054,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const claudeSessionId = randomUUID()
       const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
       // O modo entra já avisado: a linha de abertura diz qual é (Decisão 81).
-      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, gasto, gastoAvisado: gasto, ...camposDoRegistro(naBranch) })
+      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, gasto, gastoAvisado: gasto, ...(opencode ? { opencode: true } : {}), ...camposDoRegistro(naBranch) })
       const escolha = escolhaDoGasto(gasto)
       const registro = catalogo.criar({
         id,
@@ -2069,7 +2071,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: naBranch?.catalogo ?? null,
         ...comoAbriu(escolha)
       })
-      const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto)
+      const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto, opencode)
       digitados.lembrar(registro.id, abertura, 'abertura')
       iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.

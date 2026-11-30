@@ -7,6 +7,7 @@ import { filaDaTask } from '@shared/fila'
 import type { Andamento, ConversaSemTask, ProjetoNaTela, TaskCartao } from '@shared/protocolo'
 import { Lampada } from '../componentes/basicos'
 import { EtiquetaDoGasto } from '../componentes/Gasto'
+import { EtiquetaDoOpencode } from '../componentes/ModoOpencode'
 import { LogoDoProjeto } from '../componentes/LogoDoProjeto'
 import { useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
@@ -35,6 +36,7 @@ function CartaoTask({ task }: { task: TaskCartao }) {
         <EtiquetaDoProjeto projetoId={task.projetoId} nome={task.projeto} projetos={estado?.projetos} />
         {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
         <EtiquetaDoGasto gasto={task.gasto} />
+        <EtiquetaDoOpencode ligado={task.opencode} />
       </div>
       <button type="button" onClick={abrir} style={{ all: 'unset', cursor: 'pointer' }} aria-label={`Abrir ${task.titulo}`}>
         <h3>{task.titulo}</h3>
@@ -112,6 +114,7 @@ function CartaoSemTask({ conversa }: { conversa: ConversaSemTask }) {
         <EtiquetaDoProjeto projetoId={conversa.projetoId} nome={conversa.projeto} projetos={estado?.projetos} />
         <span className="etiqueta atencao">ainda sem task</span>
         <EtiquetaDoGasto gasto={conversa.gasto} />
+        <EtiquetaDoOpencode ligado={conversa.opencode} />
       </div>
       <span className="pedido">{conversa.pedido || conversa.id}</span>
       <div className="linha">

@@ -507,6 +507,33 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
     expect(vinculos.get('T-0000000b')).toMatchObject({ gasto: 'maximo', avisoDeGastoPendente: false })
   })
 
+  it('Modo OpenCode: só `opencode: true` liga, e aparece no cartão da task, no cartão sem task e no vínculo do orquestrador', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-0c0c0c', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a', gasto: 'padrao', gastoAvisado: 'padrao', opencode: true })
+    registrarConversa(projeto.caminho, 'C-0d0d0d', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-2', terminalApp: 'T-0000000b', gasto: 'padrao', gastoAvisado: 'padrao', opencode: true })
+    // Valor mexido à mão: desligado.
+    registrarConversa(projeto.caminho, 'C-0e0e0e', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-3', terminalApp: 'T-0000000c', gasto: 'padrao', gastoAvisado: 'padrao', opencode: 'sim' })
+    proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-0c0c0c' })
+    proporTask(projeto.caminho, { titulo: 'Exportar', pedido: 'p', conversa: 'C-0e0e0e' })
+    const sessoes = [
+      sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-0c0c0c' }),
+      sessao('T-0000000b', { ...doApp, claudeSessionId: 'sid-2', conversa: 'C-0d0d0d' }),
+      sessao('T-0000000c', { ...doApp, claudeSessionId: 'sid-3', conversa: 'C-0e0e0e' })
+    ]
+    const leitura = lerProjeto(projeto)
+    expect(leitura.conversas.map((c) => [c.id, c.opencode])).toEqual([
+      ['C-0c0c0c', true],
+      ['C-0d0d0d', true],
+      ['C-0e0e0e', false]
+    ])
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    expect(Object.fromEntries(tasks.map((t) => [t.titulo, t.opencode ?? false]))).toEqual({ Importar: true, Exportar: false })
+    expect(conversas.map((c) => [c.id, c.opencode])).toEqual([['C-0d0d0d', true]])
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', opencode: true })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ opencode: true })
+    expect(vinculos.get('T-0000000c')).not.toHaveProperty('opencode')
+  })
+
   it('conversa sem modo ou com valor mexido à mão: nulo nos três lugares, sem aviso pendente (AT-G14, M12)', () => {
     const projeto = projetoTemporario()
     registrarConversa(projeto.caminho, 'C-0dd0dd', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a' })

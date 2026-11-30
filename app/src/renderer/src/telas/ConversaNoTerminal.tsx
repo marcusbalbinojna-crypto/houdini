@@ -12,6 +12,7 @@ import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { TrocarGasto } from '../componentes/Gasto'
 import { LogoDaProvedora } from '../componentes/LogoDaProvedora'
 import { MenuDaConversa } from '../componentes/MenuDaConversa'
+import { EtiquetaDoOpencode } from '../componentes/ModoOpencode'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { Lampada } from '../componentes/basicos'
@@ -153,6 +154,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
                 gasto={sessao.vinculo.gasto ?? null}
                 avisoPendente={Boolean(sessao.vinculo.avisoDeGastoPendente)}
               />
+              {/* O Modo OpenCode é escolhido na abertura e não troca no meio: só a etiqueta. */}
+              <EtiquetaDoOpencode ligado={sessao.vinculo.opencode} />
             </div>
           )}
           {!sessao.encerrada && (
