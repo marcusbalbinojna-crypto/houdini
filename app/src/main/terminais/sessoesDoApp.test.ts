@@ -2040,7 +2040,13 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
         await new Promise((r) => setTimeout(r, 20))
       }
     }
-    const m = await comWorker(() => tempo, { pausa })
+    // A sessão exportada: o export real do worker T-bb9a63a0 (`__fixtures__/opencode-export.json`).
+    const exportados: string[] = []
+    const exportarDoOpencode = async (sessao: string) => {
+      exportados.push(sessao)
+      return JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'opencode-export.json'), 'utf8')) as unknown
+    }
+    const m = await comWorker(() => tempo, { pausa, exportarDoOpencode })
     const pedido = 'Você é um worker da task importar (OC). Leia o brief em'
     const r = await m.comando({ comando: 'abrir', task: 'importar', papel: 'OC', brief: 'briefs/b.md', agente: 'opencode', modelo: 'opencode-go/glm-5.3-flash' })
     expect(r.ok, r.motivo).toBe(true)
@@ -2081,10 +2087,22 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     p.produzir(desenhar(telas.trabalhando))
     await m.app.atualizarAproximados()
     expect(estado()).toBe('working')
+    expect(exportados).toEqual([])
     p.produzir(desenhar(telas.parado))
     tempo += 5_000
+    // Parado pela tela: primeiro a última resposta sai do export da sessão, depois o estado muda, para o `esperar` e
+    // o `ler` já a levarem.
+    await m.app.atualizarAproximados()
+    expect(exportados).toEqual([sessao])
+    await ate(() => Boolean(m.app.sessoes().find((s) => s.id === oc)?.ultimaMensagem))
     await m.app.atualizarAproximados()
     expect(estado()).toBe('done')
+    const lido = await m.comando({ comando: 'ler', id: oc })
+    expect(lido.ok, lido.motivo).toBe(true)
+    expect((lido.resultado as { ultimaMensagem: string }).ultimaMensagem).toBe(
+      'STATUS: DONE\nSUMMARY: Criado `teste-opencode.txt` na raiz do worktree com a linha única `ola do opencode` e arquivos da raiz conferidos via listagem.'
+    )
+    expect(exportados).toEqual([sessao])
 
     // Retomar: a mesma sessão, a mesma config, sem pedido.
     p.sair(0)

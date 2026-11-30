@@ -30,7 +30,7 @@ import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type R
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
 import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
 import { type PonteDoCanal, criarPonteDoCanal } from './servico/ponteDoCanal'
-import { ambienteDoOpencode, novoIdDeSessaoDoOpencode, segredoNaPasta, telaProntaParaOPedido } from './opencode'
+import { ambienteDoOpencode, novoIdDeSessaoDoOpencode, segredoNaPasta, telaProntaParaOPedido, ultimaRespostaDoOpencode } from './opencode'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -187,6 +187,11 @@ export type DepsDasSessoesDoApp = {
   casaDoClaude?: string
   /** Pasta dos logs do agy (`--log-file`), de onde sai o id da conversa para retomar. Ausente: o agy abre sem log e não é retomado. */
   logsDoAgy?: string
+  /**
+   * A sessão do OpenCode exportada (`opencode session export`, `criarExportadorDoOpencode`), de onde sai a última
+   * resposta de um worker OpenCode, que não tem ganchos. Nulo: a leitura falhou. Ausente: a mensagem fica vazia.
+   */
+  exportarDoOpencode?: (sessao: string) => Promise<unknown>
 }
 
 type Vivo = {
@@ -242,6 +247,12 @@ const INTERVALO_DO_STOP_MS = 500
 const SAIDA_LOGO_AO_RETOMAR_MS = 20_000
 /** Retomada automática: espera o primeiro gancho do terminal recém-aberto, até isto, antes de abrir o próximo. */
 const ESPERA_DA_ABERTURA_MS = 5_000
+/**
+ * Export do OpenCode lido antes de a sessão gravar o fim do turno (a marca `idle`): lê de novo, até estas vezes. Sem
+ * a marca depois disso, vale o que veio.
+ */
+const TENTATIVAS_DA_ULTIMA_DO_OPENCODE = 3
+const INTERVALO_DA_ULTIMA_DO_OPENCODE_MS = 1_000
 
 /**
  * O rodapé do Claude Code (e do Codex) mostra "esc to interrupt" enquanto o agente trabalha; o do OpenCode, "esc
@@ -367,6 +378,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const log = deps.log ?? (() => undefined)
   const catalogo = deps.catalogo
   const vivos = new Map<string, Vivo>()
+  /**
+   * OpenCode parado pela tela: a leitura da última resposta (o export da sessão) em curso, ou feita e ainda não
+   * aplicada. A troca para parado espera por ela, para o `esperar` e o aviso de parada já levarem a mensagem.
+   */
+  const ultimasDoOpencode = new Map<string, 'lendo' | 'lida'>()
   const pausa = deps.pausa ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const guardarAviso = deps.guardarAviso ?? ((caminho: string, task: string, aviso: AvisoNovo) => void criarAviso(caminho, task, aviso))
   const descartarAviso = deps.descartarAviso ?? ((caminho: string, task: string, chave: string) => void descartarAvisoPendente(caminho, task, chave))
@@ -602,6 +618,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (sub) subagentes.set(id, { ...sub, lista: interromper(sub.lista, agora()), chamadas: [] })
     conferidoEm.delete(id)
     esperasDeSubagente.delete(id)
+    ultimasDoOpencode.delete(id)
     canal.esquecer(id)
     fichas.delete(id)
     remotos.delete(id)
@@ -835,6 +852,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (!vivo.ganchos && vivo.ligacao !== 'perdida' && tempo - vivo.abertoEm < ESPERA_DO_PRIMEIRO_GANCHO_MS) continue
       if (vivo.estado === 'done' && vivo.ganchos) continue
       const tela = await estadoDaTela(id, vivo, tempo)
+      // Leitura feita para um parado que a tela já desmentiu: a do próximo parado é outra.
+      if (tela !== 'done' && ultimasDoOpencode.get(id) === 'lida') ultimasDoOpencode.delete(id)
       if (tela === vivo.estado) {
         vivo.divergenteDesde = null
         continue
@@ -848,6 +867,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         }
         if (tempo - vivo.divergenteDesde < DIVERGENCIA_TOLERADA_MS) continue
       }
+      // OpenCode (sem ganchos): parado só depois de a última resposta sair do export da sessão.
+      if (tela === 'done' && esperaAUltimaDoOpencode(id, vivo)) continue
       mudarEstado(id, tela)
       mudou = true
     }
@@ -1057,6 +1078,46 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /** Workers do OpenCode cujo pedido inicial ainda não foi digitado: o orquestrador não escreve neles antes. */
   const pedidosDoOpencode = new Set<string>()
+
+  /**
+   * Worker do OpenCode que a tela mostra parado e o export ainda não foi lido: começa a leitura (sem segurar o laço)
+   * e diz para esperar. Os outros agentes, e o OpenCode sem exportador ou com a leitura feita, seguem na hora.
+   */
+  function esperaAUltimaDoOpencode(id: string, vivo: Vivo): boolean {
+    const r = catalogo.obter(id)
+    const exportar = deps.exportarDoOpencode
+    if (r?.agente !== 'opencode' || r.papel !== 'worker' || !r.sessaoDoAgente || !exportar) return false
+    const leitura = ultimasDoOpencode.get(id)
+    if (leitura === 'lida') {
+      ultimasDoOpencode.delete(id)
+      return false
+    }
+    if (leitura === 'lendo') return true
+    ultimasDoOpencode.set(id, 'lendo')
+    void lerUltimaDoOpencode(id, r.sessaoDoAgente, exportar).finally(() => {
+      if (vivos.get(id) === vivo && ultimasDoOpencode.get(id) === 'lendo') ultimasDoOpencode.set(id, 'lida')
+      else ultimasDoOpencode.delete(id)
+    })
+    return true
+  }
+
+  /** A última resposta do OpenCode, do export da sessão, gravada como `ultimaMensagem`. Falha fica no log e não muda nada. */
+  async function lerUltimaDoOpencode(id: string, sessao: string, exportar: (sessao: string) => Promise<unknown>): Promise<void> {
+    try {
+      let ultima: ReturnType<typeof ultimaRespostaDoOpencode> = null
+      for (let tentativa = 1; tentativa <= TENTATIVAS_DA_ULTIMA_DO_OPENCODE; tentativa += 1) {
+        if (tentativa > 1) await pausa(INTERVALO_DA_ULTIMA_DO_OPENCODE_MS)
+        ultima = ultimaRespostaDoOpencode(await exportar(sessao))
+        if (ultima?.parado) break
+      }
+      if (!ultima) return log(`terminal ${id}: não consegui ler a última resposta do OpenCode (export da sessão ${sessao})`)
+      if (!catalogo.obter(id) || catalogo.obter(id)?.ultimaMensagem === ultima.texto) return
+      catalogo.mudar(id, { ultimaMensagem: ultima.texto })
+      deps.aoMudar()
+    } catch (erro) {
+      log(`terminal ${id}: a última resposta do OpenCode não foi lida: ${(erro as Error).message}`)
+    }
+  }
 
   /**
    * O pedido inicial do OpenCode, digitado como o Marcus faria assim que a TUI mostra o campo vazio com o modelo da
