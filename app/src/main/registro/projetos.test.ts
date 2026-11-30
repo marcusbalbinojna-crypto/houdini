@@ -579,3 +579,83 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
     expect(vinculos.get('T-0000000c')).toEqual({ papel: 'worker', projetoId: 'r1', tasks: [{ id: task.id, titulo: 'Importar' }], conversa: null })
   })
 })
+
+describe('orquestrador no OpenCode (ensaio fechado): achado pelo terminal, sem claudeSessionId', () => {
+  const doApp = { origem: 'app' as const, encerrada: false, adormecida: false }
+  /** A conversa como o app grava na abertura com o interruptor ligado. */
+  const gravar = (projeto: Projeto, conversa: string, terminal: string, extra: Record<string, unknown> = {}) =>
+    registrarConversa(projeto.caminho, conversa, {
+      agente: 'opencode',
+      origem: 'app',
+      sessionId: null,
+      claudeSessionId: null,
+      sessaoDoAgente: 'ses_0000000000000000000000000a',
+      terminalApp: terminal,
+      orquestradorOpencode: true,
+      gasto: 'padrao',
+      gastoAvisado: 'padrao',
+      ...extra
+    })
+  const orqOpencode = (id: string, conversa: string, mudanca: Partial<Sessao> = {}) => sessao(id, { ...doApp, papelNoApp: 'orquestrador', agente: 'opencode', conversa, ...mudanca })
+
+  it('a task tem como orquestrador o terminal do OpenCode gravado na conversa; o worker dela fica worker', () => {
+    const projeto = projetoTemporario()
+    gravar(projeto, 'C-0c0c0c', 'T-0000000a')
+    const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-0c0c0c' })
+    acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'opencode', workerApp: 'T-0000000b', resumo: 'build' })
+    const leitura = lerProjeto(projeto)
+    expect(leitura.conversas[0]).toMatchObject({ id: 'C-0c0c0c', claudeSessionId: null, orquestradorOpencode: true, terminalApp: 'T-0000000a' })
+    const sessoes = [orqOpencode('T-0000000a', 'C-0c0c0c'), sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', agente: 'opencode' })]
+    const { tasks, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    expect(tasks[0]).toMatchObject({ orquestrador: 'T-0000000a', orquestradorRetomavel: false })
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', tasks: [{ id: task.id }] })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker' })
+  })
+
+  it('um worker nunca vira orquestrador: nem com o id dele no terminalApp, nem um worker do OpenCode com a mesma conversa', () => {
+    const projeto = projetoTemporario()
+    // Um worker editou o arquivo da conversa para apontar para ele mesmo.
+    gravar(projeto, 'C-0c0c0c', 'T-0000000b')
+    const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-0c0c0c' })
+    const conversa = lerProjeto(projeto).conversas[0]
+    const worker = sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', agente: 'opencode', conversa: 'C-0c0c0c' })
+    expect(sessaoDaConversa(conversa, [worker], 'r1')).toBeNull()
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [worker], semDispatch)
+    expect(tasks.find((t) => t.id === task.id)?.orquestrador).toBeNull()
+    expect(vinculos.get('T-0000000b')?.papel).not.toBe('orquestrador')
+    // Conversa comum do app (papel conversa) com o mesmo terminal também não.
+    expect(sessaoDaConversa(conversa, [sessao('T-0000000b', { ...doApp, papelNoApp: 'conversa', agente: 'opencode', conversa: 'C-0c0c0c' })], 'r1')).toBeNull()
+  })
+
+  it('só o orquestrador desta conversa: o de outra conversa, um do Claude com o mesmo terminal ou um do Orca não assumem', () => {
+    const projeto = projetoTemporario()
+    gravar(projeto, 'C-0c0c0c', 'T-0000000a')
+    const conversa = lerProjeto(projeto).conversas[0]
+    expect(sessaoDaConversa(conversa, [orqOpencode('T-0000000a', 'C-0d0d0d')], 'r1')).toBeNull()
+    expect(sessaoDaConversa(conversa, [orqOpencode('T-0000000a', 'C-0c0c0c', { agente: 'claude', claudeSessionId: 'sid' })], 'r1')).toBeNull()
+    expect(sessaoDaConversa(conversa, [sessao('T-0000000a', { titulo: 'Conversa C-0c0c0c' })], 'r1')).toBeNull()
+    expect(sessaoDaConversa(conversa, [orqOpencode('T-0000000a', 'C-0c0c0c', { projetoId: 'r2' })], 'r1')).toBeNull()
+    expect(sessaoDaConversa(conversa, [orqOpencode('T-0000000a', 'C-0c0c0c')], 'r1')?.id).toBe('T-0000000a')
+  })
+
+  it('encerrado: a task fica sem orquestrador vivo (nenhum aviso, nenhum worker), retomável, e a lista ainda o mostra como dono', () => {
+    const projeto = projetoTemporario()
+    gravar(projeto, 'C-0c0c0c', 'T-0000000a')
+    const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-0c0c0c' })
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [orqOpencode('T-0000000a', 'C-0c0c0c', { encerrada: true })], semDispatch)
+    expect(tasks[0]).toMatchObject({ orquestrador: null, orquestradorRetomavel: true })
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', tasks: [{ id: task.id }] })
+  })
+
+  it('as duas marcas juntas: `agente: opencode` sem `orquestradorOpencode` (ou o contrário) segue o caminho do Claude', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-0c0c0c', { agente: 'opencode', origem: 'app', claudeSessionId: null, terminalApp: 'T-0000000a' })
+    registrarConversa(projeto.caminho, 'C-0d0d0d', { agente: 'claude', origem: 'app', claudeSessionId: 'sid', terminalApp: 'T-0000000b', orquestradorOpencode: true })
+    const [semMarca, soMarca] = lerProjeto(projeto).conversas
+    expect(semMarca.orquestradorOpencode).toBe(false)
+    expect(soMarca.orquestradorOpencode).toBe(false)
+    expect(sessaoDaConversa(semMarca, [orqOpencode('T-0000000a', 'C-0c0c0c')], 'r1')).toBeNull()
+    // A do Claude liga pelo claudeSessionId, como sempre.
+    expect(sessaoDaConversa(soMarca, [sessao('T-0000000b', { ...doApp, papelNoApp: 'orquestrador', claudeSessionId: 'sid', conversa: 'C-0d0d0d' })], 'r1')?.id).toBe('T-0000000b')
+  })
+})

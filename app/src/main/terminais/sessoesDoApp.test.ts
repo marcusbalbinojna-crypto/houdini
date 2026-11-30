@@ -1524,6 +1524,107 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     expect(() => m.app.novaConversa(m.projeto, 'x', [], 'economico', 'true' as unknown as boolean)).toThrow('o Modo OpenCode aceita true ou false')
   })
 
+  it('orquestrador no OpenCode (ensaio): abre sem claudeSessionId, em projeto com .env, digita a abertura e os avisos com o campo vazio, e retoma pela mesma sessão', async () => {
+    const telas = JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'opencode-telas.json'), 'utf8')) as Record<'parado' | 'trabalhando' | 'permissao', string[]>
+    const desenhar = (linhas: string[]) => `\x1b[2J\x1b[H${linhas.join('\r\n')}`
+    const inicial = telas.parado.map((l) => l.replace('GLM-5.3-Flash OpenCode Go', 'Hy4 OpenCode Go'))
+    const naSessao = telas.trabalhando.map((l) => (/esc interrupt/.test(l) ? '  …/worktrees/T-0000000a   shift+tab agents  ctrl+p commands' : l.replace('GLM-5.3-Flash', 'Hy4')))
+    let tempo = 1_000_000
+    const voltas: (() => void)[] = []
+    const pausa = (ms: number) => (ms === 500 ? new Promise<void>((r) => voltas.push(r)) : Promise.resolve())
+    const ate = async (condicao: () => boolean) => {
+      for (let i = 0; i < 200 && !condicao(); i += 1) await new Promise((r) => setTimeout(r, 10))
+      expect(condicao()).toBe(true)
+    }
+    const soltar = async (n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        await ate(() => voltas.length > 0)
+        voltas.shift()!()
+        await new Promise((r) => setTimeout(r, 20))
+      }
+    }
+    const exportados: string[] = []
+    const exportarDoOpencode = async (sessao: string) => {
+      exportados.push(sessao)
+      return { messages: [{ type: 'user', content: [] }, { type: 'assistant', content: [{ type: 'text', text: 'Entendi o pedido; proposta no quadro.' }] }, { type: 'idle' }] }
+    }
+    const semHy4 = { agente: 'opencode' as const, fonte: 'lido' as const, modelos: [{ id: 'opencode-go/qwen4-max', rotulo: 'Qwen4 Max', efforts: [] }] }
+    let catalogoDoOpencode = semHy4
+    const m = await montar(undefined, () => tempo, undefined, {
+      deps: { pausa, exportarDoOpencode, skillDoOrquestrador: 'C:\\skills\\orq', catalogoDeModelos: async () => catalogoDoOpencode }
+    })
+    // O hy4 fora do catálogo do `opencode models`: a reserva.
+    expect(await m.app.modeloDoOrquestradorNoOpencode()).toBe('opencode-go/qwen4-max')
+    catalogoDoOpencode = { ...semHy4, modelos: [] }
+    await expect(m.app.modeloDoOrquestradorNoOpencode()).rejects.toThrow('o opencode instalado não oferece opencode-go/hy4 nem opencode-go/qwen4-max')
+    // Modelo fora da linha do orquestrador: recusado antes de gravar qualquer coisa.
+    expect(() => m.app.novaConversa(m.projeto, 'x', [], 'padrao', false, { modelo: 'opencode-go/glm-5.3' })).toThrow('o orquestrador no OpenCode abre só com opencode-go/hy4 ou opencode-go/qwen4-max')
+    expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
+
+    // Projeto com .env (Hub e Flow): o orquestrador abre mesmo assim (decisão do Marcus); a config nega ler o .env.
+    writeFileSync(join(m.projeto.caminho, '.env'), 'SEGREDO=1')
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true, { modelo: 'opencode-go/hy4' })
+    const doArquivo = lerJsonDaConversa(m.projeto.caminho, conversa)
+    expect(doArquivo).toMatchObject({ agente: 'opencode', origem: 'app', claudeSessionId: null, terminalApp: sessao, orquestradorOpencode: true, opencode: true, gasto: 'economico', gastoAvisado: 'economico' })
+    expect(doArquivo.sessaoDoAgente).toMatch(/^ses_[0-9A-Za-z]{26}$/)
+    expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ agente: 'opencode', papel: 'orquestrador', claudeSessionId: null, sessaoDoAgente: doArquivo.sessaoDoAgente, modelo: 'opencode-go/hy4', effort: null, conversa })
+    const p = m.processos[0]
+    expect(p.args.slice(-3)).toEqual(['--standalone', '--session', doArquivo.sessaoDoAgente])
+    expect(p.args.join(' ')).not.toMatch(/--auto|--prompt|skill orq/)
+    const config = JSON.parse(p.env.OPENCODE_CONFIG_CONTENT)
+    expect(config).toMatchObject({ model: 'opencode-go/hy4', skills: ['C:/skills/orq'] })
+    expect(config.permissions).toContainEqual({ action: 'read', resource: '.env', effect: 'deny' })
+    expect(config.permissions).toContainEqual({ action: 'skill', resource: 'orq', effect: 'allow' })
+    expect(p.env).toMatchObject({ OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: '1', ORQ_APP_TERMINAL: sessao, ORQ_APP_PAPEL: 'orquestrador' })
+    expect(m.app.sessoes()[0]).toMatchObject({ agente: 'opencode', papelNoApp: 'orquestrador', claudeSessionId: null, conversa })
+
+    // Aberto há mais que a espera sem ganchos, mas a abertura ainda não foi digitada: nenhum aviso passa na frente.
+    tempo += 10_000
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow('o pedido de abertura do OpenCode ainda não foi digitado')
+    // A abertura sai quando a tela mostra o modelo pedido, como no worker.
+    p.produzir(desenhar(inicial))
+    await soltar(1)
+    await ate(() => p.escritas.length === 2)
+    expect(p.escritas[0]).toBe(
+      `Use a skill orq. Conversa ${conversa}. Projeto em ${m.projeto.caminho.replace(/\\/g, '/')}. Modo de gasto: Econômico (gasto=economico). Modo OpenCode: ligado (opencode=true). Você roda no OpenCode: siga também a seção No OpenCode da skill. Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
+    )
+    expect(p.escritas[1]).toBe('\r')
+
+    // Estado pela tela: trabalhando não recebe aviso; parado só depois de a última mensagem sair do export.
+    const estado = () => m.app.sessoes().find((s) => s.id === sessao)?.estado
+    tempo += 25_000
+    p.produzir(desenhar(telas.trabalhando))
+    await m.app.atualizarAproximados()
+    expect(estado()).toBe('working')
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow('o orquestrador não está parado')
+    p.produzir(desenhar(naSessao.map((l, i) => (i === 34 ? '  ┃  me explica o plano' : l))))
+    tempo += 5_000
+    await m.app.atualizarAproximados()
+    await ate(() => m.app.sessoes().find((s) => s.id === sessao)?.ultimaMensagem === 'Entendi o pedido; proposta no quadro.')
+    await m.app.atualizarAproximados()
+    expect(estado()).toBe('done')
+    expect(exportados).toEqual([doArquivo.sessaoDoAgente])
+    // Rascunho do Marcus no campo: o aviso espera (o app não limpa o campo do OpenCode).
+    await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow('há texto no campo do OpenCode (rascunho)')
+    expect(p.escritas).toHaveLength(2)
+    // Campo vazio no meio da sessão: o aviso é digitado, com o Enter separado, sem o Ctrl+E/Ctrl+U do Claude Code.
+    p.produzir(desenhar(naSessao))
+    const aviso = 'Worker T-0000000b da task importar parou. Rode "orq.mjs worker ler --id T-0000000b" e continue.'
+    await m.app.digitarAviso(sessao, aviso)
+    expect(p.escritas.slice(2)).toEqual([aviso, '\r'])
+
+    // Retomar: o mesmo terminal, a mesma sessão do OpenCode e a mesma config, sem pedido.
+    p.sair(0)
+    expect(m.app.retomarOrquestradorNoOpencode(m.projeto, conversa, sessao)).toBe(sessao)
+    const retomado = m.processos[m.processos.length - 1]
+    expect(retomado).not.toBe(p)
+    expect(retomado.args.slice(-3)).toEqual(['--standalone', '--session', doArquivo.sessaoDoAgente])
+    expect(JSON.parse(retomado.env.OPENCODE_CONFIG_CONTENT)).toMatchObject({ model: 'opencode-go/hy4', skills: ['C:/skills/orq'] })
+    expect(voltas).toEqual([])
+    // Terminal que não é o orquestrador do OpenCode desta conversa: recusa.
+    expect(() => m.app.retomarOrquestradorNoOpencode(m.projeto, 'C-ffffff', sessao)).toThrow('o terminal do orquestrador no OpenCode desta conversa não está mais no app')
+  })
+
   it('chamada sem gasto (antiga): abre em Padrão (AT-G07)', async () => {
     const m = await montar()
     const { conversa } = m.app.novaConversa(m.projeto, 'x')

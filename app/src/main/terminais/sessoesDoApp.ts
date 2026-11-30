@@ -7,9 +7,10 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
-import { type EscolhaDoOrquestrador, GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
+import { type EscolhaDoOrquestrador, GASTO_INICIAL, type Gasto, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { REGUA, menuAberto } from '@shared/menu'
-import type { Agente, CatalogoDoAgente } from '@shared/modelos'
+import { type Agente, CATALOGO_FIXO, type CatalogoDoAgente } from '@shared/modelos'
+import { ORQUESTRADOR_DO_MODO_OPENCODE, modeloDoOrquestradorNoOpencode } from '@shared/modoOpencode'
 import type { EstadoSessao, Projeto, Recibo, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { podeEnviarNoApp, textoParaOTerminal } from '@shared/regras'
 import { skillsDesligadas } from '@shared/skillsDoProjeto'
@@ -21,6 +22,7 @@ import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { LIMITE_DO_TEXTO, gravarPedido, pedidoDeAbertura, textoComAnexos, validarAnexos, validarPedido } from '../orca/envio'
 import { pastaDasTranscricoes } from '../orca/transcricao'
 import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
+import { destinoDaSkill } from '../registro/skill'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
 import { criarMemoriaDeDigitados } from './eventosDoChat'
@@ -30,7 +32,7 @@ import { type AmbienteDoCanal, type CanalDoTerminal, type EntregaDoCanal, type R
 import type { OuvinteDoCanal, ProcessoDoServico } from './servico/cliente'
 import { type Plano, type SituacaoDoServico, conferir } from './servico/conferencia'
 import { type PonteDoCanal, criarPonteDoCanal } from './servico/ponteDoCanal'
-import { ambienteDoOpencode, novoIdDeSessaoDoOpencode, segredoNaPasta, telaProntaParaOPedido, ultimaRespostaDoOpencode } from './opencode'
+import { ambienteDoOpencode, ambienteDoOrquestradorNoOpencode, argumentosDoOpencode, impedimentoNoOpencode, novoIdDeSessaoDoOpencode, segredoNaPasta, telaProntaParaOPedido, ultimaRespostaDoOpencode } from './opencode'
 import { argumentosDeRetomadaExterna, casaPadraoDoCodex, idDaSessaoExterna, logDoAgy, nomeDoAgente } from './sessaoExterna'
 import { type Daemon, continuacaoDe, ehSegundoPlanoDoTerminal, emSegundoPlano, idAtualPelasTranscricoes, idCurto } from './segundoPlano'
 import { lerMeta, lerTodosOsMetas, pastaDosSubagentes } from './subagentes'
@@ -192,6 +194,8 @@ export type DepsDasSessoesDoApp = {
    * resposta de um worker OpenCode, que não tem ganchos. Nulo: a leitura falhou. Ausente: a mensagem fica vazia.
    */
   exportarDoOpencode?: (sessao: string) => Promise<unknown>
+  /** Pasta da skill `orq` instalada, que a config do orquestrador no OpenCode aponta. Ausente: `destinoDaSkill()`. */
+  skillDoOrquestrador?: string
 }
 
 type Vivo = {
@@ -377,6 +381,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const agora = deps.agora ?? Date.now
   const log = deps.log ?? (() => undefined)
   const catalogo = deps.catalogo
+  const skillDoOrquestrador = deps.skillDoOrquestrador ?? destinoDaSkill()
   const vivos = new Map<string, Vivo>()
   /**
    * OpenCode parado pela tela: a leitura da última resposta (o export da sessão) em curso, ou feita e ainda não
@@ -941,7 +946,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean, retomada = false): void {
     const comando = localizarAgente(registro.agente)
     if (!comando) throw new RecusaDoApp(`não achei o ${registro.agente} (procurei em ~/.local/bin e no PATH)`)
-    const doAgente = registro.agente === 'opencode' ? variaveisDoOpencode(registro.pasta, registro.modelo ?? null) : {}
+    const doAgente = registro.agente === 'opencode' ? variaveisDoOpencode(registro, registro.modelo ?? null) : {}
     // Um pedido de encerrar de antes (processo que não saiu) não cala as paradas do processo novo.
     saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
@@ -1028,11 +1033,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   }
 
   /**
-   * OpenCode, na abertura e na retomada: recusa a pasta com arquivo de segredo (o grep dele não respeita o `read: deny`)
-   * e devolve a config segura do ambiente, com o modelo gravado (o OpenCode sempre abre com um, `conferirEscolha`).
+   * OpenCode, na abertura e na retomada: recusa a pasta do worker com arquivo de segredo (o grep dele não respeita o
+   * `read: deny`) e devolve a config segura do ambiente, com o modelo gravado (o OpenCode sempre abre com um,
+   * `conferirEscolha`). O orquestrador (ensaio fechado) abre em projeto com `.env`, por decisão do Marcus, com a
+   * leitura e a edição dos segredos negadas na config dele, a skill `orq` e as permissões do orquestrador.
    */
-  function variaveisDoOpencode(pasta: string, modelo: string | null): Record<string, string> {
+  function variaveisDoOpencode(r: Pick<RegistroDeSessao, 'pasta' | 'papel' | 'projetoId'>, modelo: string | null): Record<string, string> {
     if (!modelo) throw new RecusaDoApp('o OpenCode abre só com um modelo escolhido (--modelo provedor/modelo)')
+    if (r.papel === 'orquestrador') {
+      const projeto = deps.projeto(r.projetoId)
+      if (!projeto) throw new RecusaDoApp('projeto desconhecido')
+      return ambienteDoOrquestradorNoOpencode(modelo, { skill: skillDoOrquestrador, projeto: projeto.caminho })
+    }
+    const pasta = r.pasta
     const segredo = segredoNaPasta(pasta)
     if (segredo) throw new RecusaDoApp(`a pasta do worker tem ${segredo}; o OpenCode não abre em pasta com .env, chave ou certificado (o grep dele lê esses arquivos)`)
     return ambienteDoOpencode(modelo)
@@ -1043,7 +1056,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function abrirNovo(novo: NovoTerminal): RegistroDeSessao {
     const id = novoId()
     // OpenCode: a pasta e o modelo conferidos antes de existir registro (a abertura confere de novo, como a retomada).
-    if (novo.agente === 'opencode') variaveisDoOpencode(novo.pasta, novo.modelo)
+    if (novo.agente === 'opencode') variaveisDoOpencode({ pasta: novo.pasta, papel: novo.papel, projetoId: novo.projeto.id }, novo.modelo)
     const claudeSessionId = novo.agente === 'claude' ? randomUUID() : null
     // O OpenCode abre com o id que o app escolhe (`--session`, que cria), já gravado para a retomada.
     const sessaoDoAgente = novo.agente === 'opencode' ? novoIdDeSessaoDoOpencode(agora()) : null
@@ -1080,13 +1093,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const pedidosDoOpencode = new Set<string>()
 
   /**
-   * Worker do OpenCode que a tela mostra parado e o export ainda não foi lido: começa a leitura (sem segurar o laço)
-   * e diz para esperar. Os outros agentes, e o OpenCode sem exportador ou com a leitura feita, seguem na hora.
+   * Worker ou orquestrador do OpenCode que a tela mostra parado e o export ainda não foi lido: começa a leitura (sem
+   * segurar o laço) e diz para esperar. Os outros agentes, e o OpenCode sem exportador ou com a leitura feita, seguem
+   * na hora. No orquestrador, o aviso só sai depois disso: parado com a última mensagem já lida.
    */
   function esperaAUltimaDoOpencode(id: string, vivo: Vivo): boolean {
     const r = catalogo.obter(id)
     const exportar = deps.exportarDoOpencode
-    if (r?.agente !== 'opencode' || r.papel !== 'worker' || !r.sessaoDoAgente || !exportar) return false
+    if (r?.agente !== 'opencode' || (r.papel !== 'worker' && r.papel !== 'orquestrador') || !r.sessaoDoAgente || !exportar) return false
     const leitura = ultimasDoOpencode.get(id)
     if (leitura === 'lida') {
       ultimasDoOpencode.delete(id)
@@ -1322,12 +1336,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     // Depois de um /bg o terminal mostra a visão de agentes do Claude Code: nada é digitado até a conversa voltar.
     if (classificando.has(id) || emRetomada.has(id)) throw new RecusaDoApp('a sessão deste terminal está mudando (segundo plano); o aviso sai quando ela voltar')
     if (!pronto(vivo)) throw new RecusaDoApp('o terminal do orquestrador ainda está abrindo')
+    const doOpencode = catalogo.obter(id)?.agente === 'opencode'
+    if (doOpencode && pedidosDoOpencode.has(id)) throw new RecusaDoApp('o pedido de abertura do OpenCode ainda não foi digitado; o aviso sai depois dele')
     if (vivo.estado !== 'done' || digitando.has(id)) throw new RecusaDoApp('o orquestrador não está parado; o aviso sai quando ele parar')
     const tela = await lerTela(id)
     telasDoAviso.set(id, { ...tela, em: agora() })
-    const impedimento = impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
+    const impedimento = doOpencode ? impedimentoNoOpencode(tela.linhas) : impedimentoNaTela(tela.linhas, exigeCampo(id, vivo), tela.semApagado)
     let rascunho: RascunhoLido | null = null
-    if (impedimento === RASCUNHO_NA_TELA) {
+    if (impedimento === RASCUNHO_NA_TELA && !doOpencode) {
       const lido = lerRascunho(tela.linhas, tela.semApagado)
       if ('motivo' in lido) {
         log(`terminal ${id}: aviso esperando o rascunho do campo (${lido.motivo})`)
@@ -1659,6 +1675,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       // Codex, agy e OpenCode: a sessão do CLI, com o modelo e o effort gravados; abre parado, sem pedido.
       const externa = sessaoExterna(r)
       if (!externa) throw new RecusaDoApp(semSessaoExterna(r))
+      // Orquestrador no OpenCode (ensaio): a worktree da conversa, recriada se sumiu, como no Claude Code.
+      if (r.papel === 'orquestrador') {
+        const volta = mudancaParaReabrir(r, deps.projeto(r.projetoId)?.caminho, log)
+        if (volta) catalogo.mudar(id, volta, true)
+      }
       const registro = catalogo.obter(id) as RegistroDeSessao
       iniciarProcesso(registro, argumentosDeRetomadaExterna(r.agente, externa, { modelo: r.modelo ?? null, effort: r.effort ?? null }, logDoAgyDe(registro)), false, true)
       return
@@ -1939,6 +1960,99 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     catalogo.gravarAgora()
   }
 
+  // ---- ensaio fechado: o orquestrador no OpenCode ----
+
+  /**
+   * Conversa nova com o orquestrador no OpenCode (interruptor experimental): o modelo da linha do orquestrador
+   * (`ORQUESTRADOR_DO_MODO_OPENCODE`, conferido antes pelo motor contra o catálogo), sem `claudeSessionId`. O arquivo
+   * da conversa grava `agente: 'opencode'`, o terminal do app (`terminalApp`, por onde o orquestrador é achado) e a
+   * sessão do OpenCode escolhida pelo app (`sessaoDoAgente`, que o `--session` cria). O pedido de abertura é digitado
+   * quando a tela mostra o modelo, como no worker. O modo de gasto vai na linha (os workers do Claude o seguem), mas
+   * não decide o modelo do orquestrador.
+   */
+  function novaConversaNoOpencode(projeto: Projeto, validado: ReturnType<typeof validarPedido>, gasto: Gasto, opencode: boolean, modelo: string): { conversa: string; sessao: string } {
+    if (modelo !== ORQUESTRADOR_DO_MODO_OPENCODE.principal && modelo !== ORQUESTRADOR_DO_MODO_OPENCODE.reserva) {
+      throw new RecusaDoApp(`o orquestrador no OpenCode abre só com ${ORQUESTRADOR_DO_MODO_OPENCODE.principal} ou ${ORQUESTRADOR_DO_MODO_OPENCODE.reserva}`)
+    }
+    // Sem o opencode, nada é gravado: nem conversa, nem catálogo. O ambiente é montado antes, pela mesma razão.
+    if (!localizarAgente('opencode')) throw new RecusaDoApp('não achei o opencode (procurei em ~/.local/bin e no PATH)')
+    variaveisDoOpencode({ pasta: projeto.caminho, papel: 'orquestrador', projetoId: projeto.id }, modelo)
+    const { texto } = validado
+    const conversa = `C-${randomBytes(3).toString('hex')}`
+    gravarPedido(projeto.caminho, conversa, validado)
+    const id = novoId()
+    const sessaoDoAgente = novoIdDeSessaoDoOpencode(agora())
+    const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
+    registrarConversa(projeto.caminho, conversa, {
+      agente: 'opencode',
+      origem: 'app',
+      sessionId: null,
+      claudeSessionId: null,
+      sessaoDoAgente,
+      terminalApp: id,
+      orquestradorOpencode: true,
+      gasto,
+      gastoAvisado: gasto,
+      ...(opencode ? { opencode: true } : {}),
+      ...camposDoRegistro(naBranch)
+    })
+    const registro = catalogo.criar({
+      id,
+      agente: 'opencode',
+      papel: 'orquestrador',
+      projetoId: projeto.id,
+      projeto: projeto.nome,
+      pasta: naBranch?.worktree ?? projeto.caminho,
+      claudeSessionId: null,
+      titulo: texto ? tituloProvisorio(conversa, texto) : `Conversa ${conversa}`,
+      task: null,
+      conversa,
+      orquestrador: null,
+      worktree: naBranch?.catalogo ?? null,
+      sessaoDoAgente,
+      gasto,
+      modelo,
+      effort: null
+    })
+    const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto, opencode, true)
+    digitados.lembrar(id, abertura, 'abertura')
+    iniciarProcesso(registro, argumentosDoOpencode(sessaoDoAgente), true)
+    pedidosDoOpencode.add(id)
+    void entregarPedidoDoOpencode(id, abertura, modelo).finally(() => pedidosDoOpencode.delete(id))
+    if (texto) void titulos?.gerar(id, texto)
+    return { conversa, sessao: id }
+  }
+
+  /**
+   * O modelo do orquestrador no OpenCode, pelo catálogo do `opencode models` (`modeloDoOrquestradorNoOpencode`): o
+   * principal, ou a reserva quando o principal não está nele. Recusa quando nenhum dos dois está.
+   */
+  async function modeloDoOrquestradorNoOpencodeAgora(): Promise<string> {
+    const catalogoDoOpencode = deps.catalogoDeModelos ? await deps.catalogoDeModelos('opencode') : CATALOGO_FIXO.opencode
+    const modelo = modeloDoOrquestradorNoOpencode(catalogoDoOpencode)
+    if (!modelo) {
+      const { principal, reserva } = ORQUESTRADOR_DO_MODO_OPENCODE
+      throw new RecusaDoApp(`o opencode instalado não oferece ${principal} nem ${reserva} (opencode models); confira o login no OpenCode Go`)
+    }
+    if (modelo !== ORQUESTRADOR_DO_MODO_OPENCODE.principal) log(`orquestrador no OpenCode: ${ORQUESTRADOR_DO_MODO_OPENCODE.principal} fora do catálogo; abre com a reserva ${modelo}`)
+    return modelo
+  }
+
+  /**
+   * "Retomar o orquestrador" de uma conversa com o orquestrador no OpenCode: o terminal do app gravado na conversa
+   * (`terminalApp`), que precisa ser um orquestrador do OpenCode desta conversa, retomado pela sessão dele. Sem ele no
+   * catálogo, recusa: nesta versão o app não cria outro terminal para a mesma sessão.
+   */
+  function retomarOrquestradorNoOpencode(projeto: Projeto, conversa: string, terminal: string): string {
+    const r = catalogo.obter(terminal)
+    if (!r || r.agente !== 'opencode' || r.papel !== 'orquestrador' || r.conversa !== conversa || r.projetoId !== projeto.id) {
+      throw new RecusaDoApp('o terminal do orquestrador no OpenCode desta conversa não está mais no app')
+    }
+    if (emRetomada.has(r.id)) throw new RecusaDoApp('esta conversa já está sendo retomada')
+    retomarDireto(r.id)
+    return r.id
+  }
+
   // A conferência roda antes de o motor emitir o primeiro retrato e antes de qualquer retomada (Decisão 94).
   if (deps.conferencia) await aplicarConferencia(deps.conferencia)
 
@@ -2040,11 +2154,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * modelo e effort do modo de gasto escolhido (M3 a M7). Sem `gasto`, vale o Padrão. `opencode`: o Modo OpenCode,
      * gravado como `opencode: true` e dito na linha de abertura; o orquestrador continua no Claude.
      */
-    novaConversa(projeto: Projeto, pedido: string, anexos: string[] = [], gasto: unknown = GASTO_INICIAL, opencode = false): { conversa: string; sessao: string } {
+    novaConversa(
+      projeto: Projeto,
+      pedido: string,
+      anexos: string[] = [],
+      gasto: unknown = GASTO_INICIAL,
+      opencode = false,
+      orquestrador: { modelo: string } | null = null
+    ): { conversa: string; sessao: string } {
       // Pedido, anexos e modo conferidos antes de tudo: com qualquer recusa, nada é gravado (M4).
       const validado = validarPedido(pedido, anexos)
       if (!ehGasto(gasto)) throw new RecusaDoApp(MENSAGEM_DO_GASTO)
       if (typeof opencode !== 'boolean') throw new RecusaDoApp('o Modo OpenCode aceita true ou false')
+      if (orquestrador) return novaConversaNoOpencode(projeto, validado, gasto, opencode, orquestrador.modelo)
       const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
       if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
@@ -2079,6 +2201,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (texto) void titulos?.gerar(id, texto)
       return { conversa, sessao: id }
     },
+
+    modeloDoOrquestradorNoOpencode: modeloDoOrquestradorNoOpencodeAgora,
+    retomarOrquestradorNoOpencode,
 
     /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). Sem conferir o daemon. */
     retomar(id: string): void {

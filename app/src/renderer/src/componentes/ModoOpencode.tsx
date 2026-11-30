@@ -5,12 +5,13 @@
 // guardada como veio em app/resources/logo/opencode-mark.svg e opencode-mark-light.svg. Aqui ficam os mesmos dois
 // caminhos, sem o fundo quadrado: a moldura na cor do texto e o bloco de dentro apagado, como nas duas versões
 // oficiais (branco e cinza no escuro, preto e cinza claro no claro), então serve aos dois temas.
-import { ROTULO_DO_MODO_OPENCODE, dicaDoModoOpencode, resumoDoModoOpencode } from '@shared/modoOpencode'
+import { ROTULO_DO_MODO_OPENCODE, ROTULO_DO_ORQUESTRADOR_NO_OPENCODE, dicaDoModoOpencode, dicaDoOrquestradorNoOpencode, resumoDoModoOpencode } from '@shared/modoOpencode'
 
 const MOLDURA = 'M384 416H128V96H384V416ZM320 160H192V352H320V160Z'
 const BLOCO = 'M320 224V352H192V224H320Z'
 
 const DICA = dicaDoModoOpencode()
+const DICA_DO_ORQUESTRADOR = dicaDoOrquestradorNoOpencode()
 
 export function LogoDoOpencode({ tamanho = 12, titulo }: { tamanho?: number; titulo?: string }) {
   return (
@@ -44,6 +45,32 @@ export function SwitchDoOpencode({ ligado, mudar, desativado }: { ligado: boolea
         <span className="trilho" aria-hidden />
       </label>
     </div>
+  )
+}
+
+/**
+ * O interruptor experimental do ensaio fechado: abre o orquestrador da conversa no OpenCode. Mesmo desenho e logo do
+ * switch do Modo OpenCode, separado dele. Começa desligado a cada abertura.
+ */
+export function SwitchDoOrquestradorNoOpencode({ ligado, mudar, desativado }: { ligado: boolean; mudar: (v: boolean) => void; desativado?: boolean }) {
+  return (
+    <div className="switch-opencode">
+      <label data-marcado={ligado || undefined} title={DICA_DO_ORQUESTRADOR}>
+        <input type="checkbox" role="switch" checked={ligado} onChange={(e) => mudar(e.target.checked)} disabled={desativado} />
+        <LogoDoOpencode tamanho={14} />
+        {ROTULO_DO_ORQUESTRADOR_NO_OPENCODE}
+        <span className="trilho" aria-hidden />
+      </label>
+    </div>
+  )
+}
+
+/** A linha de baixo do interruptor ligado: o modelo e o que fica sem dado. */
+export function ResumoDoOrquestradorNoOpencode() {
+  return (
+    <span className="resumo-perfil" aria-live="polite">
+      {DICA_DO_ORQUESTRADOR}
+    </span>
   )
 }
 

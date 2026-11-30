@@ -8,7 +8,7 @@ import { pastaOrq, registrarConversa } from '../../../../plugin/skill/orq/script
 import type { PedidoDoAgente, Projeto, Recibo, RespostaDePedido, Sessao, TeclaEspecial } from '@shared/protocolo'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import { type Gasto, fraseDoGasto } from '@shared/gasto'
-import { FRASE_DO_MODO_OPENCODE } from '@shared/modoOpencode'
+import { FRASE_DO_MODO_OPENCODE, FRASE_DO_ORQUESTRADOR_NO_OPENCODE } from '@shared/modoOpencode'
 import { menuAberto } from '@shared/menu'
 import { podeEnviar } from '@shared/regras'
 import { type Cli, ErroDoOrca } from './cli'
@@ -188,12 +188,13 @@ export function pedidoDeAbertura(
   projeto: Projeto,
   naBranch?: { branch: string; worktree: string; branchBase: string } | null,
   gasto?: Gasto | null,
-  opencode = false
+  opencode = false,
+  orquestradorNoOpencode = false
 ): string {
   const raiz = barras(projeto.caminho)
   // Com modo de gasto, a frase vem logo antes de "Leia o pedido" (Decisão 77); sem, a linha é a de sempre. O Modo
-  // OpenCode vem logo depois dela, também antes de "Leia o pedido".
-  const modo = `${gasto ? `${fraseDoGasto(gasto)} ` : ''}${opencode ? `${FRASE_DO_MODO_OPENCODE} ` : ''}`
+  // OpenCode vem logo depois dela, também antes de "Leia o pedido", e por último a do orquestrador no OpenCode (ensaio).
+  const modo = `${gasto ? `${fraseDoGasto(gasto)} ` : ''}${opencode ? `${FRASE_DO_MODO_OPENCODE} ` : ''}${orquestradorNoOpencode ? `${FRASE_DO_ORQUESTRADOR_NO_OPENCODE} ` : ''}`
   if (!naBranch) return `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. ${modo}Leia o pedido do Marcus em .claude/orq/conversas/${conversa}.md e siga a skill.`
   return (
     `Use a skill orq. Conversa ${conversa}. Projeto em ${raiz}. ` +

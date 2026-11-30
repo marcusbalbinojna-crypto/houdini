@@ -1,11 +1,11 @@
 // Modo OpenCode da conversa (task modo-opencode-nas-conversas): ligado na janela Nova conversa, todos os workers da
-// conversa abrem no OpenCode, só nos modelos pagos do OpenCode Go desta tabela. O orquestrador já tem a linha dele
-// (`ORQUESTRADOR_DO_MODO_OPENCODE`), mas por ora continua no Claude Code (a skill `orq` só roda nele), no modelo e effort
-// do modo de gasto: a linha ainda não muda como ele abre. Gravado no `C-xxxxxx.json` como `opencode: true`,
-// ao lado de `gasto`. A tabela mora só aqui; `references/contrato-worker.md` da skill a repete e o
+// conversa abrem no OpenCode, só nos modelos pagos do OpenCode Go desta tabela. O orquestrador tem a linha dele
+// (`ORQUESTRADOR_DO_MODO_OPENCODE`), mas continua no Claude Code, no modelo e effort do modo de gasto; só o interruptor
+// experimental "Orquestrador no OpenCode" (o ensaio fechado, gravado como `orquestradorOpencode: true`) o abre no
+// OpenCode, e é independente do modo. Gravado no `C-xxxxxx.json` como `opencode: true`, ao lado de `gasto`. A tabela mora só aqui; `references/contrato-worker.md` da skill a repete e o
 // `scripts/perfis.test.mjs` compara as duas.
 import type { TrabalhoDoWorker } from './gasto'
-import type { Agente } from './modelos'
+import type { Agente, CatalogoDoAgente } from './modelos'
 
 /** Modelo de cada tipo de trabalho e a reserva, quando o principal falhar ou a cota dele acabar. */
 export type ModelosDoTrabalho = { principal: string; reserva: string }
@@ -25,7 +25,8 @@ export const MODELOS_DO_MODO_OPENCODE: Record<TrabalhoDoWorker, ModelosDoTrabalh
 
 /**
  * A linha do orquestrador na mesma tabela. Fica fora de `MODELOS_DO_MODO_OPENCODE` porque não é trabalho de worker:
- * não entra nos modelos aceitos em `worker abrir`, e por ora não muda como o orquestrador abre (ele segue no Claude).
+ * não entra nos modelos aceitos em `worker abrir`. Só vale com o interruptor experimental (`orquestradorOpencode`); sem
+ * ele o orquestrador segue no Claude.
  */
 export const ORQUESTRADOR_DO_MODO_OPENCODE: ModelosDoTrabalho = { principal: 'opencode-go/hy4', reserva: 'opencode-go/qwen4-max' }
 
@@ -73,10 +74,44 @@ export function dicaDoModoOpencode(): string {
   const deepseek = MODELOS_ACEITOS_NO_MODO_OPENCODE.filter((id) => curto(id).startsWith('deepseek-')).map(curto)
   return [
     `Modo OpenCode: os workers da conversa abrem no OpenCode Go (${MODELOS_ACEITOS_NO_MODO_OPENCODE.length} modelos pagos).`,
-    `O orquestrador continua no Claude por enquanto (na tabela: ${curto(orq.principal)}, reserva ${curto(orq.reserva)}).`,
+    `O orquestrador continua no Claude (no OpenCode só com o interruptor experimental: ${curto(orq.principal)}, reserva ${curto(orq.reserva)}).`,
     ...(deepseek.length ? [`${deepseek.join(', ')} só funciona com a região Global ligada na conta do Go.`] : [])
   ].join(' ')
 }
 
 /** A frase da linha de abertura, depois da do modo de gasto e antes de "Leia o pedido". Só caracteres seguros. */
 export const FRASE_DO_MODO_OPENCODE = 'Modo OpenCode: ligado (opencode=true).'
+
+// ---- ensaio fechado: o orquestrador no OpenCode (recomendação 4.4 do relatório da task) ----
+
+export const ROTULO_DO_ORQUESTRADOR_NO_OPENCODE = 'Orquestrador no OpenCode (experimental)'
+
+/** O campo do JSON da conversa: só `true` abre o orquestrador no OpenCode; qualquer outro valor é o Claude. */
+export const ehOrquestradorNoOpencode = (valor: unknown): boolean => valor === true
+
+/** A dica do interruptor: o modelo, a reserva, que é ensaio e o que fica sem dado nesta versão. */
+export function dicaDoOrquestradorNoOpencode(): string {
+  const orq = ORQUESTRADOR_DO_MODO_OPENCODE
+  return [
+    `Ensaio: o orquestrador desta conversa abre no OpenCode Go (${curto(orq.principal)}; ${curto(orq.reserva)} se o ${curto(orq.principal)} não estiver no catálogo).`,
+    'Só em conversa nova. Consumo, cota, contexto e chat do orquestrador ficam sem dado, e não há segundo plano nem troca de modo de gasto no meio.'
+  ].join(' ')
+}
+
+/**
+ * A frase da linha de abertura do orquestrador no OpenCode, logo antes de "Leia o pedido": aponta a seção da skill que
+ * troca o que só vale no Claude Code. Só caracteres seguros (a linha é digitada no campo da TUI).
+ */
+export const FRASE_DO_ORQUESTRADOR_NO_OPENCODE = 'Você roda no OpenCode: siga também a seção No OpenCode da skill.'
+
+/**
+ * O modelo do orquestrador no OpenCode, pelo catálogo do `opencode models`: o principal; a reserva quando o principal
+ * não está no catálogo e ela está. Catálogo da lista fixa (a leitura falhou): o principal. Nulo: nenhum dos dois.
+ */
+export function modeloDoOrquestradorNoOpencode(catalogo: Pick<CatalogoDoAgente, 'fonte' | 'modelos'>): string | null {
+  const { principal, reserva } = ORQUESTRADOR_DO_MODO_OPENCODE
+  if (catalogo.fonte !== 'lido') return principal
+  const ids = new Set(catalogo.modelos.map((m) => m.id))
+  if (ids.has(principal)) return principal
+  return ids.has(reserva) ? reserva : null
+}

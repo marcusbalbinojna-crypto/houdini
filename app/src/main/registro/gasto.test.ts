@@ -199,7 +199,12 @@ describe('criarAvisosDeGasto', () => {
     await expect(doOrca.gasto.trocar('r1', CONVERSA, 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
     await expect(doOrca.gasto.trocar('r1', 'C-ffffff', 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
     expect(doOrca.bruto()).toBe(antesDoOrca)
-    expect([...m.avisos, ...doOrca.avisos]).toEqual([])
+    // Orquestrador no OpenCode (ensaio): sem troca no meio, com o motivo certo.
+    const noOpencode = montar(null, 'done', { claudeSessionId: null, agente: 'opencode', orquestradorOpencode: true, terminalApp: 'T-0000000a' })
+    const antesNoOpencode = noOpencode.bruto()
+    await expect(noOpencode.gasto.trocar('r1', CONVERSA, 'maximo')).rejects.toThrow('a conversa com o orquestrador no OpenCode (experimental) não troca de modo de gasto no meio')
+    expect(noOpencode.bruto()).toBe(antesNoOpencode)
+    expect([...m.avisos, ...doOrca.avisos, ...noOpencode.avisos]).toEqual([])
   })
 
   it('conversa antiga, sem modo, aberta no app: escolher Padrão grava e avisa (AT-G23)', async () => {

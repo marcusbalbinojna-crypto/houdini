@@ -965,14 +965,16 @@ export function criarMotor(deps: DepsDoMotor) {
 
     /**
      * `gasto`: o modo escolhido na janela (ausente = Padrão). Só vale nos terminais do app; pelo Orca a conversa abre
-     * sem modo e nada é gravado (Decisão 82).
+     * sem modo e nada é gravado (Decisão 82). `orquestradorOpencode`: o interruptor experimental (ensaio fechado), só
+     * nos terminais do app; o modelo é conferido no catálogo do `opencode models` antes de gravar qualquer coisa.
      */
     async novaConversa(
       projetoId: string,
       pedido: string,
       anexos: string[] = [],
       gasto: unknown = GASTO_INICIAL,
-      opencode = false
+      opencode = false,
+      orquestradorOpencode = false
     ): Promise<{ conversa: string; sessao?: string }> {
       if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
@@ -981,8 +983,10 @@ export function criarMotor(deps: DepsDoMotor) {
       if (skill !== 'ok') throw new envio.Recusa(AVISO_DA_SKILL[skill])
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
+      if (orquestradorOpencode && !app) throw new envio.Recusa('o orquestrador no OpenCode só abre nos terminais do app')
       if (app) {
-        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode)
+        const orquestrador = orquestradorOpencode ? { modelo: await app.modeloDoOrquestradorNoOpencode() } : null
+        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador)
         registroSujo = true
         recalcular()
         return aberta
@@ -1242,6 +1246,13 @@ export function criarMotor(deps: DepsDoMotor) {
       const projeto = projetoPorId(projetoId)
       const t = retrato?.tasks.find((x) => x.projetoId === projetoId && x.id === task)
       const conversa = t?.conversa ? leituras.find((l) => l.projeto.id === projetoId)?.conversas.find((c) => c.id === t.conversa) : undefined
+      // Orquestrador no OpenCode (ensaio): pelo terminal gravado na conversa; sem segundo plano a conferir.
+      if (t?.orquestradorRetomavel && conversa?.orquestradorOpencode && conversa.terminalApp) {
+        const sessao = exigirApp().retomarOrquestradorNoOpencode(projeto, conversa.id, conversa.terminalApp)
+        registroSujo = true
+        recalcular()
+        return { sessao }
+      }
       if (!t?.orquestradorRetomavel || !conversa?.claudeSessionId) throw new envio.Recusa('esta task não tem conversa do app para retomar')
       const sessao = await exigirApp().retomarConversaConferindo(projeto, conversa.id, conversa.claudeSessionId)
       registroSujo = true
