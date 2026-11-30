@@ -1,6 +1,6 @@
 // A tabela "Perfis" de references/contrato-worker.md tem de ser a mesma de PERFIS em app/src/shared/gasto.ts
-// (DESIGN_MODOS_DE_GASTO, Decisão 73, e SLICE_MODOS_DE_GASTO_3). Também confere a frase de abertura e o aviso de troca
-// que o texto da skill cita. Fora do repositório (a cópia instalada em ~/.claude/skills/orq), o app não existe e o
+// (DESIGN_MODOS_DE_GASTO, Decisão 73, e SLICE_MODOS_DE_GASTO_3), e a tabela "Modo OpenCode" a de MODELOS_DO_MODO_OPENCODE
+// em app/src/shared/modoOpencode.ts. Também confere as frases de abertura e o aviso de troca que o texto da skill cita. Fora do repositório (a cópia instalada em ~/.claude/skills/orq), o app não existe e o
 // teste é pulado.
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const aqui = dirname(fileURLToPath(import.meta.url))
 const raiz = join(aqui, '..', '..', '..', '..')
 const ARQUIVO_DO_GASTO = join(raiz, 'app', 'src', 'shared', 'gasto.ts')
+const ARQUIVO_DO_MODO_OPENCODE = join(raiz, 'app', 'src', 'shared', 'modoOpencode.ts')
 const ARQUIVO_DO_AVISO = join(raiz, 'app', 'src', 'main', 'registro', 'gasto.ts')
 const ARQUIVO_DO_LOTE = join(raiz, 'app', 'src', 'main', 'registro', 'decisoes.ts')
 const CONTRATO = join(aqui, '..', 'references', 'contrato-worker.md')
@@ -69,6 +70,11 @@ async function carregarGasto() {
   return import(pathToFileURL(ARQUIVO_DO_GASTO).href)
 }
 
+async function carregarModoOpencode() {
+  registrarGancho()
+  return import(pathToFileURL(ARQUIVO_DO_MODO_OPENCODE).href)
+}
+
 async function carregarAviso() {
   registrarGancho()
   return import(pathToFileURL(ARQUIVO_DO_AVISO).href)
@@ -79,10 +85,10 @@ async function carregarLote() {
   return import(pathToFileURL(ARQUIVO_DO_LOTE).href)
 }
 
-/** As linhas da tabela logo abaixo de "### Perfis", como listas de células sem as bordas. */
-function tabelaDePerfis(texto) {
-  const inicio = texto.indexOf('### Perfis')
-  assert.ok(inicio >= 0, 'contrato-worker.md sem a seção "### Perfis"')
+/** As linhas da tabela logo abaixo de um título ("### Perfis", "### Modo OpenCode"), como listas de células sem as bordas. */
+function tabelaAbaixoDe(texto, titulo) {
+  const inicio = texto.indexOf(titulo)
+  assert.ok(inicio >= 0, `contrato-worker.md sem a seção "${titulo}"`)
   const linhas = texto.slice(inicio).split('\n')
   const primeira = linhas.findIndex((l) => l.startsWith('|'))
   const tabela = []
@@ -126,7 +132,7 @@ function conferirDestino(celula, destino, onde) {
 
 test('a tabela de perfis do contrato do worker é a de PERFIS (gasto.ts)', { skip: semApp }, async () => {
   const { GASTOS, PERFIS, ROTULO_DO_GASTO } = await carregarGasto()
-  const { cabecalho, corpo } = tabelaDePerfis(readFileSync(CONTRATO, 'utf8'))
+  const { cabecalho, corpo } = tabelaAbaixoDe(readFileSync(CONTRATO, 'utf8'), '### Perfis')
 
   assert.deepEqual(cabecalho, ['Trabalho', ...GASTOS.map((g) => ROTULO_DO_GASTO[g])], 'colunas da tabela fora da ordem ou dos rótulos de GASTOS')
   const linha = (rotulo) => {
@@ -145,6 +151,25 @@ test('a tabela de perfis do contrato do worker é a de PERFIS (gasto.ts)', { ski
     assert.equal(linha('Orquestrador')[i + 1], escolha(perfil.orquestrador), `orquestrador no ${ROTULO_DO_GASTO[g]}`)
   })
   assert.equal(corpo.length, tipos.length + 2, 'a tabela tem linhas que o app não tem')
+})
+
+test('a tabela do Modo OpenCode do contrato do worker é a de MODELOS_DO_MODO_OPENCODE (modoOpencode.ts)', { skip: semApp || (!existsSync(ARQUIVO_DO_MODO_OPENCODE) && 'o Modo OpenCode ainda não está nesta branch') }, async () => {
+  const { MODELOS_DO_MODO_OPENCODE } = await carregarModoOpencode()
+  const { cabecalho, corpo } = tabelaAbaixoDe(readFileSync(CONTRATO, 'utf8'), '### Modo OpenCode')
+  assert.deepEqual(cabecalho, ['Trabalho', 'Principal', 'Reserva'])
+  assert.deepEqual(Object.keys(MODELOS_DO_MODO_OPENCODE).sort(), Object.keys(ROTULO_DA_LINHA).sort(), 'modoOpencode.ts tem um tipo de trabalho que o teste não conhece')
+  const esperado = Object.entries(MODELOS_DO_MODO_OPENCODE).map(([tipo, m]) => [ROTULO_DA_LINHA[tipo], `\`${m.principal}\``, `\`${m.reserva}\``])
+  assert.deepEqual(
+    corpo.slice().sort((a, b) => a[0].localeCompare(b[0])),
+    esperado.sort((a, b) => a[0].localeCompare(b[0])),
+    'a tabela "Modo OpenCode" do contrato não é a do app'
+  )
+})
+
+test('a frase do Modo OpenCode citada pela skill é a que o app escreve', { skip: semApp || (!existsSync(ARQUIVO_DO_MODO_OPENCODE) && 'o Modo OpenCode ainda não está nesta branch') }, async () => {
+  const { FRASE_DO_MODO_OPENCODE } = await carregarModoOpencode()
+  assert.equal(FRASE_DO_MODO_OPENCODE, 'Modo OpenCode: ligado (opencode=true).')
+  for (const arquivo of [CONTRATO, SKILL]) assert.ok(readFileSync(arquivo, 'utf8').includes(`\`${FRASE_DO_MODO_OPENCODE}\``), `${arquivo} não cita "${FRASE_DO_MODO_OPENCODE}"`)
 })
 
 test('a frase de abertura citada pela skill é a que o app escreve', { skip: semApp }, async () => {

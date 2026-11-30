@@ -2,6 +2,7 @@
 // subagentes que cada um disparou (frente 4), com o estado de cada um. Decisões, perguntas, pedido e entrega não são
 // nodes: ficam nos cartões e na faixa de cima do mapa (`faixaDaTask`). Sem estado próprio.
 import { ROTULO_DO_GASTO } from './gasto'
+import { resumoDoModoOpencode } from './modoOpencode'
 import { rotuloDoEffort, rotuloDoModelo } from './modelos'
 import type { EstadoDoWorker, Sessao, TaskCartao, WorkerDaTask } from './protocolo'
 import { apresentarWorker } from './resumoDoWorker'
@@ -37,6 +38,8 @@ export type NodeDoFluxo = {
   comecouEm?: number
   /** Orquestrador e worker do Claude com statusline: "ctx 37%" discreto na cabeça do node (a frase inteira vai na dica). */
   contexto?: string
+  /** Orquestrador de conversa no Modo OpenCode: a logo na cabeça do node, ao lado do tipo. */
+  opencode?: boolean
   alvo: AlvoDoNode
 }
 
@@ -267,12 +270,13 @@ function tituloDoOrquestrador(task: TaskCartao, abertura: Abertura | null): stri
 
 /** "modo Econômico · claude-opus-5-5 · effort low"; se o processo abriu noutro modo, a linha de quando ele passa ao novo. */
 function dicaDoOrquestrador(task: TaskCartao, abertura: Abertura | null, texto: string): string {
-  if (!task.gasto) return texto
+  const opencode = task.opencode ? [`Modo OpenCode: ${resumoDoModoOpencode()}`] : []
+  if (!task.gasto) return [...opencode, texto].join('\n')
   const linhas = [`modo ${ROTULO_DO_GASTO[task.gasto]} · ${abertura?.modelo ?? 'modelo padrão'} · ${rotuloDoEffort(abertura?.effort ?? null)}`]
   if (abertura?.gasto && abertura.gasto !== task.gasto) {
     linhas.push(`abriu em ${ROTULO_DO_GASTO[abertura.gasto]}; passa a ${ROTULO_DO_GASTO[task.gasto]} quando for retomado`)
   }
-  return [...linhas, texto].join('\n')
+  return [...linhas, ...opencode, texto].join('\n')
 }
 
 /**
@@ -340,6 +344,7 @@ export function montarFluxo(task: TaskCartao, sessoes: SessaoDoFluxo[], agora: n
     ...comContexto(sessaoDoOrq?.contexto, dicaDoOrquestrador(task, sessaoDoOrq?.abertura ?? null, textoDoOrquestrador)),
     estado: estadoDoOrq,
     ...(estadoDoOrq === 'fechado' && visivel.rotulo ? { rotuloDoEstado: visivel.rotulo } : {}),
+    ...(task.opencode ? { opencode: true } : {}),
     alvo: alvoDoOrq
   })
   if (SESSOES_COM_SUBAGENTES.has('orquestrador') && doOrquestrador) pendurar('orquestrador', doOrquestrador, alvoDoOrq)

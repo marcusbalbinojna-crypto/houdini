@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Gasto } from './gasto'
+import { resumoDoModoOpencode } from './modoOpencode'
 import {
   RECUO_DA_LISTA,
   SESSOES_COM_SUBAGENTES,
@@ -441,6 +442,17 @@ describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
   it('All In: Opus 5.5 xhigh no título (AT-G12)', () => {
     const { nodes } = montarFluxo(task({ gasto: 'all-in' }), comAbertura({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'xhigh' }))
     expect(nodes[0].titulo).toBe('All In · Opus 5.5 · xhigh')
+  })
+
+  it('Modo OpenCode: o node do orquestrador leva a marca e a dica diz os modelos dos workers; desligado, nada muda', () => {
+    const abertura = comAbertura({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+    const { nodes } = montarFluxo(task({ gasto: 'economico', opencode: true }), abertura)
+    expect(nodes[0]).toMatchObject({ opencode: true, titulo: 'Econômico · Opus 5.5 · low' })
+    expect(nodes[0].dica).toBe(`modo Econômico · claude-opus-5-5 · effort low\nModo OpenCode: ${resumoDoModoOpencode()}\nPlanejar grande, executar pequeno`)
+    expect(nodes.slice(1).some((n) => n.opencode)).toBe(false)
+    const desligado = montarFluxo(task({ gasto: 'economico' }), abertura).nodes[0]
+    expect(desligado).not.toHaveProperty('opencode')
+    expect(desligado.dica).toBe('modo Econômico · claude-opus-5-5 · effort low\nPlanejar grande, executar pequeno')
   })
 
   it('conversa sem modo: "Orquestrador" e a dica é o texto, mesmo com abertura gravada (AT-G14)', () => {

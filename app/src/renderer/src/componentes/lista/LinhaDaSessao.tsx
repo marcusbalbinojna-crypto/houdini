@@ -10,6 +10,7 @@ import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
 import { Lampada } from '../basicos'
 import { EtiquetaDoGasto } from '../Gasto'
+import { EtiquetaDoOpencode } from '../ModoOpencode'
 import { LogoDaProvedora } from '../LogoDaProvedora'
 
 const DICA_DO_PAPEL: Record<PapelNaLista, string> = {
@@ -113,8 +114,10 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
     .join('\n')
   // Gasto só quando foge do comum: o Padrão não ganha etiqueta.
   const gasto = papel === 'orquestrador' && sessao.vinculo?.gasto !== 'padrao' ? sessao.vinculo?.gasto : undefined
+  // O Modo OpenCode aparece sempre que ligado, como a etiqueta do gasto fora do Padrão.
+  const opencode = papel === 'orquestrador' && sessao.vinculo?.opencode === true
   const semTask = papel === 'orquestrador' && !tasks.length
-  const temMeta = Boolean(sessao.marca || totalDeWorkers > 0 || semTask || gasto || sessao.origem === 'orca')
+  const temMeta = Boolean(sessao.marca || totalDeWorkers > 0 || semTask || gasto || opencode || sessao.origem === 'orca')
   const fixar = fixada ? 'Desafixar do topo' : 'Fixar no topo'
   return (
     <div className="linha" data-fixada={fixada || undefined}>
@@ -153,6 +156,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
             {semTask && <span className="sem-task">sem task</span>}
             {/* O modo da conversa, só na linha do orquestrador dela (M11), e só quando não é o Padrão. */}
             <EtiquetaDoGasto gasto={gasto} />
+            <EtiquetaDoOpencode ligado={opencode} />
             {sessao.origem === 'orca' && (
               <span className="origem-orca" title="Sessão aberta no Orca">
                 Orca

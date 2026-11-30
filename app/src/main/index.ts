@@ -208,6 +208,16 @@ async function escolherImagem(pastaInicial: string): Promise<string | null> {
 /** Modelos do Codex e do agy instalados, lidos ao abrir um worker deles e guardados por 10 min. */
 const modelosDosAgentes = criarCatalogoDeModelos({ comando: comandoCurto, localizar: localizarAgente })
 
+/**
+ * O `opencode` está no PATH? Só a janela Nova conversa usa (mostra ou some com o Modo OpenCode). O `where` é síncrono
+ * e o retrato sai a cada ciclo: a resposta vale 5 minutos.
+ */
+let opencodeVisto: { instalado: boolean; em: number } | null = null
+function opencodeInstalado(): boolean {
+  if (!opencodeVisto || Date.now() - opencodeVisto.em > 5 * 60_000) opencodeVisto = { instalado: localizarAgente('opencode') !== null, em: Date.now() }
+  return opencodeVisto.instalado
+}
+
 /** O serviço de terminais como as sessões o recebem: o cliente, onde rodam os terminais novos e a conferência. */
 type ServicoParaAsSessoes = { servico: ServicoDasSessoes; ondeRodam: () => OndeRodam; conferencia: ConferenciaDoServico }
 
@@ -885,6 +895,7 @@ app.whenReady().then(async () => {
     // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
     servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
     atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),
+    opencodeInstalado,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
     // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
     diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS))

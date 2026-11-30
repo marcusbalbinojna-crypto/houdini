@@ -3,7 +3,7 @@
 // @shared/gasto; aqui só o desenho.
 import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { GASTOS, type Gasto, ROTULO_DO_GASTO, ehGasto, resumoDoPerfil } from '@shared/gasto'
+import { GASTOS, type Gasto, ROTULO_DO_GASTO, ehGasto, resumoDoOrquestrador, resumoDoPerfil } from '@shared/gasto'
 import type { Entrega } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
 
@@ -31,11 +31,11 @@ export function SeletorDeGasto({ valor, mudar, desativado }: { valor: Gasto; mud
   )
 }
 
-/** O perfil do modo numa linha (S1), tirado da tabela de @shared/gasto. */
-export function ResumoDoPerfil({ gasto }: { gasto: Gasto }) {
+/** O perfil do modo numa linha (S1), tirado da tabela de @shared/gasto. `soOrquestrador`: com o Modo OpenCode. */
+export function ResumoDoPerfil({ gasto, soOrquestrador = false }: { gasto: Gasto; soOrquestrador?: boolean }) {
   return (
     <span className="resumo-perfil" aria-live="polite">
-      {resumoDoPerfil(gasto)}
+      {soOrquestrador ? resumoDoOrquestrador(gasto) : resumoDoPerfil(gasto)}
     </span>
   )
 }

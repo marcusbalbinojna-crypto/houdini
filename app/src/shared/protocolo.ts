@@ -68,6 +68,8 @@ export type Vinculo = {
   gasto?: Gasto | null
   /** Orquestrador: o modo mudou e ele ainda não foi avisado (`gasto` diferente de `gastoAvisado`, Decisão 81). */
   avisoDeGastoPendente?: boolean
+  /** Orquestrador: a conversa está no Modo OpenCode (`opencode: true` no `C-xxxxxx.json`). Ausente vale desligado. */
+  opencode?: boolean
 }
 
 export type OpcaoDeMenu = { tecla: string; rotulo: string; detalhe: string }
@@ -315,6 +317,8 @@ export type TaskCartao = {
   resumoDoAgora: { texto: string; em: string } | null
   /** Modo de gasto atual da conversa da task (`C-xxxxxx.json`); nulo na conversa sem modo (D-008). */
   gasto: Gasto | null
+  /** A conversa da task está no Modo OpenCode: todo worker abre no OpenCode Go. Ausente vale desligado. */
+  opencode?: boolean
   workers: WorkerDaTask[]
   decisoes: DecisaoCartao[]
   /**
@@ -338,6 +342,8 @@ export type ConversaSemTask = {
   sessao: string | null
   /** Modo de gasto da conversa; nulo na conversa sem modo (D-008). */
   gasto: Gasto | null
+  /** A conversa está no Modo OpenCode. Ausente vale desligado. */
+  opencode?: boolean
 }
 
 export type EstadoDaSkill = 'ok' | 'ausente' | 'desatualizada'
@@ -402,6 +408,8 @@ export type Estado = {
   agora: number
   /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
   terminaisDoApp: boolean
+  /** O `opencode` está instalado (achado no PATH): só então a janela Nova conversa mostra o Modo OpenCode. */
+  opencodeInstalado?: boolean
   /** Serviço de terminais (Decisão 102). Opcional: retrato de formato antigo, ou motor sem o serviço (testes). */
   servico?: EstadoDoServico | null
   /** Versão e atualização (Decisão 109). Opcional: retrato antigo, ou motor sem o serviço (testes). */
@@ -561,7 +569,8 @@ export type PonteOrq = {
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
   /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
-  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto): Promise<{ conversa: string; sessao?: string }>
+  /** `opencode`: o Modo OpenCode ligado na janela; como o gasto, só nos terminais do app. */
+  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto, opencode?: boolean): Promise<{ conversa: string; sessao?: string }>
   /** Troca o modo de gasto da conversa (U4): grava e avisa o orquestrador, agora ou quando ele parar. */
   trocarGasto(projetoId: string, conversa: string, gasto: Gasto): Promise<Entrega>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
