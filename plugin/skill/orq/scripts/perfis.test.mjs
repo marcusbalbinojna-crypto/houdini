@@ -153,14 +153,19 @@ test('a tabela de perfis do contrato do worker é a de PERFIS (gasto.ts)', { ski
   assert.equal(corpo.length, tipos.length + 2, 'a tabela tem linhas que o app não tem')
 })
 
-test('a tabela do Modo OpenCode do contrato do worker é a de MODELOS_DO_MODO_OPENCODE (modoOpencode.ts)', { skip: semApp || (!existsSync(ARQUIVO_DO_MODO_OPENCODE) && 'o Modo OpenCode ainda não está nesta branch') }, async () => {
-  const { MODELOS_DO_MODO_OPENCODE } = await carregarModoOpencode()
+test('a tabela do Modo OpenCode do contrato do worker é a de MODELOS_DO_MODO_OPENCODE e ORQUESTRADOR_DO_MODO_OPENCODE (modoOpencode.ts)', { skip: semApp || (!existsSync(ARQUIVO_DO_MODO_OPENCODE) && 'o Modo OpenCode ainda não está nesta branch') }, async () => {
+  const { MODELOS_DO_MODO_OPENCODE, ORQUESTRADOR_DO_MODO_OPENCODE } = await carregarModoOpencode()
   const { cabecalho, corpo } = tabelaAbaixoDe(readFileSync(CONTRATO, 'utf8'), '### Modo OpenCode')
   assert.deepEqual(cabecalho, ['Trabalho', 'Principal', 'Reserva'])
   assert.deepEqual(Object.keys(MODELOS_DO_MODO_OPENCODE).sort(), Object.keys(ROTULO_DA_LINHA).sort(), 'modoOpencode.ts tem um tipo de trabalho que o teste não conhece')
+  // A linha do orquestrador tem um parêntese depois do rótulo; ela é conferida pelo começo.
+  const ehOrquestrador = (c) => c[0] === 'Orquestrador' || c[0].startsWith('Orquestrador (')
+  const orquestrador = corpo.filter(ehOrquestrador)
+  assert.equal(orquestrador.length, 1, 'a tabela "Modo OpenCode" do contrato devia ter uma linha "Orquestrador"')
+  assert.deepEqual(orquestrador[0].slice(1), [`\`${ORQUESTRADOR_DO_MODO_OPENCODE.principal}\``, `\`${ORQUESTRADOR_DO_MODO_OPENCODE.reserva}\``], 'a linha do orquestrador não é a do app')
   const esperado = Object.entries(MODELOS_DO_MODO_OPENCODE).map(([tipo, m]) => [ROTULO_DA_LINHA[tipo], `\`${m.principal}\``, `\`${m.reserva}\``])
   assert.deepEqual(
-    corpo.slice().sort((a, b) => a[0].localeCompare(b[0])),
+    corpo.filter((c) => !ehOrquestrador(c)).sort((a, b) => a[0].localeCompare(b[0])),
     esperado.sort((a, b) => a[0].localeCompare(b[0])),
     'a tabela "Modo OpenCode" do contrato não é a do app'
   )

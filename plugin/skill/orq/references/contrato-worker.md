@@ -113,19 +113,22 @@ Ler e levantar fatos em volume é trabalho de subagente, não de vários workers
 
 Ligado pelo Marcus na janela Nova conversa, ao lado do modo de gasto. Você fica sabendo pela frase `Modo OpenCode: ligado (opencode=true).`, que a mensagem que abriu a conversa traz logo depois da do modo de gasto e antes de "Leia o pedido", e pelo campo `opencode: true` de `.claude/orq/conversas/C-xxxxxx.json`, a fonte da verdade. Sem a frase e sem o campo, o modo está desligado e nada desta seção vale. Ele é escolhido na abertura e não troca no meio da conversa.
 
-Com o modo, **todo worker** de todas as tasks da conversa abre no OpenCode, só nos modelos pagos do OpenCode Go desta tabela. É a mesma tabela de `MODELOS_DO_MODO_OPENCODE` em `app/src/shared/modoOpencode.ts`; o teste `scripts/perfis.test.mjs` falha se as duas divergirem. Todos retêm 0 dias e não treinam com o que recebem.
+Com o modo, **todo worker** de todas as tasks da conversa abre no OpenCode, só nos modelos pagos do OpenCode Go desta tabela. É a mesma tabela de `MODELOS_DO_MODO_OPENCODE` (e, na linha do orquestrador, `ORQUESTRADOR_DO_MODO_OPENCODE`) em `app/src/shared/modoOpencode.ts`; o teste `scripts/perfis.test.mjs` falha se as duas divergirem. Todos retêm 0 dias e não treinam com o que recebem.
 
 | Trabalho | Principal | Reserva |
 |---|---|---|
+| Orquestrador (você; ainda não vale, ver abaixo) | `opencode-go/hy4` | `opencode-go/qwen4-max` |
 | Build | `opencode-go/kimi-k3.1-pro` | `opencode-go/glm-5.3` |
 | Julgamento | `opencode-go/qwen4-max` | `opencode-go/glm-5.3` |
-| Levantar fatos | `opencode-go/mimo-v2.6-flash` | `opencode-go/glm-5.3-flash` |
-| Mecânico com checagem | `opencode-go/glm-5.3-flash` | `opencode-go/glm-5.3` |
+| Levantar fatos | `opencode-go/mimo-v2.6-flash` | `opencode-go/deepseek-v4.1-flash` |
+| Mecânico com checagem | `opencode-go/glm-5.3-flash` | `opencode-go/deepseek-v4.1-flash` |
+
+O `deepseek-v4.1-flash` só funciona com a região "Global" ligada na conta do Go (Settings > Privacy), e a retenção de 0 dias dele é garantida só até 31/12/2026.
 
 - **Como abrir:** `orq.mjs worker abrir --agente opencode --modelo <a coluna Principal do trabalho> --motivo-modelo "Modo OpenCode: ..."`, sem `--effort` (o OpenCode recusa), e com `--worktree <nome>` quando o worker edita código. Os tipos de trabalho são os de "Tipos de trabalho", acima; o build também vai ao OpenCode.
-- **Reserva:** só quando o principal falhar (o worker encerra com erro do modelo, ou devolve a mesma entrega errada duas vezes) ou a cota do Go dele acabar. O motivo diz qual dos dois.
+- **Reserva:** só quando o principal falhar (o worker encerra com erro do modelo, ou devolve a mesma entrega errada duas vezes) ou a cota do Go dele acabar. O motivo diz qual dos dois. Se a reserva `deepseek-v4.1-flash` falhar por região, não ligue nada: grave uma nota pedindo ao Marcus a região "Global" ou suba uma decisão.
 - **O app recusa** abrir worker de outro agente (Claude, Codex, Antigravity) nessa conversa, e modelo do OpenCode fora da tabela; a recusa lista os aceitos. Se o OpenCode recusar o id da tabela (a conta não tem o modelo), use a reserva e diga no motivo; se recusar os dois, grave uma nota e suba uma decisão (categoria `tecnica`).
-- **Você continua no Claude**, no modelo e effort do modo de gasto (a skill só roda no Claude Code). O modo de gasto não decide mais os workers: a tabela "Perfis" vale só para a linha do orquestrador, e a linha "Fable 5.2" não se aplica. Subagentes seguem não forçados.
+- **Você continua no Claude**, no modelo e effort do modo de gasto (a skill só roda no Claude Code). A linha "Orquestrador" da tabela é a escolha para quando o orquestrador também rodar no OpenCode; por ora o app não abre você nela. O modo de gasto não decide mais os workers: a tabela "Perfis" vale só para a linha do orquestrador, e a linha "Fable 5.2" não se aplica. Subagentes seguem não forçados.
 - Valem as regras do OpenCode de "Codex e Antigravity", abaixo: pasta sem `.env` nem chave (use `--worktree` também em worker que só lê, se o app recusar a pasta do projeto) e cada comando de shell espera o Marcus aprovar na tela.
 
 ### O que o modelo do worker não controla
