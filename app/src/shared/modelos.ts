@@ -145,6 +145,8 @@ export const CATALOGO_FIXO_DO_OPENCODE: CatalogoDoAgente = {
     'opencode-go/gpt-5.6-luna',
     'opencode-go/gpt-6-luna',
     'opencode-go/grok-4.7',
+    // Do Modo OpenCode (orquestrador); estava no `opencode models` de 30/11/2026 e faltava aqui.
+    'opencode-go/hy4',
     'opencode-go/kimi-k3',
     'opencode-go/kimi-k3.1-pro',
     // Do Modo OpenCode (fatos); estava no `opencode models` de 30/11/2026 e faltava aqui.

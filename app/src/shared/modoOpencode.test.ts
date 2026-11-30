@@ -5,6 +5,8 @@ import {
   FRASE_DO_MODO_OPENCODE,
   MODELOS_ACEITOS_NO_MODO_OPENCODE,
   MODELOS_DO_MODO_OPENCODE,
+  ORQUESTRADOR_DO_MODO_OPENCODE,
+  dicaDoModoOpencode,
   ehModoOpencode,
   recusaDoModoOpencode,
   resumoDoModoOpencode
@@ -13,12 +15,12 @@ import {
 const SEGURO_NA_LINHA_DE_COMANDO = /^[^"%^&|<>!\x00-\x1f]*$/
 
 describe('Modo OpenCode', () => {
-  it('a tabela é a da pesquisa: um principal e uma reserva por tipo de trabalho, nos nomes de PERFIS', () => {
+  it('a tabela é a escolhida pelo Marcus: um principal e uma reserva por tipo de trabalho, nos nomes de PERFIS', () => {
     expect(MODELOS_DO_MODO_OPENCODE).toEqual({
       build: { principal: 'opencode-go/kimi-k3.1-pro', reserva: 'opencode-go/glm-5.3' },
       julgamento: { principal: 'opencode-go/qwen4-max', reserva: 'opencode-go/glm-5.3' },
-      fatos: { principal: 'opencode-go/mimo-v2.6-flash', reserva: 'opencode-go/glm-5.3-flash' },
-      mecanico: { principal: 'opencode-go/glm-5.3-flash', reserva: 'opencode-go/glm-5.3' }
+      fatos: { principal: 'opencode-go/mimo-v2.6-flash', reserva: 'opencode-go/deepseek-v4.1-flash' },
+      mecanico: { principal: 'opencode-go/glm-5.3-flash', reserva: 'opencode-go/deepseek-v4.1-flash' }
     })
     expect(Object.keys(MODELOS_DO_MODO_OPENCODE).sort()).toEqual(Object.keys(PERFIS.padrao.workers).sort())
     expect(MODELOS_ACEITOS_NO_MODO_OPENCODE).toEqual([
@@ -26,12 +28,19 @@ describe('Modo OpenCode', () => {
       'opencode-go/glm-5.3',
       'opencode-go/qwen4-max',
       'opencode-go/mimo-v2.6-flash',
+      'opencode-go/deepseek-v4.1-flash',
       'opencode-go/glm-5.3-flash'
     ])
   })
 
+  it('o orquestrador tem a linha dele, fora dos modelos aceitos em worker abrir', () => {
+    expect(ORQUESTRADOR_DO_MODO_OPENCODE).toEqual({ principal: 'opencode-go/hy4', reserva: 'opencode-go/qwen4-max' })
+    expect(MODELOS_ACEITOS_NO_MODO_OPENCODE).not.toContain('opencode-go/hy4')
+    expect(recusaDoModoOpencode('opencode', 'opencode-go/hy4')).toBe(`no Modo OpenCode o --modelo aceita só ${MODELOS_ACEITOS_NO_MODO_OPENCODE.join(', ')}`)
+  })
+
   it('só modelos pagos do OpenCode Go, todos na lista fixa (vale quando a leitura do catálogo falha) e sem effort', () => {
-    for (const id of MODELOS_ACEITOS_NO_MODO_OPENCODE) {
+    for (const id of [...MODELOS_ACEITOS_NO_MODO_OPENCODE, ORQUESTRADOR_DO_MODO_OPENCODE.principal, ORQUESTRADOR_DO_MODO_OPENCODE.reserva]) {
       expect(id.startsWith('opencode-go/')).toBe(true)
       expect(modeloBloqueadoDoOpencode(id)).toBe(false)
       expect(conferirEscolha(CATALOGO_FIXO.opencode, id, null)).toEqual({ modelo: id, effort: null })
@@ -61,7 +70,13 @@ describe('Modo OpenCode', () => {
 
   it('o resumo da janela traz cada trabalho com principal e reserva, sem o provedor', () => {
     expect(resumoDoModoOpencode()).toBe(
-      'workers no OpenCode Go · build kimi-k3.1-pro (reserva glm-5.3) · julgamento qwen4-max (reserva glm-5.3) · fatos mimo-v2.6-flash (reserva glm-5.3-flash) · mecânico glm-5.3-flash (reserva glm-5.3)'
+      'workers no OpenCode Go · build kimi-k3.1-pro (reserva glm-5.3) · julgamento qwen4-max (reserva glm-5.3) · fatos mimo-v2.6-flash (reserva deepseek-v4.1-flash) · mecânico glm-5.3-flash (reserva deepseek-v4.1-flash)'
+    )
+  })
+
+  it('a dica do switch traz quantos modelos, a linha do orquestrador que ainda não liga e a região Global da DeepSeek', () => {
+    expect(dicaDoModoOpencode()).toBe(
+      'Modo OpenCode: os workers da conversa abrem no OpenCode Go (6 modelos pagos). O orquestrador continua no Claude por enquanto (na tabela: hy4, reserva qwen4-max). deepseek-v4.1-flash só funciona com a região Global ligada na conta do Go.'
     )
   })
 })
