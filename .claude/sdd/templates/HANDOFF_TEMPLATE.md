@@ -11,11 +11,11 @@
 | **Worker** | {codex exec \| antigravity (agy)} |
 | **Origem** | {DESIGN, SLICE ou pedido direto que gerou esta delegação} |
 | **Data** | {YYYY-MM-DD} |
-| **Worktree** | {caminho da worktree Orca isolada; NUNCA a working tree principal} |
+| **Worktree** | {caminho da worktree isolada; NUNCA a working tree principal} |
 | **Status** | Aberto / Em execução / Integrado / Descartado |
 
-Antes de despachar: carregue a skill `frota-ia` (mecânica de comandos, isolamento
-e gate de integração).
+Antes de despachar: confira a mecânica de comandos, isolamento e gate de
+integração do seu orquestrador (no Houdini, a skill `orq`).
 
 ---
 
@@ -33,8 +33,9 @@ e gate de integração).
 
 {O que só as memórias do projeto sabem e é indispensável aqui. Exemplos do tipo
 de fato que costuma faltar: em qual repo o typecheck real é
-`npx tsc -p tsconfig.app.json --noEmit`; DDL mora no axion-hub; deploy do back
-antes do front; a suíte E2E roda em banco REAL. Copie os fatos relevantes, não
+`npx tsc -p tsconfig.app.json --noEmit`; em que pasta mora o DDL; deploy do back
+antes do front; a suíte E2E roda em banco REAL. A fonte desses fatos é
+`kb/project-stack/quick-reference.md`. Copie os fatos relevantes, não
 aponte para as memórias.}
 
 ## Manifesto

@@ -14,7 +14,7 @@
 
 ## 1. Ideia inicial
 
-**Por que esta feature existe.** O plugin do Orca foi construído, testado e usado numa task real (CAT-03, no axion-hub). Funcionou, mas o uso mostrou três limites que vêm do formato de plugin, não do código:
+**Por que esta feature existe.** O plugin do Orca foi construído, testado e usado numa task real (feature-exemplo, em outro projeto). Funcionou, mas o uso mostrou três limites que vêm do formato de plugin, não do código:
 
 - "Ainda tô sentindo que tá meio preso. Aqui ele precisa abrir por projeto e ficar mudando de tela."
 - "Pouco espaço."
@@ -67,10 +67,10 @@
 | Tipo | Onde | Notas |
 |---|---|---|
 | Mural de referências | https://claude.ai/artifact/StHjoRx7AtLSj4bdangsu5 (privado) | A captura "Agent Orchestrator: bloco Started 3 workers" é a referência da conversa |
-| Formato da conversa lida pelo CLI | `orca agent read <id> --json` | Entradas com papel, texto e ferramentas usadas; lido de uma sessão real do axion-hub em 0,3 s |
+| Formato da conversa lida pelo CLI | `orca agent read <id> --json` | Entradas com papel, texto e ferramentas usadas; lido de uma sessão real do outro-projeto em 0,3 s |
 | Lista de sessões | `orca agent list --json` | Por sessão: id, tipo, agente, estado, workspace, projeto, título, última fala e data |
 | Lista de terminais | `orca terminal list --json` | Por terminal: handle, workspace, título, se aceita escrita, prévia da tela |
-| Task real | `axion-hub/.claude/orq/tasks/cat-03-etapa-c-revisao-comecando-pelo-fechamento/` | Caso de teste: uma conversa, uma task, dois workers |
+| Task real | `outro-projeto/.claude/orq/tasks/task-exemplo/` | Caso de teste: uma conversa, uma task, dois workers |
 | Código reaproveitado | `plugin/skill/orq/`, `plugin/src/tarefas.ts`, `plugin/src/decisoes.ts`, `plugin/editor/` | Registro, script, skill, cálculo de andamento, vínculo worker ↔ task, cartões |
 
 ---

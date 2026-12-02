@@ -161,9 +161,9 @@
 
 ## Quebra em unidades
 
-> Unidade é fatia vertical que o Marcus testa com dado real, nunca camada; dependência é por contrato; a quebra diz o quê e o contrato, nunca o como. Unidades pequenas e parecidas viram uma; trabalho estreito é uma unidade só. Com "Paralela com" preenchido ou Risco diferente de "nenhum", um leitor que não escreveu a quebra confere as premissas antes da aprovação.
+> Unidade é fatia vertical que o dono do projeto testa com dado real, nunca camada; dependência é por contrato; a quebra diz o quê e o contrato, nunca o como. Unidades pequenas e parecidas viram uma; trabalho estreito é uma unidade só. Com "Paralela com" preenchido ou Risco diferente de "nenhum", um leitor que não escreveu a quebra confere as premissas antes da aprovação.
 
-| # | Unidade | O que entrega e como o Marcus confere com dado real | Contrato | Depende de | Paralela com | Risco | Worker e modelo sugerido |
+| # | Unidade | O que entrega e como o dono confere com dado real | Contrato | Depende de | Paralela com | Risco | Worker e modelo sugerido |
 |---|---|---|---|---|---|---|---|
 | U1 | {nome curto} | {resultado verificável, não atividade; o teste com dado real} | {o que entrega a outras unidades e o que consome delas: formato de dado, tipo, rota, tabela} | {U# ou "nada"} | {U# ou "nenhuma"} | {nenhum / tabela existente / permissão / volume real} | {Claude ou Codex, papel; modelo} |
 

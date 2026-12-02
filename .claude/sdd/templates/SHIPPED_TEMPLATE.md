@@ -99,7 +99,7 @@ whether the feature is actually live.
 
 ### Promoted
 
-- {Reusable trap moved to kb/axion-stack/, or fact written to project memory. Say where.}
+- {Reusable trap moved to kb/project-stack/, or fact written to project memory. Say where.}
 
 ---
 

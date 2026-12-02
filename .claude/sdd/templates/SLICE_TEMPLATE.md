@@ -9,7 +9,7 @@
 | **Épico** | [{EPIC}](./BRAINSTORM_{EPIC}.md) |
 | **Fatia** | {N} |
 | **Data** | {YYYY-MM-DD} |
-| **Repo / Camada** | {axion-hub \| axion-flow \| axion-rh} / {src/pages \| supabase/functions \| supabase/migrations \| n8n} |
+| **Repo / Camada** | {repo} / {camada, da lista em kb/project-stack} |
 | **Status** | Planejada / Construindo / Entregue |
 
 Herdado do épico (não repetir aqui): usuários, restrições, fora de escopo.
@@ -58,7 +58,7 @@ alternativa rejeitada, ela merece o caminho completo com ADR.}
 ## Verificação
 
 ```text
-{cole a saída real do typecheck. Em axion-hub: npx tsc -p tsconfig.app.json --noEmit}
+{cole a saída real do typecheck (o comando está em kb/project-stack)}
 ```
 
 | Check | Resultado |

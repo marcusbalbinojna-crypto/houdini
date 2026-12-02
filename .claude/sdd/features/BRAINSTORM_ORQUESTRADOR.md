@@ -24,9 +24,9 @@
 
 | Aspecto | Observação | Implicação |
 |---|---|---|
-| Repositório | Recém-criado, só com `.claude/` (skills e SDD copiados do axion-hub) | Sem código legado; a estrutura do plugin nasce aqui |
+| Repositório | Recém-criado, só com `.claude/` (skills e SDD copiados do outro-projeto) | Sem código legado; a estrutura do plugin nasce aqui |
 | Orca instalado | Versão 1.4.271, com sistema de plugins e CLI `orca` | Base técnica da abordagem escolhida |
-| Uso atual | 7 projetos no Orca; sessões de Claude Code em paralelo no axion-hub e no GuildDND | A lista de agentes precisa cobrir todos os projetos de uma vez |
+| Uso atual | 7 projetos no Orca; sessões de Claude Code em paralelo no outro-projeto e no GuildDND | A lista de agentes precisa cobrir todos os projetos de uma vez |
 | Regras do Marcus | `frota-ia` (worker sempre em worktree do Orca) e "sem pasta por feature" | O orquestrador não pode criar pastas irmãs nem contornar o Orca |
 | Domínios de KB | Nenhum cobre plugins do Orca | Vale criar um KB `orca-plugin` na fase de design |
 
@@ -39,7 +39,7 @@
 | 1 | Qual dor atrapalha mais hoje? | "Saber quem espera por mim" e "perder o fio da task" | O MVP é fila de pendências + registro da task. Disparo de sessões e backlog ficam em segundo plano |
 | 2 | Como responder quando um agente para? | Responder ali mesmo, no painel. Complemento: se o orquestrador pode responder, ele responde; a fila recebe só o que é decisão do Marcus | Dois níveis de pergunta: worker → orquestrador → Marcus. Toda resposta automática fica registrada |
 | 3 | Como preencher o registro da task? | Eventos automáticos + resumo escrito pelo agente orquestrador | Linha do tempo gravada pelo plugin; resumo por fase escrito pelo orquestrador |
-| 4 | Há material real de referência? | Task real recente no axion-hub e no GuildDND; esboço de tela (não enviado, substituído pela pesquisa de referências) | Caso de teste: Fluxo Fiscal CAT03 no axion-hub. O GuildDND não tem git nem SDD: falta o Marcus dizer o que olhar lá |
+| 4 | Há material real de referência? | Task real recente no outro-projeto e no GuildDND; esboço de tela (não enviado, substituído pela pesquisa de referências) | Caso de teste: feature-exemplo no outro-projeto. O GuildDND não tem git nem SDD: falta o Marcus dizer o que olhar lá |
 | 5 | Qual tela está mais perto do imaginado? | O quadro com colunas (estilo Agent Orchestrator), trocando as colunas pelas fases do SDD | Tela principal = quadro por projeto, colunas Brainstorm, Define, Design, Build, Ship |
 | 6 | Requisito acrescentado | "Quero que tenha visualmente o que cada agente está fazendo" | Lista "Agentes agora" ao lado do quadro: estado, tempo e última ferramenta |
 | 7 | O corte de escopo está certo? | Aprovar permissões pelo quadro entra no MVP | Ver seção 7 e a pergunta aberta 3 |
@@ -57,8 +57,8 @@
 |---|---|---|
 | Mural de referências visuais | https://claude.ai/artifact/StHjoRx7AtLSj4bdangsu5 (privado) | 10 ferramentas parecidas, com capturas e o que copiar de cada uma |
 | Captura do protótipo no Orca | No topo do mural | Lista "Agentes agora" com dados reais + quadro de exemplo |
-| Task real | `axion-hub/.claude/sdd/features/BRAINSTORM_FLUXO_FISCAL_CAT03.md` e a pasta `cat03-levantamento/` | Caso de teste do registro de task |
-| Documentos SDD existentes | `axion-hub/.claude/sdd/` (184 arquivos em features, 64 em reports) | Formato de registro que o Marcus já usa |
+| Task real | `outro-projeto/.claude/sdd/features/BRAINSTORM_FEATURE_EXEMPLO.md` e a pasta de levantamento dela | Caso de teste do registro de task |
+| Documentos SDD existentes | `outro-projeto/.claude/sdd/` (184 arquivos em features, 64 em reports) | Formato de registro que o Marcus já usa |
 | Skill alethe | github.com/Kc1t/alethe-orchestrate-skill (MIT) | Matéria-prima do prompt de orquestração |
 
 **Ferramentas mais próximas encontradas:**

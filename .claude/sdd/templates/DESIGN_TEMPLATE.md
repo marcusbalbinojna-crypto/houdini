@@ -10,7 +10,7 @@
 | **Date** | {YYYY-MM-DD} |
 | **Author** | design-agent |
 | **DEFINE** | [DEFINE_{FEATURE}.md](./DEFINE_{FEATURE}.md) |
-| **Repo / Layer** | {axion-hub \| axion-flow \| axion-rh} / {from the DEFINE's Technical Context} |
+| **Repo / Layer** | {repo} / {from the DEFINE's Technical Context} |
 | **Status** | Draft / Ready for Build |
 
 > A `[NEEDS CLARIFICATION: question]` marker may appear anywhere in this document,
@@ -44,7 +44,7 @@
 | {Screen / page} | {What it does} | `src/pages/...` |
 | {Hook / lib} | {What it does} | `src/hooks/...` |
 | {Edge Function} | {What it does} | `supabase/functions/...` |
-| {Table / view / trigger} | {What it does} | `supabase/migrations/...` (always axion-hub) |
+| {Table / view / trigger} | {What it does} | `supabase/migrations/...` |
 
 ---
 
@@ -82,7 +82,7 @@
 ## File Manifest
 
 > Dependency order = deploy order: migration → back/edge → front. Every DDL file
-> lives in `axion-hub/supabase/migrations/`, whichever repo owns the feature.
+> lives in the migrations folder named in `kb/project-stack/`, whichever repo owns the feature.
 
 > Unidade = U# from the BRAINSTORM "Quebra em unidades"; Contrato = what the row delivers to or consumes from another unit, when any; Onda is guidance, not a rule: a unit opens when the units it depends on are done.
 
@@ -90,7 +90,7 @@
 |---|------|--------|---------|-------|--------------|---------|------|----------|
 | 1 | `supabase/migrations/{ts}_{name}.sql` | Create | {Purpose} | @schema-designer | None | U1 | 1 | {Contract or -} |
 | 2 | `supabase/functions/{fn}/index.ts` | Create | {Purpose} | @supabase-specialist | 1 | U1 | 1 | {Contract or -} |
-| 3 | `src/pages/{Page}.tsx` | Create | {Purpose} | @axion-screen-builder | 2 | U1 | 1 | {Contract or -} |
+| 3 | `src/pages/{Page}.tsx` | Create | {Purpose} | (general) | 2 | U1 | 1 | {Contract or -} |
 | 4 | `src/pages/{Page}.test.tsx` | Create | {Purpose} | @test-generator | 3 | U1 | 1 | {Contract or -} |
 
 **Total Files:** {N}
@@ -100,7 +100,7 @@
 ## Agent Assignment Rationale
 
 > Agents discovered from `.claude/agents/` at design time - Build invokes the matched
-> specialists. A project agent (axion-screen-builder, domain specialists) may be
+> specialists. A project agent (a UI builder, domain specialists) may be
 > absent in some repos; Build then falls back to direct execution.
 
 | Agent | Files Assigned | Why This Agent |
@@ -153,7 +153,7 @@
 
 | External System | Integration Type | Authentication |
 |-----------------|-----------------|----------------|
-| {SEFAZ / INDEA / SERPRO / Infosimples / SIEG / ...} | {portal scraping / REST API} | {certificate A1 / token / login} |
+| {payment API / government portal / partner webhook / ...} | {portal scraping / REST API} | {certificate / token / login} |
 
 ---
 
@@ -173,10 +173,10 @@
 
 | Test Type | Scope | Files | Tools |
 |-----------|-------|-------|-------|
-| Typecheck | Whole repo | - | `npx tsc -p tsconfig.app.json --noEmit` (hub) / `npx tsc --noEmit` |
+| Typecheck | Whole repo | - | the command in kb/project-stack (e.g. `npx tsc --noEmit`) |
 | Unit | Hooks, libs | `{test files}` | vitest or jest (check package.json) |
 | Edge | Each function | - | `deno check supabase/functions/{fn}/index.ts` |
-| E2E | Critical flow | `tests/e2e/...` | Puppeteer (real database; see kb/axion-stack) |
+| E2E | Critical flow | `tests/e2e/...` | the project's E2E suite (see kb/project-stack) |
 
 ---
 

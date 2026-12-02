@@ -172,7 +172,7 @@ is reversible: everything stays in `archive/{FEATURE}/`.
    - **Pending:** deploy, migration, flag, cron still to be done.
    - **Follow-ups:** what was deliberately left for later.
 4. A lesson worth keeping beyond this feature does not belong in an archived file
-   nobody reopens. Promote it: a measured trap goes to `kb/axion-stack/`, a project
+   nobody reopens. Promote it: a measured trap goes to `kb/project-stack/`, a project
    fact goes to the project memory. Say in the SHIPPED document where you put it.
 5. Be specific and actionable (not vague).
 
@@ -276,7 +276,7 @@ other way to tell whether the feature is actually live.
 - {What was deliberately left for later}
 
 ### Promoted
-- {Trap moved to kb/axion-stack, or fact written to project memory. Say where.}
+- {Trap moved to kb/project-stack, or fact written to project memory. Say where.}
 
 ## Artifacts
 

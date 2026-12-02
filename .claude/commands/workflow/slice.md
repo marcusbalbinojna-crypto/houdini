@@ -11,8 +11,8 @@ description: Light tier for one slice of an epic. Single document holding compac
 
 ```bash
 /slice <EPIC> "<what this slice does>"
-/slice AXION_AGENT_EP_A36 "registry e router de tools"
-/slice CHAT_INTERNO_EP7 "notificacao desktop"
+/slice AGENT_TOOLS_EP3 "registry e router de tools"
+/slice CHAT_EP7 "notificacao desktop"
 ```
 
 ---
@@ -67,7 +67,7 @@ ships, its slices are archived with it.
 
 ```markdown
 Read(.claude/sdd/features/BRAINSTORM_{EPIC}.md)   # or DEFINE_{EPIC}.md
-Read(.claude/kb/axion-stack/quick-reference.md)   # verification commands
+Read(.claude/kb/project-stack/quick-reference.md) # verification commands
 ```
 
 Inherit from the parent: users, constraints, out of scope, repo and layer. Do not
@@ -86,8 +86,7 @@ same document.
 
 ### Step 4: Verify and close
 
-Run the repo's real gates (see `kb/axion-stack/quick-reference.md`; in axion-hub the
-typecheck is `npx tsc -p tsconfig.app.json --noEmit`). Paste the actual output, not
+Run the repo's real gates (see `kb/project-stack/quick-reference.md`). Paste the actual output, not
 a claim. Fill in the delivery status, including what is still to be deployed.
 
 ## Quality Gate
@@ -113,4 +112,4 @@ full path with `/define`. A slice that grew is not a slice.
 
 - Template: `.claude/sdd/templates/SLICE_TEMPLATE.md`
 - Full path: `.claude/commands/workflow/define.md`
-- Stack facts: `.claude/kb/axion-stack/quick-reference.md`
+- Stack facts: `.claude/kb/project-stack/quick-reference.md`

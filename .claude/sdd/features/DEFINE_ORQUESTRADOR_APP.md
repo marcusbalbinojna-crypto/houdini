@@ -106,7 +106,7 @@ As metas de tempo foram confirmadas pelo Marcus em 23/11/2026.
 | AT-014 | Anexar imagem | Uma conversa aberta | O Marcus cola uma imagem e envia com um texto | A sessão recebe o texto e consegue ler a imagem |
 | AT-015 | Notificação de decisão | O app em segundo plano | O orquestrador cria uma decisão | Em até 10 s sai a notificação do Windows; clicar nela abre o app naquela conversa |
 | AT-016 | Sem notificação de fim de turno | O app em segundo plano | Uma sessão termina o turno e fica esperando | Não sai notificação; a sessão aparece parada na lista |
-| AT-017 | Task do plugin | Uma task criada pelo plugin, como a do CAT-03 no axion-hub | O Marcus abre o app | A task aparece com estratégia, workers, decisões e eventos |
+| AT-017 | Task do plugin | Uma task criada pelo plugin, como a da feature-exemplo em outro projeto | O Marcus abre o app | A task aparece com estratégia, workers, decisões e eventos |
 | AT-018 | Orca fechado | O Orca não está rodando | O Marcus abre o app | O app diz que o Orca não está aberto e continua mostrando as tasks lidas dos projetos; nada trava |
 | AT-019 | Sessão fechada no Orca | Uma conversa aberta no app | O Marcus fecha a sessão no Orca | Em até 3 s a lista mostra a sessão como fechada; a conversa continua legível; o campo de mensagem é desativado com o motivo |
 | AT-020 | Mensagem com a sessão ocupada | Uma sessão trabalhando | O Marcus envia uma mensagem | O app deixa claro se a mensagem foi entregue e ficou na fila do agente, ou se não foi entregue |
@@ -152,7 +152,7 @@ As metas de tempo foram confirmadas pelo Marcus em 23/11/2026.
 | Aspecto | Valor | Notas |
 |---|---|---|
 | **Repositório** | `orquestrador` (este), em pasta própria para o app | Mesmo repositório do plugin, que fica congelado |
-| **Camada** | App Electron: processo de fundo em Node (chama o CLI do Orca, lê e grava o registro, notifica) e telas em React | Não se aplica a divisão dos projetos Axion |
+| **Camada** | App Electron: processo de fundo em Node (chama o CLI do Orca, lê e grava o registro, notifica) e telas em React | Não se aplica a divisão de outros projetos |
 | **Domínios de KB** | `orca-plugin` e `genai` | Escolhidos pelo Marcus. `prompt-engineering` e `testing` ficaram de fora |
 | **Impacto em schema** | Nenhum | O estado continua em arquivos nos projetos; sem banco |
 | **Ordem de deploy** | Não se aplica | App local, rodando a partir do repositório |

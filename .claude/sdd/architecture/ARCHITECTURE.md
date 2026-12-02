@@ -1,41 +1,41 @@
-# Architecture of the installed method
+# Architecture of the SDD kit
 
-> What `sdd --claude --axion` actually puts in this project, and how the pieces
-> talk to each other. The machine-readable contract is `WORKFLOW_CONTRACTS.yaml`,
-> in this same folder.
+> What the SDD kit in this repo contains, and how the pieces talk to each other.
+> The machine-readable contract is `WORKFLOW_CONTRACTS.yaml`, in this same folder.
+> How to use it: `../README.md`.
 
-## Installed layout
+## Layout
 
 ```text
 .claude/
 ├── commands/
-│   ├── workflow/     brainstorm, define, design, build, ship, slice, iterate, create-pr
-│   ├── knowledge/    create-kb
-│   ├── core/         meeting, memory, readme-maker, sync-context, telemetry
-│   └── review/       review
+│   └── workflow/     brainstorm, define, design, build, ship, slice, iterate, create-pr
 ├── agents/
-│   ├── workflow/     the 6 phase agents (define-agent, design-agent, ...)
-│   ├── architect/    genai-architect, kb-architect, schema-designer, the-planner
+│   ├── workflow/     the 6 phase agents (brainstorm, define, design, build, ship, iterate)
+│   ├── architect/    schema-designer
 │   ├── cloud/        supabase-specialist
-│   ├── dev/          codebase-explorer, meeting-analyst, prompt-crafter, shell-script-specialist, ...
-│   ├── python/       code-reviewer, code-cleaner, code-documenter, python-developer, llm-specialist, ...
+│   ├── dev/          shell-script-specialist
+│   ├── python/       code-reviewer, llm-specialist
 │   └── test/         test-generator
 ├── kb/
-│   ├── _index.yaml   registry of installed domains (merged, never clobbered, on update)
-│   ├── axion-stack/  repos, verification commands per repo, measured traps, deploy order
-│   ├── supabase/ genai/ prompt-engineering/ testing/ ...
-│   └── shared/       anti-patterns referenced by every agent
+│   ├── _index.yaml   registry of the domains below
+│   ├── project-stack/  facts of THIS project: repos, layers, gates, rules, traps
+│   ├── shared/       anti-patterns referenced by the agents
+│   ├── data-modeling/ prompt-engineering/ supabase/   read by the specialists
+│   └── orca-plugin/  Houdini's own domain (Orca plugin API and traps)
 └── sdd/
     ├── features/     working documents (BRAINSTORM, DEFINE, DESIGN, SLICE, HANDOFF)
-    ├── reports/      BUILD_REPORT_*
+    ├── reports/      BUILD_REPORT_* (not versioned in this repo)
     ├── archive/      {FEATURE}/ with the full trail + SHIPPED
     ├── templates/    one template per artifact
-    └── architecture/ this file + WORKFLOW_CONTRACTS.yaml
+    └── architecture/ this file + WORKFLOW_CONTRACTS.yaml + changes from upstream
 ```
 
-Project-local agents (domain specialists such as nfe-specialist, or
-axion-screen-builder) live in `agents/` too but are not managed by the
-installer: updates and uninstalls leave them alone.
+The specialists (`architect/`, `cloud/`, `dev/`, `python/`, `test/`) are the ones
+the delegation map of `/design` and `/build` names. A specialist that is absent
+is not an error: Build handles the file directly. Project-local agents (a UI
+builder, a domain specialist) can be added to `agents/`; `/design` discovers
+them by globbing `agents/**/*.md`.
 
 ## How a feature flows
 
@@ -55,11 +55,18 @@ installer: updates and uninstalls leave them alone.
 and cascades the change downstream. `/slice` collapses define+design+report into
 one document for epic increments.
 
-## Distribution mechanics
+## Where the project-specific part lives
 
-The method is installed by the `axion-sdd` package from a layered payload:
-upstream base + Axion overlay, minus exclusions (data engineering agents,
-commands and KB). The install writes a manifest (`.agentspec-rdd.json`) with a
-hash per file; updates skip files you edited unless forced, uninstall removes
-only what the manifest records, and `kb/_index.yaml` is merged additively on
-update so a curated registry survives.
+Everything that changes from one project to another is in
+`kb/project-stack/quick-reference.md`: repos, layers, where DDL lives, the real
+typecheck and test commands, deploy order, measured traps. The commands and
+agents read it instead of carrying those facts. Copying the kit to another
+project means copying the folders above and rewriting that one file.
+
+## Origin
+
+The commands, agents, templates, contract and the generic KB domains come from
+AgentSpec (MIT, `github.com/luanmorenommaciel/agentspec`), through a TypeScript
+adaptation (build gates in `tsc`/eslint/vitest, `/slice`, markers with a
+mechanical gate in `/build`). What this repo changed is listed in
+`DIVERGENCIAS_DO_PACOTE.md`.

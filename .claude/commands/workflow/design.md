@@ -56,7 +56,7 @@ The `/design` command combines what used to be Plan + Spec + ADRs into a single 
 ```markdown
 Read(.claude/sdd/features/DEFINE_{FEATURE}.md)
 Read(.claude/sdd/templates/DESIGN_TEMPLATE.md)
-Read(.claude/kb/axion-stack/quick-reference.md)
+Read(.claude/kb/project-stack/quick-reference.md)
 Read(CLAUDE.md)
 
 # Explore the target repo for existing patterns (per the DEFINE's Technical Context):
@@ -93,7 +93,7 @@ Design the solution:
 |-----------|---------|
 | **Overview** | ASCII diagram of the flow |
 | **Components** | Screens, hooks, Edge Functions, tables, jobs |
-| **Data Flow** | How data moves (front → edge → Postgres, cron, n8n) |
+| **Data Flow** | How data moves (front → back → database, jobs, automations) |
 | **Integration Points** | External portals/APIs, with auth method |
 
 ### Step 4: Document Decisions (Inline ADRs)
@@ -125,14 +125,14 @@ For each significant choice:
 
 ### Step 5: Create File Manifest with Agent Assignments
 
-List all files to create/modify, honoring the institutional rules (every DDL in
-`axion-hub/supabase/migrations/`; back ships before front):
+List all files to create/modify, honoring the project rules in
+`kb/project-stack/quick-reference.md` (where DDL lives; back ships before front):
 
 | # | File | Action | Purpose | Agent | Dependencies |
 |---|------|--------|---------|-------|--------------|
 | 1 | `supabase/migrations/2026xxxx_x.sql` | Create | Schema | @schema-designer | None |
 | 2 | `supabase/functions/{fn}/index.ts` | Create | Edge Function | @supabase-specialist | 1 |
-| 3 | `src/pages/{Page}.tsx` | Create | Screen | @axion-screen-builder | 2 |
+| 3 | `src/pages/{Page}.tsx` | Create | Screen | (general) | 2 |
 | 4 | `src/pages/{Page}.test.tsx` | Create | Tests | @test-generator | 3 |
 
 Discover the available agents from `.claude/agents/**/*.md` at design time; the
@@ -149,10 +149,10 @@ found in the codebase in Step 1, not from memory.
 
 | Test Type | Scope | Tools |
 |-----------|-------|-------|
-| Typecheck | Whole repo | `npx tsc -p tsconfig.app.json --noEmit` (hub) / `npx tsc --noEmit` |
+| Typecheck | Whole repo | the command in kb/project-stack (e.g. `npx tsc --noEmit`) |
 | Unit | Hooks, libs | vitest or jest (check package.json) |
 | Edge Function | Each function | `deno check supabase/functions/{fn}/index.ts` |
-| E2E | Critical flow | Puppeteer suite (real database; see kb/axion-stack) |
+| E2E | Critical flow | the project's E2E suite (see kb/project-stack) |
 
 ### Step 8: Save
 
@@ -182,7 +182,7 @@ Before saving, verify:
 [ ] Architecture diagram is clear
 [ ] All major decisions documented with rationale
 [ ] File manifest is complete, each file with an agent (or "(general)")
-[ ] DDL files live in axion-hub/supabase/migrations/, nowhere else
+[ ] DDL files live in the project's migrations folder, nowhere else
 [ ] Code patterns are copy-paste ready and match codebase conventions
 [ ] Testing strategy uses the repo's real runners (no pytest in a TS repo)
 [ ] DEFINE status updated to "✅ Complete (Designed)"
@@ -204,6 +204,6 @@ Before saving, verify:
 
 - Agent: `.claude/agents/workflow/design-agent.md`
 - Template: `.claude/sdd/templates/DESIGN_TEMPLATE.md`
-- Stack facts: `.claude/kb/axion-stack/quick-reference.md`
+- Stack facts: `.claude/kb/project-stack/quick-reference.md`
 - Contracts: `.claude/sdd/architecture/WORKFLOW_CONTRACTS.yaml`
 - Next Phase: `.claude/commands/workflow/build.md`
