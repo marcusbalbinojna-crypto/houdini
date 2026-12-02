@@ -1,307 +1,335 @@
-# Orquestrador
+<p align="center"><img src="app/resources/logo/houdini.png" alt="Houdini" width="160"></p>
 
-Duas peças em cima do Orca, que usam o mesmo registro de tasks dentro de cada projeto:
+# Houdini
 
-- **O app** (`app/`): janela própria do Windows que reúne as sessões de IA de todos os projetos. Você lê e responde qualquer sessão sem ir ao Orca, responde pedidos do agente e decisões do orquestrador, abre conversas novas e acompanha as tasks no Quadro e no Fluxo. Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR_APP.md), [requisitos](.claude/sdd/features/DEFINE_ORQUESTRADOR_APP.md), [desenho](.claude/sdd/features/DESIGN_ORQUESTRADOR_APP.md).
-- **O plugin** (`plugin/`): o quadro por projeto dentro do Orca. Está congelado enquanto o app cobre o que ele faz; depois sai do Orca e do repositório.
+O Houdini é um app de Windows que reúne numa janela só as sessões de agentes de IA de todos os seus projetos: Claude
+Code, e também Codex, Antigravity (`agy`) e OpenCode. Cada conversa abre um **orquestrador** (uma sessão do Claude Code
+com a skill `orq`) que transforma o seu pedido em tasks, abre **workers** em terminais próprios, junta o resultado e
+sobe para você só o que é decisão sua.
 
-## App
+> **Só para Windows** (10 ou 11, x64). O código usa `where`, `cmd.exe`, PowerShell, ConPTY e `%LOCALAPPDATA%`; não há
+> build para macOS nem Linux.
 
-Requer Windows 11, Node 24 (no PATH: é ele que roda os ganchos) e o Claude Code instalado (`~/.local/bin/claude.exe`). O Orca é opcional: se estiver aberto, as sessões dele aparecem também, como chat. O app só usa rede em dois casos: a semana do Fable, lida a cada 15 min em `api.anthropic.com/api/oauth/usage` (a cota do Antigravity vem do próprio CLI dele), e a atualização do Houdini, que consulta e baixa as releases do repositório no GitHub (veja [Versão e atualização](#versão-e-atualização)).
+O que o app faz:
 
-**Projetos:** a lista é do próprio app e fica gravada nele, com o Orca aberto ou fechado. O botão **Projetos** (em cima da lista de sessões) mostra cada projeto com a pasta, marca "pasta não encontrada" e "sem git", e deixa adicionar, renomear e remover. **Adicionar pasta…** (também na Nova conversa) abre o seletor de pasta do Windows; uma pasta sem git é aceita, mas workers com worktree não abrem nela. Enquanto o Orca existir, todo projeto registrado nele entra sozinho na lista, com o id do Orca, e continua nela mesmo que suma do Orca. **Remover** tira só da lista do app, sem apagar nada no disco nem no Orca, e um projeto do Orca removido não volta; com terminal do app vivo no projeto a remoção é recusada, e com tasks não concluídas o app pede confirmação, porque elas saem do Quadro. **Skills por projeto:** as sessões que o app abre (orquestrador, conversa e worker) não enxergam 22 skills globais feitas para outro trabalho (`hyperframes*`, `dominio-*`, `escala-trabalho`, `reforma-tributaria`, `orcamento`, `logo-*`, `image-use`, `media-use`, `reverse-*`, `style-sampling`), para a listagem delas não ir em toda requisição; em cada projeto, **Skills** abre o liga/desliga de cada uma ("liberada neste projeto"), gravado na hora e válido para as sessões abertas ou retomadas depois. Projetos do Axion já começam com as do escritório liberadas e o de vídeos, com as `hyperframes*`; fora do app nada muda.
+- **Conversas** (Ctrl+1): a lista de sessões de todos os projetos, com o que espera você no topo; o terminal de verdade
+  de cada sessão (cores, menus, digitação direta); e, ao lado, a task da conversa: pedido, critérios, workers,
+  decisões e eventos.
+- **Quadro** (Ctrl+2): as tasks de todos os projetos em colunas (A confirmar, Esperando você, Em andamento, Na fila,
+  Parada, Concluída).
+- **Fluxo** (Ctrl+3): o mapa ao vivo dos agentes de uma task, com os subagentes que cada sessão dispara e o contexto
+  usado.
+- **Modos de gasto**: cinco perfis, do Ultra Econômico ao All In, que escolhem modelo e effort do orquestrador e dos
+  workers.
+- **Serviço de terminais**: os agentes rodam num processo separado, então reiniciar ou atualizar o app não interrompe
+  ninguém.
+- **Consumo e cota**: tokens e custo estimado por task, a cota de 5 h e da semana do Claude e a do Codex.
+- **Atualização**: o app consulta as releases deste repositório e instala a versão nova no seu clique.
 
-Há duas origens de sessão:
+## Instalar com o Claude Code
 
-- **Terminais do app** (tudo o que você abre pelo app): o app roda o Claude Code num terminal de verdade, com cores, menus e digitação direta. Menus e permissões você responde no próprio terminal.
-- **Sessões do Orca**: aparecem com a marca "Orca" e o chat de antes, lido e escrito pelo CLI do Orca (`orca.exe`).
+Esta seção é escrita para um agente. Abra o Claude Code no PC novo e peça: *"Siga a seção 'Instalar com o Claude
+Code' do README de https://github.com/marcusbalbinojna-crypto/houdini"*.
 
-```bash
-cd app
-npm install
-node node_modules/electron/install.js   # o pacote do Electron não baixa o binário sozinho
-npm run dev                              # ou, da raiz: npm run app
+**Agente, siga os passos em ordem, no PowerShell.** Não pule a conferência de cada passo. Quando o passo for manual,
+pare, explique à pessoa o que ela precisa fazer e espere a resposta dela.
+
+### 1. Conferir o sistema
+
+```powershell
+(Get-CimInstance Win32_OperatingSystem).Caption
+[Environment]::Is64BitOperatingSystem
 ```
 
-| Tela | O que mostra |
-|---|---|
-| **Conversas** (Ctrl+1) | À esquerda, todas as sessões: o que espera você no topo; por projeto, os orquestradores com os workers recuados embaixo, e as sessões abertas direto. No centro, o terminal da sessão do app (com os cartões de decisão do orquestrador numa faixa recolhível em cima) ou, para sessão do Orca, a conversa ao vivo com o cartão do pedido do agente. À direita, a task: estratégia (trocável), pedido, critérios, workers, decisões e eventos; num orquestrador, em cima, a lista das tasks da conversa na ordem da fila (veja **Fila de tasks da conversa**), e o detalhe é o da escolhida nela |
-| **Quadro** (Ctrl+2) | Tasks de todos os projetos em colunas por andamento: A confirmar, Esperando você, Em andamento, Na fila, Parada, Concluída. **Na fila** tem as pendentes, na ordem da fila (a próxima no topo), com o modo e o motivo; pendente com decisão aberta fica em Esperando você. A task rápida vira um cartão de uma linha em Concluída. Projeto e fase do SDD são etiquetas. Cada cartão mostra o resumo do que está acontecendo agora, escrito pelo orquestrador, com a hora da última atualização (o mesmo resumo aparece no painel da task nas Conversas) |
-| **Fluxo** (Ctrl+3) | Mapa dos agentes da task (orquestrador e workers, do app ou do Orca), ao vivo e só de leitura. Clicar num agente abre a conversa dele. Nas sessões do Claude Code abertas pelo app, o node mostra o contexto usado ("ctx 37%", veja abaixo). Os subagentes que as sessões **do app** disparam (ferramenta `Agent`: `Explore`, revisores, `general-purpose` em segundo plano) aparecem como nodes menores, tracejados, embaixo de quem os disparou, com tipo, descrição e "trabalhando", "terminou" ou "interrompido"; por pai (a sessão ou o subagente que disparou os filhos, Decisão 48), até 4 trabalhando e os 3 terminados mais recentes, o resto num node "+N trabalhando" ou "N terminados"; um `Workflow` vira um node só. Depois de reabrir o app, vêm da transcrição. Sessões do Orca não mostram subagentes, e a conversa trazida do Orca fica com o Fluxo sem subagentes dos workers que seguem no Orca: o app só vê os que as suas próprias sessões disparam |
+Precisa ser Windows 10 ou 11 e `True`. Se não for, pare e diga à pessoa que o Houdini não roda nesta máquina.
 
-**Nova conversa** (Ctrl+N): escolha o projeto e escreva o pedido. O app grava o pedido em `.claude/orq/conversas/` e abre o orquestrador num terminal do app, com a skill `orq`, mesmo com o Orca fechado. O terminal abre na hora como `Conversa C-xxxxxx`; em segundo plano o Haiku (pelo Claude Code instalado, sem chave de API) tira do pedido um título curto que passa a nomear a conversa, com o código `C-xxxxxx` ainda visível em letra menor. A skill precisa estar instalada e igual à do repositório; se não estiver, a faixa do topo oferece "Instalar a skill" (reinstale depois de atualizar o repositório: o comando `worker` é novo). Num projeto que é repositório git com uma branch ativa, a conversa ganha branch e worktree próprias: o app cria a branch `orq/conversa/<C-xxxxxx>` a partir da branch atual da pasta principal, a worktree em `.claude/worktrees/conversa-<C-xxxxxx>`, e abre o orquestrador nela. O trabalho só volta para a sua branch no fim, por merge local sem push. Esse merge já vem autorizado quando a pasta principal está na branch de onde a conversa partiu, não há mudança pendente nos arquivos que ele toca, não há conflito, o `npm run check` do app passa (quando a mudança toca `app/`) e nenhuma outra task da conversa em andamento ou pendente tem commits na branch da conversa que iriam junto (o orquestrador confere com `orq.mjs fila junto`, pelas branches dos workers de cada task): o orquestrador faz o merge e grava um evento **integração** no painel da task, com os commits e os arquivos. Se alguma dessas condições falhar, ele sobe uma decisão e só junta com o seu ok; quando é outra task que iria junto, a decisão diz quais tasks e commits. Sem git, com HEAD destacado ou se o git falhar, a conversa abre na pasta principal, como antes. Retomar reabre na worktree da conversa; se ela foi removida e a branch ainda existe, o app recria a worktree no mesmo caminho a partir da branch (o Claude Code guarda a sessão por pasta); só sem a branch a conversa volta para a pasta principal. Quando o terminal do orquestrador encerra e a pasta da worktree ficou vazia (removida pelo git), o app apaga essa pasta; pasta com conteúdo nunca é apagada.
+### 2. Conferir e instalar os pré-requisitos
 
-**Fila de tasks da conversa:** toda mensagem sua que pede algo vira uma task ligada à conversa, inclusive a que abre a conversa e as que chegam enquanto o orquestrador trabalha em outra. Não vira task: resposta a uma pergunta dele, ajuste da task em andamento ("também inclui o rodapé": vira nota nela), "pode seguir" e "ok".
+| Programa | Para quê | Obrigatório |
+|---|---|---|
+| Claude Code | O orquestrador e os workers do Claude | Sim |
+| Node.js LTS | Roda os ganchos e a statusline das sessões; sem ele o app abre, mas sem estado das sessões nem cota | Sim |
+| Git | Cada conversa e cada worker trabalham numa branch e numa worktree próprias | Sim |
 
-- **Pedido claro, sem cartão:** uma mudança ou entrega concreta, para a qual ele escreve critérios de aceite sem escolher entre leituras diferentes, vira task já confirmada. Ele diz em uma linha o que entendeu, os critérios e onde a task entrou; o painel mostra as suas palavras que pediram a task entre aspas. Se estiver errado, corrija na conversa: o ajuste grava sem cartão novo. O cartão **Confirmar a task** só aparece para task que é ideia dele (dividir uma task, propor trabalho que você não pediu, transformar uma pergunta sua em trabalho que muda arquivo) e para pedido ambíguo, com duas leituras de entrega diferente.
-- **Fila ou paralelo, com motivo:** com outra task em andamento ou pendente na conversa, o orquestrador escolhe e diz por quê em uma frase, que aparece na lista e no detalhe ("fila · depende do cadastro", "paralelo · arquivos diferentes"). Paralelo só quando a task nova não mexe nos mesmos arquivos nem depende do resultado de uma em andamento; senão, fila: ela fica pendente e começa quando chegar a vez. Para decidir, o orquestrador roda `orq.mjs fila arquivos --conversa C-xxxxxx`, que lista o que as branches e as worktrees dos workers das tasks em andamento já mudaram, para comparar com o que a task nova vai tocar; o comando só informa, a escolha é dele. Worker aberto sem `--worktree` ele não enxerga, e a lista vazia diz se é "sem worker" ou "worker sem branch própria". A task em andamento nunca é interrompida por um pedido novo.
-- **Task rápida:** pergunta ou consulta que ele responde no mesmo turno, sem worker e sem mudar arquivo, fica registrada já concluída, com a etiqueta "rápida": não notifica e aparece recolhida. Qualquer pedido que muda arquivo é task comum.
-- **No painel da direita**, num orquestrador: as tasks da conversa na ordem da fila, cada uma com a situação (a confirmar, pendente, em andamento) e o modo com o motivo; concluídas e canceladas ficam recolhidas numa linha. **↑** e **↓** sobem e descem uma pendente; **✕** cancela uma pendente ou a confirmar, depois de "Cancelar? Sim" na própria linha. A em andamento só se cancela pedindo ao orquestrador na conversa. Cada clique grava no registro na hora, e o orquestrador segue a ordem do registro sem ser avisado a cada mudança (cancelar uma a confirmar responde o cartão dela e avisa). Com task pendente, nada em andamento e o orquestrador parado há mais de dois minutos, aparece **Fila parada** com o botão **Seguir a fila**, que digita nele uma linha fixa pedindo que inicie a primeira.
-- **No Quadro**, a coluna **Na fila** (veja a tabela acima).
+Veja o que já existe:
 
-**No terminal:** digite direto. Ctrl+C copia quando há texto selecionado e interrompe o agente quando não há; Ctrl+V cola. Colar uma imagem grava um arquivo em `%TEMP%\orquestrador-app\anexos` e digita o caminho; arrastar arquivos digita os caminhos. Trocar de conversa e voltar mostra a mesma tela, com a rolagem. Em pasta nova o Claude Code pergunta se você confia nela: a resposta é sua, no terminal.
-
-**Segundo plano:** fechar a janela esconde o app; os terminais seguem trabalhando e as notificações continuam. O ícone perto do relógio reabre a janela e tem estes itens: **Reiniciar o Houdini** fecha e reabre o app **mantendo os terminais** (os agentes seguem trabalhando e voltam com a mesma tela; se há agente trabalhando num terminal de dentro do app, que não sobrevive ao reinício, pergunta antes); **Sair** encerra todos os terminais, e pergunta antes se há agente trabalhando (ou se o app não consegue falar com o serviço, caso em que os agentes de lá não seriam encerrados); **Terminais no serviço** (marcado por padrão) diz onde os terminais novos rodam (veja **Serviço de terminais**); **Conferir o serviço de terminais** procura o serviço de novo e refaz a conferência. Sessões encerradas ficam na lista e têm o botão **Retomar**, que reabre a mesma conversa do Claude Code no mesmo terminal.
-
-**Serviço de terminais:** os agentes não rodam dentro do Houdini, e sim num processo separado, o serviço de terminais (`terminais.exe`), que o app sobe sozinho ao abrir e solta. Por isso o fim do app não encerra nenhum agente: **Reiniciar o Houdini**, matar o app pelo Gerenciador de Tarefas (aba **Detalhes**, "Finalizar tarefa" no `Houdini.exe` principal), uma falha do app ou o instalador rodando por cima deixam cada agente vivo, com o mesmo processo, trabalhando. Ao abrir, o app acha o serviço, **reanexa** cada terminal vivo à sessão dele (sem `--resume`) e mostra a mesma tela com a rolagem (até 5.000 linhas), inclusive o que o agente escreveu com o app fechado; o terminal aceita digitação na hora. Processo que encerrou com o app fechado aparece encerrado, com o código de saída, e o worker que não tinha parado gera o aviso ao orquestrador, como se o app estivesse aberto. Os subagentes de uma sessão reanexada vêm da transcrição, e os que não terminaram aparecem "trabalhando".
-
-- **"Finalizar árvore de processos" derruba o serviço junto** (e todos os agentes): no Gerenciador de Tarefas use sempre a aba **Detalhes** e "Finalizar tarefa".
-- **A ligação do agente com o app também sobrevive.** Os ganchos, a statusline e o `orq.mjs` de cada agente falam com o canal do serviço (o pipe `\\.\pipe\houdini-canal-<chave>-<aleatório>` e a ficha do terminal, que o serviço põe no ambiente do agente), não com o app. Depois de reiniciar, tudo isso segue funcionando, sem reinstalar a skill. Quem autoriza cada comando continua sendo o app; o serviço só confere a ficha e repassa.
-- **O que aconteceu com o app fechado chega quando ele volta, na ordem:** o serviço guarda os ganchos de cada terminal (estado, fim de turno, troca de sessão do Claude Code, início e fim de subagente, a última mensagem) e a statusline mais recente (a cota). Ao abrir, o app reanexa os terminais, aplica o que foi guardado, depois trata os processos que saíram e só então atende os comandos que esperavam. O worker que parou com o app fechado aparece parado, com a última mensagem, e o aviso "Worker W da task T parou" sai para o orquestrador. A fila tem teto (20.000 eventos ou 64 MB); se encher, os mais antigos saem e o estado e os subagentes daquele terminal passam a vir da tela e da transcrição.
-- **Comandos do orquestrador com o app fechado** (`orq.mjs worker ...`) esperam o app voltar e são atendidos. Um `worker esperar` que estava em andamento continua valendo no app que volta e responde no prazo original. Sem o app, o comando espera até 50 s (o `worker esperar`, o limite pedido mais 20 s); passado isso, a resposta é "o Houdini não voltou em N s; o comando não foi executado". Se o app sai depois de receber um `worker abrir`, `enviar`, `encerrar` ou `mover` e antes de responder, a resposta é "o app reiniciou enquanto atendia este comando; confira com "orq.mjs worker listar" antes de repetir": esse comando nunca é entregue duas vezes. **Reiniciar o Houdini** espera até 10 s os comandos desse tipo em andamento terminarem.
-- **O aviso digitado no orquestrador sai inteiro:** o texto e o Enter são escritos pelo serviço numa operação só; se o app morre no meio, o aviso sai inteiro ou não sai, nunca fica texto sem Enter no campo. Se havia um rascunho seu no campo, ele vai ao log do app antes de o campo ser limpo, e volta ao campo pelo serviço depois do aviso.
-- **Terminal que nasceu num serviço sem o canal** (o serviço de terminais da versão anterior, adotado por esta) fica **sem ligação com o app** depois de reanexado: o canal dele era o do app que fechou, então ganchos, statusline e `orq.mjs` daquele agente não chegam mais. O estado vem da tela (marcado "aproximado"), o cabeçalho mostra **sem ligação com o app** e uma faixa explica; encerrar e **Retomar** devolve a ligação. Os terminais novos nesse serviço usam o canal do app até ele sair e o serviço desta versão subir.
-- **Quando não há serviço** (Windows reiniciado, logoff, o serviço caiu), as sessões que estavam vivas voltam por `--resume`, como antes (veja abaixo). O app só retoma quando o serviço **comprovadamente** não está vivo: o pipe recusa e o PID do `vivo.json` não existe ou é de outro programa, conferido pela linha de comando (um `vivo.json` velho, com o PID reaproveitado depois de reiniciar o Windows, não segura o app). Se há um serviço vivo com o qual ele não consegue falar (token trocado, pipe mudo), ele não retoma nada, diz por quê e oferece **Tentar de novo**, **Encerrar o serviço à força e retomar** ou **Deixar** (fica como está; **Conferir o serviço de terminais**, no ícone, procura de novo). Nenhuma conversa abre em dois processos.
-- **O serviço cai com o app aberto:** com a queda provada (o serviço não está mais lá), as sessões dele ficam encerradas com o motivo ("o serviço de terminais caiu"); o **Retomar** de cada uma sobe um serviço novo. Nada é retomado sozinho nesse caso. Se a conexão cai e o serviço segue vivo mas mudo, nada é dado como encerrado: as sessões aparecem com "o app perdeu o contato com o serviço", nenhuma é retomada (em nenhum modo) e a caixa do serviço oferece **Tentar de novo**.
-- **O serviço não sobe** (a pasta dele não monta, o processo não responde em 10 s): o app mostra o motivo e pergunta entre **Tentar de novo**, **Usar os terminais dentro do app nesta execução** e **Agora não** (a próxima conversa aberta tenta de novo). Nada passa a rodar dentro do app sem essa escolha.
-- **Onde ele mora:** uma cópia do executável do app, com o nome `terminais.exe`, o código do serviço, o `node-pty` e os scripts de gancho e statusline ficam em `%LOCALAPPDATA%\Houdini\servico\<chave da pasta de dados>\<geração>\`, fora da pasta instalada (o instalador não toca nela). A geração muda só quando muda algo que o agente vivo usa; a primeira abertura de cada geração copia cerca de 260 MB, e as gerações antigas são apagadas quando um serviço novo sobe. O endereço (pipe `\\.\pipe\houdini-terminais-v1-<chave>`), o token e o `vivo.json` saem da pasta de dados: um app com outra pasta de dados nunca enxerga o serviço deste. O serviço grava um diário em `%APPDATA%\orquestrador-app\servico\servico.log` (sem conteúdo de tela, ficha nem token) e sai sozinho quando fica 60 s sem terminal e sem o app; se ainda tem algo a entregar ao app (um processo que saiu, ganchos ou comandos guardados), espera o app por até 12 h.
-- **Serviço de outra versão:** o app sempre adota o serviço vivo, mesmo de um build anterior (a faixa de status do topo diz "serviço de terminais de uma versão anterior"); os terminais novos nascem nele, e o serviço deste build só sobe quando o antigo sai: sozinho, quando fica sem nenhum terminal, ou por **Trocar para o serviço novo** (veja **Versão e atualização**). Se o serviço vivo for de um protocolo incompatível, as sessões dele aparecem "em outro serviço", não são retomadas, e o app oferece encerrar os terminais dele.
-- **Terminais dentro do app, como antes:** desmarque **Terminais no serviço** no ícone (ou `terminal.ondeRodam: "app"` em `orquestrador.json`): os terminais novos abrem dentro do app e morrem com ele. Os que já estão vivos no serviço continuam sendo reanexados.
-- **Voltar a uma versão sem o serviço:** antes, encerre os terminais (**Sair**, ou `npm run servico -- encerrar --dados <pasta de dados>`); uma versão antiga não sabe do serviço e retomaria as sessões por cima.
-
-A faixa de status do topo mostra onde os terminais rodam: "terminais no serviço", "terminais no app" ou "serviço de terminais de uma versão anterior" (ou, em destaque, quando o serviço não responde, é de outra versão ou não subiu; a dica traz o motivo).
-
-**Depois de reiniciar o app:** ao sair (pelo "Sair", pelo "Reiniciar o Houdini", ou com o Windows desligando ou reiniciando), o app marca no catálogo as sessões vivas e o estado de cada uma (`viviaAoSair`, `estadoAoSair`). As que seguem vivas no serviço são reanexadas ao abrir; as outras (o serviço não está mais lá, ou o terminal rodava dentro do app) são retomadas sozinhas, uma por vez: orquestradores e conversas primeiro, depois os workers, respeitando o limite de workers por task e conferindo antes de cada uma se a conversa roda em segundo plano no Claude Code (se roda, `claude stop` e retoma aqui). A marca sai na tentativa, então ninguém é tentado duas vezes. Não volta sozinho, com o motivo escrito no terminal da sessão: worker do Codex, do agy ou do OpenCode cuja sessão do CLI o app não achou, conversa que já está aberta em outro terminal do app, pasta que não existe mais, e orquestrador cuja worktree da conversa foi removida (o app não a recria sozinho; o **Retomar** recria, como antes). Se a conversa não tem mais task aberta (tudo concluído e a worktree removida no fim, mesmo que tenha sobrado a pasta vazia), o motivo diz isso e não sugere o **Retomar**: não há o que retomar. Worker que estava trabalhando quando o app saiu volta parado: o app não digita "continue" nele; o orquestrador da task recebe o aviso "Worker W da task T foi interrompido pelo reinício do app e retomado parado. Leia com ... e decida: continuar (worker enviar), trocar ou encerrar." Worker que não voltou também gera aviso, com o motivo. Se o app cair sem passar pelo ícone (Gerenciador de Tarefas, instalador, falha), vale a marca que cada sessão ganhou quando o processo dela abriu: as vivas no serviço são reanexadas, e as outras voltam do mesmo jeito.
-
-**Segundo plano do Claude Code (`/background`, `/bg`):** o `/bg` tira a conversa do terminal e a entrega ao daemon do Claude Code, com outro id de sessão. O app percebe pelo daemon (o job `bg` em `~/.claude/jobs/<id curto>/state.json`, na pasta do terminal e ligado à sessão anterior pela marca `continued-in` da transcrição), não só por "o id mudou": o `/clear` e as sessões "spare" que o daemon pré-aquece também trocam o id, e a spare é ignorada. Percebido o `/bg`, o terminal continua dono da conversa com o id novo (no orquestrador, o arquivo `.claude/orq/conversas/C-*.json` também passa ao id novo, e a task segue ligada a ele), o app avisa você (notificação do Windows, mesmo com a janela em foco, e uma faixa no terminal e no painel da task: "O orquestrador foi para o segundo plano; trazendo de volta") e traz de volta sozinho: fecha o processo do terminal, roda `claude stop` e retoma no mesmo terminal com as flags de sempre (`--settings` dos ganchos, modelo e effort do worker). Vale para orquestrador, worker e conversa. Se o `claude stop` ou a retomada falharem, o app não tenta de novo sozinho: a faixa mostra o motivo e a saída do comando, e o **Retomar** fica (um clique, uma tentativa). Todo **Retomar** (do terminal ou "Retomar o orquestrador") confere antes, pelo `claude agents --json`, se a conversa roda em segundo plano e, se roda, faz o `claude stop` primeiro; o "Retomar o orquestrador" também segue a marca `continued-in` quando o arquivo da conversa ainda tem o id de antes do `/bg`. Uma retomada que sai logo com erro ganha explicação no terminal (por exemplo, "esta conversa roda em segundo plano"), com as últimas linhas da tela, em vez de só "encerrada".
-
-**Workers no app:** o orquestrador abre workers pelo comando `orq.mjs worker ...` (a skill explica). Cada worker tem terminal próprio, aparece embaixo do orquestrador e no Fluxo, e você pode digitar nele. Só o orquestrador de uma task confirmada abre workers, no máximo 8 por task; worker que edita código roda numa worktree em `.claude/worktrees` do repositório principal (nunca dentro da worktree da conversa), numa branch `orq/<task>/<nome>` que parte da branch da conversa; o orquestrador junta essa branch na da conversa depois de conferir. Ao remover uma worktree, o app desfaz antes as junções `node_modules` da raiz e das subpastas (como `app/node_modules`), para não apagar as do repositório principal. O orquestrador não consegue responder pedido de permissão de um worker: isso é seu, no terminal do worker.
-
-**Modos de gasto:** a janela Nova conversa tem cinco modos, do mais barato ao mais caro: **Ultra Econômico**, **Econômico**, **Padrão**, **Máximo** ou **All In**, sempre começando em Padrão (o app não lembra a última escolha). Embaixo do seletor aparece o perfil do modo numa linha, e ao lado os mesmos chips de cota do Claude e do Codex da faixa de baixo. O modo fica gravado na conversa (`gasto` e `gastoAvisado` no `.claude/orq/conversas/C-xxxxxx.json`), entra na linha que abre o orquestrador (`Modo de gasto: Econômico (gasto=economico).`, antes de "Leia o pedido") e abre o orquestrador no modelo e no effort do modo: Sonnet 5.5 `medium` no Ultra Econômico (o único fora do Opus) e Opus 5.5 nos outros, com `low` no Econômico, `medium` no Padrão, `high` no Máximo e `xhigh` no All In, passados como `--model <id> --effort <nível>` depois de `terminal.argumentosDoAgente` (vale o do modo). **Retomar**, **Retomar o orquestrador** e **Trazer para o app** releem o modo do arquivo da conversa e repassam os dois flags (o `--effort` não persiste no `--resume`); a sessão do app guarda o modo, o modelo e o effort com que o processo abriu. O modo aparece como etiqueta colorida no cartão da task e no "ainda sem task" do Quadro e na linha do orquestrador na lista; no Fluxo, o node do orquestrador passa a se chamar "Econômico · Opus 5.5 · low" (ou "Ultra Econômico · Sonnet 5.5 · medium"), com o modo, o id do modelo e o effort na dica. O perfil dos workers, que a janela mostra, é este:
-
-| Trabalho | Ultra Econômico | Econômico | Padrão | Máximo | All In |
-|---|---|---|---|---|---|
-| Orquestrador | Sonnet 5.5 `medium` | Opus 5.5 `low` | Opus 5.5 `medium` | Opus 5.5 `high` | Opus 5.5 `xhigh` |
-| Build de código | Opus 5.5 `low` | Opus 5.5 `medium` | Opus 5.5 `high` (`xhigh` em risco) | Opus 5.5 `xhigh` | Opus 5.5 `max` |
-| Julgamento | Sonnet 5.5 `medium` | Sonnet 5.5 `high` | Opus 5.5 `high` | Fable 5.2 `high` | Fable 5.2 `xhigh` |
-| Levantar fatos | Haiku 5.5 `low` | Haiku 5.5 `low` | Sonnet 5.5 `medium` (Haiku 5.5 `low` em volume) | Sonnet 5.5 `high` | Opus 5.5 `high` |
-| Mecânico com checagem | Codex `gpt-6-luna` `medium` | Codex `gpt-6.2-sol` `medium` | Sonnet 5.5 `medium` (Codex opcional) | Sonnet 5.5 `high` (Codex opcional) | Sonnet 5.5 `high` (Codex opcional) |
-| Fable 5.2 | nunca | nunca | só em exceção | liberado | liberado |
-
-O Máximo é o perfil que se chamava All In; o All In de agora é o novo extremo. Cada modo tem a sua cor de etiqueta, das frias (os dois econômicos) às quentes (Máximo e All In), com o Padrão neutro.
-
-A tabela fica em `app/src/shared/gasto.ts`. O app aplica a linha do orquestrador ao abrir a conversa; os workers seguem as outras linhas porque a skill `orq` manda o orquestrador abri-los nesse perfil (depois de atualizar o repositório, use "Instalar a skill"). Nos dois modos econômicos o mecânico com checagem abre no Codex e, com a cota dele no fim, no Antigravity (`gemini-4-hydrogen-*`); nos outros três o Codex é opcional. Conversas de antes dos modos, abertas pelo Orca ou trazidas do Orca sem modo aparecem sem etiqueta, com o node "Orquestrador", e abrem e retomam sem `--model` nem `--effort`, como sempre. Pelo Orca (sem os terminais do app) a janela não mostra o seletor e a conversa abre sem modo. O app não define `CLAUDE_CODE_SUBAGENT_MODEL` nem digita `/model` ou `/effort`; um `/effort` digitado por você no terminal vale até a próxima retomada e grava o nível como padrão no seu `settings.json`.
-
-**Modo OpenCode:** ao lado do seletor de gasto, a janela Nova conversa tem um switch com a logo do OpenCode (a marca oficial, `packages/identity/mark.svg` do repositório `anomalyco/opencode`, licença MIT, guardada em `app/resources/logo/`). Ele começa desligado a cada abertura e só aparece com o `opencode` instalado e os terminais do app no ar. Ligado, todos os workers da conversa abrem no OpenCode (`--agente opencode`), só em modelos pagos do OpenCode Go, todos com retenção de 0 dias e sem treino: build em `opencode-go/kimi-k3.1-pro` e julgamento em `opencode-go/qwen4-max` (os dois com `opencode-go/glm-5.3` de reserva), levantar fatos em `opencode-go/mimo-v2.6-flash` e mecânico com checagem em `opencode-go/glm-5.3-flash` (os dois com `opencode-go/deepseek-v4.1-flash` de reserva); a reserva entra quando o principal falha ou a cota dele acaba. O DeepSeek só funciona com a região "Global" ligada na conta do Go (Settings > Privacy), e a retenção de 0 dias dele é garantida só até 31/12/2026. A tabela já tem a linha do orquestrador (`opencode-go/hy4`, reserva `opencode-go/qwen4-max`), mas ele continua no Claude Code, no modelo e effort do modo de gasto; só o interruptor experimental abaixo o abre no OpenCode. A escolha fica gravada na conversa (`opencode: true` no `C-xxxxxx.json`, ao lado de `gasto`), entra na linha de abertura logo depois da do gasto (`Modo OpenCode: ligado (opencode=true).`) e aparece com a logo onde o modo de gasto aparece: no cartão da task e no "ainda sem task" do Quadro, na linha do orquestrador na lista, no menu da conversa e na cabeça do node do orquestrador no Fluxo (a dica traz os modelos). Nessa conversa o app recusa `worker abrir` de outro agente e modelo do OpenCode fora da tabela, com a lista dos aceitos; sem o modo, nada muda. O modo não troca no meio da conversa. A tabela fica em `app/src/shared/modoOpencode.ts` (`MODELOS_DO_MODO_OPENCODE` e `ORQUESTRADOR_DO_MODO_OPENCODE`), e a skill a repete na seção "Modo OpenCode" de `references/contrato-worker.md` (o `perfis.test.mjs` compara as duas).
-
-**Orquestrador no OpenCode (experimental):** é um ensaio fechado, para comparar com o orquestrador do Claude em tasks pequenas. Ao lado do switch do Modo OpenCode, nas mesmas condições e independente dele, o interruptor "Orquestrador no OpenCode (experimental)" abre o orquestrador da conversa nova no OpenCode Go, em `opencode-go/hy4` (o `qwen4-max` só entra quando o `hy4` falta no `opencode models`); sem ele, nada muda. A conversa grava `agente: 'opencode'`, `orquestradorOpencode: true` e o terminal do app, sem `claudeSessionId`, e só esse terminal, aberto como orquestrador dela, recebe os avisos e abre workers. A config injetada carrega só a skill `orq` e deixa o shell rodar sem perguntar apenas o `orq.mjs`, o `git` (sem `push`, `reset --hard` e `clean`) e os checks; nada vai para `~/.config/opencode`, e nunca há `--auto`. Ele abre em projeto com `.env` (o Marcus aceitou o risco do grep), com a leitura e a edição dos segredos negadas. A seção "No OpenCode" da skill troca o Bash e o Read pelos equivalentes e manda passar `timeout: 600000` no `worker esperar`. Ficam sem dado nesta versão o consumo, a cota, o contexto e o chat do orquestrador, e não há segundo plano nem troca de modo de gasto no meio.
-
-**Trocar o modo no meio da conversa:** no cabeçalho da conversa do orquestrador (terminal do app, vivo ou encerrado), ao lado do código `C-xxxxxx`, há um seletor com o modo atual e o botão **Trocar**. A troca grava `gasto` e `gastoTrocadoEm` no arquivo da conversa e vale para os **próximos** workers; os que já estão abertos seguem como estão. O orquestrador vivo continua no modelo e no effort em que abriu (o app nunca digita `/model` nem `/effort`) e passa ao perfil novo só quando for retomado; até lá o node do Fluxo diz "abriu em Padrão; passa a Econômico quando for retomado". Para o orquestrador saber da troca, o app digita no terminal dele a linha fixa `O Marcus trocou o modo de gasto da conversa C-xxxxxx para Econômico (gasto=economico). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.`, só com ele parado, sem pedido aberto e sem rascunho na tela. Depois de trocar, o aviso na tela diz "o orquestrador foi avisado" ou "o aviso sai quando ele parar"; no segundo caso o cabeçalho mostra **aviso na fila** e o app tenta de novo a cada ciclo, no máximo a cada 15 s, inclusive depois de sair do app e retomar o orquestrador (o pendente é `gasto` diferente de `gastoAvisado` no arquivo). Se você voltar ao modo anterior antes da entrega, nenhum aviso sai. Escolher o modo que já está, ou trocar numa conversa aberta pelo Orca, é recusado sem gravar nada. Conversa antiga, sem modo, mostra "sem modo" no seletor e pode ganhar um; a partir daí se comporta como se tivesse aberto nele. A skill `orq` já trata essa linha: o orquestrador não responde nada, e os próximos workers abrem no perfil novo.
-
-**Modelo e effort de cada worker:** `orq.mjs worker abrir ... --modelo <id> --effort <nível> --motivo-modelo "<uma linha>"` abre o worker do Claude Code no modelo e no effort pedidos. Modelos aceitos (id completo, o mesmo que a transcrição grava em `message.model`): `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` e `claude-fable-5-2`; apelidos (`haiku`, `fable`) e outras versões são recusados. Níveis de effort: `low`, `medium`, `high`, `xhigh` e `max` (sem `ultracode`). Os dois são opcionais e independentes: sem `--modelo`, o worker abre no modelo da sua configuração do Claude Code ("modelo padrão"); sem `--effort`, no effort que ela dá ao modelo ("effort padrão"). O `--motivo-modelo` (uma linha, até 300 caracteres) só vale junto de um dos dois e explica a escolha. Com `--agente codex` (ids `gpt-*`) e `--agente agy` (Antigravity, ids `gemini-*`, em que o nível costuma vir no id e não se passa `--effort`), o worker abre com `--modelo`, `--effort` e `--motivo-modelo` do mesmo jeito, conferidos contra a lista do agente instalado. Valor fora da lista é recusado antes de abrir qualquer coisa, com a lista dos aceitos. O app passa `--model` e `--effort` ao `claude` depois de `terminal.argumentosDoAgente` (vale o do worker), grava os dois e o motivo no evento `worker-iniciado` da task e na sessão do app, e repassa os dois no **Retomar** (o `--effort` não persiste sozinho no `--resume`). No Fluxo, o node do worker mostra "claude · Haiku 5.5 · low" (o nível só quando foi escolhido; sem modelo, "claude · modelo padrão"), e o id, o effort e o motivo aparecem ao passar o mouse; no painel da task, o worker mostra o modelo (com o id na dica), "effort low" ou "effort padrão", e o motivo numa linha abaixo. `worker listar`, `ler` e `esperar` devolvem `modelo` e `effort` (nulos no padrão). Workers abertos antes disso aparecem com "modelo padrão" e "effort padrão"; workers da orquestração do Orca, só com o agente. Comando de skill ou subagente com `model` no cabeçalho (como `/workflow:build`) fixa o próprio modelo naquele turno. Depois de atualizar o repositório, use "Instalar a skill": o `orq.mjs` antigo ignora essas opções.
-
-**OpenCode como worker (`--agente opencode`):** instale a versão fixa com `npm i -g @opencode/cli@2.4.3` (o comando é `opencode`) e faça o login do OpenCode Go no seu PowerShell com `opencode auth login opencode-go`: a chave é digitada só por você e nunca passa pelo orquestrador, pelo brief nem pelo app. O worker abre com `--modelo provedor/modelo` obrigatório (os do `opencode models`, como `opencode-go/glm-5.3`) e sem `--effort`; modelos gratuitos e Contributor são recusados, porque treinam com o que recebem. O app abre `opencode --standalone --session <id>` no terminal, com o id escolhido por ele (é o que o **Retomar** usa), e injeta a config em `OPENCODE_CONFIG_CONTENT`: só o provedor do modelo, tudo pergunta, ler e editar dentro da pasta liberados, e segredos, `execute`, web, pasta de fora, subagente e skill negados. Também liga `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_DISABLE_FREE_MODELS`, `OPENCODE_DISABLE_AUTOUPDATE` e `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`, e nunca passa `--auto`. O pedido inicial é digitado quando a tela já mostra o modelo: o `--prompt` sairia antes, com o modelo padrão. Cada comando de shell pede aprovação na tela; enquanto a caixa está aberta, o worker aparece como "esperando você" e o orquestrador não digita nada nele. O app recusa abrir ou retomar em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep do OpenCode não respeita o bloqueio de leitura. O app não mostra consumo nem cota dele. Em site que exige certificado A1: o `.pfx` e a senha nunca vão à worktree, ao brief, ao prompt nem ao ambiente do worker; login, captcha e envio são feitos por você na tela, com o worker parado; e, antes de automatizar uma tela, procure a API oficial com A1 (Integra Contador, webservices SEFAZ, NFS-e Nacional) e leia os termos do site.
-
-**Consumo da task e aviso de formato:** o app lê as transcrições do Claude Code e os rollouts do Codex e mostra o consumo (tokens e custo estimado) da task no painel e a cota dos agentes no rodapé. Ao concluir a task (`orq.mjs task concluir`), o app grava o custo e os tokens daquele momento no evento `task-concluida` e numa linha da seção `## Consumo` do `registro.md`; com "parcial" no fim, o app não tinha lido tudo. Não há teto de gasto. Se o Claude Code ou o Codex atualizar e mudar um arquivo que o app lê (um campo que ele usa sumiu ou mudou de tipo), o rodapé mostra o chip "formato desconhecido", com o formato, o campo e o arquivo na dica, e o bloco Consumo da task ganha a mesma etiqueta: sem isso o número apareceria menor ou zerado sem explicação. O aviso fica só na memória do app e some ao reabri-lo.
-
-**Contexto usado por sessão:** cada sessão do Claude Code aberta pelo app (orquestrador e workers) mostra quanto da janela de contexto a resposta mais recente ocupou, lido da statusline do app (`context_window.used_percentage`, que conta só a entrada daquela resposta: input, cache gravado e cache lido). Aparece como "ctx 37%" discreto na ponta do título do node no **Fluxo** e na linha de cada worker no painel da task, com o tamanho da janela na dica. Sem dado, não aparece nada: sessões do Orca, workers do Codex e do Antigravity, a sessão antes da primeira resposta e logo depois de um `/clear`, e a sessão encerrada. O número fica só na memória do app e volta com a próxima statusline depois de reabri-lo. Da statusline o app só usa o percentual e o tamanho da janela; se o Claude Code deixar de mandar o bloco, o rodapé mostra o chip "formato desconhecido" para a statusline (context_window).
-
-**Trazer para o app:** numa sessão do Claude Code que vive no Orca, o botão **Trazer para o app** (ao lado de "Abrir no Orca") fecha o terminal dela no Orca e retoma a mesma conversa num terminal do app, na mesma pasta. Antes de fechar, o app acha a transcrição da sessão em `~/.claude/projects` (se houver mais de uma possível, você escolhe), relê o estado e a tela e confere que nenhum terminal do app já tem essa conversa; o terminal do app só abre depois que o Orca confirma o fechamento. Sessão trabalhando ou com pedido aberto é recusada com o motivo. Sessões do Codex e workers de uma orquestração do Orca ficam no Orca (a dica diz por quê). Um orquestrador trazido continua dono da conversa: os avisos de decisão passam a ir para o terminal do app; os workers dele que estão no Orca continuam lá, e o app não avisa quando eles param. Uma sessão adormecida também pode vir, com o aviso de que acordar o workspace no Orca depois pode abrir a mesma conversa duas vezes. A sessão trazida aparece uma vez só, como sessão do app.
-
-**Mensagens nas sessões do Orca:** Enter envia, Shift+Enter quebra a linha. Cole uma imagem no campo ou arraste arquivos: eles entram como caminhos no fim da mensagem. Ao lado da mensagem aparece o recibo: entregue, na fila do agente (se ele estava trabalhando) ou não entregue, com o motivo.
-
-**Notificações:** com a janela em segundo plano, sai uma notificação do Windows quando o orquestrador cria uma decisão ou propõe uma task, quando uma sessão para num pedido do agente e quando uma task é concluída. Sessão que só termina o turno não notifica. Uma sessão do app que vai para o segundo plano do Claude Code (`/bg`) notifica sempre, com a janela em foco ou não. Uma versão nova do Houdini notifica uma vez, com a janela escondida.
-
-### Versão e atualização
-
-O último item da faixa de status do topo, à direita (onde aparece o Orca), mostra a versão do Houdini (`v0.2.0`); a dica do ícone perto do relógio também (`Houdini v0.2.0`). O número é o do `app/package.json` com que o instalador foi gerado e só sobe pelo comando de release. O item cresce quando há o que fazer:
-
-| O item mostra | O que fazer |
-|---|---|
-| `v0.2.0` | Nada. A dica diz quando foi a última consulta e quando é a próxima. Clicar na versão procura agora |
-| `v0.3.0 disponível` e **Baixar** | **Baixar** traz o instalador; nada é instalado sem o próximo clique |
-| `baixando v0.3.0 · 42%` | Esperar. Ao fim, o arquivo é conferido com o `sha512` da release |
-| **Reiniciar para atualizar** | Clicar fecha o Houdini, roda o instalador em silêncio (sem assistente, na mesma pasta) e reabre o app na versão nova |
-| `atualização: <motivo>` e **Tentar de novo** | A dica traz o motivo inteiro e o que fazer; **Tentar de novo** refaz a consulta ou o download. Sem o botão, o problema é de configuração (token, endereço). Na janela estreita o item diz só "atualização com erro" |
-| `feed local` | O app está lendo um feed de ensaio, não o GitHub (veja abaixo) |
-
-- **Quando o app consulta:** 10 s depois de abrir e a cada 6 horas de relógio de parede (uma batida a cada 10 min confere; depois de o computador dormir, consulta logo que acorda). Cada consulta faz até 3 chamadas a `api.github.com` e não baixa nada. Sem rede numa consulta automática, o app tenta de novo em 1, 5 e 15 min e só mostra o erro depois da terceira falha; numa consulta que você pediu, mostra na hora.
-- **O que ele envia:** o token de leitura das releases, no cabeçalho, e o que o cliente HTTP do Electron manda sozinho. **Nunca** envia conversa, sessão, projeto, caminho de arquivo nem uso.
-- **Quando ele não vai à rede para isso:** em `npm run dev` (mostra a versão e "atualização desligada em desenvolvimento"), na captura de teste (`ORQ_CAPTURA`) e num build sem o token de leitura (mostra "este build não tem o token de leitura das releases").
-- **Baixar não instala.** Com o instalador baixado, **Sair**, **Reiniciar o Houdini**, fechar a janela ou o Windows desligando não instalam nada: só **Reiniciar para atualizar** instala. O instalador baixado fica em `%LOCALAPPDATA%\orquestrador-app-updater` e, se o app reabrir antes, **Baixar** o reaproveita sem baixar de novo.
-- **Atualizar não fecha os terminais.** **Reiniciar para atualizar** é o "Reiniciar o Houdini" com o instalador no lugar do relançamento: os comandos do orquestrador em andamento terminam antes (até 10 s), as sessões vivas ficam marcadas, e os terminais do serviço seguem trabalhando durante a instalação, no meio do turno: o instalador fecha só o que roda da pasta instalada, e o serviço roda de fora dela. O app novo adota o serviço e reanexa cada terminal no mesmo processo, com a mesma tela; o que os agentes fizeram nesses segundos (ganchos, `worker esperar`, fim de turno) chega quando ele volta. Se o serviço não estiver lá na volta, as sessões dele voltam por `--resume`.
-- **Antes de seguir, ele diz o que fecha mesmo assim** e deixa você cancelar, numa pergunta só, que sai **sempre que algo fecha** (não só com agente trabalhando): os terminais de dentro do app (fora do serviço), que voltam por `--resume`, parados, com o nome de cada um e quais estão trabalhando; e, se a versão nova traz o serviço de terminais de **outro protocolo**, os terminais do serviço, que seguem vivos mas ficam fora do app até você encerrá-los (veja abaixo). **Cancelar** é o botão padrão e o Esc, e deixa tudo como estava. Sem nada disso, o clique segue sem perguntar. O app sabe o que a versão nova traz pelo `latest.yml` da release, onde o comando de release grava o serviço de terminais da versão (`vendor.servicoDeTerminais: <protocolo>/<geração>`); uma release sem esse campo (de antes desta versão) não muda a pergunta. O app grava `atualizacao.json` na pasta de dados antes de sair: na abertura seguinte ele diz "Houdini atualizado da v0.2.0 para a v0.3.0" ou, se a versão não mudou, "A instalação da versão 0.3.0 não terminou; o Houdini segue na 0.2.0", com **Tentar de novo**. Se o instalador nem começa (o arquivo sumiu do cache, por exemplo), o app segue aberto, como estava, e diz por quê.
-- **Quando a versão nova traz um serviço de terminais novo** (mudou o `servico.cjs`, os scripts de gancho, o `node-pty` ou o Electron), os terminais abertos **seguem vivos no serviço anterior**, trabalhando como antes, e o app mostra uma faixa abaixo do topo: "Atualizado da v0.2.0 para a v0.3.0. Os 3 terminais abertos seguem vivos no serviço de terminais de uma versão anterior do Houdini, e os novos também abrem nele...", com **Trocar para o serviço novo** e **Depois**. Há um serviço por vez: o desta versão só sobe quando o anterior sai, e você escolhe quando. **Trocar para o serviço novo** pergunta antes (quantos terminais e quais estão trabalhando), encerra os terminais do serviço anterior, encerra o processo dele e sobe o desta versão; as sessões voltam sozinhas por `--resume`, **paradas** (o turno em andamento é interrompido, e o orquestrador recebe o aviso do worker interrompido, como num reinício). Enquanto troca, o topo diz "trocando o serviço de terminais…" e um terminal novo espera o serviço novo subir. **Sem nenhum terminal aberto no serviço anterior, a troca é feita sozinha**, sem perguntar: nada se perde. Bom momento para trocar: quando nenhum agente está no meio de um turno que importa.
-- **Serviço de outro protocolo** (raro: a versão nova não fala com o serviço antigo): os terminais seguem vivos lá, mas o app só consegue listá-los e encerrá-los, sem a tela, sem digitar e sem o canal do `orq.mjs`; eles aparecem "em outro serviço", e terminais novos só abrem depois que você os encerrar. Ao abrir, e na faixa abaixo do topo, o app oferece **Encerrar os terminais do serviço antigo** (ou **Deixar**/**Depois**); encerrados, as sessões voltam por `--resume`, paradas, no serviço desta versão. Por isso a pergunta antes de atualizar avisa quando a versão nova muda o protocolo.
-- **O instalador não é assinado.** A conferência de assinatura do updater fica desligada de propósito (`win.verifyUpdateCodeSignature: false`); a integridade vem do `sha512` publicado no `latest.yml` da release e do HTTPS. Só quem tem o token de escrita publica uma release.
-- **Diário:** `atualizacao.log`, na pasta de dados, guarda consultas, downloads, erros e o disparo do instalador, sem token (o app instalado não tem console).
-
-**Os dois tokens.**
-
-- **Leitura (vai dentro do app):** um *fine-grained personal access token* do GitHub, "Only select repositories" com só o repositório do Houdini e "Repository permissions → Contents: Read-only". Fica em `app/.env.local` (ignorado pelo git; o nome da variável está em `app/.env.example`): `MAIN_VITE_ATUALIZACAO_TOKEN=github_pat_...`. O electron-vite o grava só no processo principal (`out/main`, dentro do `app.asar`); não vai para a tela, para o ambiente dos agentes, para o diário nem para o git. Quem tiver uma cópia do instalador ou da pasta instalada consegue extraí-lo e **ler** o repositório (código, histórico e instaladores), mas não escrever nada nem ler outro repositório. Revogar é um clique no GitHub; o app passa a mostrar "o GitHub recusou o token de leitura".
-- **Renovar sem reinstalar:** gere outro token igual e grave em `%APPDATA%\orquestrador-app\atualizacao.local.json`: `{ "token": "github_pat_..." }`. Ele vale no lugar do embutido a partir da próxima abertura; atualize também o `app/.env.local` para os próximos builds. O app nunca escreve esse arquivo.
-- **Escrita (só para publicar):** o comando de release usa `GITHUB_RELEASE_TOKEN`, se existir no terminal, ou o do GitHub CLI (`gh auth token`, depois de um `gh auth login`). Não grava nem imprime o valor; ele vai só para o electron-builder que publica.
-
-**Publicar uma versão** (só o Marcus), em `app/`, na `main` limpa e igual a `origin/main`:
-
-```bash
-npm run release              # 0.2.0 -> 0.2.1 (patch); ou: npm run release -- minor | major | 0.4.0
-npm run release -- --retomar # continua uma release que parou depois de gerar (rascunho, tag ou promoção)
-npm run release -- --ensaio  # passos 1 a 3 sem publicar: gera dist/Houdini-Setup-<nova>.exe e volta o package.json
-npm run release:ensaio       # o mesmo ensaio, sem precisar do "--"
+```powershell
+where.exe claude; where.exe node; where.exe git
+Test-Path "$env:USERPROFILE\.local\bin\claude.exe"
+node --version; git --version; claude --version
 ```
 
-**As opções vão depois de `--`.** `npm run release --ensaio`, sem o `--`, faria o npm ficar com a opção e o comando receber uma release de verdade: ele percebe e recusa, sem fazer nada. Antes de publicar de verdade (e antes de retomar), ele pede a versão digitada ("Digite 0.2.1 para publicar"); qualquer outra resposta cancela sem mudar nada, e `--sim` pula a pergunta. Um `--ensaio` interrompido (Ctrl+C) devolve o `package.json` na hora ou, se o terminal fechou, na próxima execução.
+Instale só o que faltar:
 
-O comando confere tudo antes de mudar algo (árvore limpa, `main` sincronizada, dono e repositório no `publish` do `app/electron-builder.yml`, token de leitura no `app/.env.local`, token de escrita, versão maior que a atual e sem tag, `npm run check`), sobe a versão (`package.json` e `package-lock.json`), gera o instalador (e confere que o token de leitura entrou no `out/main`; uma `MAIN_VITE_ATUALIZACAO_TOKEN` vazia no terminal, que valeria mais que o `app/.env.local`, é recusada antes; grava no `latest.yml` o serviço de terminais da versão, o protocolo e a geração, e confere que ele foi) e o publica como **rascunho** (`Houdini-Setup-<versão>.exe`, o `.blockmap` e o `latest.yml`), confere o rascunho pela API (os três arquivos, os tamanhos e o `sha512`), confere que o HEAD ainda é o commit de onde o instalador saiu (se outra sessão integrou algo na `main` no meio, ele para sem publicar, e `--retomar` gera de novo do HEAD de agora), faz o commit `chore(release): v<versão>` e a tag `v<versão>`, envia os dois e só então **promove** a release. Enquanto é rascunho, o app não a enxerga. Qualquer falha para e diz em que passo parou e o que fazer. O Houdini instalado acha a versão nova em até 6 h, ou na hora clicando na versão. `npm run dist` continua gerando o instalador local, sem publicar nada.
-
-**Ensaiar sem publicar e sem tocar no Houdini instalado:** `npm run ensaio:atualizacao` (ou `-- a`, `-- b`, `-- c`, `-- limpar`) gera um build de ensaio só com opções de linha de comando: "Ensaio Houdini", `appId` `com.marcus.houdini.ensaio`, pasta de dados `%APPDATA%\houdini-ensaio`, cache `houdini-ensaio-updater`, pasta instalada `...\Programs\Ensaio Houdini` e outro serviço de terminais. O feed é um servidor em `127.0.0.1` (`scripts/feed-local.mjs`, que só serve uma pasta de `%TEMP%`), apontado pelo `atualizacao.local.json` do ensaio: `{ "feed": "http://127.0.0.1:<porta>/" }` (qualquer endereço fora de `127.0.0.1` e `localhost` é recusado). O ensaio **A** usa o build 0.0.1 sem instalar, com um "instalador" inofensivo (cópia do `whoami.exe`) anunciado como 9.9.9; o **B** instala o 0.0.1 de ensaio, abre uma conversa no serviço e outra dentro do app (Claude Code de verdade, no modo Ultra Econômico: gasta um pouco de cota), serve o 0.0.2 e atualiza pelo clique; o **C** instala o 0.0.1, abre um orquestrador de ensaio que abre um worker pelo `orq.mjs` (os dois no serviço, no meio de um turno: o worker num `ping` de 3 min e o orquestrador num `worker esperar`), mais um terminal dentro do app, e atualiza para o 0.0.2 (a pergunta antes, os mesmos PIDs, as telas inteiras, o turno seguindo até o fim) e depois para um 0.0.3 que muda o serviço de terminais (a pergunta com um `latest.yml` de outro protocolo, a faixa do serviço anterior e **Trocar para o serviço novo**). As caixas nativas do app de ensaio são respondidas pelo inspetor, e o app que o instalador reabre (sem inspetor) é trocado por um com inspetor por "Finalizar tarefa" nele. O roteiro pilota o app de ensaio pelo inspetor do processo principal (`--inspect` em `127.0.0.1`), abre o app sem as variáveis de um terminal do Houdini e sem o Orca real (`ORCA_EXE`), para antes de abrir qualquer coisa se o build não for o de ensaio, e no fim desinstala o Ensaio Houdini, encerra o serviço dele e apaga as pastas dele. Ele não fala com o GitHub, não roda o instalador do Houdini e não toca em `%APPDATA%\orquestrador-app`, `...\Programs\Houdini` nem no cache do Houdini (confere antes e depois).
-
-**A primeira vez.** A versão 0.1.0 instalada hoje não tem updater: a primeira versão com a atualização é instalada à mão. Quem faz o quê (D-019): o orquestrador, no fim da task, cria a `main` e envia o código; o Marcus cria o repositório e os tokens, publica as releases e instala a primeira. Nesta ordem:
-
-1. **Criar o repositório** (Marcus; já feito) `marcusbalbinojna-crypto/houdini` no GitHub, **privado**, vazio, sem README.
-2. **Enviar o código** (orquestrador, D-019): criar a `main` a partir da `feat/orquestrador-app` com tudo integrado e, na pasta principal, `git remote add origin https://github.com/marcusbalbinojna-crypto/houdini.git` e `git push -u origin main`. Vai o histórico inteiro. Os padrões de chave nele são todos tokens falsos de teste: `app/src/main/uso/oauth.test.ts`, `app/src/main/atualizacao/config.test.ts`, `motivos.test.ts` e `updater.test.ts`, `app/scripts/release-efeitos.test.mjs`, `app/scripts/ensaio-atualizacao.mjs` e um trecho citado em `.claude/sdd/features/BRAINSTORM_ATUALIZAR_SEM_FECHAR.md`. O de `motivos.test.ts` tem de propósito o formato de um token fine-grained (o teste confere que ele some das mensagens); se a proteção de push do GitHub apontar algum, é um destes, e pode ser liberado como de teste.
-3. **Criar o token de leitura** (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens): só o repositório do Houdini, "Contents: Read-only", a validade mais longa oferecida. Gravar em `app/.env.local`: `MAIN_VITE_ATUALIZACAO_TOKEN=github_pat_...`.
-4. **Ter o token de escrita:** `gh auth login` uma vez, ou um segundo token fine-grained com "Contents: Read and write" só nesse repositório, em `GITHUB_RELEASE_TOKEN` no terminal em que for publicar.
-5. **Primeira release:** com a atualização na `main`, `npm run release -- minor` em `app/` (0.1.0 → 0.2.0).
-6. **Instalar a 0.2.0 à mão:** rodar `app\dist\Houdini-Setup-0.2.0.exe` por cima do Houdini instalado. **Esta instalação interrompe todos os terminais abertos:** a 0.1.0 não tem o serviço de terminais, então os agentes rodam dentro do app e morrem com ele; o turno em andamento de cada um se perde. Na abertura, a 0.2.0 sobe o serviço (copia uns 260 MB na primeira vez) e as sessões voltam sozinhas por `--resume`, **paradas**; o orquestrador recebe o aviso do worker interrompido. Instale com os agentes parados (nenhum turno em andamento que importe). A conferência de que o instalador não alcança o serviço fica para o passo 7, a primeira atualização com o serviço vivo.
-7. **Segunda release e a conferência real (AT-A21 e a U4, atualizar no meio de um turno):** `npm run release` (0.2.1). No Houdini 0.2.0, numa task de verdade, deixe um orquestrador com um worker trabalhando e o orquestrador esperando por ele (`worker esperar`), todos no serviço (o topo diz "terminais no serviço"). Anote os PIDs dos agentes num PowerShell: `Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Select-Object ProcessId, CommandLine` (o id da conversa está na linha de comando). Clique na versão, **Baixar**, **Reiniciar para atualizar**. Sem terminal dentro do app, não aparece pergunta (com um, ela aparece e diz qual). O app deve fechar, instalar sem assistente e reabrir em `v0.2.1` com "Houdini atualizado da v0.2.0 para a v0.2.1"; o mesmo comando deve mostrar **os mesmos PIDs**; cada terminal, a mesma tela (role para cima); o worker deve terminar o que fazia, e o orquestrador deve receber o fim dele e seguir o turno sem erro.
-8. **Terceira release, que muda o serviço de terminais (a D-009 na prática):** faça uma release com uma mudança em `app/src/servico/`, nos scripts de gancho ou no Electron (o `npm run release` imprime "serviço de terminais desta versão: protocolo 1, geração ..."; se a geração for a mesma da release anterior, ela não muda o serviço). Atualize com terminais abertos, como no passo 7: os PIDs devem ser os mesmos, e o app deve mostrar a faixa "Os N terminais abertos seguem vivos no serviço de terminais de uma versão anterior do Houdini..." com **Trocar para o serviço novo**. Num momento sem turno importante em andamento, clique nele e em **Trocar agora**: as sessões voltam por `--resume`, paradas (os PIDs mudam), e o topo volta a "terminais no serviço". Se a release mudar o protocolo do serviço (raro), a pergunta antes de atualizar diz que os terminais do serviço ficariam fora do app.
-9. **Quando o token de leitura vencer:** gerar outro (passo 3) e gravá-lo no `atualizacao.local.json` (acima) e no `app/.env.local`.
-
-### Leia antes de confiar
-
-- **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. As exceções são os avisos fixos ("Decisão D-00N da task ... respondida pelo Marcus. Leia ...", "Worker W da task T parou...", "Worker W da task T foi interrompido pelo reinício do app...", troca de estratégia), e só para o orquestrador vivo, parado e sem pedido aberto na tela. Nenhum aviso se perde com o orquestrador fora do terminal (encerrado, em segundo plano, com o app fechado): a resposta de decisão fica no arquivo dela (`avisadaEm`) e os outros avisos em `.claude/orq/tasks/<task>/avisos/A-NNN.json`, até serem digitados (`avisadoEm`). Saem sozinhos, um por vez, quando ele voltar; enquanto isso a task fica em "Esperando você" e o painel lista os avisos guardados. Uma troca de estratégia repetida antes da entrega vale a última.
-- **Terminais do app rodam no seu modo de permissão do Claude Code.** O app não força "bypass"; argumentos extras para o `claude` (por exemplo `--permission-mode`) ficam em `%APPDATA%\orquestrador-app\orquestrador.json`, em `terminal.argumentosDoAgente`, vazio por padrão. Ali também ficam a fonte, o tamanho e o limite de workers.
-- **Depois de um `/clear` no terminal do orquestrador**, aquele terminal deixa de ser o orquestrador da task: nenhum aviso automático vai para ele, e o painel da task oferece retomar a conversa anterior. O `/bg` é diferente: a conversa é a mesma, só mudou de id, então o terminal continua o orquestrador e o app a traz de volta (veja "Segundo plano do Claude Code").
-- **Responder um menu envia o número da opção.** Antes, o app confere se a tela ainda mostra o menu que você viu; se mudou, não envia nada. Opções como "permitir sempre" aparecem como estão na tela.
-- **Com uma sessão parada num pedido, o campo de mensagem fica desativado:** um Enter cairia no menu.
-- **As sessões abrem no seu modo de permissão do Claude Code, que varia:** o padrão, `auto` (o mais comum) ou "bypass permissions", conforme você troca (Shift+Tab ou `--permission-mode` em `argumentosDoAgente`). No orquestrador e na conversa, o filtro de decisão da skill é uma instrução ao agente, não uma trava. **Nos workers do Claude abertos pelo app há uma trava**, em qualquer modo e acima das suas regras `allow`: `git push`, `git merge`, `git rebase`, `git pull`, `gh pr merge`, `gh pr create`, `supabase db push`, `supabase functions deploy`, deploy na Vercel (`vercel`, `vercel deploy` e `vercel <pasta>`, com ou sem `--prod`) e `vercel redeploy`, `promote` e `rollback`, `npm run deploy` e `npm run release` (e `deploy:*` e `release:*`, por npm, pnpm, yarn ou bun), `npm publish` (e `pnpm`, `yarn` e `bun publish`), `supabase secrets set`, os `supabase branches` que criam, mudam ou apagam (`list` e `get` passam), `supabase db reset --linked` (ou `--remote`; o reset local passa), rodar um `deploy.sh` e as ferramentas MCP `apply_migration`, `deploy_edge_function`, `create_edge_function_secret`, `create_branch`, `delete_branch`, `merge_branch`, `reset_branch` e `rebase_branch` do Supabase e as do Coolify que disparam deploy (as de leitura passam) voltam negadas com "suba ao orquestrador", e o worker para com `STATUS: BLOCKED`. Também volta negada a leitura de `.env` e `.env.*` (inclusive o do projeto, visto de uma worktree), `~/.ssh`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.claude/settings.json`, `~/.claude/settings.backup.json` e o `.claude/settings.local.json` dos projetos. A trava segura acidente, não quem quer contornar: ela lê o comando de dentro de `bash -c`, `sh -c` (e `zsh`, `dash`, `ksh`), `cmd /c` e `powershell -c` e passa por `timeout`, `nice`, `sudo`, `xargs` e `env`, mas comando montado num interpretador de linguagem (`node -e`, `python -c`), `powershell -EncodedCommand`, script próprio e alias passam; a leitura de segredo pega a ferramenta Read e `cat`, `head`, `tail`, `sed`, mas não interpretadores, `grep -r` nem PowerShell (`Get-Content`); e os workers do Codex e do Antigravity ficam fora. Worker aberto antes desta versão só ganha a trava quando é retomado, dentro do app ou no serviço de terminais, mesmo num serviço de uma versão anterior (logo depois de atualizar, até a troca): ali, o worker que abre ou é retomado ganha a trava desta versão porque o app grava o gancho dela na pasta daquela geração, num arquivo novo, sem mexer nos de lá, e o orquestrador e a conversa nesse serviço seguem com o gancho da geração deles. Se o app não conseguir gravar esses arquivos, o worker abre mesmo assim, com o que a pasta tiver (sem a trava de comandos desta versão, ou com o settings comum, sem a leitura de segredos negada), e o motivo vai ao log do app.
-- **Sessões de workspaces adormecidos** aparecem e podem ser lidas, mas não recebem mensagem: "Abrir no Orca" acorda o workspace.
-- **Sessão trazida do Orca passa a pedir permissões.** O Orca abre o Claude Code com `--dangerously-skip-permissions`; no app ela retoma com a sua configuração normal, como todo terminal do app. A confirmação do "Trazer" avisa. A primeira mensagem depois de trazer relê a conversa inteira (o cache é recriado, como em qualquer retomada fria).
-- **A atualização só instala no seu clique.** O app consulta as releases sozinho, mas só baixa em **Baixar** e só roda o instalador em **Reiniciar para atualizar**. O instalador não é assinado (a integridade vem do `sha512` da release e do HTTPS). Quem escreve na pasta de dados pode apontar o feed para um servidor em `127.0.0.1` (o item mostra `feed local`), como já pode trocar os outros arquivos do app.
-- **Onde o app grava:** `.claude/orq/` dos projetos (respostas de decisão, avisos guardados para o orquestrador, conversas novas, eventos de worker e o id da sessão do orquestrador, que passa ao id novo num `/bg`), `.claude/worktrees/` na conversa nova e quando um worker pede worktree, a pasta de dados do app (`%APPDATA%\orquestrador-app`: janela, última tela, lista de projetos com os removidos, sessões trazidas do Orca, sessões do app com a marca de quem estava vivo ao sair, os dois arquivos dos ganchos dos terminais dentro do app (o comum, `ganchos.json`, e o dos workers, `ganchos-worker.json`, que soma a leitura de segredos negada) e uma cópia deles por conjunto de skills desligadas (`ganchos-<hash>.json` e `ganchos-worker-<hash>.json`), a pasta `servico` com o `vivo.json`, o token e o diário do serviço de terminais, e o `atualizacao.json` e o `atualizacao.log` da atualização), a pasta do serviço de terminais em `%LOCALAPPDATA%\Houdini\servico` (a cópia do executável, o código do serviço, o `node-pty`, os scripts de gancho e statusline e os `--settings` dos terminais dele, o comum e o dos workers), os anexos temporários, o instalador baixado em `%LOCALAPPDATA%\orquestrador-app-updater` e, quando você pede, `~/.claude/skills/orq`. Do Claude Code o app só lê `~/.claude/jobs` e as transcrições, e roda `claude agents --json` e `claude stop <id>` (este só para trazer de volta uma conversa do app que está em segundo plano).
-
-### Desenvolver o app
-
-```bash
-cd app
-npm run check     # tipos (processo de fundo e telas) e testes unitários (vitest)
-npm run e2e       # compila e abre a janela de verdade pelo Playwright, numa pasta de dados temporária (não gasta cota)
-npm run aceite    # testes de aceite contra o Orca e o Claude Code reais, no projeto de rascunho "orq-probe"
-npm run aceite:terminal   # só o do terminal do app (orquestrador e workers em terminais próprios)
-npm run aceite -- sair-do-orca   # só o do "Trazer para o app": cria e fecha as próprias sessões no Orca
-npm run aceite -- formatos   # lê os arquivos reais do Claude Code e do Codex desta máquina e falha dizendo qual formato e qual campo sumiu (não abre sessão nem gasta cota)
-npm run build && npm run aceite -- servico   # o serviço de terminais real, com cmd.exe e os ganchos, a statusline e o canal.mjs reais, numa pasta de dados temporária (não gasta cota)
-npm run dev:isolado                          # o app em desenvolvimento numa pasta de dados própria, ao lado do Houdini instalado
-npm run servico -- listar --dados <pasta>    # o serviço de terminais de uma pasta de dados: lista os terminais
-npm run servico -- encerrar --dados <pasta>  # encerra os terminais dele (sem terminal e sem cliente, ele sai em até 60 s)
-npm run release -- --ensaio                  # a release até antes de publicar: gera dist/ e volta o package.json (veja "Versão e atualização")
-npm run ensaio:atualizacao                   # ensaios A e B da atualização, com o build "Ensaio Houdini" e um feed em 127.0.0.1
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements
+winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+irm https://claude.ai/install.ps1 | iex   # instalador nativo do Claude Code: cria ~/.local/bin/claude.exe
 ```
 
-O aceite abre sessões do Claude Code (gasta cota) e as fecha ao final; `ORQ_ACEITE_PROJETO=<nome no Orca>` troca o projeto.
+O `winget` não atualiza o PATH do terminal que já está aberto. Recarregue antes de conferir de novo:
 
-**Teste da janela (`npm run e2e`).** Roda `npm run build` e depois `playwright test` (`app/playwright.config.ts`, teste em `app/e2e/janela.spec.ts`). O Playwright abre o `electron.exe` do `node_modules` com `--user-data-dir` numa pasta nova de `%TEMP%\houdini-e2e-*` (nunca `%APPDATA%\orquestrador-app`), confere que a janela abre na pasta do teste e que Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, e fecha o app. Depois roda `npm run servico -- encerrar --dados <pasta>` e falha se sobrar algum processo cuja linha de comando cite a pasta. Não abre conversa, terminal, orquestrador nem worker, e não chama rede: fora do app empacotado a atualização já vem desligada; `ORCA_EXE` aponta para um executável que não existe (o app vê o Orca fechado); `CLAUDE_CONFIG_DIR` aponta para uma pasta vazia, sem `.credentials.json`, e por isso a semana do Fable não é consultada; e as pastas com o `agy` saem do `PATH`, então a cota do Antigravity também não é. As variáveis de um terminal do Houdini (`ORQ_APP_*`, `CLAUDECODE`, `NO_COLOR`) também saem do ambiente. Leva uns 15 s mais o build e abre uma janela. Não entra no `check`. `E2E_MANTER=1 npx playwright test` guarda a pasta (com o `app.log` do processo principal) para olhar depois. Numa worktree nova, a dependência é a do `npm ci`; o binário do Electron vem de `node node_modules/electron/install.js`.
+```powershell
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+node --version; git --version; claude --version
+```
 
-**Desenvolver sem tocar nas sessões reais.** O serviço de terminais é um por pasta de dados, e tudo dele (pipe, token, pasta da cópia) sai dela. `npm run dev` continua usando a pasta de dados real (`%APPDATA%\orquestrador-app`), e a trava de instância única o impede de abrir com o Houdini instalado aberto. `npm run dev:isolado` roda o app em `%TEMP%\houdini-dev` (ou na pasta de `ORQ_DADOS`), com catálogo, trava e serviço próprios; ele recusa a pasta de dados real. O app empacotado também abre isolado, sem instalar: `npm run dist` e depois `dist\win-unpacked\Houdini.exe --user-data-dir=%TEMP%\houdini-teste`. **Parar o desenvolvimento não encerra os terminais**: eles seguem no serviço daquela pasta, como no instalado; `npm run servico -- encerrar --dados <pasta>` encerra o que sobrou. Um terminal aberto de dentro do Houdini (como o de um agente) herda `ORQ_APP_CANAL`, `ORQ_APP_TERMINAL`, `ORQ_APP_FICHA` e `CLAUDECODE` do app instalado: tire essas variáveis do ambiente antes de abrir um app isolado, para ele e os agentes dele não falarem com o app real. Tire também `NO_COLOR`, se houver: os agentes a herdam, o Claude Code passa a desenhar sem cor, a sugestão apagada do campo de entrada vira texto comum e o app a toma por rascunho seu, segurando os avisos ao orquestrador. A linha de comando fala só o núcleo do protocolo (serve para um serviço de qualquer versão) e exige a pasta; com o app aberto na mesma pasta, ela assume a conexão por um instante e o app reconecta sozinho. Para o serviço, trocar de cliente é o app sair: um `worker abrir`, `enviar`, `encerrar` ou `mover` que o app estava atendendo nesse instante recebe "o app reiniciou enquanto atendia este comando", mesmo que o app termine o comando normalmente logo depois (o mesmo vale para **Conferir o serviço de terminais**, no ícone, que também refaz a conexão). Antes de repetir, confira com `orq.mjs worker listar`. O build do serviço (`out/servico/servico.cjs`, com o `node-pty` de fora) entra em `npm run build`, `npm run dev` e `npm run dist`; o código dele (`app/src/servico`) não importa nada do Electron, e um teste confere isso. Para capturar a janela sem interação: `ORQ_CAPTURA=<arquivo.png>` (e `ORQ_CAPTURA_NAV='{"tela":"quadro","sessao":null,"task":null}'`) grava a imagem e fecha o app.
+Os três precisam responder com uma versão. Se o `winget` não existir, peça à pessoa para instalar o "Instalador de
+Aplicativo" pela Microsoft Store, ou baixar o Node em <https://nodejs.org> e o Git em <https://git-scm.com>.
 
-Nenhum código do Orca foi copiado para o app.
+### 3. Baixar o instalador da última release
 
-### Revisão do harness a cada modelo novo
+Com o GitHub CLI (`gh`), se ele estiver instalado:
 
-Parte das regras do harness compensa limite de um modelo e envelhece quando sai um melhor. A cada modelo novo (de Claude, Codex ou Antigravity), revise esta lista e tire ou afrouxe o que o modelo novo já faz sozinho:
+```powershell
+$pasta = Join-Path $env:TEMP 'houdini-instalador'
+New-Item -ItemType Directory -Force $pasta | Out-Null
+gh release download --repo marcusbalbinojna-crypto/houdini --pattern 'Houdini-Setup-*.exe' --pattern 'latest.yml' --dir $pasta --clobber
+$exe = Get-ChildItem $pasta -Filter 'Houdini-Setup-*.exe' | Sort-Object LastWriteTime | Select-Object -Last 1
+```
 
-- **O teto de 3 escritores ao mesmo tempo** (`executar-por-unidade.md`) **e de 3 rodadas de avaliação** (`avaliar-revisar.md`).
-- **As regras de esforço e os perfis dos modos de gasto:** a tabela `app/src/shared/gasto.ts`, a que o README mostra acima e as seções "Modelo e effort do worker" e "Codex e Antigravity" de `references/contrato-worker.md`.
-- **As armadilhas datadas das estratégias** (`plugin/skill/orq/references/estrategias/*.md`, seção "Armadilhas"): as que citam número, versão ou comportamento de um modelo ou de um bot de revisão.
-- **A lista de ações da trava dos workers** (`app/scripts/gancho.cjs`, com a fixture `gate-eventos.json`): comandos e ferramentas MCP negados, e os segredos que a leitura nega. Confira também o que ficou de fora, como comandos novos de deploy.
+Sem o `gh`, pela API pública do GitHub (não precisa de login):
 
-## Plugin do Orca (congelado)
+```powershell
+$pasta = Join-Path $env:TEMP 'houdini-instalador'
+New-Item -ItemType Directory -Force $pasta | Out-Null
+$release = Invoke-RestMethod 'https://api.github.com/repos/marcusbalbinojna-crypto/houdini/releases/latest'
+$anexo = $release.assets | Where-Object { $_.name -like 'Houdini-Setup-*.exe' }
+Invoke-WebRequest $anexo.browser_download_url -OutFile (Join-Path $pasta $anexo.name)
+Invoke-WebRequest 'https://github.com/marcusbalbinojna-crypto/houdini/releases/latest/download/latest.yml' -OutFile (Join-Path $pasta 'latest.yml')
+$exe = Get-Item (Join-Path $pasta $anexo.name)
+```
 
-O plugin mostra, num quadro por projeto dentro do Orca, o andamento de cada task, o que cada agente está fazendo e o que está esperando a sua decisão.
+Confira a integridade antes de rodar. O instalador não é assinado; o que garante que ele é o publicado é o `sha512` do
+`latest.yml` da release:
 
-Documentos: [brainstorm](.claude/sdd/features/BRAINSTORM_ORQUESTRADOR.md), [requisitos](.claude/sdd/features/DEFINE_ORQUESTRADOR.md), [desenho](.claude/sdd/features/DESIGN_ORQUESTRADOR.md).
+```powershell
+$esperado = [regex]::Match((Get-Content -Raw (Join-Path $pasta 'latest.yml')), '(?m)^sha512:\s*(\S+)').Groups[1].Value
+$sha = [Security.Cryptography.SHA512]::Create()
+$calculado = [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($exe.FullName)))
+$calculado -eq $esperado
+```
 
-## O que tem aqui
+Precisa dar `True`. Se der `False`, apague o arquivo, não rode e avise a pessoa.
 
-| Pasta | Conteúdo |
-|---|---|
-| `app/` | O app: processo de fundo (`src/main`), ponte (`src/preload`), telas (`src/renderer`), o contrato e a lógica pura que os dois lados usam (`src/shared`) e o serviço de terminais, um processo separado sem Electron (`src/servico`) |
-| `plugin/` | O plugin: manifesto, processo de fundo (`src/`) e a aba do quadro (`editor/`) |
-| `plugin/skill/orq/` | A skill do agente orquestrador: fluxo, filtro de decisão, contrato do worker e as oito estratégias com workers, mais `direto` (a task simples que o próprio orquestrador executa, sem worker nem rodadas de revisão). Fora do `direto`, o orquestrador coordena e o trabalho da task vai para workers |
-| `plugin/skill/orq/scripts/` | `orq.mjs`, o comando que o orquestrador usa para gravar no registro, e `registro.mjs`, o formato dos arquivos |
-| `.claude/kb/orca-plugin/` | O que os testes ensinaram sobre plugins do Orca |
+### 4. Rodar o instalador
 
-## Instalar
+A instalação é por usuário (não pede administrador) e vai para `%LOCALAPPDATA%\Programs\Houdini`. Rode em silêncio:
 
-Requer Orca 1.4.259 ou mais novo e Node.
+```powershell
+Start-Process -FilePath $exe.FullName -ArgumentList '/S' -Wait
+Test-Path "$env:LOCALAPPDATA\Programs\Houdini\Houdini.exe"
+```
 
-1. **Carregar o plugin** (modo desenvolvimento):
-   ```bash
-   orca plugin dev load ./plugin --json
-   ```
-   O Orca responde com a lista de acessos e um código de aprovação. Leia a lista e rode de novo com `--approve <código>`.
-2. **Instalar a skill do orquestrador:** na paleta de comandos do Orca, rode "Orquestrador: instalar ou atualizar a skill orq". Ela é copiada para `~/.claude/skills/orq` e passa a aparecer em todas as sessões do Claude Code. Rode de novo sempre que a skill mudar.
-3. **Abrir o quadro:** com um workspace do projeto em foco, rode "Orquestrador: abrir o quadro deste projeto", ou clique em "Orq" na barra de status.
+**Manual (peça à pessoa):** o instalador não tem assinatura de código. Se aparecer a tela azul "O Windows protegeu o
+computador" (SmartScreen), a pessoa clica em **Mais informações** e depois em **Executar assim mesmo**. Se ela preferir
+o assistente com a escolha de pasta, rode o mesmo comando sem `/S`.
 
-Para remover: `orca plugin dev unload ./plugin` e apague `~/.claude/skills/orq`.
+### 5. Login no Claude Code
 
-### Acessos que o plugin pede
+**Manual (peça à pessoa):** o Houdini usa o login do Claude Code de quem está no PC; cada pessoa usa a própria conta.
+Se você, agente, está rodando no Claude Code desta máquina com uma conta do Claude, o login já existe. Senão, peça à
+pessoa para abrir um PowerShell, rodar `claude` e seguir o login no navegador. Você não faz esse login por ela e não
+lê o arquivo de credenciais.
 
-| Acesso | Para quê |
-|---|---|
-| Rodar código próprio com o acesso da sua conta | Ler e gravar o registro das tasks nos projetos |
-| Ler projetos, workspaces e terminais | Montar a lista de agentes de todos os projetos |
-| Abrir arquivos e focar terminais | Abrir o quadro e o registro; "Ir para o terminal" |
-| Ser avisado do estado dos agentes | Atualizar a lista ao vivo |
-| Iniciar e retomar agentes | Abrir e retomar a conversa do orquestrador |
-| Digitar em terminais | Enviar o pedido inicial e o aviso de decisão ao orquestrador |
-| Ler a saída de terminais | Mostrar o trecho da tela de uma sessão travada |
-| Guardar dados próprios | Lembrar a última ferramenta de cada agente |
+Para conferir sem abrir o arquivo:
 
-O plugin só digita em terminais de conversas que ele mesmo abriu ou retomou, e o que digita é sempre uma linha fixa apontando para um arquivo. A sua resposta nunca é digitada no terminal.
+```powershell
+Test-Path "$env:USERPROFILE\.claude\.credentials.json"
+```
+
+### 6. Abrir o app e instalar a skill
+
+```powershell
+Start-Process "$env:LOCALAPPDATA\Programs\Houdini\Houdini.exe"
+```
+
+No primeiro start o app cria a pasta de dados (`%APPDATA%\orquestrador-app`), procura o `claude` e o `node` e sobe o
+serviço de terminais (copia cerca de 260 MB para `%LOCALAPPDATA%\Houdini\servico`).
+
+**Manual (peça à pessoa):** no topo da janela aparece a faixa "A skill orq não está instalada". A pessoa clica em
+**Instalar a skill**. Isso copia a skill do orquestrador para `~/.claude/skills/orq`. Até esse clique, o app não abre
+conversa nova.
+
+Depois, a pessoa cadastra os projetos: botão **Projetos**, **Adicionar pasta…**, e escolhe a pasta de um repositório
+git.
+
+### 7. Conferir a instalação
+
+```powershell
+Get-Process Houdini -ErrorAction SilentlyContinue | Select-Object -First 1 Id, Path
+(Get-Item "$env:LOCALAPPDATA\Programs\Houdini\Houdini.exe").VersionInfo.ProductVersion
+Test-Path "$env:APPDATA\orquestrador-app\ganchos.json"          # o app abriu e achou o node
+Test-Path "$env:USERPROFILE\.claude\skills\orq\SKILL.md"         # a skill foi instalada
+```
+
+Tudo certo quando:
+
+- o processo `Houdini` aparece, e a versão é a da release baixada (a mesma do nome do instalador);
+- `ganchos.json` existe (sem ele, o app não achou o `node`: volte ao passo 2);
+- `SKILL.md` existe e a faixa da skill sumiu do topo da janela;
+- a faixa de status do topo mostra "terminais no serviço" e a versão (`v0.x.y`).
+
+Por fim, peça à pessoa para abrir a primeira conversa (**Nova conversa**, Ctrl+N), escolher o projeto e escrever um
+pedido pequeno. Se o terminal do orquestrador abrir e responder, a instalação terminou. Apague a pasta
+`houdini-instalador` do `%TEMP%`.
+
+### Opcionais
+
+Só para quem for usar esses modos. O Houdini não lê as credenciais de nenhum deles.
+
+| Programa | Para quê | Como instalar |
+|---|---|---|
+| Codex | Workers do Codex (`--agente codex`) e a cota dele no rodapé | `npm i -g @openai/codex` e depois `codex login` (manual, pela pessoa) |
+| Antigravity (`agy`) | Workers do Antigravity (`--agente agy`); a cota no rodapé pede a versão 1.1.11 ou mais nova | Pelo instalador oficial do Antigravity; o login é feito pela pessoa |
+| OpenCode | Workers do OpenCode (`--agente opencode`) e o Modo OpenCode da janela Nova conversa | `npm i -g @opencode/cli@2.4.3` e depois `opencode auth login opencode-go` (manual: a chave é digitada só pela pessoa, nunca pelo agente) |
+| Orca | As sessões abertas no Orca aparecem também no Houdini, como chat; e o plugin do quadro (congelado) | Pelo instalador do Orca; o plugin precisa deste repositório clonado (veja "Plugin do Orca") |
+| GitHub CLI (`gh`) | Só o download do passo 3 e a publicação de releases | `winget install --id GitHub.cli -e` |
+
+Depois de instalar um opcional, reabra o Houdini para ele achar o comando no PATH.
 
 ## Usar
 
-1. No quadro, clique em **Nova conversa** e escreva o pedido. O plugin abre uma sessão do Claude Code no projeto e entrega o pedido.
-2. Pedido claro (uma mudança ou entrega concreta, que ele consegue transformar em critérios de aceite sem escolher entre leituras diferentes) vira task já confirmada, sem cartão: o orquestrador diz em uma linha o que entendeu e os critérios, que também ficam no cartão da task, e segue. Se estiver errado, corrija na conversa. O cartão **Confirmar a task** só aparece quando a task foi ideia dele (dividir uma task, propor trabalho que você não pediu, transformar uma pergunta sua em trabalho que muda arquivo) ou quando o pedido é ambíguo; aí confirme ou escreva o ajuste, e antes disso ele não inicia nenhum worker. Pergunta que ele responde no mesmo turno vira task rápida, já concluída. Com outra task na conversa, ele diz se a nova entra na fila ou corre em paralelo, e por quê.
-3. Com a task confirmada, ele escolhe a estratégia e começa. A estratégia aparece no cartão e você pode trocá-la ali. Os workers que ele iniciar (outras sessões de agente, abertas pelo Orca) aparecem no cartão e, na lista de agentes, recuados embaixo dele.
-4. Quando algo for decisão sua, aparece um cartão em destaque e o contador "Orq" na barra de status sobe. Responda no cartão.
-5. **Abrir registro** mostra o resumo da task: pedido, entregas e pendências.
-6. Na lista **Agentes agora**, o botão **Conversar** de um orquestrador leva ao terminal dele, para falar direto. O nome do projeto no topo é um seletor: troque para abrir o quadro de outro projeto.
+1. **Nova conversa** (Ctrl+N): escolha o projeto, o modo de gasto e escreva o pedido. O app abre o orquestrador num
+   terminal próprio. Num projeto com git, a conversa ganha a branch `orq/conversa/<C-xxxxxx>` e uma worktree em
+   `.claude/worktrees/`; o trabalho só volta para a sua branch no fim, por merge local, sem push.
+2. O orquestrador transforma o pedido em task. Pedido claro vira task confirmada direto; pedido ambíguo, ou ideia dele,
+   aparece como cartão **Confirmar a task**.
+3. Ele abre workers (no máximo 8 por task), cada um no seu terminal e na sua worktree. Você pode digitar em qualquer
+   um. Pedidos de permissão de um worker são respondidos por você, no terminal dele.
+4. O que é decisão sua (mudança de escopo, ação difícil de desfazer, escolha técnica com perda) vira um cartão em
+   destaque e uma notificação do Windows.
+5. Fechar a janela só esconde o app; os agentes seguem trabalhando. O ícone perto do relógio tem **Reiniciar o
+   Houdini** e **Sair**.
 
-Uma conversa pode cuidar de mais de uma task, e a confirmação de uma task, quando há cartão, também conta como decisão esperando por você. As colunas mostram o andamento: **A confirmar**, **Esperando você**, **Em andamento**, **Parada** (confirmada, mas ninguém trabalhando nela) e **Concluída**. A conversa aparece em "A confirmar" assim que é aberta, antes mesmo de o orquestrador criar ou propor a task. Quando a task usa SDD, a fase aparece como etiqueta no cartão.
+O que o app grava: `.claude/orq/` e `.claude/worktrees/` dentro de cada projeto; a pasta de dados
+`%APPDATA%\orquestrador-app`; o serviço de terminais em `%LOCALAPPDATA%\Houdini\servico`; e, quando você pede,
+`~/.claude/skills/orq`. Do Claude Code ele só lê as transcrições, `~/.claude/jobs` e o token de acesso, para a
+consulta da cota.
 
-### O que sobe para você
+### Rede
 
-Sempre: mudança de escopo, ação difícil de desfazer (banco, push, merge, deploy, apagar arquivos, enviar algo para fora) e escolha técnica com perda. A exceção é o merge local, sem push, da branch da conversa na branch de onde ela partiu, quando as condições de cima (branch certa, nada pendente nos arquivos, sem conflito, checagem do app verde, nenhuma outra task da conversa em andamento ou pendente indo junto) valem. Também sobe qualquer pergunta cuja resposta não esteja nos documentos da task, no `CLAUDE.md` ou nas memórias do projeto. O resto o orquestrador responde e registra, com a fonte.
+O app só vai à rede em dois casos:
+
+- **Cota da semana do Claude**: a cada 15 min, `GET https://api.anthropic.com/api/oauth/usage`, com o token do login do
+  Claude Code de quem está no PC. Só lê; não renova nem grava o token.
+- **Atualização**: 10 s depois de abrir e a cada 6 h, consulta as releases deste repositório em `api.github.com`, sem
+  token. Só baixa quando você clica em **Baixar** e só instala em **Reiniciar para atualizar**. Nunca envia conversa,
+  sessão, projeto, caminho de arquivo nem uso.
 
 ## Leia antes de confiar
 
-- **O filtro de decisão é uma instrução ao agente, não uma trava técnica.** A sessão do orquestrador abre no seu modo de permissão padrão do Claude Code. Se esse modo for "bypass permissions", nada impede tecnicamente o agente de executar uma ação que deveria ter subido como decisão.
-- **Permitir e negar permissões pelo quadro não está implementado.** Uma sessão travada aparece em destaque na lista de agentes, com o trecho da tela e o botão "Ir para o terminal".
-- **A última ferramenta de cada agente só foi confirmada para o Claude Code.** Codex e Antigravity aparecem com estado e tempo; o detalhe da ferramenta depende do que o Orca informa.
-- **O plugin só consegue digitar no workspace que está em foco no Orca.** É uma regra do Orca. Respondendo pelo quadro isso não aparece, porque o quadro fica no mesmo workspace do orquestrador. Se a resposta for dada com outro workspace em foco, ela fica gravada e o aviso sai quando você voltar ao workspace do projeto.
-- **O aviso ao orquestrador só é digitado com a sessão dele parada.** Se ele estiver no meio de um turno ou com um menu aberto no terminal, a sua resposta fica gravada, o cartão mostra "o orquestrador ainda não foi avisado", e o plugin avisa sozinho assim que a sessão parar. Isso evita que o Enter do aviso confirme um pedido de permissão por acidente.
-- **Sem a skill instalada, ou com ela desatualizada, o quadro não abre conversa nova** e mostra o que fazer.
-- **Task aberta fora do quadro** (você usando a skill `orq` numa sessão que o plugin não abriu) aparece no quadro, mas o aviso de decisão não é entregue sozinho: o cartão avisa, e você volta à sessão.
+- **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. A exceção são
+  avisos fixos ao orquestrador (uma decisão respondida, um worker que parou, a troca de estratégia ou de modo), e só
+  com ele parado e sem pedido aberto na tela.
+- **As sessões abrem no seu modo de permissão do Claude Code.** O app não força "bypass". No orquestrador, o filtro de
+  decisão da skill é uma instrução ao agente, não uma trava: se o seu modo for "bypass permissions", nada impede
+  tecnicamente o orquestrador de fazer algo que deveria ter subido como decisão.
+- **Nos workers do Claude há uma trava**, em qualquer modo: `git push`, `merge`, `rebase` e `pull`, `gh pr merge` e
+  `create`, deploys (Vercel, Supabase, `npm run deploy` e `release`, `npm publish`) e as ferramentas MCP que aplicam
+  migration ou disparam deploy voltam negadas, e o worker para pedindo ao orquestrador. A leitura de `.env`, `~/.ssh` e
+  dos arquivos de credencial do Claude e do Codex também é negada. A trava segura acidente, não quem quer contorná-la:
+  um comando montado em `node -e`, `python -c` ou num script próprio passa, e os workers do Codex e do Antigravity
+  ficam fora dela.
+- **OpenCode**: o app recusa abrir um worker do OpenCode em pasta com `.env`, `.pem`, `.key`, `.pfx` ou `.p12`, porque
+  o grep do OpenCode não respeita o bloqueio de leitura. Só aceita modelos pagos, porque os gratuitos treinam com o que
+  recebem.
+- **O instalador não é assinado.** A integridade vem do `sha512` da release e do HTTPS. Veja [SECURITY.md](SECURITY.md).
+- **Não copie a pasta de dados de outro PC.** `%APPDATA%\orquestrador-app` guarda caminhos absolutos dos projetos e o
+  estado das sessões daquela máquina.
 
-## Arquivos em cada projeto
+## Rodar a partir do código-fonte
 
-```text
-<projeto>/.claude/orq/
-  quadro.orqboard               identifica o projeto; é o arquivo que a aba abre
-  conversas/C-xxxxxx.json|.md   a sessão do orquestrador e o pedido que a abriu
-  tasks/<task>/
-    task.json                   título, pedido, critérios, estado, estratégia, fase
-    eventos.jsonl               linha do tempo, uma linha por evento
-    registro.md                 resumo escrito pelo orquestrador
-    decisoes/D-001.json         uma decisão por arquivo, com a sua resposta
+Precisa de Node LTS (o desenvolvimento usa o 24), Git e Claude Code.
+
+```powershell
+git clone https://github.com/marcusbalbinojna-crypto/houdini.git
+cd houdini\app
+npm ci
+node node_modules/electron/install.js   # o pacote do Electron não baixa o binário sozinho
+npm run dev:isolado                      # o app numa pasta de dados própria, em %TEMP%\houdini-dev
 ```
 
-## Desenvolver
+- `npm run dev` usa a pasta de dados real (`%APPDATA%\orquestrador-app`) e não abre com o Houdini instalado aberto.
+  `npm run dev:isolado` roda ao lado dele, com catálogo, trava e serviço de terminais próprios.
+- Parar o desenvolvimento não encerra os terminais: eles seguem no serviço daquela pasta de dados.
+  `npm run servico -- encerrar --dados <pasta>` encerra o que sobrou.
+- Se você abrir o app de dentro de um terminal do Houdini (o de um agente, por exemplo), tire antes do ambiente
+  `ORQ_APP_CANAL`, `ORQ_APP_TERMINAL`, `ORQ_APP_FICHA`, `CLAUDECODE` e `NO_COLOR`, para o app de teste não falar com o
+  instalado.
+- Na primeira conversa, use **Instalar a skill**: no modo de desenvolvimento a skill vem de `plugin/skill/orq` deste
+  clone.
 
-```bash
-npm install          # TypeScript e tipos do Node, só para a verificação de tipos
-npm run check        # tipos, manifesto, testes do registro e testes do worker
-orca plugin dev reload ./plugin --json                       # depois de editar
-orca plugin shot ./plugin --editor <arquivo .orqboard> --json # captura do quadro
-orca plugin logs local.orquestrador
+Comandos, todos em `app/`:
+
+```powershell
+npm run check          # tipos e testes unitários (vitest e node --test)
+npm run e2e            # compila e abre a janela pelo Playwright numa pasta de dados temporária (não gasta cota)
+npm run aceite         # testes de aceite com o Claude Code real (gasta cota)
+npm run dist           # gera dist\Houdini-Setup-<versão>.exe, sem publicar
 ```
 
-Os tipos da API do Orca ficam em `plugin/.orca/types/` e são gerados por `orca plugin types plugin`. A documentação da API sai de `orca skills get orca-plugin-authoring`.
+| Pasta | Conteúdo |
+|---|---|
+| `app/src/main` | Processo principal do Electron |
+| `app/src/preload` | A ponte entre o processo principal e as telas |
+| `app/src/renderer` | As telas (React) |
+| `app/src/shared` | O contrato e a lógica pura usados pelos dois lados |
+| `app/src/servico` | O serviço de terminais, um processo separado sem Electron |
+| `app/scripts` | Ganchos, statusline, release e testes de aceite |
+| `plugin/skill/orq` | A skill do orquestrador: fluxo, filtro de decisão, contrato do worker e as estratégias |
+| `plugin/` | O plugin do Orca (congelado) |
+
+### Publicar uma release (mantenedor)
+
+Em `app/`, na `main` limpa e igual a `origin/main`, com o GitHub CLI logado numa conta com escrita no repositório
+(`gh auth login`) ou com `GITHUB_RELEASE_TOKEN` no terminal:
+
+```powershell
+npm run release                # sobe a versão (patch), gera o instalador e publica; ou: -- minor | major | 0.4.0
+npm run release -- --ensaio    # gera o instalador sem publicar e devolve o package.json
+npm run release -- --retomar   # continua uma release que parou no meio
+```
+
+O comando confere tudo antes de mudar algo (árvore limpa, `main` sincronizada, versão nova, `npm run check`), publica
+a release como rascunho, confere os anexos pela API e só então cria a tag e a promove. Ele recusa um build que leve
+qualquer token dentro. Os Houdinis instalados acham a versão nova em até 6 h.
+
+## Plugin do Orca (congelado)
+
+O `plugin/` mostra um quadro por projeto dentro do Orca. Ele está congelado: o app
+cobre o que ele faz. Precisa do Orca 1.4.259 ou mais novo e deste repositório clonado:
+
+```powershell
+orca plugin dev load ./plugin --json     # mostra os acessos pedidos e um código; rode de novo com --approve <código>
+```
+
+Depois, na paleta do Orca, "Orquestrador: instalar ou atualizar a skill orq" e "Orquestrador: abrir o quadro deste
+projeto". Para remover: `orca plugin dev unload ./plugin`.
+
+## Licença
+
+Veja o arquivo [LICENSE](LICENSE). Material de terceiros mantém a licença original; veja
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Marcas de terceiros, sem afiliação
+
+O Houdini é um projeto independente. Ele **não é afiliado, patrocinado nem endossado** pela Anthropic, OpenAI,
+Google, OpenCode, Orca, GitHub ou SideFX. Claude e Claude Code são marcas da Anthropic; OpenAI e Codex, da OpenAI;
+Gemini e Antigravity, do Google; OpenCode, dos seus donos; Houdini (o software 3D) é marca da SideFX, e este app não tem
+relação com ele nem com o CSS Houdini. Os logos das provedoras aparecem só para identificar qual agente roda em cada
+sessão.
 
 ## Créditos
 
-O contrato do worker e a nota do brief foram adaptados da skill [alethe-orchestrate](https://github.com/Kc1t/alethe-orchestrate-skill) (MIT). As sete estratégias com workers vêm dos notebooks de `managed_agents` do [claude-cookbooks](https://github.com/anthropics/claude-cookbooks) da Anthropic, traduzidas para workers locais.
+- O contrato do worker e a nota do brief da skill `orq` foram adaptados da skill
+  [alethe-orchestrate](https://github.com/Kc1t/alethe-orchestrate-skill), de Kauã Miguel (MIT).
+- As estratégias com workers partem dos notebooks de `managed_agents` do
+  [claude-cookbooks](https://github.com/anthropics/claude-cookbooks), da Anthropic (MIT), traduzidas para workers
+  locais.
+- O logo do OpenCode vem de [anomalyco/opencode](https://github.com/anomalyco/opencode) (MIT).
+- Os desenhos dos logos de Claude, OpenAI e Gemini vêm do [simple-icons](https://github.com/simple-icons/simple-icons)
+  (CC0).
+- As fontes são IBM Plex Sans, IBM Plex Sans Condensed e JetBrains Mono (SIL Open Font License 1.1).
+
+Textos completos das licenças em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
