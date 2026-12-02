@@ -5,3 +5,58 @@ plugin/.orca/
 # Quadro do orquestrador: fica só nesta máquina, nunca vai para o GitHub (D-021)
 .claude/orq/tasks/
 .claude/orq/conversas/
+
+# --- Fora do repositório público, de propósito (os arquivos continuam no disco) ---
+# O que fica versionado em .claude/ é o kit SDD (comandos workflow, os agentes que
+# eles chamam, templates, contratos, a KB que esses agentes leem) e as features do
+# Houdini. Como usar: .claude/sdd/README.md.
+
+# Skills de terceiros: reinstale pelo skills-lock.json.
+.agents/
+.claude/skills/
+
+# Manifesto do instalador do pacote SDD, sem uso fora desta máquina.
+.claude/.agentspec-rdd.json
+
+# Comandos que não são do fluxo SDD.
+.claude/commands/*
+!.claude/commands/workflow/
+
+# Agentes que não são do fluxo SDD (ficam os de fase e os especialistas do mapa de delegação).
+.claude/agents/*
+!.claude/agents/workflow/
+!.claude/agents/architect/
+!.claude/agents/cloud/
+!.claude/agents/dev/
+!.claude/agents/python/
+!.claude/agents/test/
+.claude/agents/architect/*
+!.claude/agents/architect/schema-designer.md
+.claude/agents/cloud/*
+!.claude/agents/cloud/supabase-specialist.md
+.claude/agents/dev/*
+!.claude/agents/dev/shell-script-specialist.md
+.claude/agents/python/*
+!.claude/agents/python/code-reviewer.md
+!.claude/agents/python/llm-specialist.md
+.claude/agents/test/*
+!.claude/agents/test/test-generator.md
+
+# KB: ficam o registro, os domínios que o fluxo lê e o do Houdini.
+.claude/kb/*
+!.claude/kb/_index.yaml
+!.claude/kb/shared/
+!.claude/kb/project-stack/
+!.claude/kb/data-modeling/
+!.claude/kb/prompt-engineering/
+!.claude/kb/supabase/
+!.claude/kb/orca-plugin/
+
+# Relatórios de build: registro interno de cada feature.
+.claude/sdd/reports/
+
+# Feature que descreve a operação de um escritório, não o Houdini.
+.claude/sdd/features/BRAINSTORM_ORQUESTRADOR_ESCRITORIO.md
+
+# Quadro do orquestrador: guarda o id do projeto no Orca desta máquina; o plugin o recria.
+.claude/orq/quadro.orqboard
