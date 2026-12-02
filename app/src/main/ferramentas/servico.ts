@@ -124,10 +124,11 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
     return terminal
   }
 
-  function abrir(ferramenta: IdDaFerramenta, acao: AcaoDaFerramenta, linha: LinhaDoTerminal): RetratoDasFerramentas {
+  /** `pasta`: onde o terminal abre; a pasta do usuário, salvo a conferência do "Preparar este PC" (pasta da pessoa). */
+  function abrir(ferramenta: IdDaFerramenta, acao: AcaoDaFerramenta, linha: LinhaDoTerminal, pasta: string = deps.pasta): RetratoDasFerramentas {
     const id = `F-${ferramenta}-${++contador}`
     const anterior = terminal
-    gerente.abrir({ id, comando: linha.comando, argumentos: linha.argumentos, pasta: deps.pasta, cols: COLUNAS, rows: LINHAS, variaveis: {} })
+    gerente.abrir({ id, comando: linha.comando, argumentos: linha.argumentos, pasta, cols: COLUNAS, rows: LINHAS, variaveis: {} })
     // Só a tela do último fica guardada.
     if (anterior) gerente.esquecer(anterior.id)
     terminal = { id, ferramenta, acao, vivo: true, codigo: null }
@@ -156,6 +157,32 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
       const executavel = deps.localizarAgente(id)
       if (!executavel) throw new RecusaDeFerramenta(mensagemDeAgenteAusente(id))
       return abrir(id, 'login', comandoDeLogin(id, executavel))
+    },
+
+    /**
+     * Modo escritório (Decisão 139): o instalador oficial do Claude Code com ele já instalado, para subir uma versão
+     * abaixo do mínimo da trava. Só o Claude Code; sem administrador, na conta da pessoa (A10).
+     */
+    atualizar(id: unknown): RetratoDasFerramentas {
+      if (id !== 'claude') throw new RecusaDeFerramenta('só o Claude Code se atualiza pelo painel')
+      exigirLivre()
+      return abrir('claude', 'atualizar', comandoDeInstalar('claude', deps.powershell))
+    },
+
+    /**
+     * Modo escritório (Decisão 138): o `claude` sem argumentos na pasta da pessoa, sem o `--settings` do app, para a
+     * conferência do `/status` ler só o que o Claude Code carrega sozinho. O serviço da trava escreve e lê a tela.
+     */
+    abrirConferencia(pasta: string): RetratoDasFerramentas {
+      exigirLivre()
+      const executavel = deps.localizarAgente('claude')
+      if (!executavel) throw new RecusaDeFerramenta(mensagemDeAgenteAusente('claude'))
+      return abrir('claude', 'conferir', { comando: executavel, argumentos: [] }, pasta)
+    },
+
+    /** As linhas visíveis do terminal do painel; nulo quando a tela dele não está mais guardada. */
+    async telaDoTerminal(id: string): Promise<string[] | null> {
+      return (await gerente.espelho(id)?.linhas()) ?? null
     },
 
     /** Liga a janela ao terminal: a tela inteira agora; depois, só os bytes novos (como `anexar` das sessões). */

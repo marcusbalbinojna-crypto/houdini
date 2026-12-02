@@ -206,6 +206,47 @@ describe('login', () => {
   })
 })
 
+describe('modo escritório: atualizar e a conferência do /status', () => {
+  it('atualizar abre o instalador oficial do Claude Code mesmo instalado (AT-U2-2); outra ferramenta é recusada', async () => {
+    const m = montar({ instaladas: { claude: '2.1.300' } })
+    await m.f.detectar()
+    expect(() => m.f.atualizar('codex')).toThrow('só o Claude Code se atualiza pelo painel')
+    expect(() => m.f.atualizar('rm -rf')).toThrow('só o Claude Code se atualiza pelo painel')
+    expect(m.pty.abertos).toHaveLength(0)
+    const r = m.f.atualizar('claude')
+    expect(r.terminal).toEqual({ id: 'F-claude-1', ferramenta: 'claude', acao: 'atualizar', vivo: true, codigo: null })
+    expect(m.pty.abertos[0].arquivo).toBe('C:/ps.exe')
+    expect(m.pty.abertos[0].argumentos.at(-1)).toContain('irm https://claude.ai/install.ps1 | iex')
+    expect(m.pty.abertos[0].cwd).toBe('C:/u')
+    // Um terminal por vez, como o instalar.
+    expect(() => m.f.atualizar('claude')).toThrow(/ainda está aberto no painel/)
+  })
+
+  it('abrirConferencia abre o claude sem argumento na pasta pedida, sem o ambiente do app', () => {
+    const m = montar({ agentes: { claude: 'C:/u/.local/bin/claude.exe' } })
+    const r = m.f.abrirConferencia('Z:/projetos/Ana')
+    expect(r.terminal).toMatchObject({ id: 'F-claude-1', ferramenta: 'claude', acao: 'conferir', vivo: true })
+    expect(m.pty.abertos[0]).toMatchObject({ arquivo: 'C:/u/.local/bin/claude.exe', argumentos: [], cwd: 'Z:/projetos/Ana' })
+    expect(m.pty.abertos[0].env.CLAUDECODE).toBeUndefined()
+    expect(() => m.f.abrirConferencia('Z:/projetos/Ana')).toThrow(/ainda está aberto no painel/)
+  })
+
+  it('abrirConferencia sem o claude recusa com o texto que leva ao painel', () => {
+    const m = montar()
+    expect(() => m.f.abrirConferencia('Z:/p')).toThrow('Instale ou confira em Ferramentas.')
+    expect(m.pty.abertos).toHaveLength(0)
+  })
+
+  it('telaDoTerminal devolve as linhas visíveis; terminal esquecido, nulo', async () => {
+    const m = montar({ agentes: { claude: 'C:/claude.exe' } })
+    const id = m.f.abrirConferencia('C:/p').terminal?.id as string
+    m.pty.controles[0].produzir('Setting sources: Enterprise managed settings (drop-ins)\r\n')
+    const linhas = await m.f.telaDoTerminal(id)
+    expect(linhas?.some((l) => l.includes('(drop-ins)'))).toBe(true)
+    expect(await m.f.telaDoTerminal('F-claude-99')).toBeNull()
+  })
+})
+
 describe('a janela no terminal do painel', () => {
   it('anexar devolve a tela; o que chega durante o retrato vai depois; depois, direto', async () => {
     const m = montar()

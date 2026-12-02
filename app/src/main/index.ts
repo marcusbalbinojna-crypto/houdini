@@ -46,6 +46,9 @@ import { powershellDoWindows } from './ferramentas/comandos'
 import { detectarFerramentas, localizarNoPath } from './ferramentas/deteccao'
 import { atualizarPathDoRegistro } from './ferramentas/pathDoWindows'
 import { criarFerramentas } from './ferramentas/servico'
+import { regDoWindows } from './escritorio/conferencias'
+import { rodarPowershell } from './escritorio/elevacao'
+import { type Trava, criarTrava, lerSeExistir } from './escritorio/servicoDaTrava'
 import { criarExportadorDoOpencode } from './terminais/opencode'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
@@ -319,6 +322,8 @@ app.whenReady().then(async () => {
   const guarda = criarGuarda(app.getPath('userData'))
   let terminais: SessoesDoApp | null = null
   let motorCriado: Motor | null = null
+  /** U2: o "Preparar este PC", criado depois do painel Ferramentas; quem lê antes (o retrato do escritório) recebe nulo. */
+  let trava: Trava | null = null
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
   const node = localizarNode()
   const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
@@ -925,7 +930,21 @@ app.whenReady().then(async () => {
     emitirDados: (dados) => janela?.webContents.send('ferramentas.dados', dados),
     log
   })
-  registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas)
+  // U2 (modo escritório): o "Preparar este PC". Cada ação recusa com o modo desligado (Decisão 131).
+  trava = criarTrava({
+    escritorio: () => guarda.escritorio(),
+    salvar: (m) => guarda.salvarEscritorio(m),
+    ferramentas,
+    ler: lerSeExistir,
+    lerConfiguracaoDaPessoa: () => lerSeExistir(join(homedir(), '.claude', 'settings.json')),
+    comando: comandoCurto,
+    reg: regDoWindows(),
+    rodarPowershell: rodarPowershell(powershell),
+    aoMudar: () => motor.marcarApp(),
+    log,
+    teste: { jsonInvalido: process.env.ORQ_ESCRITORIO_TESTE === 'json-invalido', statusManual: process.env.ORQ_ESCRITORIO_STATUS_MANUAL === '1' }
+  })
+  registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())

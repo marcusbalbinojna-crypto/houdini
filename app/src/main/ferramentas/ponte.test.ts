@@ -16,6 +16,7 @@ function montar() {
     detectar: anotar('detectar', Promise.resolve({ ferramentas: [] })),
     instalar: anotar('instalar'),
     login: anotar('login'),
+    atualizar: anotar('atualizar'),
     anexar: anotar('anexar', Promise.resolve('tela')),
     desanexar: anotar('desanexar'),
     escrever: anotar('escrever'),
@@ -38,13 +39,14 @@ describe('ponte do painel Ferramentas (IPC)', () => {
     expect([...montar().canais.keys()].sort()).toEqual([...CANAIS_DAS_FERRAMENTAS].sort())
   })
 
-  it('retrato, detectar, instalar e login vão ao motor; o motor confere o id contra a lista', async () => {
+  it('retrato, detectar, instalar, login e atualizar vão ao motor; o motor confere o id contra a lista', async () => {
     const m = montar()
     expect(m.chamar('ferramentas.retrato')).toEqual({ ferramentas: null })
     await m.chamar('ferramentas.detectar')
     m.chamar('ferramentas.instalar', 'node')
     m.chamar('ferramentas.login', 'codex')
-    expect(m.chamadas).toEqual([['retrato'], ['detectar', true], ['instalar', 'node'], ['login', 'codex']])
+    m.chamar('ferramentas.atualizar', 'claude')
+    expect(m.chamadas).toEqual([['retrato'], ['detectar', true], ['instalar', 'node'], ['login', 'codex'], ['atualizar', 'claude']])
   })
 
   it('o terminal: id do painel, tamanhos no limite e escrita com tamanho máximo', async () => {

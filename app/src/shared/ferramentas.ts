@@ -60,7 +60,11 @@ export type SituacaoDaFerramenta = {
   caminho: string | null
 }
 
-export type AcaoDaFerramenta = 'instalar' | 'login'
+/**
+ * `atualizar`: o mesmo instalador oficial com a ferramenta já instalada (só o Claude Code, para o "Preparar este PC",
+ * Decisão 139). `conferir`: o `claude` sem argumentos na pasta da pessoa, para ler o `/status` (Decisão 138).
+ */
+export type AcaoDaFerramenta = 'instalar' | 'login' | 'atualizar' | 'conferir'
 
 /** O terminal do painel: um por vez. `codigo` só depois que o processo saiu. */
 export type TerminalDaFerramenta = {
@@ -98,17 +102,23 @@ export function avisoDeAusentes(ausentes: readonly IdDaFerramenta[]): string | n
 /** Título do terminal do painel. */
 export function tituloDoTerminal(t: Pick<TerminalDaFerramenta, 'ferramenta' | 'acao'>): string {
   const nome = DADOS_DAS_FERRAMENTAS[t.ferramenta].nome
-  return t.acao === 'instalar' ? `Instalando o ${nome}` : `Login no ${nome}`
+  if (t.acao === 'instalar') return `Instalando o ${nome}`
+  if (t.acao === 'atualizar') return `Atualizando o ${nome}`
+  if (t.acao === 'conferir') return `Conferindo a trava no ${nome} (/status)`
+  return `Login no ${nome}`
 }
 
+/** As ações que rodam o instalador num PowerShell: o código de saída é o do PowerShell (`comandoDeInstalar`). */
+const PELO_INSTALADOR: readonly AcaoDaFerramenta[] = ['instalar', 'atualizar']
+
 /**
- * Situação do terminal em palavras: rodando, ou como terminou. No instalar, o código é o do PowerShell (0 ou 1, ver
- * `comandoDeInstalar`), não o do instalador; no login, é o do próprio agente.
+ * Situação do terminal em palavras: rodando, ou como terminou. No instalar e no atualizar, o código é o do PowerShell
+ * (0 ou 1, ver `comandoDeInstalar`), não o do instalador; no login e na conferência, é o do próprio agente.
  */
 export function situacaoDoTerminal(t: TerminalDaFerramenta): string {
   if (t.vivo) return 'rodando'
   if (t.codigo === 0) return 'terminou'
-  return t.acao === 'instalar' ? `terminou com erro (código ${t.codigo ?? '?'} do PowerShell)` : `terminou com o código ${t.codigo ?? '?'}`
+  return PELO_INSTALADOR.includes(t.acao) ? `terminou com erro (código ${t.codigo ?? '?'} do PowerShell)` : `terminou com o código ${t.codigo ?? '?'}`
 }
 
 /**

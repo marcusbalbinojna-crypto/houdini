@@ -29,6 +29,7 @@ export const CANAIS_DAS_FERRAMENTAS = [
   'ferramentas.detectar',
   'ferramentas.instalar',
   'ferramentas.login',
+  'ferramentas.atualizar',
   'ferramentas.terminal.anexar',
   'ferramentas.terminal.desanexar',
   'ferramentas.terminal.escrever',
@@ -43,6 +44,8 @@ export function registrarPonteDasFerramentas(registrar: Registrar, f: Ferramenta
   // O id é conferido no motor contra a lista fixa (`ehFerramenta` e `temLogin`).
   registrar('ferramentas.instalar', (id: unknown) => f.instalar(id))
   registrar('ferramentas.login', (id: unknown) => f.login(id))
+  // Modo escritório: só o Claude Code, conferido no motor.
+  registrar('ferramentas.atualizar', (id: unknown) => f.atualizar(id))
   registrar('ferramentas.terminal.anexar', (dados: { terminal?: unknown; cols?: unknown; rows?: unknown }) =>
     f.anexar(terminalValido(dados?.terminal), tamanho(dados?.cols, 20, 500), tamanho(dados?.rows, 5, 300))
   )
