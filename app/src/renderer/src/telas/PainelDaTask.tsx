@@ -2,7 +2,7 @@
 // orquestrador, a lista das tasks da conversa vem no topo, na ordem da fila (frente 5), e o detalhe da escolhida embaixo.
 // O painel recolhe numa faixa fina pelo botão do cabeçalho (ou em Ajustes); a faixa reabre e avisa decisão pendente.
 import { GitBranch, ListOrdered, PanelRightClose, PanelRightOpen, Play, Repeat, Workflow } from 'lucide-react'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/fila'
 import { type AvisoDeFormato, avisosDoConsumo, dicaDosAvisos } from '@shared/formatos'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
@@ -522,6 +522,19 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
 export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
   const { estado, painelAberto, abrirPainel } = useOrq()
   const [escolhida, setEscolhida] = useState<string | null>(null)
+  // Recolher e reabrir pelos botões do painel levam o foco ao botão que desfaz (o outro some da tela). Pelo Ajustes, não.
+  const botaoDaFaixa = useRef<HTMLButtonElement>(null)
+  const botaoDeRecolher = useRef<HTMLButtonElement>(null)
+  const focarDepois = useRef(false)
+  useEffect(() => {
+    if (!focarDepois.current) return
+    focarDepois.current = false
+    ;(painelAberto ? botaoDeRecolher : botaoDaFaixa).current?.focus()
+  }, [painelAberto])
+  const alternarPainel = (aberto: boolean) => {
+    focarDepois.current = true
+    abrirPainel(aberto)
+  }
   // Sessão do orquestrador: a lista é a da conversa, lida de todas as tasks (vale também com o terminal encerrado).
   const vinculo = sessao?.vinculo
   const conversa = vinculo?.papel === 'orquestrador' && vinculo.conversa ? vinculo.conversa : null
@@ -543,8 +556,9 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
       <aside className="coluna lateral painel-lateral recolhido" aria-label={titulo}>
         <button
           type="button"
+          ref={botaoDaFaixa}
           className={`faixa-reabrir${decisoesPendentes ? ' com-aviso' : ''}`}
-          onClick={() => abrirPainel(true)}
+          onClick={() => alternarPainel(true)}
           title={decisoesPendentes ? `Mostrar o painel da task: ${aviso}` : 'Mostrar o painel da task'}
           aria-label={decisoesPendentes ? `Mostrar o painel da task (${aviso})` : 'Mostrar o painel da task'}
         >
@@ -583,7 +597,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
             ))}
           </div>
         )}
-        <button type="button" className="botao fantasma icone pequeno recolher-painel" onClick={() => abrirPainel(false)} title="Recolher o painel" aria-label="Recolher o painel da task">
+        <button ref={botaoDeRecolher} type="button" className="botao fantasma icone pequeno recolher-painel" onClick={() => alternarPainel(false)} title="Recolher o painel" aria-label="Recolher o painel da task">
           <PanelRightClose size={16} aria-hidden />
         </button>
       </div>

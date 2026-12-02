@@ -3854,6 +3854,10 @@ button:disabled {
   .conversas {
     grid-template-columns: minmax(250px, 290px) minmax(380px, 1fr) minmax(280px, 320px);
   }
+  /* Recolhido, a esquerda segue estreita: só a coluna do painel vira a faixa. */
+  .conversas.painel-recolhido {
+    grid-template-columns: minmax(250px, 290px) minmax(380px, 1fr) 44px;
+  }
   .faixa-status .opcional {
     display: none;
   }
