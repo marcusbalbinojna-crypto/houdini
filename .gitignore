@@ -59,6 +59,7 @@ plugin/.orca/
 .claude/sdd/features/BRAINSTORM_ORQUESTRADOR_ESCRITORIO.md
 .claude/sdd/features/BRAINSTORM_HOUDINI_NO_ESCRITORIO.md
 .claude/sdd/features/DEFINE_HOUDINI_NO_ESCRITORIO.md
+.claude/sdd/features/DESIGN_HOUDINI_NO_ESCRITORIO.md
 
 # Quadro do orquestrador: guarda o id do projeto no Orca desta máquina; o plugin o recria.
 .claude/orq/quadro.orqboard
