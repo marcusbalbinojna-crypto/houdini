@@ -178,7 +178,7 @@ The SHIPPED is a delta:
 | **Status of Delivery** | Merge, migration, deploy, flag: done or pending, one line each |
 | **Decisions in hindsight** | Did the DESIGN's ADRs hold up once built? |
 | **Follow-ups** | What was deliberately left for later |
-| **Promoted** | A reusable trap goes to `kb/axion-stack/`; a project fact goes to memory. Say where. |
+| **Promoted** | A reusable trap goes to `kb/project-stack/`; a project fact goes to memory. Say where. |
 
 ---
 

@@ -1,11 +1,11 @@
-# AgentSpec - Workflow Contracts (Axion flavour)
+# AgentSpec - Workflow Contracts (Houdini distribution)
 # 5-Phase Development Workflow with Agent Matching and Delegation
-# Version: 3.1.0-axion
+# Version: 3.1.0-houdini
 # Date: 2026-09-01
 
-version: "3.1.0-axion"
+version: "3.1.0-houdini"
 name: "AgentSpec"
-description: "5-phase spec-driven development workflow with agent orchestration, adapted to the Axion stack (TypeScript, React, Supabase)"
+description: "5-phase spec-driven development workflow with agent orchestration, adapted to TypeScript projects (React, Electron, Supabase)"
 
 # =============================================================================
 # WORKFLOW OVERVIEW
@@ -475,7 +475,7 @@ build:
       - "Every MUST goal in DEFINE maps to at least one manifest file"
       - "Every manifest file traces to a requirement or infra need"
       - "Every acceptance test is reachable by the manifest"
-      - "Institutional rules hold (DDL in axion-hub, back before front, security_invoker)"
+      - "Project rules hold (kb/project-stack: DDL location, back before front, security_invoker)"
       - "DESIGN assumptions spot-checked against the codebase"
     findings: "Corrected at the source via /iterate, never absorbed silently into code"
 
@@ -490,8 +490,7 @@ build:
       - "npx eslint {file}"
       - "deno check {file}            # Edge Functions only"
     full:
-      - "npx tsc -p tsconfig.app.json --noEmit   # axion-hub, axion-flow"
-      - "npx tsc --noEmit                        # axion-rh"
+      - "the typecheck in kb/project-stack/quick-reference.md (e.g. npx tsc --noEmit)"
       - "npx vitest run | npx jest --runInBand   # per package.json"
     never:
       - "vite build   # compiles without checking types; not a gate"
@@ -508,8 +507,7 @@ build:
     description: "Which specialist Build hands each kind of file to"
     agent_map:
       edge_functions: "supabase-specialist"      # supabase/functions/**
-      migrations: "schema-designer"              # supabase/migrations/*.sql, always in axion-hub
-      screens: "axion-screen-builder"            # src/pages/**, src/components/** (project agent)
+      migrations: "schema-designer"              # supabase/migrations/*.sql
       tests: "test-generator"                    # *.test.ts, tests/**
       shell_scripts: "shell-script-specialist"   # scripts/**
       prompts_and_llm: "llm-specialist"          # prompt and model work
@@ -518,7 +516,7 @@ build:
       - "npx supabase db lint"
     note: |
       An agent named here may not be installed in every project: the project agents
-      (axion-screen-builder and the domain specialists) live in the project, not in
+      (UI builders and domain specialists) live in the project, not in
       this distribution. Build falls back to direct execution when the agent is absent.
 
   anti_patterns:
@@ -577,7 +575,7 @@ ship:
       - status_of_delivery       # merge, migration, deploy, flag: done or pending
       - decisions_in_hindsight   # did the DESIGN's ADRs hold up once built?
       - follow_ups
-      - promoted                 # reusable trap -> kb/axion-stack; project fact -> memory
+      - promoted                 # reusable trap -> kb/project-stack; project fact -> memory
 
   pre_ship_checklist:
     - build_report_complete
@@ -606,7 +604,7 @@ slice:
     file: ".claude/commands/workflow/slice.md"
     args: '<EPIC> "<what this slice does>"'
     examples:
-      - '/slice AXION_AGENT_EP_A36 "registry e router de tools"'
+      - '/slice AGENT_TOOLS_EP3 "registry e router de tools"'
 
   agent: "none"   # deliberate: a slice runs inline in the session (D1 of the method's own design doc)
 
@@ -912,7 +910,7 @@ quality:
     - version_history_maintained
 
   schema_quality_gate:   # Postgres/Supabase, replacing the upstream's dbt gate
-    ddl_location: "Every DDL file under axion-hub/supabase/migrations/"
+    ddl_location: "Every DDL file in the migrations folder named in kb/project-stack"
     rls: "New tables get policies in the same migration; service role only where RLS demands it"
     view_invoker: "After create or replace view, re-emit alter view ... set (security_invoker = true)"
     nullable_check: "CHECK over a nullable column uses `is not distinct from`; prove it with a do $$ block that rolls back"
@@ -929,11 +927,16 @@ quality:
 # =============================================================================
 
 version_history:
-  - version: "3.1.0-axion"
+  - version: "3.1.0-houdini"
+    date: "2026-12-01"
+    changes:
+      - "Houdini distribution: project-specific rules moved to kb/project-stack; only the SDD flow and its specialists are kept"
+
+  - version: "3.1.0-ts"
     date: "2026-09-01"
     changes:
-      - "Axion flavour: TS/Supabase build gates, /slice light tier, reformed /ship (deploy pending records, never blocks), NEEDS CLARIFICATION markers with a mechanical /build gate, pre-build cross-check, Deviations from Design mandatory and grepped by /ship"
-      - "Installed payload: 14 commands, 22 agents, 11 KB domains (data engineering pruned)"
+      - "TypeScript flavour: TS/Supabase build gates, /slice light tier, reformed /ship (deploy pending records, never blocks), NEEDS CLARIFICATION markers with a mechanical /build gate, pre-build cross-check, Deviations from Design mandatory and grepped by /ship"
+      - "Installed payload: 8 workflow commands, 12 agents, KB domains for the specialists (data engineering pruned)"
       - "Models mirror agent frontmatter; Task granted to build-agent; slice registered with agent: none"
 
   - version: "3.0.0"

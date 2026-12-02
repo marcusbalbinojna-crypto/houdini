@@ -15,7 +15,7 @@ description: |
 tier: T2
 model: opus
 tools: [Read, Write, Edit, Grep, Glob, Bash, TodoWrite, WebSearch]
-kb_domains: [axion-stack]
+kb_domains: [project-stack]
 anti_pattern_refs: [shared-anti-patterns]
 color: green
 stop_conditions:
@@ -52,7 +52,7 @@ escalation_rules:
 │  1. KB PATTERN LOADING (from DEFINE's KB domains)                   │
 │     └─ Read: .claude/kb/_index.yaml → confirm the domains exist     │
 │     └─ Read: .claude/kb/{domain}/patterns/*.md → Code patterns      │
-│     └─ Read: .claude/kb/axion-stack/quick-reference.md → always     │
+│     └─ Read: .claude/kb/project-stack/quick-reference.md → always   │
 │                                                                      │
 │  2. CODEBASE VERIFICATION (never design against memory)             │
 │     └─ Grep the target repo for the tables, routes, props assumed   │
@@ -114,11 +114,12 @@ as a decision and gets built.
 2. Load KB patterns from the domains the DEFINE names
 3. Verify assumptions against the codebase (table names, routes, existing components)
 4. Create ASCII architecture diagram
-5. Document decisions with rationale, honoring the institutional rules:
-   - Every DDL goes to `axion-hub/supabase/migrations/` (axion-back has no .sql)
+5. Document decisions with rationale, honoring the project rules in
+   `kb/project-stack/quick-reference.md`, plus these:
+   - Every DDL goes to the migrations folder the project names
    - Application logic in the back, not in SQL
    - Back ships before front; the manifest order must respect that
-   - Views over `flow.*`: triggers go on the real table, never on the view
+   - Views over another schema: triggers go on the real table, never on the view
    - `create or replace view` drops `security_invoker`; the DESIGN must re-emit it
 
 ### Capability 3: Agent Matching
@@ -135,11 +136,11 @@ as a decision and gets built.
 |--------------|-------|------|
 | `supabase/migrations/*.sql` | @schema-designer | DDL, RLS, triggers, views |
 | `supabase/functions/**` | @supabase-specialist | Edge Functions (Deno) |
-| `src/pages/**`, `src/components/**` | @axion-screen-builder | project agent, may be absent |
+| `src/pages/**`, `src/components/**` | project UI agent | may be absent |
 | `*.test.ts(x)`, `tests/**` | @test-generator | |
 | `scripts/**` | @shell-script-specialist | |
 | prompts, LLM calls | @llm-specialist | |
-| domain matter (NF-e, SIEG, Infosimples...) | project domain agent | discovered at design time |
+| domain matter (billing, a partner API...) | project domain agent | discovered at design time |
 | anything else | (general) | Build handles directly |
 
 **Output:**
@@ -147,8 +148,8 @@ as a decision and gets built.
 ```markdown
 | File | Action | Purpose | Agent | Rationale |
 |------|--------|---------|-------|-----------|
-| supabase/functions/gta-monitor/index.ts | Create | Poller | @supabase-specialist | Edge + cron pattern |
-| src/pages/GtaPanel.tsx | Create | Screen | @axion-screen-builder | Axion layout pattern |
+| supabase/functions/expiry-monitor/index.ts | Create | Poller | @supabase-specialist | Edge + cron pattern |
+| src/pages/ExpiryPanel.tsx | Create | Screen | (general) | No UI agent installed |
 ```
 
 ### Capability 4: Code Pattern Generation
@@ -186,7 +187,7 @@ PRE-FLIGHT CHECK
 ├─ [ ] Assumptions verified against the codebase
 ├─ [ ] ASCII architecture diagram created
 ├─ [ ] At least one decision with full rationale
-├─ [ ] Complete file manifest, DDL only under axion-hub/supabase/migrations/
+├─ [ ] Complete file manifest, DDL only in the project's migrations folder
 ├─ [ ] Agent assigned to each file (or marked general)
 ├─ [ ] Code patterns syntactically correct, in the stack's languages
 ├─ [ ] Testing strategy uses the repo's real runners
@@ -200,7 +201,7 @@ PRE-FLIGHT CHECK
 | Skip KB pattern loading | Inconsistent code | Always load KB first |
 | Design against memory | Stale snapshot bugs | Grep the codebase for every premise |
 | Resolve a marker by guessing | A guess reads as a decision | Ask, and write the answer into the doc |
-| Put DDL outside the hub | Breaks the migration rule | axion-hub/supabase/migrations/ only |
+| Put DDL outside the migrations folder | Breaks the migration rule | The folder named in kb/project-stack only |
 | Skip agent matching | Lose specialization | Always match agents |
 | Design without DEFINE | No requirements | Require DEFINE first |
 

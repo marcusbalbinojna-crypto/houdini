@@ -94,8 +94,9 @@ Runs BEFORE any code is written, read-only, every build. Two gates in order:
    into a silent decision.
 2. **Consistency check.** Cross DEFINE × DESIGN × manifest: every MUST goal covered
    by a manifest file; every manifest file traceable to a requirement; every
-   acceptance test reachable; institutional rules respected (DDL in axion-hub,
-   back deploys before front, security_invoker re-issued); DESIGN assumptions
+   acceptance test reachable; project rules respected (the ones in
+   `kb/project-stack/quick-reference.md`: where DDL lives, back deploys before
+   front, security_invoker re-issued); DESIGN assumptions
    spot-checked against the real codebase (names, tables, routes). Findings are
    fixed at the source via `/iterate`, never absorbed silently into code. Minor
    findings may be listed and carried; critical ones (uncovered MUST, institutional
@@ -164,7 +165,7 @@ Task(
 )
 ```
 
-### Capability 3: Verification (Axion stack)
+### Capability 3: Verification
 
 **Triggers:** File created (delegated or direct)
 
@@ -178,9 +179,10 @@ Task(
 **Verification Commands:**
 
 ```bash
-# Typecheck. In axion-hub and axion-flow the root tsconfig.json checks nothing: use the app project.
-npx tsc -p tsconfig.app.json --noEmit    # axion-hub, axion-flow (root tsconfig checks nothing)
-npx tsc --noEmit                         # axion-rh, other repos (check the tsconfig has files first)
+# Typecheck: use the command in kb/project-stack/quick-reference.md.
+# A root tsconfig.json with "files": [] checks nothing: point at the app project.
+npx tsc -p tsconfig.app.json --noEmit    # when the root tsconfig only holds references
+npx tsc --noEmit                         # otherwise (check the tsconfig has files first)
 
 # Lint only what was touched
 npx eslint {files}
@@ -205,8 +207,8 @@ has already let broken JSX reach a merged branch.
 
 **Rules:**
 
-1. Every DDL lives in `axion-hub/supabase/migrations/` as a versioned `.sql` file,
-   whatever repo the feature belongs to. Applying SQL through the MCP without
+1. Every DDL lives in the migrations folder named in `kb/project-stack/` as a
+   versioned `.sql` file, whatever repo the feature belongs to. Applying SQL through the MCP without
    writing the migration file leaves the repos lying about the schema.
 2. Application logic belongs in the backend, not in SQL. Migrations carry schema,
    RLS, triggers and views only.
@@ -216,8 +218,8 @@ has already let broken JSX reach a merged branch.
 4. A `CHECK` constraint over a nullable column passes when the expression is NULL.
    Use `is not distinct from` and prove the constraint with a `do $$` block that
    rolls back.
-5. In the Flow schema, `public.*` are views over `flow.*`. New triggers go on the
-   real table (`flow.task_items`), never on the view.
+5. When `public.*` objects are views over another schema, new triggers go on the
+   real table, never on the view.
 6. The E2E suites run against the REAL database. Never run them casually, never
    let one delete rows in bulk.
 
@@ -233,13 +235,13 @@ deno check supabase/functions/{fn}/index.ts
 npx supabase db lint          # when available in the repo
 ```
 
-**Delegation Map (Axion specialists, when installed in the project):**
+**Delegation Map (specialists, when installed in the project):**
 
 | File Type | Delegate To |
 |-----------|-------------|
 | `supabase/functions/**` | `supabase-specialist` |
 | `supabase/migrations/*.sql` | `schema-designer` |
-| `src/pages/**`, `src/components/**` | `axion-screen-builder` |
+| `src/pages/**`, `src/components/**` | a UI agent of the project, if any |
 | `**/*.test.ts`, `tests/**` | `test-generator` |
 
 ---
@@ -276,7 +278,7 @@ PRE-FLIGHT CHECK
 | Improvise beyond DESIGN | Scope creep | Follow patterns exactly |
 | Leave TODO comments | Incomplete code | Finish or escalate |
 | Accept `vite build` as typecheck | It does not check types | Run `tsc --noEmit` |
-| Apply SQL without a migration file | Repos lie about the schema | Write the `.sql` in axion-hub |
+| Apply SQL without a migration file | Repos lie about the schema | Write the `.sql` in the migrations folder |
 | Push to the remote | Not asked for | Commit locally; the user pushes |
 | Deploy front before back | Front calls endpoints that do not exist yet | Back first, then front |
 | Use em dashes in copy | House style | Period, semicolon or parentheses |

@@ -66,7 +66,7 @@ Plugin de teste carregado com aprovação do Marcus e removido ao final. Uma ses
 | Plugin retoma a sessão pelo id (`agent.resume`) | Passou: reabriu com a conversa anterior |
 | Plugin fecha o terminal que abriu | Passou |
 | Tempo para montar a lista de 16 agentes | Menos de 300 ms, já contando o comando de teste |
-| Fase deduzida dos documentos SDD | Conferido no axion-hub: `BRAINSTORM_X`, `DEFINE_X`, `DESIGN_X` em `features/`, `BUILD_REPORT_X` em `reports/`, pasta `X` em `archive/` |
+| Fase deduzida dos documentos SDD | Conferido no outro-projeto: `BRAINSTORM_X`, `DEFINE_X`, `DESIGN_X` em `features/`, `BUILD_REPORT_X` em `reports/`, pasta `X` em `archive/` |
 
 Dois fatos que mudam o desenho:
 - O pedido inicial precisa ser enviado depois que a sessão abre, por `terminal.sendText`, e não pelo parâmetro do `agent.launch`.
@@ -268,7 +268,7 @@ Quem escreve o quê: o orquestrador cria e atualiza `task.json` e cria decisões
 | **Status** | Aceita (substitui o uso da fase como coluna) |
 | **Data** | 23/11/2026 |
 
-**Contexto:** na primeira task real, no axion-hub, o cartão caiu na coluna "Brainstorm" só porque o único documento SDD da feature era o brainstorm, embora a task fosse de construção. O Marcus pediu a separação: nem toda task é um brainstorm.
+**Contexto:** na primeira task real, no outro-projeto, o cartão caiu na coluna "Brainstorm" só porque o único documento SDD da feature era o brainstorm, embora a task fosse de construção. O Marcus pediu a separação: nem toda task é um brainstorm.
 
 **Escolha:** cinco colunas, calculadas pelo plugin a partir do que já existe: **A confirmar** (task proposta, ou conversa que ainda não propôs task), **Esperando você** (decisão sem resposta, aviso pendente, ou sessão do orquestrador ou de um worker travada ou esperando), **Em andamento** (orquestrador ou worker trabalhando), **Parada** (confirmada, sem ninguém trabalhando) e **Concluída**. A fase do SDD aparece como etiqueta no cartão.
 
@@ -289,7 +289,7 @@ Quem escreve o quê: o orquestrador cria e atualiza `task.json` e cria decisões
 | **Status** | Aceita |
 | **Data** | 23/11/2026 |
 
-**Contexto:** premissa A-004. No axion-hub os nomes seguem o padrão, mas o Fluxo Fiscal CAT03 tem só o brainstorm e já está em construção.
+**Contexto:** premissa A-004. No outro-projeto os nomes seguem o padrão, mas a feature-exemplo tem só o brainstorm e já está em construção.
 
 **Escolha:** se `task.json` tem `sdd.feature`, a fase é a mais avançada com documento: `archive/<F>` → Ship; `reports/BUILD_REPORT_<F>.md` → Build; `features/DESIGN_<F>.md` → Design; `DEFINE_<F>.md` → Define; `BRAINSTORM_<F>.md` → Brainstorm. O campo `fase` em `task.json`, gravado por `orq fase`, tem prioridade.
 
@@ -297,7 +297,7 @@ Quem escreve o quê: o orquestrador cria e atualiza `task.json` e cria decisões
 
 **Alternativas rejeitadas:**
 1. Só campo manual: desatualiza.
-2. Só dedução: erra em casos como o CAT03.
+2. Só dedução: erra em casos como a feature-exemplo.
 
 **Consequências:** a fase é mostrada como etiqueta no cartão (Decisão 12). Task sem feature SDD e sem `fase` não tem etiqueta.
 

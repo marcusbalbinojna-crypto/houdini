@@ -80,7 +80,7 @@ Building over an open clarification turns a question into a silent decision.
 | Every MUST goal in DEFINE maps to at least one manifest file | Requirement with no implementation |
 | Every manifest file traces to a requirement or infra need | Code with no reason to exist |
 | Every acceptance test is reachable by the manifest | Untestable promise |
-| Institutional rules hold (DDL in axion-hub, back before front, security_invoker) | Design that violates the stack's law |
+| Project rules hold (kb/project-stack: DDL location, back before front, security_invoker) | Design that violates the stack's law |
 | DESIGN assumptions still true in the codebase (spot-check names, tables, routes) | Design written against a stale snapshot |
 
 Findings are corrected at the SOURCE (via `/iterate` on DEFINE or DESIGN), never
@@ -119,9 +119,9 @@ For each file:
 After all files created:
 
 ```bash
-# Typecheck: the real gate. In axion-hub and axion-flow the root tsconfig.json checks nothing.
-npx tsc -p tsconfig.app.json --noEmit    # axion-hub, axion-flow (root tsconfig checks nothing)
-npx tsc --noEmit                         # axion-rh (check the tsconfig has files first)
+# Typecheck: the real gate. Use the command in kb/project-stack/quick-reference.md.
+npx tsc -p tsconfig.app.json --noEmit    # when the root tsconfig only holds references
+npx tsc --noEmit                         # otherwise (check the tsconfig has files first)
 
 # Lint the touched files
 npx eslint {files}

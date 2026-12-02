@@ -189,8 +189,8 @@ As metas numéricas são propostas a partir dos testes de 23/11/2026; o Marcus a
 | Aspecto | Valor | Notas |
 |---|---|---|
 | **Repositório** | `orquestrador` (este) | Confirmado pelo Marcus. Repositório novo, sem código |
-| **Camada** | Plugin do Orca em TypeScript: worker em Node, aba de quadro (editor próprio) e o prompt de orquestração | Não se aplica a divisão `src/pages`, `supabase/functions` etc. dos projetos Axion |
-| **Domínios de KB** | `genai`, `prompt-engineering` e um domínio novo `orca-plugin` a criar | Escolhidos pelo Marcus. `axion-stack` ficou de fora |
+| **Camada** | Plugin do Orca em TypeScript: worker em Node, aba de quadro (editor próprio) e o prompt de orquestração | Não se aplica a divisão `src/pages`, `supabase/functions` etc. de outros projetos |
+| **Domínios de KB** | `genai`, `prompt-engineering` e um domínio novo `orca-plugin` a criar | Escolhidos pelo Marcus. O domínio da stack de outros projetos ficou de fora |
 | **Impacto em schema** | Nenhum | Confirmado pelo Marcus: estado só em arquivos; nenhuma tabela, nenhuma migration |
 | **Ordem de deploy** | Não se aplica | O plugin é carregado localmente no Orca; não há servidor |
 
@@ -205,7 +205,7 @@ As metas numéricas são propostas a partir dos testes de 23/11/2026; o Marcus a
 | A-001 | O worker do plugin consegue enviar resposta (`reply`, `gate-resolve`) pelo CLI, identificando-se com `--from` ou `--run` | A resposta passa a ser digitada na sessão do orquestrador, que repassa; exige a capacidade de escrever em terminal | Substituída no design (Decisão 4): a resposta vai por arquivo e o plugin digita um aviso de uma linha na sessão do orquestrador. Esse caminho foi testado em 23/11/2026 |
 | A-002 | O worker do plugin consegue ler o identificador do pedido de permissão e chamar `approve` e `deny` | M7 cai para "ver o pedido e pular para o terminal" em todos os casos | [ ] |
 | A-003 | O caminho do CLI (`resources\bin\orca.exe` + `AppData`) continua funcionando nas próximas versões do Orca | Perguntas e permissões param de funcionar até um ajuste; a lista de agentes continua | [ ] |
-| A-004 | A fase de uma task pode ser derivada dos documentos SDD que existem para ela | O orquestrador ou o Marcus passam a mover o cartão à mão | [x] conferido nos nomes do axion-hub; o design acrescenta um campo que o orquestrador pode fixar, porque o CAT03 foge do padrão |
+| A-004 | A fase de uma task pode ser derivada dos documentos SDD que existem para ela | O orquestrador ou o Marcus passam a mover o cartão à mão | [x] conferido nos nomes do outro-projeto; o design acrescenta um campo que o orquestrador pode fixar, porque a feature-exemplo foge do padrão |
 | A-005 | O Orca informa o estado de Codex e Antigravity do mesmo jeito que o do Claude Code | S1 fica restrito ao Claude Code | [ ] |
 | A-006 | Os estados "travado" e "esperando" do Orca distinguem bem pedido de permissão de pergunta | O cartão mostra "precisa de você" sem dizer o tipo, e o Marcus abre o terminal para ver | [ ] |
 | A-007 | Sessões abertas direto pelo Marcus aparecem só em "Agentes agora", não como cartão de task | Seria preciso criar tasks avulsas no quadro | [ ] |
@@ -235,7 +235,7 @@ A-002 continua sem teste e é o passo 0 do build. Se falhar, M7 é entregue só 
 Nenhuma bloqueia o design.
 
 - As metas numéricas dos critérios SC2, SC5 e SC8 aguardam o ok do Marcus.
-- O Marcus citou o GuildDND como segundo caso real, mas a pasta não tem git nem documentos SDD. O caso de teste adotado é o Fluxo Fiscal CAT03 do axion-hub.
+- O Marcus citou o GuildDND como segundo caso real, mas a pasta não tem git nem documentos SDD. O caso de teste adotado é a feature-exemplo do outro-projeto.
 
 ---
 

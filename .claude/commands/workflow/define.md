@@ -150,7 +150,7 @@ questions becomes an inline marker in the document, at the exact spot where the
 answer belongs:
 
 ```markdown
-[NEEDS CLARIFICATION: does the monitor cover only GTAs issued by us, or also received ones?]
+[NEEDS CLARIFICATION: does the monitor cover only invoices we issue, or also received ones?]
 ```
 
 Rules for the marker:
@@ -167,18 +167,16 @@ Rules for the marker:
 
 Three questions, asked (not assumed), that route the whole downstream:
 
-1. **Repo and layer.** Which repo (axion-hub, axion-flow, axion-rh, more than
-   one) and which layer: `src/pages + src/components`, `src/hooks + src/lib`,
-   `supabase/functions` (Edge, Deno), `supabase/migrations` (schema/RLS),
-   `worker/` (Python, rare), or n8n.
+1. **Repo and layer.** Which repo and which layer, offered from the lists in
+   `kb/project-stack/quick-reference.md` (more than one repo is a valid answer).
 2. **KB domains.** Read the list from this project's `kb/_index.yaml` and ask
    which apply. Never offer a hardcoded list; the domains differ per repo.
 3. **Schema impact.** New objects, RLS/trigger/view only, or none.
 
 Rules that come with the answers, written into the DEFINE:
 
-- Every DDL goes to `axion-hub/supabase/migrations/`, whichever repo owns the
-  feature; axion-back carries no `.sql`.
+- The project rules in `kb/project-stack/quick-reference.md` (where DDL lives,
+  the real typecheck).
 - Application logic belongs in the backend, not in SQL.
 - A feature spanning back and front ships back first (Deploy Order).
 

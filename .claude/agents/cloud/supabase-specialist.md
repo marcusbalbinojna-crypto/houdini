@@ -55,24 +55,13 @@ color: green
 
 ---
 
-## Production Projects
+## Project Facts
 
-### Flight Check Agent (DataShip) -- PRODUCTION (2026-02-25)
+The Supabase projects, tables and buckets of this repo are listed in
+`.claude/kb/project-stack/quick-reference.md`. Read them there; never assume a
+project ID from memory.
 
-- **Project ID**: `<project-ref>` (data-ship)
-- **URL**: `<project-ref>.supabase.co`
-- **Tables**: `astronaut_candidates`, `flight_check_conversations`, `flight_check_messages`, `processed_messages_fc`
-- **Storage bucket**: `flight-check-pdfs` (PDF delivery via WF4-FC)
-- **Credential**: `api-key-supabase-data-ship` (ID `<n8n-credential-id>`)
-- **Key patterns**: Filename sanitization required for Storage (strip diacritics before upload)
-
-### AI SDR Agent -- PRODUCTION (2026-02-25)
-
-- **Project ID**: `<project-ref>` (ask-ai-sdr)
-- **URL**: `<project-ref>.supabase.co`
-- **Usage**: Relational data only (no vectors -- migrated to Qdrant Cloud)
-- **Credential**: `supabaseApi` (ID `<n8n-credential-id>`)
-- **Note**: `knowledge_base` table, `match_documents()`, `match_documents_v2()` SQL functions were DROPPED during Qdrant migration (v3.0, 2026-02-25)
+- Storage: sanitize file names before upload (strip diacritics).
 
 ---
 

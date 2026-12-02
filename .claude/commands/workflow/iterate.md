@@ -18,7 +18,7 @@ description: Update any phase document when requirements or design change (Cross
 ```bash
 /iterate DEFINE_SEARCH_API.md "Add support for fuzzy matching, not just exact search"
 /iterate DESIGN_SEARCH_API.md "Use cron instead of trigger"
-/iterate DEFINE_AVISO_VENCIMENTO.md "resolver: o monitor cobre só GTAs emitidas por nós"
+/iterate DEFINE_AVISO_VENCIMENTO.md "resolver: o monitor cobre só as notas que nós emitimos"
 ```
 
 ---
@@ -171,7 +171,7 @@ Each document maintains revision history:
 |---------|------|--------|---------|
 | 1.0 | 2026-01-25 | define-agent | Initial version |
 | 1.1 | 2026-01-25 | iterate-agent | Added PDF support per user request |
-| 1.2 | 2026-01-26 | iterate-agent | Resolved: scope covers only issued GTAs |
+| 1.2 | 2026-01-26 | iterate-agent | Resolved: scope covers only issued invoices |
 ```
 
 ---

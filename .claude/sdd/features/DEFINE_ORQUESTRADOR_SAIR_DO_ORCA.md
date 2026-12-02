@@ -154,9 +154,9 @@ Legenda: **Resolve** = resolve nesta frente; **Continua** = continua no Orca por
 |---|---|---|---|
 | AT-S01 | App aberto, Orca fechado, pasta `D:\teste-orq` fora do Orca | "Adicionar pasta" e escolher a pasta | O projeto `teste-orq` aparece em "Nova conversa" em até 1 s, e uma conversa nova abre nele num terminal do app |
 | AT-S02 | Projeto `teste-orq` adicionado | Sair pelo ícone e abrir o app de novo, com o Orca fechado | `teste-orq` continua na lista e em "Nova conversa" |
-| AT-S03 | `C:\Users\<usuario>\Documents\Projetos\orquestrador` já na lista | Adicionar `c:/Users/<usuario>/documents/projetos/orquestrador/` | Recusado com "esta pasta já está na lista"; a lista não muda |
-| AT-S04 | (P1) Orca aberto com o projeto `axion-hub` registrado | Abrir o app | `axion-hub` aparece com o id do Orca, e as sessões do Orca nele aparecem ligadas ao projeto, como hoje |
-| AT-S05 | (P1) `axion-hub` já entrou na lista do app | O projeto some do Orca (`repo hide` ou removido) e o app lê o Orca de novo | `axion-hub` continua na lista do app, com as tasks |
+| AT-S03 | `C:\Users\<usuario>\Documents\Projetos\orquestrador` já na lista | Adicionar `c:/users/<usuario>/documents/projetos/orquestrador/` | Recusado com "esta pasta já está na lista"; a lista não muda |
+| AT-S04 | (P1) Orca aberto com o projeto `outro-projeto` registrado | Abrir o app | `outro-projeto` aparece com o id do Orca, e as sessões do Orca nele aparecem ligadas ao projeto, como hoje |
+| AT-S05 | (P1) `outro-projeto` já entrou na lista do app | O projeto some do Orca (`repo hide` ou removido) e o app lê o Orca de novo | `outro-projeto` continua na lista do app, com as tasks |
 | AT-S06 | (P1) Projeto vindo do Orca | "Remover da lista" no app; esperar a próxima leitura do Orca (60 s); reiniciar o app | O projeto não volta à lista; nada foi apagado no disco nem no Orca |
 | AT-S07 | Projeto adicionado cuja pasta foi renomeada no Explorer | Abrir o app | O projeto aparece como "pasta não encontrada"; "Nova conversa" nele fica desativada com o motivo; o resto da tela funciona |
 | AT-S08 | Pasta sem `.git` adicionada | Nova conversa nela | Abre normalmente; um worker com worktree pedido pelo orquestrador é recusado com a mensagem de que a pasta não é repositório git |

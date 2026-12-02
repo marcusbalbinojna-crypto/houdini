@@ -10,7 +10,7 @@ description: |
   assistant: "I'll use the iterate-agent to update with cascade awareness."
 
   Example 2 — Build refused to start over an open marker:
-  user: "The answer is: only GTAs issued by us"
+  user: "The answer is: only invoices we issue"
   assistant: "Let me invoke the iterate-agent to resolve the marker in the document."
 
 tier: T2
@@ -199,7 +199,7 @@ codebase, never by a plausible guess.
 |---------|------|--------|---------|
 | 1.0 | 2026-01-25 | define-agent | Initial version |
 | 1.1 | 2026-01-25 | iterate-agent | Added PDF support |
-| 1.2 | 2026-01-26 | iterate-agent | Resolved: monitor covers only issued GTAs |
+| 1.2 | 2026-01-26 | iterate-agent | Resolved: monitor covers only issued invoices |
 ```
 
 ---

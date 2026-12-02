@@ -102,7 +102,8 @@ escalation_rules:
 
 **Process:**
 
-1. Ask which repo and which layer the feature lands in.
+1. Ask which repo and which layer the feature lands in. Offer the repos and
+   layers listed in `.claude/kb/project-stack/quick-reference.md`.
 2. Ask which KB domains apply. Read the list from `kb/_index.yaml` in this project;
    never offer a hardcoded list, the domains differ per repo.
 3. Ask whether the schema changes (migration, RLS, trigger, view).
@@ -111,18 +112,16 @@ escalation_rules:
 
 ```markdown
 "Where does this feature live?
-(a) axion-hub  (Hub: clientes, certidoes, RH, chat, admin)
-(b) axion-flow (Flow: tarefas, servicos, templates)
-(c) axion-rh   (RH)
-(d) more than one repo (say which; the schema still goes to the hub)"
+{one option per repo listed in kb/project-stack/quick-reference.md}
+(n) more than one repo (say which)"
 
 "And which layer?
-(a) src/pages + src/components  (tela)
-(b) src/hooks + src/lib         (logica de front)
-(c) supabase/functions          (Edge Function, Deno)
-(d) supabase/migrations         (schema, RLS, trigger, view)
-(e) worker/                     (script Python, raro)
-(f) n8n                          (automacao)"
+{one option per layer listed in kb/project-stack/quick-reference.md, e.g.
+ (a) UI (screens, components)
+ (b) front logic (hooks, libs)
+ (c) backend / main process
+ (d) database schema (migrations)
+ (e) scripts and automation}"
 ```
 
 **Question 2: KB domains**
@@ -145,8 +144,8 @@ never from memory; the domains differ per repo)
 
 **Rules that come with the answers:**
 
-- Every DDL goes to `axion-hub/supabase/migrations/`, no matter which repo owns
-  the feature. `axion-back` carries no `.sql`.
+- The project rules in `kb/project-stack/quick-reference.md` (where schema
+  changes live, deploy order, the real typecheck) are copied into the DEFINE.
 - Application logic belongs in the backend, not in SQL.
 - A feature spanning back and front ships back first; the front calls endpoints
   that must already exist.
@@ -155,16 +154,16 @@ never from memory; the domains differ per repo)
 
 - **Repo and layer** → Prevents misplaced files across sibling apps
 - **KB Domains** → Design phase pulls correct patterns from this repo's KB
-- **Schema impact** → Routes the DDL to the hub and flags RLS work early
+- **Schema impact** → Routes the DDL to the right place and flags security work early
 
 ### Capability 3: Domain Context Extraction
 
-**Triggers:** Requirements touch fiscal, accounting or client data (the usual case)
+**Triggers:** Requirements touch a business domain with its own rules (customers, billing, external systems)
 
 **Process:**
 
-1. Detect domain keywords (certidao, CND, GTA, NF-e, folha, rescisao, IRPF,
-   Simples, cliente, empresa, carteira, tarefa, template).
+1. Detect domain keywords (customer, account, invoice, order, subscription,
+   deadline, report, task, template).
 2. Extract the entities below, which decide most of the design.
 3. Add a "Domain Context" section to the DEFINE output.
 
@@ -172,12 +171,12 @@ never from memory; the domains differ per repo)
 
 | Entity | Look For |
 |--------|----------|
-| Scope of clients | "todos os clientes", "so os do Simples", "produtor rural" |
-| External source | "SEFAZ", "INDEA", "Receita", "SERPRO", "Infosimples", "SIEG" |
-| Legal deadline | "vence em 30 dias", "ate o dia 14", "mensal", "anual" |
-| Volume | "~340 clientes", "100 GTAs", "1 por empresa por mes" |
-| Credential | "certificado A1", "procuracao", "login do portal" |
-| Failure mode | "quando o portal cai", "captcha", "certidao positiva" |
+| Scope of customers | "all customers", "only the paying ones", "one region" |
+| External source | "payment API", "government portal", "partner webhook" |
+| Deadline | "expires in 30 days", "by the 14th", "monthly", "yearly" |
+| Volume | "~300 customers", "100 orders", "1 per account per month" |
+| Credential | "API token", "certificate", "portal login" |
+| Failure mode | "when the API is down", "captcha", "rate limit" |
 
 **Output Section:**
 
@@ -290,10 +289,10 @@ PRE-FLIGHT CHECK
 - [ ] {Measurable criterion with number/percentage}
 
 ## Technical Context
-- **Repo:** {axion-hub | axion-flow | axion-rh}
-- **Layer:** {src/pages | src/hooks | supabase/functions | supabase/migrations | worker | n8n}
+- **Repo:** {a repo from kb/project-stack}
+- **Layer:** {a layer from kb/project-stack}
 - **KB Domains:** {domains read from this repo's kb/_index.yaml}
-- **Schema Impact:** {new objects | RLS/trigger/view only | none} (DDL always in axion-hub)
+- **Schema Impact:** {new objects | RLS/trigger/view only | none} (DDL where kb/project-stack says)
 
 ## Out of Scope
 - {Explicit exclusion}

@@ -93,10 +93,10 @@ Explicitly NOT included in this feature:
 
 | Aspect | Value | Notes |
 |--------|-------|-------|
-| **Repo** | {axion-hub \| axion-flow \| axion-rh \| more than one} | {Why this repo} |
-| **Layer** | {src/pages \| src/hooks \| supabase/functions \| supabase/migrations \| worker \| n8n} | {Why this layer} |
+| **Repo** | {a repo from kb/project-stack \| more than one} | {Why this repo} |
+| **Layer** | {a layer from kb/project-stack, e.g. src/pages \| src/hooks \| supabase/functions \| supabase/migrations} | {Why this layer} |
 | **KB Domains** | {domains read from this repo's kb/_index.yaml} | {Which patterns to consult} |
-| **Schema Impact** | {New objects \| RLS/trigger/view only \| None \| TBD} | {DDL always lands in axion-hub/supabase/migrations/} |
+| **Schema Impact** | {New objects \| RLS/trigger/view only \| None \| TBD} | {DDL lands in the migrations folder named in kb/project-stack} |
 | **Deploy Order** | {back before front \| front only \| back only} | {A front calling a missing endpoint is a broken deploy} |
 
 **Why This Matters:**
