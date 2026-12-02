@@ -2836,7 +2836,7 @@ button:disabled {
   color: var(--texto-3);
 }
 
-/* Abas das tasks da sessão: aparecem também com uma task só (a marcada diz qual o painel mostra). */
+/* Abas das tasks da sessão: só com mais de uma task (com uma, o título dela está logo abaixo). */
 /* Cabeçalho do painel da task: o contador vira uma cápsula, como as etiquetas. */
 .painel-lateral .cabeca-coluna .contador {
   display: inline-flex;
@@ -2857,6 +2857,163 @@ button:disabled {
   flex-wrap: wrap;
   min-width: 0;
   margin-left: auto;
+}
+
+/* ---------- painel lateral: recolhível e enxuto ---------- */
+
+/* Recolhido, o painel vira uma faixa de 44 px e a largura vai para a conversa. */
+.conversas.painel-recolhido {
+  grid-template-columns: minmax(280px, 330px) minmax(420px, 1fr) 44px;
+}
+.painel-lateral .cabeca-coluna .titulo-painel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 13px/1.3 var(--f-texto);
+  color: var(--texto-2);
+}
+.painel-lateral .recolher-painel {
+  flex: none;
+  margin-left: auto;
+  margin-right: calc(var(--s-2) * -1);
+  color: var(--texto-3);
+}
+.painel-lateral .abas-task + .recolher-painel {
+  margin-left: 0;
+}
+.faixa-reabrir {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-4) 0;
+  border: 0;
+  background: transparent;
+  color: var(--texto-3);
+  transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
+}
+.faixa-reabrir:hover {
+  background: var(--elevado);
+  color: var(--texto);
+}
+.faixa-reabrir .faixa-rotulo {
+  writing-mode: vertical-rl;
+  font: 500 12px/1 var(--f-texto);
+  letter-spacing: 0.02em;
+}
+/* Decisão pendente não fica escondida atrás do painel recolhido: a faixa leva o número em âmbar. */
+.faixa-reabrir.com-aviso {
+  color: var(--esperando);
+}
+.faixa-reabrir .contador-aviso {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--esperando-borda);
+  background: var(--esperando-fundo);
+  font: 600 11px/1 var(--f-texto);
+}
+
+/* Enxuto: títulos de seção em frase (sem caixa alta), números em fonte de texto com algarismos alinhados, sem caixa
+   dentro de caixa. O mono fica para o que é código (ids de modelo nas dicas, comandos). */
+.painel-lateral .painel-task {
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-4) var(--s-5);
+}
+.painel-lateral .secao-alternar .rotulo,
+.painel-lateral .painel-task > .secao > .rotulo,
+.painel-lateral .painel-task > .rotulo {
+  font: 600 13px/1.3 var(--f-texto);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--texto-2);
+}
+.painel-lateral .secao-alternar {
+  min-height: 40px;
+}
+.painel-lateral .secao-alternar[aria-expanded='true'] .rotulo {
+  color: var(--texto);
+}
+.painel-lateral .secao-resumo {
+  font: 400 12.5px/1.45 var(--f-texto);
+  font-variant-numeric: tabular-nums;
+}
+.painel-lateral .meta-task .etiqueta {
+  height: 22px;
+  padding: 0 var(--s-2);
+  font: 500 12px/1 var(--f-texto);
+}
+.painel-lateral .meta-task .modo-fila,
+.painel-lateral .resumo-agora .quando {
+  font: 400 12px/1.45 var(--f-texto);
+}
+.painel-lateral .contador {
+  font-family: var(--f-texto);
+  font-variant-numeric: tabular-nums;
+}
+/* Estratégia: o nome, o motivo e o trocar direto na seção, sem a caixa (os avisos que usam a mesma classe ficam com ela). */
+.painel-lateral .secao[data-secao='estrategia'] .estrategia {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.painel-lateral .secao[data-secao='estrategia'] .estrategia strong {
+  color: var(--texto);
+}
+/* Consumo: total em destaque e as partes em linhas simples, separadas por um fio. */
+.painel-lateral .secao .consumo-total {
+  font: 400 13px/1.5 var(--f-texto);
+  font-variant-numeric: tabular-nums;
+}
+.painel-lateral .consumo-lista {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.painel-lateral .consumo-lista + .consumo-lista {
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--linha-forte);
+}
+.painel-lateral .consumo-linha {
+  padding: 6px 0;
+  font: 400 12.5px/1.4 var(--f-texto);
+  font-variant-numeric: tabular-nums;
+}
+/* Workers: linhas com fundo só no passar do mouse, em vez de um cartão com borda cada. */
+.painel-lateral .workers {
+  gap: var(--s-1);
+  margin: 0 calc(var(--s-2) * -1);
+}
+.painel-lateral .worker {
+  padding: var(--s-2);
+  border-color: transparent;
+  background: transparent;
+}
+.painel-lateral .worker:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--elevado);
+}
+.painel-lateral .worker-nome,
+.painel-lateral .worker-nome.secundario,
+.painel-lateral .worker-modelo,
+.painel-lateral .worker-effort,
+.painel-lateral .worker-ctx,
+.painel-lateral .worker-consumo {
+  font-family: var(--f-texto);
+  font-size: 12px;
+}
+.painel-lateral .evento .tipo {
+  font: 500 12px/1.6 var(--f-texto);
+}
+.painel-lateral .evento .quando {
+  font: 400 12px/1.6 var(--f-texto);
 }
 
 /* ---------- fila da conversa (frente 5): lista no topo do painel do orquestrador ---------- */
@@ -3712,6 +3869,102 @@ button:disabled {
   }
 }
 
+/* ---------- Ajustes (engrenagem do topo) ---------- */
+
+.dialogo.ajustes {
+  width: min(560px, calc(100% - 32px));
+}
+.dialogo.ajustes .corpo {
+  gap: var(--s-5);
+  padding: var(--s-5);
+}
+.ajuste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ajuste-titulo {
+  padding: 0;
+  font: 600 14px/1.3 var(--f-texto);
+  color: var(--texto);
+}
+.dialogo .corpo p.ajuste-dica {
+  font-size: 12.5px;
+  color: var(--texto-3);
+}
+.ajuste-opcoes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+  margin-top: var(--s-1);
+}
+.ajuste-opcao {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  background: var(--elevado);
+  cursor: pointer;
+  transition: border-color var(--rapido) var(--curva), background var(--rapido) var(--curva);
+}
+.ajuste-opcao:hover {
+  border-color: var(--linha-forte);
+  background: var(--sobre);
+}
+/* O rádio fica invisível sobre o cartão: teclado e leitor de tela usam ele; o cartão mostra a escolha. */
+.ajuste-opcao input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ajuste-opcao:has(input:checked) {
+  border-color: var(--texto-2);
+  background: var(--sobre);
+  box-shadow: inset 0 0 0 1px var(--texto-2);
+}
+.ajuste-opcao:has(input:focus-visible) {
+  outline: 2px solid var(--texto);
+  outline-offset: 2px;
+}
+.ajuste-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-2);
+  background: var(--sobre-2);
+  color: var(--texto-2);
+}
+.ajuste-opcao:has(input:checked) .ajuste-icone {
+  background: var(--texto);
+  color: var(--fundo);
+}
+.ajuste-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ajuste-nome {
+  font: 600 13.5px/1.3 var(--f-texto);
+  color: var(--texto);
+}
+.ajuste-explica {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--texto-3);
+}
+
 /* ---------- projetos do app e "Trazer para o app" (sair do Orca) ---------- */
 
 .dialogo.largo {
@@ -3940,6 +4193,10 @@ button:disabled {
 /* ---------- painel Ferramentas (Claude Code, Codex, Node e Git) ---------- */
 
 /* Botão fixo do topo, ao lado de "Nova conversa". O ponto âmbar diz que falta uma obrigatória; o título repete. */
+/* Engrenagem de Ajustes, ao lado de Ferramentas: só o ícone. */
+.botao-ajustes {
+  flex: none;
+}
 .botao-ferramentas {
   position: relative;
   flex: none;

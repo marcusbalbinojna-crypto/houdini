@@ -1,6 +1,6 @@
-// Centro da tela de Conversas para sessão do app (Decisão 21). Abre no chat, lido da transcrição do Claude Code, com
-// o campo de mensagem que digita no terminal da sessão; "Terminal" troca para o terminal de verdade, igual ao de
-// antes. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
+// Centro da tela de Conversas para sessão do app (Decisão 21). Abre na vista escolhida para a sessão, senão na padrão
+// de Ajustes (terminal até o Marcus trocar): o chat, lido da transcrição do Claude Code, com o campo de mensagem que
+// digita no terminal da sessão, ou o terminal de verdade. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
 // Nas duas vistas ficam as decisões do orquestrador (faixa recolhível) e a situação da retomada. O cabeçalho mostra só
 // título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
 import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
@@ -22,7 +22,7 @@ import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
 
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
-  const { estado, conversa, avisar, vistas, mudarVista } = useOrq()
+  const { estado, conversa, avisar, vistas, mudarVista, vistaPadrao } = useOrq()
   const agora = useAgora()
   const [faixaAberta, setFaixaAberta] = useState(true)
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false)
@@ -30,7 +30,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const [expandida, setExpandida] = useState<string | null>(null)
   const visivel = estadoVisivel(sessao)
   const comChat = temChat(sessao)
-  const vista = vistaDaSessao(sessao, vistas)
+  const vista = vistaDaSessao(sessao, vistas, vistaPadrao)
   // Permissão ou pergunta do Claude Code: só se responde no terminal (o chat não digita por cima de um menu).
   const esperandoNoTerminal = !sessao.encerrada && (sessao.estado === 'waiting' || sessao.estado === 'blocked')
   // O app está trazendo esta sessão de volta do segundo plano (claude stop e --resume): o Retomar espera.

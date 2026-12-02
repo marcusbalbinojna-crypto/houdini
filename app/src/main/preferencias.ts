@@ -12,6 +12,7 @@ import {
   type Projeto,
   SECOES_DO_PAINEL,
   type Tela,
+  VISTA_PADRAO,
   type VistaDaConversa
 } from '@shared/protocolo'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
@@ -60,7 +61,7 @@ export function validarTerminal(valor: unknown): DoTerminal {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {} },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {}, vistaPadrao: VISTA_PADRAO, painelAberto: true },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -128,7 +129,10 @@ export function validarPreferencias(valor: unknown): Preferencias {
     task: texto(p.task),
     lista: validarLista(p.lista, p.filtroDaLista),
     painel: validarPainel(p.painel),
-    vistas: validarVistas(p.vistas)
+    vistas: validarVistas(p.vistas),
+    // Arquivo de antes desta versão, ou valor estranho: terminal e painel aberto, como era.
+    vistaPadrao: p.vistaPadrao === 'chat' || p.vistaPadrao === 'terminal' ? p.vistaPadrao : VISTA_PADRAO,
+    painelAberto: typeof p.painelAberto === 'boolean' ? p.painelAberto : true
   }
 }
 

@@ -1,6 +1,6 @@
 // Textos e agrupamentos que as telas compartilham. Funções puras.
 import type { EstadoDoNode } from '@shared/fluxo'
-import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao } from '@shared/protocolo'
+import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao, VistaDaConversa } from '@shared/protocolo'
 import type { EventoDaConversa } from '@shared/protocolo'
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
@@ -332,10 +332,17 @@ export function contarFerramentas(nomes: string[]): { nome: string; vezes: numbe
 /** Sessão do app com chat: só a do Claude Code, que grava a transcrição que o app lê. As outras ficam no terminal. */
 export const temChat = (sessao: Pick<Sessao, 'origem' | 'agente'>): boolean => sessao.origem === 'app' && sessao.agente === 'claude'
 
-/** A vista do centro de uma sessão do app: a guardada, senão o terminal (pedido do Marcus, 29/11). */
-export function vistaDaSessao(sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>, vistas: Record<string, 'chat' | 'terminal'>): 'chat' | 'terminal' {
+/**
+ * A vista do centro de uma sessão do app: a escolhida nela, senão a padrão de Ajustes (terminal até o Marcus trocar,
+ * pedido de 29/11). Sessão sem chat (Codex, Orca) fica sempre no terminal.
+ */
+export function vistaDaSessao(
+  sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>,
+  vistas: Record<string, VistaDaConversa>,
+  padrao: VistaDaConversa = 'terminal'
+): VistaDaConversa {
   if (!temChat(sessao)) return 'terminal'
-  return vistas[sessao.id] ?? 'terminal'
+  return vistas[sessao.id] ?? padrao
 }
 
 /**

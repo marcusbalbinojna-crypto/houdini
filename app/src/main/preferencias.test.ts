@@ -75,17 +75,19 @@ describe('lista lateral nas preferências', () => {
       task: null,
       lista: { inativasAbertas: true, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] },
       painel: PAINEL_PADRAO,
-      // Sem vista guardada: as sessões do app abrem no chat.
-      vistas: {}
+      // Sem vista guardada nem vista padrão: as sessões do app abrem no terminal, e o painel lateral vem aberto.
+      vistas: {},
+      vistaPadrao: 'terminal',
+      painelAberto: true
     })
   })
 })
 
 describe('seções do painel da task nas preferências', () => {
-  it('começa com Agora, Estratégia e Pedido abertas e o resto recolhido', () => {
+  it('começa com Agora e Pedido abertas e o resto (Estratégia e Consumo inclusive) recolhido', () => {
     expect(validarPreferencias(undefined).painel).toEqual({
       agora: true,
-      estrategia: true,
+      estrategia: false,
       pedido: true,
       consumo: false,
       workers: false,
@@ -186,8 +188,21 @@ describe('onde os terminais rodam (M10)', () => {
   })
 })
 
+describe('painel lateral e vista padrão (Ajustes)', () => {
+  it('arquivo antigo, sem os campos, abre com o painel aberto e as sessões no terminal; valor estranho volta ao padrão', () => {
+    expect(validarPreferencias({})).toMatchObject({ painelAberto: true, vistaPadrao: 'terminal' })
+    expect(validarPreferencias({ painelAberto: 'não', vistaPadrao: 'tela' })).toMatchObject({ painelAberto: true, vistaPadrao: 'terminal' })
+  })
+
+  it('o painel recolhido e a vista padrão no chat sobrevivem a reabrir o app', () => {
+    const dados = pasta()
+    criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, lista: {}, painel: PAINEL_PADRAO, painelAberto: false, vistaPadrao: 'chat' })
+    expect(criarGuarda(dados).preferencias()).toMatchObject({ painelAberto: false, vistaPadrao: 'chat' })
+  })
+})
+
 describe('vista do centro por sessão do app', () => {
-  it('arquivo antigo, sem o campo, abre tudo no chat; só ids de terminal e os dois valores ficam', () => {
+  it('arquivo antigo, sem o campo, não tem vista por sessão; só ids de terminal e os dois valores ficam', () => {
     expect(validarPreferencias({}).vistas).toEqual({})
     expect(validarPreferencias({ vistas: ['T-1'] }).vistas).toEqual({})
     expect(validarPreferencias({ vistas: { 'T-0000000a': 'terminal', 'T-0000000b': 'chat', 'T-0000000c': 'tela', '../x': 'terminal' } }).vistas).toEqual({
