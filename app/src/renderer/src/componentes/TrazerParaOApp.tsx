@@ -1,7 +1,8 @@
 // Confirmação do "Trazer para o app" (Decisões 26 a 31): diz o que vai acontecer, mostra os avisos e, com mais de
 // uma transcrição possível, deixa o Marcus escolher. Nada fecha no Orca antes do "Trazer".
-import { ArrowDownToLine, LoaderCircle, ShieldAlert, TriangleAlert, X } from 'lucide-react'
+import { ArrowDownToLine, LoaderCircle, ShieldAlert, TriangleAlert, Wrench, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { pedeFerramentas } from '@shared/ferramentas'
 import type { PreparoDoTrazer, Sessao } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
 
@@ -11,8 +12,35 @@ export const AVISO_DE_PERMISSOES =
 
 const quando = (ms: number): string => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 
+/**
+ * A recusa no diálogo. Quando ela aponta para o painel Ferramentas (falta o Claude Code; nada foi fechado no Orca),
+ * leva o botão "Abrir Ferramentas", como o aviso flutuante: fecha o diálogo e abre o painel.
+ */
+export function RecusaDoTrazer({ erro, aoFechar, abrirFerramentas }: { erro: string; aoFechar(): void; abrirFerramentas(abertas: boolean): void }) {
+  return (
+    <div className="recusa-trazer">
+      <p className="motivo" role="alert">
+        {erro.charAt(0).toUpperCase() + erro.slice(1)}
+      </p>
+      {pedeFerramentas(erro) && (
+        <button
+          type="button"
+          className="botao pequeno"
+          onClick={() => {
+            aoFechar()
+            abrirFerramentas(true)
+          }}
+        >
+          <Wrench size={13} aria-hidden />
+          Abrir Ferramentas
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function TrazerParaOApp({ sessao, aoFechar }: { sessao: Sessao; aoFechar(): void }) {
-  const { irPara, avisar } = useOrq()
+  const { irPara, avisar, abrirFerramentas } = useOrq()
   const [preparo, setPreparo] = useState<PreparoDoTrazer | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [escolhida, setEscolhida] = useState<string | null>(null)
@@ -117,9 +145,7 @@ export function TrazerParaOApp({ sessao, aoFechar }: { sessao: Sessao; aoFechar(
             </>
           )}
           {erro && (
-            <p className="motivo" role="alert">
-              {erro.charAt(0).toUpperCase() + erro.slice(1)}
-            </p>
+            <RecusaDoTrazer erro={erro} aoFechar={aoFechar} abrirFerramentas={abrirFerramentas} />
           )}
         </div>
         <footer>

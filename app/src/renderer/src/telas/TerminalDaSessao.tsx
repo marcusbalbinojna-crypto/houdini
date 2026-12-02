@@ -5,7 +5,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { type ITheme, Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { type DragEvent, useEffect, useRef, useState } from 'react'
+import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { teclaDeColarImagem, textoDeCaminhos, textoDoOsc52 } from '@shared/areaDeTransferencia'
 import type { AparenciaDoTerminal } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
@@ -37,8 +37,29 @@ const TANGO_DARK: ITheme = {
 
 const APARENCIA_PADRAO: AparenciaDoTerminal = { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }
 
-export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; somenteLeitura: boolean }) {
+/**
+ * Por onde o xterm fala com o processo. Padrão: o terminal da sessão do app. O painel Ferramentas passa o dele (o
+ * instalador ou o login), com a mesma tela, as mesmas teclas e a mesma área de transferência.
+ */
+export type PonteDoTerminal = {
+  anexar(cols: number, rows: number): Promise<string>
+  desanexar(): Promise<void>
+  aoReceber(ouvinte: (dados: string) => void): () => void
+  escrever(texto: string): Promise<void>
+  redimensionar(cols: number, rows: number): Promise<void>
+}
+
+const ponteDaSessao = (sessao: string): PonteDoTerminal => ({
+  anexar: (cols, rows) => window.orq.anexarTerminal(sessao, cols, rows),
+  desanexar: () => window.orq.desanexarTerminal(sessao),
+  aoReceber: (ouvinte) => window.orq.aoReceberDoTerminal(sessao, ouvinte),
+  escrever: (texto) => window.orq.escreverNoTerminal(sessao, texto),
+  redimensionar: (cols, rows) => window.orq.redimensionarTerminal(sessao, cols, rows)
+})
+
+export function TerminalDaSessao({ sessao, somenteLeitura, ponte: outraPonte, rotulo = 'Terminal da sessão' }: { sessao: string; somenteLeitura: boolean; ponte?: PonteDoTerminal; rotulo?: string }) {
   const { avisar, estado } = useOrq()
+  const ponte = useMemo(() => outraPonte ?? ponteDaSessao(sessao), [outraPonte, sessao])
   const caixa = useRef<HTMLDivElement>(null)
   const [aparencia, setAparencia] = useState<AparenciaDoTerminal | null>(null)
   const [arrastando, setArrastando] = useState(false)
@@ -81,11 +102,11 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
     // Bytes que chegam antes da resposta do retrato já estão nele (o processo de fundo só os manda antes de
     // tirá-lo, e a resposta chega depois deles): são descartados. Depois do retrato, só bytes novos.
     let esperandoRetrato = true
-    const soltar = window.orq.aoReceberDoTerminal(sessao, (dados) => {
+    const soltar = ponte.aoReceber((dados) => {
       if (!esperandoRetrato) term.write(dados)
     })
-    window.orq
-      .anexarTerminal(sessao, term.cols, term.rows)
+    ponte
+      .anexar(term.cols, term.rows)
       .then((retrato) => {
         if (!vivo) return
         term.write(retrato)
@@ -160,7 +181,7 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
     const teclas = term.onData((texto) => {
       if (leitura.current) return
       selecaoDoAgente = null
-      window.orq.escreverNoTerminal(sessao, texto).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+      ponte.escrever(texto).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
     })
 
     // Colar: arquivos copiados no Explorer viram os caminhos originais colados; um print (imagem sem arquivo) vai
@@ -188,7 +209,7 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
       e.stopPropagation()
       const tecla = teclaDeColarImagem(agente.current)
       if (tecla) {
-        window.orq.escreverNoTerminal(sessao, tecla).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
+        ponte.escrever(tecla).catch((erro) => avisar(mensagemDeErro(erro), 'erro'))
         return
       }
       void colarImagensComoArquivo(imagens)
@@ -224,7 +245,7 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
       espera = setTimeout(() => {
         if (!vivo) return
         ajuste.fit()
-        void window.orq.redimensionarTerminal(sessao, term.cols, term.rows).catch(() => undefined)
+        void ponte.redimensionar(term.cols, term.rows).catch(() => undefined)
       }, 60)
     })
     observador.observe(elemento)
@@ -241,10 +262,10 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
       elemento.removeEventListener('mousedown', aoApertarMouse, true)
       elemento.removeEventListener('mouseup', engolirDireito, true)
       elemento.removeEventListener('contextmenu', engolirDireito, true)
-      void window.orq.desanexarTerminal(sessao).catch(() => undefined)
+      void ponte.desanexar().catch(() => undefined)
       term.dispose()
     }
-  }, [sessao, aparencia, avisar])
+  }, [ponte, aparencia, avisar])
 
   /** Imagem sem lugar no disco (print, ou arrastada de um navegador): vira arquivo temporário e o caminho é colado. */
   async function colarImagensComoArquivo(imagens: File[]) {
@@ -286,7 +307,7 @@ export function TerminalDaSessao({ sessao, somenteLeitura }: { sessao: string; s
       }}
       onDrop={soltarArquivos}
     >
-      <div className="xterm-caixa" ref={caixa} aria-label="Terminal da sessão" />
+      <div className="xterm-caixa" ref={caixa} aria-label={rotulo} />
     </div>
   )
 }

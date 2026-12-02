@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { mensagemDeAgenteAusente } from '@shared/ferramentas'
 import { ambienteLimpo, comandoDeAbertura } from './gerente'
 
 /** O que interessa do `~/.claude/jobs/<id curto>/state.json`. */
@@ -184,7 +185,7 @@ export function criarDaemon(opcoes: { claude: () => string | null; casa?: string
     },
     async parar(id) {
       const claude = opcoes.claude()
-      if (!claude) return { codigo: null, saida: 'não achei o claude (procurei em ~/.local/bin e no PATH)' }
+      if (!claude) return { codigo: null, saida: mensagemDeAgenteAusente('claude') }
       if (!/^[0-9a-z-]{4,64}$/i.test(id)) return { codigo: null, saida: `id de sessão inválido: ${id}` }
       return executar(claude, ['stop', id], LIMITE_DO_STOP_MS)
     }

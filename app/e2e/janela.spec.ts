@@ -1,6 +1,6 @@
 // A janela do Houdini de verdade, pelo Playwright para Electron (relatório de ferramentas de 28/11, item 4.4).
 // Abre o app compilado (`out/`, do `npm run build`) numa pasta de dados nova a cada rodada, confere que a janela abre e
-// que Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, e fecha tudo: o app, o serviço de terminais daquela
+// que Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, que o painel Ferramentas abre do topo, e fecha tudo: o app, o serviço de terminais daquela
 // pasta e qualquer processo que ainda cite a pasta.
 //
 // Não abre conversa, terminal, orquestrador nem worker, e não chama rede:
@@ -55,7 +55,7 @@ async function semProcessosDaPasta(pasta: string, tempoMs = 20_000): Promise<str
   return vivos
 }
 
-test('a janela abre e Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo', async () => {
+test('a janela abre, Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, e o painel Ferramentas abre do topo', async () => {
   expect(existsSync(join(app, 'out', 'main', 'index.js')), 'out/ do build (rode pelo "npm run e2e", que compila antes)').toBe(true)
   expect(existsSync(executavel), 'electron.exe (node node_modules/electron/install.js)').toBe(true)
 
@@ -101,6 +101,30 @@ test('a janela abre e Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo'
     await expect(aba('Conversas')).toHaveAttribute('aria-selected', 'true')
     await expect(janela.getByRole('complementary', { name: 'Sessões' })).toBeVisible()
     await expect(janela.getByRole('region', { name: 'Mapa da task' })).toHaveCount(0)
+
+    // Painel Ferramentas: o botão fixo do topo abre o diálogo com as quatro, já detectadas. Não clica em Instalar nem
+    // em Fazer login (rodariam o instalador e o agente de verdade). A captura fica na pasta de saída do teste.
+    await janela.getByRole('button', { name: /^Ferramentas/ }).click()
+    const painel = janela.getByRole('dialog', { name: 'Ferramentas' })
+    await expect(painel).toBeVisible()
+    await expect(painel.locator('.ferramenta-linha')).toHaveCount(4)
+    for (const nome of ['Claude Code', 'Codex', 'Node.js', 'Git']) await expect(painel.getByText(nome, { exact: true })).toBeVisible()
+    await expect(painel.getByText(/^Conferido/)).toBeVisible({ timeout: 30_000 })
+    // O véu e o diálogo entram com fade (animações "aparece" e "entra"): a captura e as cores só depois que acabam.
+    await janela.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+    const cores = await janela.evaluate(() => {
+      const fundo = (seletor: string) => getComputedStyle(document.querySelector(seletor) as Element).backgroundColor
+      const opacidade = (seletor: string) => getComputedStyle(document.querySelector(seletor) as Element).opacity
+      return { veu: fundo('.veu'), dialogo: fundo('.painel-ferramentas'), linha: fundo('.ferramenta-linha'), opacidade: opacidade('.painel-ferramentas') }
+    })
+    // O véu escurece a tela de trás; o diálogo e as linhas são opacos (var(--painel)), sem nada vazando por trás.
+    expect(cores.veu).toBe('rgba(5, 6, 8, 0.66)')
+    expect(cores.dialogo).toBe('rgb(18, 20, 25)')
+    expect(cores.linha).toBe('rgb(18, 20, 25)')
+    expect(cores.opacidade).toBe('1')
+    await janela.screenshot({ path: test.info().outputPath('ferramentas.png') })
+    await janela.keyboard.press('Escape')
+    await expect(painel).toHaveCount(0)
   } finally {
     if (electronApp) await electronApp.close().catch((erro) => log.push(`close: ${erro}`))
     try {

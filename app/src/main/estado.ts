@@ -8,6 +8,7 @@ import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
 import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
+import { mensagemDeAgenteAusente } from '@shared/ferramentas'
 import { menuAberto } from '@shared/menu'
 import type { ResultadoDoRecarregar } from '@shared/uso'
 import type {
@@ -1136,7 +1137,7 @@ export function criarMotor(deps: DepsDoMotor) {
         }
         // 4. Ninguém no app com esta conversa, e o claude.exe existe: senão o Orca fecharia para nada abrir.
         if (app.vivoComSessao(claudeSessionId)) throw new envio.Recusa('esta conversa já está aberta no app')
-        if (!app.claudeDisponivel()) throw new envio.Recusa('não achei o claude (procurei em ~/.local/bin e no PATH); nada foi fechado')
+        if (!app.claudeDisponivel()) throw new envio.Recusa(mensagemDeAgenteAusente('claude', 'nada foi fechado'))
         const projeto = projetoPorId(sessao.projetoId ?? '')
         // 5 e 6. Fecha no Orca e espera a confirmação. Adormecida não tem terminal: não há o que fechar.
         if (sessao.terminal) {

@@ -1,11 +1,13 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, X } from 'lucide-react'
+import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, Wrench, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { type AcaoDaAtualizacao, textoDaAtualizacao } from '@shared/atualizacao'
+import { avisoDeAusentes, obrigatoriasAusentes } from '@shared/ferramentas'
 import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
 import { avisoDoServico, textoDoServico } from '@shared/servico'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
+import { Ferramentas } from './componentes/Ferramentas'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
 import { NovaConversa } from './componentes/NovaConversa'
 import { Projetos } from './componentes/Projetos'
@@ -207,6 +209,43 @@ function AvisoDoServico() {
   )
 }
 
+/** Falta uma obrigatória (Claude Code, Node ou Git): a faixa diz qual e abre o painel Ferramentas. */
+function AvisoDeFerramentas() {
+  const { ferramentas, abrirFerramentas, ferramentasAbertas } = useOrq()
+  const aviso = avisoDeAusentes(obrigatoriasAusentes(ferramentas))
+  if (!aviso || ferramentasAbertas) return null
+  return (
+    <div className="faixa atencao" role="status">
+      <Wrench size={15} aria-hidden />
+      <span className="faixa-texto">{aviso}</span>
+      <button type="button" className="botao pequeno" onClick={() => abrirFerramentas(true)}>
+        Abrir Ferramentas
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Botão fixo do topo, ao lado de "Nova conversa": o painel é do app inteiro, não de uma tela (como "Projetos" é da
+ * lista). O ponto âmbar aparece quando falta uma obrigatória.
+ */
+function BotaoDeFerramentas() {
+  const { ferramentas, abrirFerramentas } = useOrq()
+  const faltam = obrigatoriasAusentes(ferramentas).length > 0
+  return (
+    <button
+      type="button"
+      className={`botao fantasma botao-ferramentas${faltam ? ' falta' : ''}`}
+      onClick={() => abrirFerramentas(true)}
+      title={faltam ? 'Ferramentas: falta algo neste PC' : 'Ferramentas: Claude Code, Codex, Node e Git'}
+    >
+      <Wrench size={15} aria-hidden />
+      Ferramentas
+      {faltam && <span className="ponto-de-falta" aria-label="falta algo" />}
+    </button>
+  )
+}
+
 function AvisosGlobais() {
   const { estado, avisar } = useOrq()
   if (!estado) return <div className="avisos-globais" />
@@ -220,6 +259,7 @@ function AvisosGlobais() {
   }
   return (
     <div className="avisos-globais">
+      <AvisoDeFerramentas />
       <AvisoDoServico />
       {estado.skill.aviso && (
         <div className="faixa atencao" role="status">
@@ -235,13 +275,25 @@ function AvisosGlobais() {
 }
 
 function Toasts() {
-  const { toasts, fecharToast } = useOrq()
+  const { toasts, fecharToast, abrirFerramentas } = useOrq()
   return (
     <div className="toasts" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.tom}`} role={t.tom === 'erro' ? 'alert' : 'status'}>
           {t.tom === 'erro' && <CircleAlert size={15} color="var(--erro)" aria-hidden />}
           <p>{t.texto}</p>
+          {t.acao === 'ferramentas' && (
+            <button
+              type="button"
+              className="botao pequeno"
+              onClick={() => {
+                fecharToast(t.id)
+                abrirFerramentas(true)
+              }}
+            >
+              Abrir Ferramentas
+            </button>
+          )}
           <button type="button" className="botao fantasma icone pequeno" onClick={() => fecharToast(t.id)} aria-label="Fechar aviso">
             <X size={14} />
           </button>
@@ -265,7 +317,7 @@ function useAvisoDeAtualizado(): void {
 }
 
 export function App() {
-  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos } = useOrq()
+  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, ferramentasAbertas } = useOrq()
   useAvisoDeAtualizado()
 
   useEffect(() => {
@@ -298,6 +350,7 @@ export function App() {
           ))}
         </nav>
         <FaixaDeStatus />
+        <BotaoDeFerramentas />
         <button type="button" className="botao primario" onClick={() => abrirNovaConversa(true)} title="Nova conversa (Ctrl+N)">
           <Plus size={15} aria-hidden />
           Nova conversa
@@ -313,6 +366,7 @@ export function App() {
       <Rodape />
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
+      {ferramentasAbertas && <Ferramentas />}
       <Toasts />
     </div>
   )
