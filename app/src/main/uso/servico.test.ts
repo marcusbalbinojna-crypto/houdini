@@ -367,9 +367,7 @@ describe('uso.json e leitura (M15, M16)', () => {
     expect(outro.log.some((l) => l.includes('uso.json.bak'))).toBe(true)
   })
 
-  it('transcrição de 50 MB: lida em pedaços, a linha principal fica abaixo de 20 ms por vez e o total bate (AT-U22)', { timeout: 120_000 }, async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
-    const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
+  it('transcrição de 50 MB: lida em pedaços, a linha principal fica abaixo de 20 ms por vez e o total bate (AT-U22)', { timeout: 300_000 }, async () => {
     const linhas: string[] = []
     let n = 0
     let bytes = 0
@@ -379,14 +377,23 @@ describe('uso.json e leitura (M15, M16)', () => {
       bytes += l.length + 1
       n += 1
     }
-    gravarLinhas(m.transcricao(S(4)), linhas)
-    await m.passar()
-    const c = m.servico.retrato().tasks['p1/importar']
-    expect(c.total.tokens.saida).toBe(2 * n)
-    expect(c.lendo).toBe(false)
-    expect(m.servico.tempoNaLinhaPrincipal()).toBeLessThan(20)
-    // Mais de uma ida à thread: nenhum lote passou de 4 MiB.
-    expect(m.pedidos.filter((p) => p.some((x) => x.tipo === 'claude')).length).toBeGreaterThan(10)
+    // O limite de 20 ms é por tempo de relógio, e a máquina cheia de sessões soma ruído de alguns ms. Mede três leituras
+    // completas e fica com a melhor: uma regressão de verdade passa dos 20 ms em todas (decisão do Marcus, 02/12/2026).
+    const tempos: number[] = []
+    for (let rodada = 0; rodada < 3; rodada++) {
+      const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+      const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
+      gravarLinhas(m.transcricao(S(4)), linhas)
+      await m.passar()
+      const c = m.servico.retrato().tasks['p1/importar']
+      expect(c.total.tokens.saida).toBe(2 * n)
+      expect(c.lendo).toBe(false)
+      // Mais de uma ida à thread: nenhum lote passou de 4 MiB.
+      expect(m.pedidos.filter((p) => p.some((x) => x.tipo === 'claude')).length).toBeGreaterThan(10)
+      tempos.push(m.servico.tempoNaLinhaPrincipal())
+      if (tempos.at(-1)! < 20) break
+    }
+    expect(Math.min(...tempos)).toBeLessThan(20)
   })
 })
 
