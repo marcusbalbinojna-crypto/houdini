@@ -13,7 +13,7 @@ Um brief vago é a parte mais cara da orquestração: o worker gasta o turno int
 | Escopo | 0 nenhum, 1 uma direção, 2 os caminhos que ele possui e os que não pode tocar |
 | Restrições | 0 nenhuma, 1 algumas, 2 as regras do projeto e os limites que se aplicam |
 
-Abaixo de 7, leia mais ou suba a dúvida ao Marcus antes de iniciar o worker.
+Abaixo de 7, leia mais ou suba a dúvida à pessoa que usa o app antes de iniciar o worker.
 
 ## O brief, nesta ordem
 
@@ -42,6 +42,12 @@ O `--papel` vira o título do worker na lista de Conversas, no painel da task e 
   STATUS: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
   SUMMARY: <uma linha com o que foi feito, os arquivos alterados e as checagens que rodou>
 ```
+
+## Trava do PC
+
+Vale para você e para todo worker. O worker não lê esta skill: copie o item abaixo no fim do brief, junto com as regras fixas. Num PC sem a trava ele não muda nada, porque nada é recusado por ela.
+
+- **Recusa da trava e pedido de "sim".** Num PC preparado, o Claude Code recusa gravar fora da pasta de trabalho e pede "sim" para apagar, mudar permissão de pasta e mandar algo para a rede. Quando um Write ou Edit for recusado pela trava, ou um comando pedir "sim", pare e avise; nunca tente de novo por script, por shell nem por outro comando. Quem responde o "sim" é a pessoa.
 
 ## Modelo e effort do worker
 
@@ -129,7 +135,7 @@ O `deepseek-v4.1-flash` só funciona com a região "Global" ligada na conta do G
 - **Reserva:** só quando o principal falhar (o worker encerra com erro do modelo, ou devolve a mesma entrega errada duas vezes) ou a cota do Go dele acabar. O motivo diz qual dos dois. Se a reserva `deepseek-v4.1-flash` falhar por região, não ligue nada: grave uma nota pedindo ao Marcus a região "Global" ou suba uma decisão.
 - **O app recusa** abrir worker de outro agente (Claude, Codex, Antigravity) nessa conversa, e modelo do OpenCode fora da tabela; a recusa lista os aceitos. Se o OpenCode recusar o id da tabela (a conta não tem o modelo), use a reserva e diga no motivo; se recusar os dois, grave uma nota e suba uma decisão (categoria `tecnica`).
 - **Você continua no Claude**, no modelo e effort do modo de gasto (a skill só roda no Claude Code). A linha "Orquestrador" da tabela é a escolha para quando o orquestrador também rodar no OpenCode; por ora o app não abre você nela. O modo de gasto não decide mais os workers: a tabela "Perfis" vale só para a linha do orquestrador, e a linha "Fable 5.2" não se aplica. Subagentes seguem não forçados.
-- Valem as regras do OpenCode de "Codex e Antigravity", abaixo: pasta sem `.env` nem chave (use `--worktree` também em worker que só lê, se o app recusar a pasta do projeto) e cada comando de shell espera o Marcus aprovar na tela.
+- Valem as regras do OpenCode de "Codex e Antigravity", abaixo: pasta sem `.env` nem chave (use `--worktree` também em worker que só lê, se o app recusar a pasta do projeto) e cada comando de shell espera a pessoa aprovar na tela.
 
 ### O que o modelo do worker não controla
 
@@ -141,7 +147,7 @@ O `deepseek-v4.1-flash` só funciona com a região "Global" ligada na conta do G
 - **Os modelos vêm do agente instalado.** O app confere `--modelo` e `--effort` contra a lista que o próprio agente dá na hora (Codex: `~/.codex/models_cache.json` ou `codex debug models`; agy: `agy models`; OpenCode: `opencode models`) e, se a leitura falhar, contra uma lista fixa. Se recusar o id da tabela (a conta não tem o modelo, ou ele saiu), a recusa traz a lista aceita: escolha o mais próximo e diga no motivo.
 - **Codex** (`gpt-*`): `--effort` aceita `low`, `medium`, `high`, `xhigh`, `max` e, na maioria, `ultra` (raciocínio máximo com delegação automática; não use em mecânico). Os `luna` são os baratos, para tarefa fácil; `sol` é o de uso geral; `astra` é o mais capaz e o mais caro, só se o mecânico exigir raciocínio (e aí pense se não é trabalho do Claude).
 - **Antigravity** (`gemini-*`, mas também `claude-*-low|medium|high` e `gpt-oss-*`): o id já traz o nível no fim (`gemini-4-hydrogen-medium`); com esse id, não passe `--effort` (o app recusa). Só os ids sem nível no fim (`gemini-pro-orchestrator*`) aceitam `--effort`. Não use os `claude-*` do agy: gastam a cota do agy para rodar o mesmo Claude que você abre direto.
-- **OpenCode** (`--agente opencode`, ids `provedor/modelo` do `opencode models`, como `opencode-go/glm-5.3`): `--modelo` é obrigatório e `--effort` é recusado; os gratuitos (`*-free`, Big Pickle) e os `*-contributor` são recusados (treinam com o que recebem). Ele não entra nos perfis dos modos de gasto: só quando o Marcus pedir ou com o Modo OpenCode (acima). O app recusa abrir (e retomar) o OpenCode em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep dele lê esses arquivos; use uma worktree limpa. Todo comando de shell dele pede aprovação na tela e quem aprova é o Marcus: enquanto a caixa "Permission required" estiver aberta, `worker enviar` é recusado e o worker fica como "esperando você". O pedido inicial é digitado pelo app uns segundos depois de abrir (quando a tela mostra o modelo), não vai na linha de comando.
+- **OpenCode** (`--agente opencode`, ids `provedor/modelo` do `opencode models`, como `opencode-go/glm-5.3`): `--modelo` é obrigatório e `--effort` é recusado; os gratuitos (`*-free`, Big Pickle) e os `*-contributor` são recusados (treinam com o que recebem). Ele não entra nos perfis dos modos de gasto: só quando o Marcus pedir ou com o Modo OpenCode (acima). O app recusa abrir (e retomar) o OpenCode em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep dele lê esses arquivos; use uma worktree limpa. Todo comando de shell dele pede aprovação na tela e quem aprova é a pessoa que usa o app: enquanto a caixa "Permission required" estiver aberta, `worker enviar` é recusado e o worker fica como "esperando você". O pedido inicial é digitado pelo app uns segundos depois de abrir (quando a tela mostra o modelo), não vai na linha de comando.
 - **Cota.** O rodapé do app mostra a cota do Claude, a do Codex e a do Antigravity, com o horário em que cada limite volta. Antes de mandar trabalho grande ao Codex ou ao agy, confira o chip; se o limite de 5 horas ou da semana estiver acima de 90%, use a alternativa. O OpenCode não tem chip nem consumo no app.
 - **Retomada.** Depois de reiniciar, o app retoma os workers do Codex, do agy e do OpenCode na mesma sessão do CLI, parados; quando não acha a sessão, o aviso diz "não foi retomado" e você decide abrir outro.
 

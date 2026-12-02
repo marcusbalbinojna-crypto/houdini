@@ -222,6 +222,59 @@ O app só vai à rede em dois casos:
   token. Só baixa quando você clica em **Baixar** e só instala em **Reiniciar para atualizar**. Nunca envia conversa,
   sessão, projeto, caminho de arquivo nem uso.
 
+## Modo escritório
+
+Para um PC de escritório em que cada pessoa trabalha numa pasta própria de uma unidade de rede. Nada é instalado nem
+configurado no servidor de arquivos: tudo acontece no PC.
+
+**Vem desligado.** Desligado, o app funciona como descrito acima: sem pergunta, sem faixa, sem pasta criada e com a
+mesma linha do `claude`. Liga e desliga no menu do ícone perto do relógio, em **Modo escritório**. A preferência fica
+no `orquestrador.json` de cada usuário do Windows, então cada conta liga a sua. Desligar não desfaz nada no disco e
+guarda o nome e a pasta: ligar de novo não pergunta de novo.
+
+Com ele ligado:
+
+1. **Quem usa este PC?** Na primeira vez, o app pergunta o nome da pessoa (sugere o usuário do Windows) e a pasta base
+   na unidade de rede (uma sugestão, que ela confirma ou troca). O nome segue a regra de nome de pasta do Windows. O
+   app cria `<pasta base>\<nome>` e a põe na lista de projetos; se a pasta já existe, pergunta antes se ela é da
+   pessoa.
+2. **Projetos.** **Adicionar pasta…** abre na pasta da pessoa, e **Novo projeto** cria `<pasta da pessoa>\<nome>`, sem
+   git, e o põe na lista.
+3. **Preparar este PC.** Uma faixa avisa que o PC não está preparado. O botão abre uma tela que mostra, antes de pedir
+   qualquer coisa, o caminho do arquivo (`C:\Program Files\ClaudeCode\managed-settings.d\houdini.json`), o conteúdo
+   exato e o limite (abaixo). Antes do administrador, ela confere, sem elevação:
+   - o Claude Code na versão 2.1.314 ou mais nova (o painel Ferramentas instala ou atualiza);
+   - nenhuma política do Claude Code no registro (`HKLM\SOFTWARE\Policies\ClaudeCode`), que valeria mais que o
+     arquivo;
+   - `additionalDirectories` no `~/.claude/settings.json` da pessoa. Este é só aviso: a trava vale fora das pastas
+     listadas ali, e o botão vira **Preparar mesmo assim**.
+
+   Depois, uma janela do Windows pede o administrador: um PowerShell elevado cria a pasta, confere que só
+   Administradores e SISTEMA gravam nela e grava o arquivo. Ele não lê a unidade de rede nem o perfil da pessoa, não
+   instala nada e não toca no `managed-settings.json`. Se o arquivo no disco já for igual ao modelo, essa janela não
+   aparece. Por fim, o app relê o arquivo e abre o `/status` do Claude Code num terminal do painel Ferramentas, na pasta
+   da pessoa, para conferir que a fonte é "Enterprise managed settings (drop-ins)"; se não consegue ler a tela, a
+   pessoa confirma o que viu. O PC só fica marcado como preparado quando tudo deu certo; senão, a faixa diz o motivo.
+4. **Sessões no PC preparado.** Os argumentos extras que pulam permissões ou mudam pastas e settings
+   (`--dangerously-skip-permissions`, `--permission-mode`, `--add-dir`, `--settings`) ficam de fora, e uma faixa diz
+   quais. Uma sessão numa worktree recebe `--add-dir` com a raiz do projeto, e o `--settings` de cada sessão nega a
+   leitura das pastas das outras pessoas.
+5. **Modelo novo.** Ao abrir e a cada minuto, o app compara o arquivo no disco com o modelo desta versão. Se a versão
+   nova do app trouxer outro modelo, ou se o arquivo sumir ou mudar, a faixa volta a pedir **Preparar este PC**.
+
+**O que a trava faz.** As ferramentas de arquivo do agente do Claude Code (gravar e editar) recusam qualquer pasta
+fora das pastas de trabalho da sessão; o modo que pula as permissões fica desligado; a ferramenta de leitura do agente
+fica sem acesso a segredos (como os arquivos `.env` e as credenciais do Claude Code) e a certificados (`.pfx`, `.p12`,
+`.pem`, `.key`) na unidade da pasta base sugerida; e os comandos mais comuns de apagar, de mudar permissão de pasta e
+de mandar algo para a rede pedem um "sim" antes de rodar. A skill `orq` manda o orquestrador e os workers pararem e
+avisarem quando a trava recusar ou pedir "sim", sem tentar de novo por script nem pelo shell; quem responde o "sim" é a
+pessoa.
+
+**O limite.** A trava não segura um comando de shell aprovado (pela pessoa ou, no modo automático, pelo
+classificador), um script em Node, Python ou PowerShell, nem a pessoa no Explorer. Vale só para o Claude Code: o Codex
+e os outros agentes ficam como estão. Quem tem a senha de administrador do PC pode desfazê-la. E abrir o mesmo projeto
+em dois PCs ao mesmo tempo não é seguro: o app não trava o registro entre máquinas.
+
 ## Leia antes de confiar
 
 - **O app escreve em sessões reais.** Toda mensagem e toda tecla saem de um clique ou de uma tecla sua. A exceção são
