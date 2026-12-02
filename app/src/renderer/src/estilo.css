@@ -3950,6 +3950,7 @@ button:disabled {
 
 .dialogo.painel-ferramentas {
   width: min(880px, calc(100% - 32px));
+  background: var(--painel);
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
@@ -3964,7 +3965,8 @@ button:disabled {
 }
 .lista-ferramentas {
   max-height: none;
-  overflow: visible;
+  /* O fundo das linhas fica dentro dos cantos arredondados da lista. */
+  overflow: hidden;
 }
 .ferramenta-linha {
   display: flex;
@@ -3972,6 +3974,7 @@ button:disabled {
   gap: var(--s-3);
   padding: 10px 12px;
   border-bottom: 1px solid var(--linha);
+  background: var(--painel);
 }
 .ferramenta-linha:last-child {
   border-bottom: 0;
