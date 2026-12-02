@@ -75,7 +75,7 @@ describe('leitura das outras pessoas negada (M15)', () => {
       listadas.push(p)
       return ['pessoa-a', 'pessoa-b']
     })
-    expect(r).toEqual({ regras: ['Read(//z/projetos/pessoa-b/**)'], motivo: null, puladas: [] })
+    expect(r).toEqual({ regras: ['Read(//z/projetos/pessoa-b/**)'], motivo: null, puladas: [], alemDoLimite: [] })
     expect(listadas).toEqual(['Z:\\projetos'])
   })
 
@@ -101,13 +101,15 @@ describe('leitura das outras pessoas negada (M15)', () => {
   })
 
   it('pasta base vazia ou só com a pessoa: nenhuma regra, sem motivo', () => {
-    expect(regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => [])).toEqual({ regras: [], motivo: null, puladas: [] })
-    expect(regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => ['pessoa-a'])).toEqual({ regras: [], motivo: null, puladas: [] })
+    expect(regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => [])).toEqual({ regras: [], motivo: null, puladas: [], alemDoLimite: [] })
+    expect(regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => ['pessoa-a'])).toEqual({ regras: [], motivo: null, puladas: [], alemDoLimite: [] })
   })
 
-  it('no máximo 200 regras por sessão', () => {
+  it('no máximo 200 regras por sessão; as que sobram voltam em alemDoLimite, para o log', () => {
     const nomes = Array.from({ length: 250 }, (_, i) => `p${i}`)
-    expect(regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => nomes).regras).toHaveLength(200)
+    const r = regrasDasOutrasPessoas('Z:\\projetos', 'pessoa-a', () => nomes)
+    expect(r.regras).toHaveLength(200)
+    expect(r.alemDoLimite).toEqual(nomes.slice(200))
   })
 
   it('listarSubpastas devolve só as pastas; pasta que não existe lança', () => {

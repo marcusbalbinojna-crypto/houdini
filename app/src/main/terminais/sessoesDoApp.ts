@@ -942,6 +942,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const outras = esc ? regrasDasOutrasPessoas(esc.pastaBase, esc.pessoa, deps.listarSubpastas ?? listarSubpastas) : null
     if (outras?.motivo) log(outras.motivo)
     if (outras?.puladas.length) log(`modo escritório: fora das regras de leitura negada (nome que a regra do nome recusa): ${outras.puladas.join(', ')}`)
+    if (outras?.alemDoLimite.length) log(`modo escritório: fora das regras de leitura negada (passou do teto de ${outras.regras.length} regras): ${outras.alemDoLimite.length} pasta(s), a primeira ${outras.alemDoLimite[0]}`)
     const negar = outras?.regras ?? []
     // No serviço, o --settings da geração dele (Decisão 97); dentro do app, o de sempre. `iniciarProcesso` escolhe o
     // mesmo modo na mesma volta. Nos dois, o worker abre e retoma com o settings dele (segredos negados); orquestrador

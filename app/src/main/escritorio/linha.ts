@@ -71,22 +71,25 @@ export function addDirDaSessao(worktree: WorktreeDoWorker | null, pastaBase: str
  * M15 (A4): `Read(<pastaBase>/<outra>/**)` para cada subpasta de `pastaBase` que não é a da pessoa, na forma de
  * caminho das regras (`caminhoNaRegra`, R3). Subpasta com nome que a regra do nome recusa (parênteses, colchetes,
  * chaves, reservado) fica fora das regras e volta em `puladas`, para o log. Nunca lança: `pastaBase` ilegível dá
- * `regras: []` e o motivo, que vai ao log, e a sessão abre sem negar a leitura das outras pessoas (AT-U3-8).
+ * `regras: []` e o motivo, que vai ao log, e a sessão abre sem negar a leitura das outras pessoas (AT-U3-8). Passando
+ * de `LIMITE_DE_REGRAS`, as que sobram voltam em `alemDoLimite`, também para o log.
  */
-export function regrasDasOutrasPessoas(pastaBase: string, pessoa: string, listar: (pasta: string) => string[]): { regras: string[]; motivo: string | null; puladas: string[] } {
+export function regrasDasOutrasPessoas(
+  pastaBase: string,
+  pessoa: string,
+  listar: (pasta: string) => string[]
+): { regras: string[]; motivo: string | null; puladas: string[]; alemDoLimite: string[] } {
   let nomes: string[]
   try {
     nomes = listar(pastaBase)
   } catch (erro) {
-    return { regras: [], motivo: `não consegui listar ${pastaBase} (${(erro as Error).message}); a sessão abre sem negar a leitura das outras pessoas`, puladas: [] }
+    return { regras: [], motivo: `não consegui listar ${pastaBase} (${(erro as Error).message}); a sessão abre sem negar a leitura das outras pessoas`, puladas: [], alemDoLimite: [] }
   }
   const outras = nomes.filter((n) => n.toLowerCase() !== pessoa.toLowerCase())
   const puladas = outras.filter((n) => motivoParaRecusarNome(n) !== null)
-  const regras = outras
-    .filter((n) => motivoParaRecusarNome(n) === null)
-    .slice(0, LIMITE_DE_REGRAS)
-    .map((n) => `Read(${caminhoNaRegra(win32.join(pastaBase, n))}**)`)
-  return { regras, motivo: null, puladas }
+  const aceitas = outras.filter((n) => motivoParaRecusarNome(n) === null)
+  const regras = aceitas.slice(0, LIMITE_DE_REGRAS).map((n) => `Read(${caminhoNaRegra(win32.join(pastaBase, n))}**)`)
+  return { regras, motivo: null, puladas, alemDoLimite: aceitas.slice(LIMITE_DE_REGRAS) }
 }
 
 /** Só as pastas de `pasta` (arquivos soltos na pasta base não são de ninguém). Lança se não conseguir ler. */

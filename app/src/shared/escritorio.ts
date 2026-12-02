@@ -53,7 +53,7 @@ export type EstadoDaTrava = {
 /** No retrato (`Estado.escritorio`). Nulo com o modo desligado: a tela não mostra nada (Decisão 140). */
 export type EstadoDoEscritorio = {
   pessoa: EstadoDaPessoa // U1
-  trava: EstadoDaTrava | null // U2 e U4; nulo até a U2 entrar
+  trava: EstadoDaTrava | null // U2 e U4; nulo só nos instantes antes de o serviço da trava ser criado, ao abrir o app
   argumentosIgnorados: string[] // U3; vazio sem pcPreparado
 }
 

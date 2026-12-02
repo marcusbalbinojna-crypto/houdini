@@ -987,8 +987,9 @@ app.whenReady().then(async () => {
     log,
     teste: { jsonInvalido: process.env.ORQ_ESCRITORIO_TESTE === 'json-invalido', statusManual: process.env.ORQ_ESCRITORIO_STATUS_MANUAL === '1' }
   })
-  // U4 (Decisão 145): compara o modelo com as preferências e o disco 1,5 s depois de abrir (SC5: até 10 s) e a cada
-  // 60 s. Só lê; com o modo desligado ou o PC sem preparo, não faz nada.
+  // U4 (Decisão 145): compara o modelo com as preferências e o disco 1,5 s depois de ligar (ao abrir, SC5: até 10 s) e
+  // a cada 60 s. Só lê; com o PC sem preparo, não faz nada. Os relógios existem só com o modo ligado: a troca no menu
+  // da bandeja os cria ou desfaz (`acompanharATrava`).
   const travaCriada = trava
   const conferirATrava = (): void => {
     try {
@@ -997,8 +998,18 @@ app.whenReady().then(async () => {
       log(`trava: a conferência do modelo falhou (${(erro as Error).message})`)
     }
   }
-  setTimeout(conferirATrava, 1_500).unref()
-  setInterval(conferirATrava, 60_000).unref()
+  let relogiosDaTrava: { primeira: ReturnType<typeof setTimeout>; minuto: ReturnType<typeof setInterval> } | null = null
+  const acompanharATrava = (): void => {
+    const ligado = guarda.escritorio().ligado
+    if (ligado && !relogiosDaTrava) {
+      relogiosDaTrava = { primeira: setTimeout(conferirATrava, 1_500).unref(), minuto: setInterval(conferirATrava, 60_000).unref() }
+    } else if (!ligado && relogiosDaTrava) {
+      clearTimeout(relogiosDaTrava.primeira)
+      clearInterval(relogiosDaTrava.minuto)
+      relogiosDaTrava = null
+    }
+  }
+  acompanharATrava()
   registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
@@ -1023,6 +1034,7 @@ app.whenReady().then(async () => {
     trocarEscritorio: (ligado) => {
       // Desligar não apaga pessoa, pasta base nem pcPreparado, nem desfaz nada no disco (Decisão 131).
       if (!guarda.salvarEscritorio({ ligado })) log('modo escritório: a troca não foi gravada no disco')
+      acompanharATrava()
       motor.marcarApp()
       // Ligado sem pessoa: a janela aparece, na tela em que estava, com a pergunta do primeiro uso.
       if (ligado && !estadoDoEscritorio()?.pessoa.pastaDaPessoa && janela && !janela.isDestroyed()) {
