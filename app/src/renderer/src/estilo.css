@@ -4065,3 +4065,98 @@ button:disabled {
   margin-right: auto;
   font-size: 12px;
 }
+
+/* ---------- modo escritório: "Preparar este PC" (U2) ---------- */
+
+/* Como o painel Ferramentas: o diálogo rola por dentro, e o terminal da conferência cabe embaixo. */
+.dialogo.preparar-pc {
+  width: min(880px, calc(100% - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.dialogo.preparar-pc .corpo {
+  min-height: 0;
+  overflow-y: auto;
+}
+.dialogo.preparar-pc .faixa {
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+}
+.secao-da-trava {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.secao-da-trava h3 {
+  margin: 0;
+  font: 500 13px/1.3 var(--f-rotulo);
+  color: var(--texto-2);
+}
+.caminho-da-trava,
+.conteudo-da-trava,
+.confirmar-status code {
+  font: 400 12px/1.5 var(--f-mono);
+  color: var(--texto-2);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  border-radius: var(--r-1);
+}
+.caminho-da-trava {
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.conteudo-da-trava {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre;
+}
+.confirmar-status code {
+  padding: 1px 5px;
+}
+.limite-da-trava p {
+  font-size: 13px;
+}
+.conferencias-da-trava {
+  max-height: none;
+  overflow: hidden;
+}
+.conferencia-da-trava {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--linha);
+  background: var(--painel);
+  font-size: 13px;
+}
+.conferencia-da-trava:last-child {
+  border-bottom: 0;
+}
+.conferencia-da-trava > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.conferencia-da-trava .botao {
+  flex: none;
+  align-self: center;
+}
+.conferencia-motivo {
+  font-size: 12px;
+  color: var(--esperando);
+}
+.conferencia-motivo.erro {
+  color: var(--erro);
+}
+.confirmar-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.botoes-do-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

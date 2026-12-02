@@ -1,7 +1,8 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, RefreshCw, Server, TriangleAlert, Wrench, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { CircleAlert, Plus, RefreshCw, Server, ShieldAlert, TriangleAlert, Wrench, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AcaoDaAtualizacao, textoDaAtualizacao } from '@shared/atualizacao'
+import { faixaDoEscritorio } from '@shared/faixaDoEscritorio'
 import { avisoDeAusentes, obrigatoriasAusentes } from '@shared/ferramentas'
 import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
 import { avisoDoServico, textoDoServico } from '@shared/servico'
@@ -10,6 +11,7 @@ import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { Ferramentas } from './componentes/Ferramentas'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
 import { NovaConversa } from './componentes/NovaConversa'
+import { PrepararEstePc } from './componentes/PrepararEstePc'
 import { PrimeiroUso } from './componentes/PrimeiroUso'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
@@ -210,6 +212,33 @@ function AvisoDoServico() {
   )
 }
 
+/**
+ * Modo escritório (U2, Decisão 140): "Este PC não está preparado", com o motivo da última tentativa, e o botão que
+ * abre o "Preparar este PC". Com o modo desligado o retrato não tem `escritorio` e nada aparece. Só avisa: nenhuma
+ * sessão depende dela (A8). O diálogo fica aberto até a pessoa fechar, mesmo quando a faixa some com o sucesso.
+ */
+function AvisoDoEscritorio() {
+  const { estado } = useOrq()
+  const [aberto, setAberto] = useState(false)
+  const fechar = useCallback(() => setAberto(false), [])
+  const faixa = faixaDoEscritorio(estado?.escritorio)
+  const trava = estado?.escritorio?.trava ?? null
+  return (
+    <>
+      {faixa && (
+        <div className={`faixa ${faixa.tom}`} role="status">
+          <ShieldAlert size={15} aria-hidden />
+          <span className="faixa-texto">{faixa.texto}</span>
+          <button type="button" className="botao pequeno" onClick={() => setAberto(true)}>
+            {faixa.botao}
+          </button>
+        </div>
+      )}
+      {aberto && trava && <PrepararEstePc trava={trava} aoFechar={fechar} />}
+    </>
+  )
+}
+
 /** Falta uma obrigatória (Claude Code, Node ou Git): a faixa diz qual e abre o painel Ferramentas. */
 function AvisoDeFerramentas() {
   const { ferramentas, abrirFerramentas, ferramentasAbertas } = useOrq()
@@ -260,6 +289,7 @@ function AvisosGlobais() {
   }
   return (
     <div className="avisos-globais">
+      <AvisoDoEscritorio />
       <AvisoDeFerramentas />
       <AvisoDoServico />
       {estado.skill.aviso && (

@@ -97,4 +97,11 @@ describe('terminal do painel', () => {
     // No login, o processo é o próprio agente: o código é dele.
     expect(situacaoDoTerminal({ id: 'F-codex-2', ferramenta: 'codex', acao: 'login', vivo: false, codigo: 3 })).toBe('terminou com o código 3')
   })
+
+  it('atualizar e conferir (modo escritório): o atualizar é o instalador; a conferência é o próprio claude', () => {
+    expect(tituloDoTerminal({ ferramenta: 'claude', acao: 'atualizar' })).toBe('Atualizando o Claude Code')
+    expect(tituloDoTerminal({ ferramenta: 'claude', acao: 'conferir' })).toBe('Conferindo a trava no Claude Code (/status)')
+    expect(situacaoDoTerminal({ id: 'F-claude-3', ferramenta: 'claude', acao: 'atualizar', vivo: false, codigo: 1 })).toBe('terminou com erro (código 1 do PowerShell)')
+    expect(situacaoDoTerminal({ id: 'F-claude-4', ferramenta: 'claude', acao: 'conferir', vivo: false, codigo: 1 })).toBe('terminou com o código 1')
+  })
 })

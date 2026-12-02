@@ -2,6 +2,7 @@
 // Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
 import { clipboard, ipcMain, shell } from 'electron'
 import type { AlvoDeDecisao, Resultado } from '@shared/protocolo'
+import type { ViuNoStatus } from '@shared/escritorio'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
@@ -11,6 +12,7 @@ import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 import { registrarPonteDasFerramentas } from './ferramentas/ponte'
 import type { Ferramentas } from './ferramentas/servico'
+import type { Trava } from './escritorio/servicoDaTrava'
 
 const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
 const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
@@ -65,7 +67,8 @@ export function registrarPonte(
   guarda: Guarda,
   atualizacao: AcoesDaAtualizacao | null = null,
   trocarServico: (() => Promise<Resultado>) | null = null,
-  ferramentas: Ferramentas | null = null
+  ferramentas: Ferramentas | null = null,
+  trava: Trava | null = null
 ): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
@@ -305,7 +308,28 @@ export function registrarPonte(
   ipcMain.handle('area.colar', (evento) => {
     evento.sender.paste()
   })
+
+  // ---- modo escritório: "Preparar este PC" (U2). O motor recusa com o modo desligado (Decisão 131) ----
+  if (trava) {
+    ipcMain.handle('escritorio.conferir', tratar(() => trava.conferirAntes()))
+    ipcMain.handle(
+      'escritorio.preparar',
+      tratar((dados: { mesmoComAviso?: unknown }) => {
+        exigir(typeof dados?.mesmoComAviso === 'boolean', 'pedido de preparo inválido')
+        return trava.preparar(dados.mesmoComAviso as boolean)
+      })
+    )
+    ipcMain.handle(
+      'escritorio.status',
+      tratar((dados: { viu?: unknown }) => {
+        exigir(VIU_NO_STATUS.includes(dados?.viu as ViuNoStatus), 'resposta do /status inválida')
+        return trava.confirmarStatus(dados.viu as ViuNoStatus)
+      })
+    )
+  }
 }
+
+const VIU_NO_STATUS: readonly ViuNoStatus[] = ['drop-ins', 'outra-fonte', 'nao-vi']
 
 /** Uma escrita é o que o xterm manda por tecla ou colagem; colagem maior que isso é recusada. */
 const LIMITE_DA_ESCRITA = 64 * 1024

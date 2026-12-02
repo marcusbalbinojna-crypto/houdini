@@ -29,7 +29,7 @@ function ptyFalso() {
 const todas = (instaladas: Partial<Record<string, string>>): SituacaoDaFerramenta[] =>
   (['claude', 'codex', 'node', 'git'] as const).map((id) => ({ id, instalada: id in instaladas, versao: instaladas[id] ?? null, caminho: id in instaladas ? `C:/${id}.exe` : null }))
 
-function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAbrir?: boolean; agentes?: Partial<Record<'claude' | 'codex', string>> } = {}) {
+function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAbrir?: boolean; agentes?: Partial<Record<'claude' | 'codex', string>>; escritorio?: boolean } = {}) {
   const pty = ptyFalso()
   let instaladas = opcoes.instaladas ?? {}
   const emitidos: RetratoDasFerramentas[] = []
@@ -54,6 +54,7 @@ function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAb
     powershell: 'C:/ps.exe',
     pasta: 'C:/u',
     nodeAoAbrir: opcoes.nodeAoAbrir ?? true,
+    escritorioLigado: () => opcoes.escritorio ?? true,
     emitir: (r) => emitidos.push(r),
     emitirDados: (d) => dados.push(d),
     log: () => undefined,
@@ -203,6 +204,59 @@ describe('login', () => {
     expect(() => m.f.login('node')).toThrow('só o Claude Code e o Codex têm login pelo painel')
     expect(() => m.f.login('codex')).toThrow('não achei o Codex no PATH. Instale ou confira em Ferramentas.')
     expect(m.pty.abertos).toHaveLength(0)
+  })
+})
+
+describe('modo escritório: atualizar e a conferência do /status', () => {
+  it('AT-ESC-01: com o modo escritório desligado, atualizar e abrirConferencia recusam sem abrir terminal; instalar e login seguem', async () => {
+    const m = montar({ instaladas: { claude: '2.1.300' }, agentes: { claude: 'C:/claude.exe', codex: 'C:/codex.exe' }, escritorio: false })
+    await m.f.detectar()
+    expect(() => m.f.atualizar('claude')).toThrow('isso só existe com o modo escritório ligado')
+    expect(() => m.f.abrirConferencia('C:/p')).toThrow('isso só existe com o modo escritório ligado')
+    expect(m.pty.abertos).toHaveLength(0)
+    expect(m.f.retrato().terminal).toBeNull()
+    // O resto do painel não depende do modo.
+    expect(m.f.instalar('node').terminal).toMatchObject({ ferramenta: 'node', acao: 'instalar' })
+    expect(m.pty.abertos).toHaveLength(1)
+  })
+
+  it('atualizar abre o instalador oficial do Claude Code mesmo instalado (AT-U2-2); outra ferramenta é recusada', async () => {
+    const m = montar({ instaladas: { claude: '2.1.300' } })
+    await m.f.detectar()
+    expect(() => m.f.atualizar('codex')).toThrow('só o Claude Code se atualiza pelo painel')
+    expect(() => m.f.atualizar('rm -rf')).toThrow('só o Claude Code se atualiza pelo painel')
+    expect(m.pty.abertos).toHaveLength(0)
+    const r = m.f.atualizar('claude')
+    expect(r.terminal).toEqual({ id: 'F-claude-1', ferramenta: 'claude', acao: 'atualizar', vivo: true, codigo: null })
+    expect(m.pty.abertos[0].arquivo).toBe('C:/ps.exe')
+    expect(m.pty.abertos[0].argumentos.at(-1)).toContain('irm https://claude.ai/install.ps1 | iex')
+    expect(m.pty.abertos[0].cwd).toBe('C:/u')
+    // Um terminal por vez, como o instalar.
+    expect(() => m.f.atualizar('claude')).toThrow(/ainda está aberto no painel/)
+  })
+
+  it('abrirConferencia abre o claude sem argumento na pasta pedida, sem o ambiente do app', () => {
+    const m = montar({ agentes: { claude: 'C:/u/.local/bin/claude.exe' } })
+    const r = m.f.abrirConferencia('Z:/projetos/Ana')
+    expect(r.terminal).toMatchObject({ id: 'F-claude-1', ferramenta: 'claude', acao: 'conferir', vivo: true })
+    expect(m.pty.abertos[0]).toMatchObject({ arquivo: 'C:/u/.local/bin/claude.exe', argumentos: [], cwd: 'Z:/projetos/Ana' })
+    expect(m.pty.abertos[0].env.CLAUDECODE).toBeUndefined()
+    expect(() => m.f.abrirConferencia('Z:/projetos/Ana')).toThrow(/ainda está aberto no painel/)
+  })
+
+  it('abrirConferencia sem o claude recusa com o texto que leva ao painel', () => {
+    const m = montar()
+    expect(() => m.f.abrirConferencia('Z:/p')).toThrow('Instale ou confira em Ferramentas.')
+    expect(m.pty.abertos).toHaveLength(0)
+  })
+
+  it('telaDoTerminal devolve as linhas visíveis; terminal esquecido, nulo', async () => {
+    const m = montar({ agentes: { claude: 'C:/claude.exe' } })
+    const id = m.f.abrirConferencia('C:/p').terminal?.id as string
+    m.pty.controles[0].produzir('Setting sources: Enterprise managed settings (drop-ins)\r\n')
+    const linhas = await m.f.telaDoTerminal(id)
+    expect(linhas?.some((l) => l.includes('(drop-ins)'))).toBe(true)
+    expect(await m.f.telaDoTerminal('F-claude-99')).toBeNull()
   })
 })
 
