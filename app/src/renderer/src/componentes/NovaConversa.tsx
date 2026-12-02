@@ -161,9 +161,12 @@ export function NovaConversa() {
             <ChipsDeAnexos anexos={anexos} tirar={tirar} style={{ padding: 0 }} />
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <BotaoDeAnexar juntar={juntar} />
-              <span className="dica">
-                Cole um print (Ctrl+V), arraste ou escolha arquivos para anexar. O pedido e as cópias dos anexos ficam em .claude/orq/conversas do projeto. O orquestrador abre{' '}
-                {estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.
+              {/* O detalhe técnico (onde fica a cópia, onde o orquestrador abre) vai para a dica do passar o mouse. */}
+              <span
+                className="dica"
+                title={`O pedido e as cópias dos anexos ficam em .claude/orq/conversas do projeto. O orquestrador abre ${estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.`}
+              >
+                Cole um print (Ctrl+V), arraste ou escolha arquivos para anexar.
               </span>
             </div>
           </div>

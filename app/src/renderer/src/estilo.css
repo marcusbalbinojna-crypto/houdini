@@ -138,11 +138,14 @@ button:disabled {
   font-family: var(--f-mono);
 }
 
+/* Rótulo de seção, campo e coluna: em frase, sem caixa alta, como os títulos do painel da task (padrão enxuto). */
 .rotulo {
-  font: 600 11px/1.2 var(--f-rotulo);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font: 600 12.5px/1.3 var(--f-texto);
   color: var(--texto-3);
+}
+/* Nome de código ou id dentro de uma etiqueta (D-001): continua em mono. */
+.etiqueta.mono {
+  font-family: var(--f-mono);
 }
 
 .sr {
@@ -288,7 +291,7 @@ button:disabled {
   background: var(--texto);
 }
 .aba kbd {
-  font: 500 10px/1 var(--f-mono);
+  font: 500 11px/1 var(--f-texto);
   color: var(--texto-3);
 }
 
@@ -299,9 +302,8 @@ button:disabled {
   justify-content: flex-end;
   gap: var(--s-4);
   min-width: 0;
-  font: 500 11.5px/1 var(--f-mono);
+  font: 500 12.5px/1 var(--f-texto);
   color: var(--texto-3);
-  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -390,9 +392,8 @@ button:disabled {
   padding: 0 var(--s-3);
   border-top: 1px solid var(--linha);
   background: var(--painel);
-  font: 500 11px/1 var(--f-mono);
+  font: 500 12px/1 var(--f-texto);
   color: var(--texto-3);
-  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -442,9 +443,8 @@ button:disabled {
   align-items: center;
   gap: var(--s-2);
   margin-left: auto;
-  font: 500 11.5px/1 var(--f-mono);
+  font: 500 12.5px/1 var(--f-texto);
   color: var(--texto-3);
-  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .cota-da-janela span {
@@ -659,7 +659,7 @@ button:disabled {
   border: 1px solid var(--linha-forte);
   background: var(--elevado);
   color: var(--texto-2);
-  font: 500 11px/1 var(--f-mono);
+  font: 500 12px/1 var(--f-texto);
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -744,8 +744,7 @@ button:disabled {
   color: var(--cor-gasto);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cor-gasto) 45%, transparent);
   background: color-mix(in srgb, var(--cor-gasto) 9%, transparent);
-  font: 500 11px/1 var(--f-mono);
-  letter-spacing: 0.02em;
+  font: 500 12px/1 var(--f-texto);
   white-space: nowrap;
 }
 [data-gasto='ultra-economico'] {
@@ -777,7 +776,7 @@ button:disabled {
   border: 1px solid color-mix(in srgb, var(--cor-gasto) 50%, var(--linha-forte));
   background: color-mix(in srgb, var(--cor-gasto) 9%, var(--fundo));
   color: var(--cor-gasto);
-  font: 500 10.5px/1 var(--f-mono);
+  font: 500 11.5px/1 var(--f-texto);
 }
 .trocar-gasto .botao.pequeno {
   min-height: 20px;
@@ -793,7 +792,7 @@ button:disabled {
   border-radius: var(--r-1);
   color: var(--esperando);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--esperando) 45%, transparent);
-  font: 500 11px/1 var(--f-mono);
+  font: 500 12px/1 var(--f-texto);
 }
 
 .linha-gasto {
@@ -851,7 +850,7 @@ button:disabled {
   outline-offset: 1px;
 }
 .resumo-perfil {
-  font: 400 11.5px/1.5 var(--f-mono);
+  font: 400 12px/1.5 var(--f-texto);
   color: var(--texto-3);
 }
 
@@ -945,8 +944,7 @@ button:disabled {
   color: var(--texto);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--texto) 35%, transparent);
   background: color-mix(in srgb, var(--texto) 7%, transparent);
-  font: 500 11px/1 var(--f-mono);
-  letter-spacing: 0.02em;
+  font: 500 12px/1 var(--f-texto);
   white-space: nowrap;
 }
 .sessao-meta .etiqueta-opencode {
@@ -1151,7 +1149,7 @@ button:disabled {
   gap: 8px;
   margin: 0;
   padding: 6px var(--s-4) 2px 29px;
-  font: 500 11px/1.4 var(--f-mono);
+  font: 500 12px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 .subgrupo-titulo .contador {
@@ -1329,7 +1327,7 @@ button:disabled {
   border: 0;
   background: transparent;
   color: var(--texto-3);
-  font: 400 11px/1.4 var(--f-mono);
+  font: 400 12px/1.4 var(--f-texto);
   text-align: left;
   transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
 }
@@ -1408,7 +1406,7 @@ button:disabled {
   border: 0;
   background: transparent;
   color: var(--texto-3);
-  font: 400 11px/1.4 var(--f-mono);
+  font: 400 12px/1.4 var(--f-texto);
   text-align: left;
   transition: background var(--rapido) var(--curva), color var(--rapido) var(--curva);
 }
@@ -1486,7 +1484,7 @@ button:disabled {
 }
 .subagentes-mais {
   padding: 0 var(--s-4) 2px calc(var(--recuo-sub) + 18px);
-  font: 400 10.5px/1.4 var(--f-mono);
+  font: 400 11.5px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 
@@ -1505,7 +1503,7 @@ button:disabled {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font: 400 11.5px/1.4 var(--f-mono);
+  font: 400 12.5px/1.4 var(--f-texto);
   color: var(--texto-3);
   white-space: nowrap;
   overflow: hidden;
@@ -1555,7 +1553,7 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 400 11px/1.6 var(--f-mono);
+  font: 400 12px/1.6 var(--f-texto);
   color: var(--texto-3);
   white-space: nowrap;
 }
@@ -1666,9 +1664,7 @@ button:disabled {
   align-items: center;
   gap: 4px;
   color: var(--esperando);
-  font: 600 11px/1 var(--f-rotulo);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 12px/1 var(--f-texto);
 }
 .marca-aviso[data-marca='concluida'] {
   color: var(--feito);
@@ -1733,7 +1729,7 @@ button:disabled {
   gap: 8px;
   min-width: 0;
   margin-top: 3px;
-  font: 400 11.5px/1 var(--f-mono);
+  font: 400 12.5px/1 var(--f-texto);
   color: var(--texto-3);
   white-space: nowrap;
   overflow: hidden;
@@ -1774,7 +1770,7 @@ button:disabled {
 .papel-na-cabeca,
 .modelo-na-cabeca {
   flex: none;
-  font: 400 11.5px/1 var(--f-mono);
+  font: 400 12.5px/1 var(--f-texto);
   color: var(--texto-3);
   white-space: nowrap;
 }
@@ -1874,7 +1870,7 @@ button:disabled {
 }
 .mensagens .nota-limite {
   align-self: center;
-  font: 400 11px/1 var(--f-mono);
+  font: 400 12px/1 var(--f-texto);
   color: var(--texto-3);
   padding: 4px 10px;
   border: 1px dashed var(--linha-forte);
@@ -1948,7 +1944,7 @@ button:disabled {
   border: 1px dashed var(--linha-forte);
   border-radius: 999px;
   background: transparent;
-  font: 400 11.5px/1.2 var(--f-mono);
+  font: 400 12.5px/1.2 var(--f-texto);
   color: var(--texto-3);
   cursor: pointer;
   text-align: left;
@@ -1994,7 +1990,7 @@ button:disabled {
   align-items: center;
   gap: 8px;
   margin-left: 14px;
-  font: 400 12px/1 var(--f-mono);
+  font: 400 12.5px/1 var(--f-texto);
   color: var(--trabalhando);
 }
 
@@ -2313,7 +2309,7 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font: 400 11.5px/1.3 var(--f-mono);
+  font: 400 12.5px/1.3 var(--f-texto);
   color: var(--texto-3);
 }
 .recibo.entregue {
@@ -2378,7 +2374,7 @@ button:disabled {
   color: var(--texto-3);
 }
 .meta-task .modo-fila {
-  font: 400 12px/1.45 var(--f-mono);
+  font: 400 12.5px/1.45 var(--f-texto);
   color: var(--texto-3);
   overflow-wrap: anywhere;
 }
@@ -2458,7 +2454,7 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 500 12px/1.45 var(--f-mono);
+  font: 500 12.5px/1.45 var(--f-texto);
   color: var(--texto-3);
 }
 /* Resumo longo (consumo): linha própria, alinhada com o rótulo, quebrando entre as partes e nunca cortado. */
@@ -2546,7 +2542,7 @@ button:disabled {
   line-height: 1.45;
 }
 .resumo-agora .quando {
-  font: 400 11.5px/1.4 var(--f-mono);
+  font: 400 12.5px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 /* No painel o agora é o foco: fundo azul do orquestrador e texto maior. O compacto do Quadro fica como está. */
@@ -2824,11 +2820,11 @@ button:disabled {
   border-color: var(--esperando);
 }
 .evento .tipo {
-  font: 500 11px/1.6 var(--f-mono);
+  font: 500 12px/1.6 var(--f-texto);
   color: var(--texto-2);
 }
 .evento .quando {
-  font: 400 11px/1.6 var(--f-mono);
+  font: 400 12px/1.6 var(--f-texto);
   color: var(--texto-3);
 }
 .evento .texto {
@@ -3094,7 +3090,7 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 11.5px/1.4 var(--f-mono);
+  font: 400 12.5px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 .linha-fila-acoes {
@@ -3137,7 +3133,7 @@ button:disabled {
   color: var(--texto-2);
 }
 .linha-recolhida-num {
-  font: 500 12px/1 var(--f-mono);
+  font: 500 12.5px/1 var(--f-texto);
   color: var(--texto-2);
 }
 .linha-recolhida:focus-visible {
@@ -3164,7 +3160,7 @@ button:disabled {
   font-weight: 600;
 }
 .modo-fila {
-  font: 400 12px/1.4 var(--f-mono);
+  font: 400 12.5px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 .trecho {
@@ -3248,7 +3244,8 @@ button:disabled {
   color: var(--esperando);
 }
 .contador {
-  font: 500 12px/1 var(--f-mono);
+  font: 500 12.5px/1 var(--f-texto);
+  font-variant-numeric: tabular-nums;
   color: var(--texto-3);
 }
 .cartoes {
@@ -3300,7 +3297,7 @@ button:disabled {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font: 400 11.5px/1.4 var(--f-mono);
+  font: 400 12.5px/1.4 var(--f-texto);
   color: var(--texto-3);
 }
 .cartao-task .pedido {
@@ -3369,7 +3366,7 @@ button:disabled {
 }
 .item-task .m {
   grid-column: 2;
-  font: 400 11px/1.3 var(--f-mono);
+  font: 400 12px/1.3 var(--f-texto);
   color: var(--texto-3);
 }
 .palco {
@@ -3424,14 +3421,12 @@ button:disabled {
   margin-bottom: 5px;
 }
 .node-cabeca .tipo {
-  font: 600 11px/1 var(--f-rotulo);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font: 600 12px/1 var(--f-texto);
   color: var(--texto-3);
 }
 .node-cabeca .estado {
   margin-left: auto;
-  font: 400 11px/1 var(--f-mono);
+  font: 400 12px/1 var(--f-texto);
   color: var(--texto-3);
 }
 .node h4 {
@@ -3455,7 +3450,7 @@ button:disabled {
 }
 .node-ctx {
   flex: none;
-  font: 400 10.5px/1 var(--f-mono);
+  font: 400 11.5px/1 var(--f-texto);
   color: var(--texto-3);
 }
 /* O worker tem uma linha a mais embaixo do título: ALTURA_DO_WORKER em fluxo.ts. */
@@ -3465,7 +3460,7 @@ button:disabled {
 .node-detalhe {
   display: block;
   margin: 0 0 2px;
-  font: 400 10.5px/1.3 var(--f-mono);
+  font: 400 11.5px/1.3 var(--f-texto);
   color: var(--texto-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3705,7 +3700,7 @@ button:disabled {
   border-radius: var(--r-2);
   border: 1px solid var(--linha);
   background: rgba(18, 20, 25, 0.9);
-  font: 400 11px/1 var(--f-mono);
+  font: 400 12px/1 var(--f-texto);
   color: var(--texto-3);
 }
 .legenda span {
@@ -3763,6 +3758,10 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+/* Rótulo de campo num diálogo: um tom acima do rótulo de seção, para ler como a pergunta do campo. */
+.campo > .rotulo {
+  color: var(--texto-2);
 }
 .campo select,
 .campo textarea {

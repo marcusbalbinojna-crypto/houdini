@@ -5,7 +5,7 @@
 // título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
 import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { rotuloDoModelo } from '@shared/modelos'
+import { type Agente, ROTULO_DO_AGENTE, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
 import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
@@ -134,7 +134,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
               </>
             )}
             <dt>Agente</dt>
-            <dd>{sessao.agente} · terminal do app</dd>
+            <dd>{ROTULO_DO_AGENTE[sessao.agente as Agente] ?? sessao.agente} · terminal do app</dd>
             <dt>Estado</dt>
             <dd>
               {ROTULO_DO_ESTADO[visivel]}
@@ -203,10 +203,19 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
         </div>
       )}
       {sessao.encerrada && !trazendo && !emOutroServico && (
-        <div className="faixa atencao" role="status">
+        // Curto na faixa; o como funciona (cópia em segundo plano, tela vazia depois de reiniciar) fica na dica.
+        <div
+          className="faixa atencao"
+          role="status"
+          title={
+            vista === 'terminal'
+              ? 'A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado). "Retomar" reabre a conversa do Claude Code neste terminal e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+              : 'A conversa abaixo é só leitura. "Retomar" reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+          }
+        >
           {vista === 'terminal'
-            ? 'A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
-            : 'A sessão está encerrada: a conversa abaixo é só leitura. "Retomar" reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'}
+            ? 'Esta sessão foi encerrada. A tela abaixo é a última que o app viu. Clique em Retomar para continuar.'
+            : 'Esta sessão foi encerrada e a conversa abaixo é só leitura. Clique em Retomar para continuar.'}
         </div>
       )}
 

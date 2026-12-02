@@ -110,7 +110,12 @@ export function Fluxo() {
           </span>
         </div>
         <div className="rolagem">
-          {!tasks.length && <div className="vazio">Nenhuma task no registro dos projetos.</div>}
+          {!tasks.length && (
+            <div className="vazio">
+              <h2>Nenhuma task ainda</h2>
+              <p>Abra uma Nova conversa (Ctrl+N) e peça algo. A task aparece aqui quando o orquestrador a criar.</p>
+            </div>
+          )}
           {tasks.map((t) => (
             <button key={t.chave} type="button" className="item-task" aria-current={t.chave === nav.task} onClick={() => irPara({ task: t.chave })}>
               <Lampada estado={t.andamento === 'esperando' || t.andamento === 'a-confirmar' ? 'esperando' : t.andamento === 'em-andamento' ? 'trabalhando' : t.andamento === 'concluida' ? 'feito' : 'parado'} />
@@ -128,7 +133,8 @@ export function Fluxo() {
             <span className="marca-vazia">
               <MarcaHoudini estado="parado" altura={44} />
             </span>
-            <h2>Escolha uma task</h2>
+            {/* Sem task nenhuma, "Escolha uma task" mandaria escolher o que não existe: a lista ao lado diz como criar. */}
+            <h2>{tasks.length ? 'Escolha uma task' : 'Nenhuma task para mostrar'}</h2>
             <p>O mapa mostra o orquestrador, os workers e os subagentes deles, com o estado de cada um ao vivo.</p>
           </div>
         )}
