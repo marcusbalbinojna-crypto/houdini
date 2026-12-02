@@ -29,7 +29,7 @@ function ptyFalso() {
 const todas = (instaladas: Partial<Record<string, string>>): SituacaoDaFerramenta[] =>
   (['claude', 'codex', 'node', 'git'] as const).map((id) => ({ id, instalada: id in instaladas, versao: instaladas[id] ?? null, caminho: id in instaladas ? `C:/${id}.exe` : null }))
 
-function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAbrir?: boolean; agentes?: Partial<Record<'claude' | 'codex', string>> } = {}) {
+function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAbrir?: boolean; agentes?: Partial<Record<'claude' | 'codex', string>>; escritorio?: boolean } = {}) {
   const pty = ptyFalso()
   let instaladas = opcoes.instaladas ?? {}
   const emitidos: RetratoDasFerramentas[] = []
@@ -54,6 +54,7 @@ function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAb
     powershell: 'C:/ps.exe',
     pasta: 'C:/u',
     nodeAoAbrir: opcoes.nodeAoAbrir ?? true,
+    escritorioLigado: () => opcoes.escritorio ?? true,
     emitir: (r) => emitidos.push(r),
     emitirDados: (d) => dados.push(d),
     log: () => undefined,
@@ -207,6 +208,18 @@ describe('login', () => {
 })
 
 describe('modo escritório: atualizar e a conferência do /status', () => {
+  it('AT-ESC-01: com o modo escritório desligado, atualizar e abrirConferencia recusam sem abrir terminal; instalar e login seguem', async () => {
+    const m = montar({ instaladas: { claude: '2.1.300' }, agentes: { claude: 'C:/claude.exe', codex: 'C:/codex.exe' }, escritorio: false })
+    await m.f.detectar()
+    expect(() => m.f.atualizar('claude')).toThrow('isso só existe com o modo escritório ligado')
+    expect(() => m.f.abrirConferencia('C:/p')).toThrow('isso só existe com o modo escritório ligado')
+    expect(m.pty.abertos).toHaveLength(0)
+    expect(m.f.retrato().terminal).toBeNull()
+    // O resto do painel não depende do modo.
+    expect(m.f.instalar('node').terminal).toMatchObject({ ferramenta: 'node', acao: 'instalar' })
+    expect(m.pty.abertos).toHaveLength(1)
+  })
+
   it('atualizar abre o instalador oficial do Claude Code mesmo instalado (AT-U2-2); outra ferramenta é recusada', async () => {
     const m = montar({ instaladas: { claude: '2.1.300' } })
     await m.f.detectar()

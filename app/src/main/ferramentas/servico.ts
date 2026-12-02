@@ -22,6 +22,8 @@ export type DepsDasFerramentas = {
   pasta: string
   /** O app abriu com o Node achado: os ganchos foram montados com ele. */
   nodeAoAbrir: boolean
+  /** O modo escritório (Decisão 131): `atualizar` e `abrirConferencia` só existem com ele ligado (AT-ESC-01). */
+  escritorioLigado(): boolean
   emitir(retrato: RetratoDasFerramentas): void
   emitirDados(dados: DadosDoTerminalDaFerramenta): void
   log(mensagem: string): void
@@ -124,6 +126,11 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
     return terminal
   }
 
+  /** Modo escritório desligado (o padrão): o painel fica como era, sem atualizar nem conferência (AT-ESC-01). */
+  function exigirEscritorio(): void {
+    if (!deps.escritorioLigado()) throw new RecusaDeFerramenta('isso só existe com o modo escritório ligado')
+  }
+
   /** `pasta`: onde o terminal abre; a pasta do usuário, salvo a conferência do "Preparar este PC" (pasta da pessoa). */
   function abrir(ferramenta: IdDaFerramenta, acao: AcaoDaFerramenta, linha: LinhaDoTerminal, pasta: string = deps.pasta): RetratoDasFerramentas {
     const id = `F-${ferramenta}-${++contador}`
@@ -164,6 +171,7 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
      * abaixo do mínimo da trava. Só o Claude Code; sem administrador, na conta da pessoa (A10).
      */
     atualizar(id: unknown): RetratoDasFerramentas {
+      exigirEscritorio()
       if (id !== 'claude') throw new RecusaDeFerramenta('só o Claude Code se atualiza pelo painel')
       exigirLivre()
       return abrir('claude', 'atualizar', comandoDeInstalar('claude', deps.powershell))
@@ -174,6 +182,7 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
      * conferência do `/status` ler só o que o Claude Code carrega sozinho. O serviço da trava escreve e lê a tela.
      */
     abrirConferencia(pasta: string): RetratoDasFerramentas {
+      exigirEscritorio()
       exigirLivre()
       const executavel = deps.localizarAgente('claude')
       if (!executavel) throw new RecusaDeFerramenta(mensagemDeAgenteAusente('claude'))

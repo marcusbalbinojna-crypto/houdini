@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CAMINHO_DA_TRAVA } from '@shared/escritorio'
 import type { SaidaDoComando } from '../comandoCurto'
-import { CODIGO_ACL, CODIGO_ERRO, CODIGO_GRAVOU, ESPERA_DA_ELEVACAO_MS, MARCA, elevadoEmBase64, elevarEGravar, interpretarElevacao, scriptDeFora, scriptElevado } from './elevacao'
+import { CODIGO_ACL, CODIGO_ERRO, CODIGO_GRAVOU, ESPERA_DA_ELEVACAO_MS, MARCA, PODEM_GRAVAR, aspas, elevadoEmBase64, elevarEGravar, interpretarElevacao, scriptDeFora, scriptElevado } from './elevacao'
 import { MODELO_DE_TRAVA } from './trava'
 
 const saida = (texto: string, extra: Partial<SaidaDoComando> = {}): SaidaDoComando => ({ codigo: 0, saida: texto, erro: '', estourou: false, ...extra })
@@ -43,31 +43,56 @@ describe('o script elevado (M8, Decisão 136)', () => {
     expect(script).not.toMatch(/\bSet-Acl\b|\bicacls\b|\btakeown\b/i)
   })
 
-  it('a ordem: valida o JSON, cria as pastas, confere a ACL e só depois grava (nada gravado em 2 e 3)', () => {
+  it('a ordem: valida o JSON; cria e confere a pasta de cima antes da de baixo; só depois grava (nada gravado em 2 e 3)', () => {
+    // Só o corpo: as funções de cima (Desfazer, Protegida) são definições, não passos.
+    const corpo = script.slice(script.indexOf('\ntry {'))
     const pos = (trecho: string) => {
-      const i = script.indexOf(trecho)
+      const i = corpo.indexOf(trecho)
       expect(i, trecho).toBeGreaterThanOrEqual(0)
       return i
     }
-    expect(pos('ConvertFrom-Json')).toBeLessThan(pos('New-Item'))
-    expect(pos('New-Item')).toBeLessThan(pos('Get-Acl'))
-    expect(pos('Get-Acl')).toBeLessThan(pos(`exit ${CODIGO_ACL}`))
+    expect(pos('ConvertFrom-Json')).toBeLessThan(pos('foreach ($p in @($cima, $pasta))'))
+    // Em cada pasta: cria se falta e confere antes de passar à seguinte (nada é criado dentro de pasta não conferida).
+    expect(pos('foreach ($p in @($cima, $pasta))')).toBeLessThan(pos('New-Item -ItemType Directory -Path $p'))
+    expect(pos('New-Item -ItemType Directory -Path $p')).toBeLessThan(pos('if (-not (Protegida $p))'))
+    expect(pos('if (-not (Protegida $p))')).toBeLessThan(pos(`exit ${CODIGO_ACL}`))
     expect(pos(`exit ${CODIGO_ACL}`)).toBeLessThan(pos('WriteAllBytes'))
     expect(pos('WriteAllBytes')).toBeLessThan(pos(`exit ${CODIGO_GRAVOU}`))
-    // Os dois caminhos sem gravação desfazem antes de sair: a ACL (3) e qualquer exceção (2).
+    expect(corpo.match(/New-Item/g)).toHaveLength(1)
+    // Só as duas pastas: a de cima delas precisa existir (o New-Item não cria a cadeia toda).
+    expect(pos("Test-Path -LiteralPath (Split-Path -Parent $cima) -PathType Container")).toBeLessThan(pos('New-Item'))
+    // Todo caminho sem gravação desfaz antes de sair: a ACL e o arquivo de destino estranho (3) e qualquer exceção (2).
     expect(pos('} catch {\n  Desfazer\n')).toBeLessThan(pos(`exit ${CODIGO_ERRO}`))
-    expect(script).toContain(`    Desfazer\n    exit ${CODIGO_ACL}`)
+    expect(corpo.match(new RegExp(`exit ${CODIGO_ACL}`, 'g'))).toHaveLength(2)
+    expect(corpo.match(new RegExp(`Desfazer\\n\\s+exit ${CODIGO_ACL}`, 'g'))).toHaveLength(2)
     expect(script).toContain("$ErrorActionPreference = 'Stop'")
   })
 
-  it('confere a ACL por SID (Todos, Usuários autenticados, Usuários, Interativo), não pelo nome em português', () => {
-    expect(script).toContain("@('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4')")
-    expect(script).toContain('[Security.Principal.SecurityIdentifier]')
-    expect(script).not.toMatch(/Usu[aá]rios|Users|BUILTIN/)
+  it('M8: dono e quem grava só SISTEMA, Administradores e TrustedInstaller, por SID; Usuários leem', () => {
+    expect(PODEM_GRAVAR).toEqual(['S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'])
+    expect(script).toContain(`$podem = @(${PODEM_GRAVAR.map((s) => `'${s}'`).join(', ')})`)
+    expect(script).toContain('if ($podem -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { return $false }')
+    expect(script).toContain('$acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])')
+    // Lista do que pode, não do que não pode: qualquer outro SID com gravação recusa.
+    expect(script).toContain('if ($podem -contains $sid) { continue }')
+    // CRIADOR PROPRIETÁRIO só em regra só de herança.
+    expect(script).toContain("if ($sid -eq 'S-1-3-0' -and ([int]$r.PropagationFlags -band [int][Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }")
+    expect(script).toContain("if ($sid -eq 'S-1-5-32-545' -and ($direitos -band $leitura) -ne 0) { $usuariosLeem = $true }")
+    expect(script).not.toMatch(/Usu[aá]rios|Users|BUILTIN|Administra/)
   })
 
-  it('aspas simples no destino são dobradas', () => {
+  it('recusa junção e outro ponto de nova análise nas duas pastas e no arquivo de destino', () => {
+    expect(script).toContain('if (([int]$item.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }')
+    expect(script).toContain('if (-not $item.PSIsContainer) { return $false }')
+    expect(script).toContain('if ($atual.PSIsContainer -or ([int]$atual.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) {')
+  })
+
+  it('aspas: o apóstrofo e as aspas tipográficas (U+2018 a U+201B) são dobrados no literal', () => {
+    expect(aspas("x'y")).toBe("'x''y'")
+    expect(aspas('a\u2018b\u2019c\u201Ad\u201Be')).toBe("'a\u2018\u2018b\u2019\u2019c\u201A\u201Ad\u201B\u201Be'")
+    expect(aspas('sem nada')).toBe("'sem nada'")
     expect(scriptElevado('{}', "C:\\x'y\\houdini.json")).toContain("$arquivo = 'C:\\x''y\\houdini.json'")
+    expect(scriptElevado('{}', 'C:\\D\u2019Ávila\\houdini.json')).toContain("$arquivo = 'C:\\D\u2019\u2019Ávila\\houdini.json'")
   })
 
   it('o -EncodedCommand é o script em UTF-16LE e cabe na linha de comando do Windows', () => {

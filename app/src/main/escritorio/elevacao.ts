@@ -9,29 +9,42 @@ import type { SaidaDoComando } from '../comandoCurto'
 export const CODIGO_GRAVOU = 0
 /** JSON inválido ou qualquer exceção; nada gravado. */
 export const CODIGO_ERRO = 2
-/** A pasta deixa Usuários gravar, ou não deixa ler; nada gravado. */
+/** Uma das duas pastas não está protegida (dono, quem grava, junção ou leitura); nada gravado. */
 export const CODIGO_ACL = 3
 /** Decisão 137: só confere. Se o T2 mostrar herança errada em `C:\Program Files`, o ajuste entra atrás desta constante. */
 export const AJUSTAR_ACL = false
 export const MARCA = 'HOUDINI-ELEVACAO'
 export const ESPERA_DA_ELEVACAO_MS = 5 * 60_000
 
-/** Todos, Usuários autenticados, Usuários e Interativo: nenhum pode gravar na pasta da trava. */
-const SIDS_COMUNS = ['S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4']
+/**
+ * M8: quem pode gravar nas duas pastas da trava (`ClaudeCode` e `managed-settings.d`) e ser dono delas: SISTEMA,
+ * Administradores e TrustedInstaller. Qualquer outro SID com direito de gravação, em regra efetiva ou só de herança,
+ * recusa. O dono precisa ser um destes: o dono muda as permissões sem precisar de direito nenhum.
+ */
+export const PODEM_GRAVAR: readonly string[] = ['S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464']
+/** CRIADOR PROPRIETÁRIO: aceito só em regra só de herança (vale para quem cria dentro, que já precisa poder gravar ali). */
+const CRIADOR_PROPRIETARIO = 'S-1-3-0'
 const USUARIOS = 'S-1-5-32-545'
-/** Literal de PowerShell entre aspas simples. */
-const aspas = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 /**
- * O processo elevado inteiro. Literais: o conteúdo em base64 (UTF-8) e o destino; nada é lido do disco além da ACL
- * da pasta de destino e dos módulos do Windows em `$PSHOME` (Decisão 136). A ordem garante "nada gravado" em todo
- * código diferente de 0: valida o JSON, cria só as pastas que faltam, confere a ACL (fora do esperado: desfaz e sai
- * com 3) e só então grava, primeiro num arquivo ao lado (`.gravando`, que o Claude Code ignora: ele lê só `*.json`) e
- * depois troca pelo definitivo, para nunca deixar um `houdini.json` pela metade (JSON inválido impede o Claude Code de
- * abrir). Qualquer exceção desfaz e sai com 2. Desfazer é apagar o `.gravando` e as pastas que o script criou, só se
- * vazias. Nunca toca em `managed-settings.json`, não instala nada e não usa o Z:.
+ * Literal de PowerShell entre aspas simples. O PowerShell trata as aspas tipográficas (U+2018 a U+201B) como aspas
+ * simples: dentro do literal, cada uma é dobrada como o apóstrofo, senão fecharia o texto ali.
  */
-export function scriptElevado(texto: string, destino: string = CAMINHO_DA_TRAVA): string {
+export const aspas = (s: string): string => `'${s.replace(/['‘’‚‛]/g, (c) => c + c)}'`
+
+/**
+ * O processo elevado inteiro. Literais: o conteúdo em base64 (UTF-8) e o destino; nada é lido do disco além dos
+ * atributos e da ACL das duas pastas e dos módulos do Windows em `$PSHOME` (Decisão 136). A ordem garante "nada
+ * gravado" em todo código diferente de 0: valida o JSON; depois, para a pasta de cima (`ClaudeCode`) e a de baixo
+ * (`managed-settings.d`), nesta ordem, cria a que falta e confere que ela está protegida (diretório comum, sem junção
+ * nem outro ponto de nova análise; dono e quem grava só em `podemGravar`; Usuários leem) antes de criar qualquer coisa
+ * dentro dela (fora do esperado: desfaz e sai com 3); só então grava, primeiro num arquivo ao lado (`.gravando`, que o
+ * Claude Code ignora: ele lê só `*.json`) e depois troca pelo definitivo, para nunca deixar um `houdini.json` pela
+ * metade (JSON inválido impede o Claude Code de abrir). Qualquer exceção desfaz e sai com 2. Desfazer é apagar o
+ * `.gravando` e as pastas que o script criou, só se vazias. Nunca toca em `managed-settings.json`, não instala nada e
+ * não usa o Z:. `podemGravar` muda só nos testes (sem elevação, a conta do teste é a dona das pastas temporárias).
+ */
+export function scriptElevado(texto: string, destino: string = CAMINHO_DA_TRAVA, podemGravar: readonly string[] = PODEM_GRAVAR): string {
   const b64 = Buffer.from(texto, 'utf8').toString('base64')
   return `$ErrorActionPreference = 'Stop'
 # Módulos só da pasta do próprio PowerShell (System32), antes de qualquer cmdlet: nada da pasta Documentos de quem
@@ -39,6 +52,7 @@ export function scriptElevado(texto: string, destino: string = CAMINHO_DA_TRAVA)
 $env:PSModulePath = $PSHOME + '\\Modules'
 $arquivo = ${aspas(destino)}
 $pasta = Split-Path -Parent $arquivo
+$cima = Split-Path -Parent $pasta
 $temp = $arquivo + '.gravando'
 $criadas = @()
 # Gravação: WriteData, AppendData, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership, mais
@@ -46,32 +60,50 @@ $criadas = @()
 $escrita = [int]([Security.AccessControl.FileSystemRights]'WriteData, AppendData, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership') -bor 0x40000000 -bor 0x10000000
 # Leitura: ReadData, ou GENERIC_READ (o bit mais alto) de uma regra só de herança.
 $leitura = [int][Security.AccessControl.FileSystemRights]::ReadData -bor [int]::MinValue
-$comuns = @(${SIDS_COMUNS.map(aspas).join(', ')})
+$podem = @(${podemGravar.map(aspas).join(', ')})
 function Desfazer {
   if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
   # Directory.Delete não apaga pasta com conteúdo: só some o que este script criou e deixou vazio.
   foreach ($c in $criadas) { try { [IO.Directory]::Delete($c) } catch {} }
 }
+function Protegida($p) {
+  $item = Get-Item -LiteralPath $p -Force
+  if (-not $item.PSIsContainer) { return $false }
+  # Junção, link simbólico ou outro ponto de nova análise: a gravação iria para outro lugar.
+  if (([int]$item.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+  $acl = Get-Acl -LiteralPath $p
+  if ($podem -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { return $false }
+  $usuariosLeem = $false
+  foreach ($r in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    if ($r.AccessControlType -ne 'Allow') { continue }
+    $sid = $r.IdentityReference.Value
+    $direitos = [int]$r.FileSystemRights
+    if ($sid -eq ${aspas(USUARIOS)} -and ($direitos -band $leitura) -ne 0) { $usuariosLeem = $true }
+    if (($direitos -band $escrita) -eq 0) { continue }
+    if ($podem -contains $sid) { continue }
+    if ($sid -eq ${aspas(CRIADOR_PROPRIETARIO)} -and ([int]$r.PropagationFlags -band [int][Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+    return $false
+  }
+  return $usuariosLeem
+}
 try {
   $bytes = [Convert]::FromBase64String('${b64}')
   $null = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-  $faltam = @()
-  $p = $pasta
-  while (-not (Test-Path -LiteralPath $p)) { $faltam = @($p) + $faltam; $p = Split-Path -Parent $p }
-  foreach ($p in $faltam) { New-Item -ItemType Directory -Path $p | Out-Null; $criadas = @($p) + $criadas }
-  $grava = $false
-  $usuariosLeem = $false
-  foreach ($r in (Get-Acl -LiteralPath $pasta).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-    if ($r.AccessControlType -ne 'Allow') { continue }
-    $sid = $r.IdentityReference.Value
-    if ($comuns -notcontains $sid) { continue }
-    $direitos = [int]$r.FileSystemRights
-    if (($direitos -band $escrita) -ne 0) { $grava = $true }
-    if ($sid -eq ${aspas(USUARIOS)} -and ($direitos -band $leitura) -ne 0) { $usuariosLeem = $true }
+  # Só as duas pastas da trava são criadas; a de cima delas (C:\\Program Files) precisa existir.
+  if (-not (Test-Path -LiteralPath (Split-Path -Parent $cima) -PathType Container)) { throw 'sem a pasta de cima' }
+  foreach ($p in @($cima, $pasta)) {
+    if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p | Out-Null; $criadas = @($p) + $criadas }
+    if (-not (Protegida $p)) {
+      Desfazer
+      exit ${CODIGO_ACL}
+    }
   }
-  if ($grava -or -not $usuariosLeem) {
-    Desfazer
-    exit ${CODIGO_ACL}
+  if (Test-Path -LiteralPath $arquivo) {
+    $atual = Get-Item -LiteralPath $arquivo -Force
+    if ($atual.PSIsContainer -or ([int]$atual.Attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0) {
+      Desfazer
+      exit ${CODIGO_ACL}
+    }
   }
   [IO.File]::WriteAllBytes($temp, $bytes)
   Move-Item -LiteralPath $temp -Destination $arquivo -Force
@@ -99,7 +131,8 @@ export function scriptDeFora(elevadoEmBase64: string): string {
 }
 
 /** O script elevado pronto para o `-EncodedCommand`: base64 de UTF-16LE. */
-export const elevadoEmBase64 = (texto: string, destino: string = CAMINHO_DA_TRAVA): string => Buffer.from(scriptElevado(texto, destino), 'utf16le').toString('base64')
+export const elevadoEmBase64 = (texto: string, destino: string = CAMINHO_DA_TRAVA, podemGravar: readonly string[] = PODEM_GRAVAR): string =>
+  Buffer.from(scriptElevado(texto, destino, podemGravar), 'utf16le').toString('base64')
 
 export type FimDaElevacao = { tipo: 'gravou' } | { tipo: 'cancelada' } | { tipo: 'falhou'; codigo: number; motivo: string } | { tipo: 'sem-codigo' }
 
@@ -116,7 +149,7 @@ export function interpretarElevacao(saida: SaidaDoComando): FimDaElevacao {
   if (codigo === CODIGO_GRAVOU) return { tipo: 'gravou' }
   const motivo =
     codigo === CODIGO_ACL
-      ? 'A pasta C:\\Program Files\\ClaudeCode não está protegida como esperado (Usuários conseguiriam gravar nela, ou não conseguem ler): nada foi gravado.'
+      ? 'A pasta C:\\Program Files\\ClaudeCode ou a managed-settings.d não está protegida como esperado (dono, quem grava, junção ou leitura de Usuários): nada foi gravado.'
       : `O script falhou e nada foi gravado (código ${codigo}).`
   return { tipo: 'falhou', codigo, motivo }
 }

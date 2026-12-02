@@ -926,6 +926,7 @@ app.whenReady().then(async () => {
     powershell,
     pasta: homedir(),
     nodeAoAbrir: node !== null,
+    escritorioLigado: () => guarda.escritorio().ligado,
     emitir: (retrato) => janela?.webContents.send('ferramentas', retrato),
     emitirDados: (dados) => janela?.webContents.send('ferramentas.dados', dados),
     log
