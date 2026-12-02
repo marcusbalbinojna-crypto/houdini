@@ -449,6 +449,19 @@ describe('chat da conversa', () => {
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {})).toBe('terminal')
     expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {})).toBe('terminal')
   })
+
+  it('a vista padrão de Ajustes vale para a sessão com chat sem escolha própria; a escolha da sessão continua por cima', () => {
+    const claude = sessao('T-00000001')
+    expect(vistaDaSessao(claude, {}, 'chat')).toBe('chat')
+    expect(vistaDaSessao(claude, {}, 'terminal')).toBe('terminal')
+    expect(vistaDaSessao(claude, { 'T-00000001': 'terminal' }, 'chat')).toBe('terminal')
+    expect(vistaDaSessao(claude, { 'T-00000001': 'chat' }, 'terminal')).toBe('chat')
+    // Outra sessão escolhida não conta: esta segue a padrão.
+    expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'terminal' }, 'chat')).toBe('chat')
+    // Sem chat (Codex, Orca): terminal, qualquer que seja a padrão.
+    expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {}, 'chat')).toBe('terminal')
+    expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {}, 'chat')).toBe('terminal')
+  })
 })
 
 describe('iniciais do projeto', () => {

@@ -11,6 +11,7 @@ import {
   type PreferenciasDoPainel,
   type SecaoDoPainel,
   type Tela,
+  VISTA_PADRAO,
   type VistaDaConversa
 } from '@shared/protocolo'
 import { alternarSecaoDoPainel } from './util'
@@ -39,6 +40,15 @@ type Contexto = {
   /** Vista do centro (chat ou terminal) escolhida por sessão do app. Guardado nas preferências. */
   vistas: Record<string, VistaDaConversa>
   mudarVista(sessao: string, vista: VistaDaConversa): void
+  /** Vista com que abre a sessão com chat que não tem escolha própria (Ajustes). Guardado nas preferências. */
+  vistaPadrao: VistaDaConversa
+  mudarVistaPadrao(vista: VistaDaConversa): void
+  /** Painel lateral da tela Conversas: aberto ou recolhido numa faixa fina. Guardado nas preferências. */
+  painelAberto: boolean
+  abrirPainel(aberto: boolean): void
+  /** Diálogo Ajustes (engrenagem do topo). */
+  ajustesAbertos: boolean
+  abrirAjustes(abertos: boolean): void
   /** Painel Ferramentas: o que está instalado e o terminal do instalador. Nulo antes da primeira resposta. */
   ferramentas: RetratoDasFerramentas | null
   ferramentasAbertas: boolean
@@ -71,6 +81,9 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       return { ...resto, [sessao]: vista }
     })
   }, [])
+  const [vistaPadrao, mudarVistaPadrao] = useState<VistaDaConversa>(VISTA_PADRAO)
+  const [painelAberto, abrirPainel] = useState(true)
+  const [ajustesAbertos, abrirAjustes] = useState(false)
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -97,6 +110,9 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       setLista(p.lista)
       setPainel(p.painel)
       setVistas(p.vistas ?? {})
+      // Preferências de antes destes campos: terminal e painel aberto, como era.
+      mudarVistaPadrao(p.vistaPadrao ?? VISTA_PADRAO)
+      abrirPainel(p.painelAberto ?? true)
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
@@ -144,9 +160,12 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!carregouPreferencias.current) return
-    const espera = window.setTimeout(() => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel, vistas }), 400)
+    const espera = window.setTimeout(
+      () => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel, vistas, vistaPadrao, painelAberto }),
+      400
+    )
     return () => window.clearTimeout(espera)
-  }, [nav, lista, painel, vistas])
+  }, [nav, lista, painel, vistas, vistaPadrao, painelAberto])
 
   const valor = useMemo(
     () => ({
@@ -167,11 +186,17 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       alternarSecao,
       vistas,
       mudarVista,
+      vistaPadrao,
+      mudarVistaPadrao,
+      painelAberto,
+      abrirPainel,
+      ajustesAbertos,
+      abrirAjustes,
       ferramentas,
       ferramentasAbertas,
       abrirFerramentas
     }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, ferramentas, ferramentasAbertas]
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

@@ -1,5 +1,5 @@
 // Casca: barra do topo com as três telas, faixa de status, avisos globais, a tela aberta e o rodapé com a cota.
-import { CircleAlert, Plus, RefreshCw, Server, ShieldAlert, TriangleAlert, Wrench, X } from 'lucide-react'
+import { CircleAlert, Plus, RefreshCw, Server, Settings, ShieldAlert, TriangleAlert, Wrench, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type AcaoDaAtualizacao, textoDaAtualizacao } from '@shared/atualizacao'
 import { faixaDoEscritorio } from '@shared/faixaDoEscritorio'
@@ -7,6 +7,7 @@ import { avisoDeAusentes, obrigatoriasAusentes } from '@shared/ferramentas'
 import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
 import { avisoDoServico, textoDoServico } from '@shared/servico'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
+import { Ajustes } from './componentes/Ajustes'
 import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { Ferramentas } from './componentes/Ferramentas'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
@@ -292,6 +293,16 @@ function BotaoDeFerramentas() {
   )
 }
 
+/** Engrenagem do topo: abre Ajustes (vista com que as sessões abrem, painel da task). Só ícone, com nome para o leitor de tela. */
+function BotaoDeAjustes() {
+  const { abrirAjustes } = useOrq()
+  return (
+    <button type="button" className="botao fantasma icone botao-ajustes" onClick={() => abrirAjustes(true)} title="Ajustes" aria-label="Ajustes">
+      <Settings size={16} aria-hidden />
+    </button>
+  )
+}
+
 function AvisosGlobais() {
   const { estado, avisar } = useOrq()
   if (!estado) return <div className="avisos-globais" />
@@ -365,7 +376,7 @@ function useAvisoDeAtualizado(): void {
 }
 
 export function App() {
-  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, ferramentasAbertas } = useOrq()
+  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, ferramentasAbertas, ajustesAbertos } = useOrq()
   useAvisoDeAtualizado()
 
   useEffect(() => {
@@ -399,6 +410,7 @@ export function App() {
         </nav>
         <FaixaDeStatus />
         <BotaoDeFerramentas />
+        <BotaoDeAjustes />
         <button type="button" className="botao primario" onClick={() => abrirNovaConversa(true)} title="Nova conversa (Ctrl+N)">
           <Plus size={15} aria-hidden />
           Nova conversa
@@ -415,6 +427,7 @@ export function App() {
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
       {ferramentasAbertas && <Ferramentas />}
+      {ajustesAbertos && <Ajustes />}
       {estado?.escritorio?.pessoa.primeiroUso && <PrimeiroUso pessoa={estado.escritorio.pessoa} />}
       <Toasts />
     </div>

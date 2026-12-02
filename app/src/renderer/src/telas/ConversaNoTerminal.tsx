@@ -1,11 +1,11 @@
-// Centro da tela de Conversas para sessão do app (Decisão 21). Abre no chat, lido da transcrição do Claude Code, com
-// o campo de mensagem que digita no terminal da sessão; "Terminal" troca para o terminal de verdade, igual ao de
-// antes. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
+// Centro da tela de Conversas para sessão do app (Decisão 21). Abre na vista escolhida para a sessão, senão na padrão
+// de Ajustes (terminal até o Marcus trocar): o chat, lido da transcrição do Claude Code, com o campo de mensagem que
+// digita no terminal da sessão, ou o terminal de verdade. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
 // Nas duas vistas ficam as decisões do orquestrador (faixa recolhível) e a situação da retomada. O cabeçalho mostra só
 // título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
 import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { rotuloDoModelo } from '@shared/modelos'
+import { type Agente, ROTULO_DO_AGENTE, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
 import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
@@ -21,8 +21,11 @@ import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, temChat, tempoDesde, vi
 import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
 
+/** O que o Retomar faz, que a faixa da sessão encerrada só traz no title: aqui também chega a quem usa o teclado. */
+const RETOMAR_EXPLICA = 'Reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
-  const { estado, conversa, avisar, vistas, mudarVista } = useOrq()
+  const { estado, conversa, avisar, vistas, mudarVista, vistaPadrao } = useOrq()
   const agora = useAgora()
   const [faixaAberta, setFaixaAberta] = useState(true)
   const [confirmarEncerrar, setConfirmarEncerrar] = useState(false)
@@ -30,7 +33,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const [expandida, setExpandida] = useState<string | null>(null)
   const visivel = estadoVisivel(sessao)
   const comChat = temChat(sessao)
-  const vista = vistaDaSessao(sessao, vistas)
+  const vista = vistaDaSessao(sessao, vistas, vistaPadrao)
   // Permissão ou pergunta do Claude Code: só se responde no terminal (o chat não digita por cima de um menu).
   const esperandoNoTerminal = !sessao.encerrada && (sessao.estado === 'waiting' || sessao.estado === 'blocked')
   // O app está trazendo esta sessão de volta do segundo plano (claude stop e --resume): o Retomar espera.
@@ -117,7 +120,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             className="botao primario pequeno"
             onClick={() => void retomar()}
             disabled={ocupado || trazendo || emOutroServico}
-            title={emOutroServico ? 'A sessão segue viva num serviço de terminais de outra versão: encerre os terminais dele para retomar aqui' : undefined}
+            title={emOutroServico ? 'A sessão segue viva num serviço de terminais de outra versão: encerre os terminais dele para retomar aqui' : RETOMAR_EXPLICA}
+            aria-description={emOutroServico ? undefined : RETOMAR_EXPLICA}
           >
             <Play size={13} aria-hidden />
             Retomar
@@ -134,7 +138,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
               </>
             )}
             <dt>Agente</dt>
-            <dd>{sessao.agente} · terminal do app</dd>
+            <dd>{ROTULO_DO_AGENTE[sessao.agente as Agente] ?? sessao.agente} · terminal do app</dd>
             <dt>Estado</dt>
             <dd>
               {ROTULO_DO_ESTADO[visivel]}
@@ -203,10 +207,19 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
         </div>
       )}
       {sessao.encerrada && !trazendo && !emOutroServico && (
-        <div className="faixa atencao" role="status">
+        // Curto na faixa; o como funciona (cópia em segundo plano, tela vazia depois de reiniciar) fica na dica.
+        <div
+          className="faixa atencao"
+          role="status"
+          title={
+            vista === 'terminal'
+              ? 'A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado). "Retomar" reabre a conversa do Claude Code neste terminal e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+              : 'A conversa abaixo é só leitura. "Retomar" reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+          }
+        >
           {vista === 'terminal'
-            ? 'A sessão está encerrada. A tela abaixo é a última desde que o app abriu (vazia se ele foi reiniciado); "Retomar" reabre a conversa do Claude Code neste terminal e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
-            : 'A sessão está encerrada: a conversa abaixo é só leitura. "Retomar" reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'}
+            ? 'Esta sessão foi encerrada. A tela abaixo é a última que o app viu. Clique em Retomar para continuar.'
+            : 'Esta sessão foi encerrada e a conversa abaixo é só leitura. Clique em Retomar para continuar.'}
         </div>
       )}
 

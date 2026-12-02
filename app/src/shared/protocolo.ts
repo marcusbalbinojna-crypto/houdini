@@ -509,10 +509,10 @@ export type SecaoDoPainel = (typeof SECOES_DO_PAINEL)[number]
 /** Aberta (true) ou recolhida, por seção e não por task: vale para todas as tasks. */
 export type PreferenciasDoPainel = Record<SecaoDoPainel, boolean>
 
-/** O que importa para decidir fica aberto; o que é histórico ou detalhe começa recolhido. */
+/** O que importa para decidir fica aberto; o que é histórico ou detalhe técnico (estratégia, consumo) começa recolhido. */
 export const PAINEL_PADRAO: PreferenciasDoPainel = {
   agora: true,
-  estrategia: true,
+  estrategia: false,
   pedido: true,
   consumo: false,
   workers: false,
@@ -520,12 +520,16 @@ export const PAINEL_PADRAO: PreferenciasDoPainel = {
   eventos: false
 }
 
-/** Vista do centro numa sessão do app: o chat (padrão) ou o terminal. */
+/** Vista do centro numa sessão do app: o chat ou o terminal. */
 export type VistaDaConversa = 'chat' | 'terminal'
 
+/** Vista com que abre a sessão com chat sem escolha própria, quando o Marcus não escolheu outra em Ajustes. */
+export const VISTA_PADRAO: VistaDaConversa = 'terminal'
+
 /**
- * `vistas`: a vista escolhida por sessão do app (pelo id do terminal); a sessão que não está aqui abre no chat.
- * Opcional: arquivo de antes desta versão não tem o campo.
+ * `vistas`: a vista escolhida por sessão do app (pelo id do terminal); a sessão que não está aqui abre em `vistaPadrao`.
+ * `painelAberto`: o painel lateral da tela Conversas aberto (padrão) ou recolhido numa faixa fina.
+ * Os três são opcionais: arquivo de antes destas versões não tem os campos.
  */
 export type Preferencias = {
   tela: Tela
@@ -534,6 +538,8 @@ export type Preferencias = {
   lista: PreferenciasDaLista
   painel: PreferenciasDoPainel
   vistas?: Record<string, VistaDaConversa>
+  vistaPadrao?: VistaDaConversa
+  painelAberto?: boolean
 }
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */

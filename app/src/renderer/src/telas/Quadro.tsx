@@ -34,7 +34,11 @@ function CartaoTask({ task }: { task: TaskCartao }) {
     <article className={`cartao-task${task.andamento === 'esperando' || task.andamento === 'a-confirmar' ? ' atencao' : ''}`}>
       <div className="linha">
         <EtiquetaDoProjeto projetoId={task.projetoId} nome={task.projeto} projetos={estado?.projetos} />
-        {task.fase && <span className="etiqueta fase">SDD · {task.fase}</span>}
+        {task.fase && (
+          <span className="etiqueta fase" title={`Fase do SDD: ${task.fase}`}>
+            SDD · {task.fase}
+          </span>
+        )}
         <EtiquetaDoGasto gasto={task.gasto} />
         <EtiquetaDoOpencode ligado={task.opencode} />
       </div>
@@ -56,7 +60,7 @@ function CartaoTask({ task }: { task: TaskCartao }) {
             <Lampada key={w.chave} estado={w.entrega && w.estado !== 'working' ? 'feito' : w.estado} rotulo={`worker ${w.agente}`} />
           ))}
         </span>
-        {task.workers.length > 0 && <span>{task.workers.length} workers</span>}
+        {task.workers.length > 0 && <span>{task.workers.length === 1 ? '1 worker' : `${task.workers.length} workers`}</span>}
         {pendentes > 0 && (
           <span className="etiqueta atencao">
             <BellRing size={11} aria-hidden /> {pendentes} {pendentes === 1 ? 'decisão' : 'decisões'}
@@ -68,18 +72,24 @@ function CartaoTask({ task }: { task: TaskCartao }) {
               aviso na fila
             </span>
           ) : (
-            <span className="etiqueta atencao">aviso pendente</span>
+            <span className="etiqueta atencao" title="Você respondeu; o orquestrador ainda não recebeu o aviso da resposta">
+              aviso pendente
+            </span>
           ))}
       </div>
-      {task.estrategia && <div className="linha">{task.estrategia.rotulo}</div>}
+      {task.estrategia && (
+        <div className="linha" title={`Estratégia: ${task.estrategia.rotulo}`}>
+          {task.estrategia.rotulo}
+        </div>
+      )}
       <div className="acoes">
         {orquestradorAberto && (
-          <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'conversas', sessao: task.orquestrador })}>
+          <button type="button" className="botao pequeno" onClick={() => irPara({ tela: 'conversas', sessao: task.orquestrador })} title="Abrir a conversa com o orquestrador">
             <MessagesSquare size={13} aria-hidden />
             Conversa
           </button>
         )}
-        <button type="button" className="botao pequeno fantasma" onClick={() => irPara({ tela: 'fluxo', task: task.chave })}>
+        <button type="button" className="botao pequeno fantasma" onClick={() => irPara({ tela: 'fluxo', task: task.chave })} title="Ver o mapa da task: orquestrador e workers">
           <Workflow size={13} aria-hidden />
           Fluxo
         </button>
@@ -149,6 +159,10 @@ export function Quadro() {
     <div className="quadro">
       <div className="quadro-barra">
         <span className="rotulo">Tasks de todos os projetos</span>
+        {/* Quadro vazio: diz de onde vêm as tasks em vez de seis colunas com "Nada aqui" sem explicação. */}
+        {!(estado?.tasks ?? []).length && !(estado?.conversas ?? []).length && (
+          <span className="dica">Nenhuma task ainda. Abra uma Nova conversa (Ctrl+N) e peça algo: a task aparece aqui.</span>
+        )}
         <label className="sr" htmlFor="filtro-projeto">
           Filtrar por projeto
         </label>

@@ -2,6 +2,7 @@
 // a sessão do Orca (AreaDaConversa) e o chat da sessão do app (ConversaNoTerminal).
 import { TriangleAlert, Wrench } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
+import { type Agente, ROTULO_DO_AGENTE } from '@shared/modelos'
 import type { Conversa, Sessao } from '@shared/protocolo'
 import { contarFerramentas, emBlocos } from '../util'
 import { Lampada, Markdown } from './basicos'
@@ -40,7 +41,7 @@ export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conv
         </div>
       )}
       {entradas.length >= 60 && <span className="nota-limite">mostrando as últimas 60 entradas</span>}
-      {!entradas.length && !daSessao?.erro && <div className="vazio">{daSessao ? 'Sem mensagens na transcrição.' : 'Lendo a conversa…'}</div>}
+      {!entradas.length && !daSessao?.erro && <div className="vazio">{daSessao ? 'Nenhuma mensagem nesta conversa ainda.' : 'Lendo a conversa…'}</div>}
       {blocos.map((bloco, i) =>
         bloco.tipo === 'evento' ? (
           <LinhaDeEvento key={i} evento={bloco.evento} texto={bloco.texto} />
@@ -63,7 +64,8 @@ export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conv
               </div>
             ) : (
               <div className="msg agente">
-                <span className="rotulo quem">{sessao.agente}</span>
+                {/* O nome da IA como se escreve ("Claude"), não o id ("claude"): o rótulo agora é em frase. */}
+                <span className="rotulo quem">{ROTULO_DO_AGENTE[sessao.agente as Agente] ?? sessao.agente}</span>
                 <Markdown texto={bloco.entrada.texto} />
               </div>
             )}

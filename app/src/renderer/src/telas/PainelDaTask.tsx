@@ -1,7 +1,8 @@
 // Direita da tela de Conversas: a task da sessão escolhida (estratégia, workers, decisões, eventos). Na sessão do
 // orquestrador, a lista das tasks da conversa vem no topo, na ordem da fila (frente 5), e o detalhe da escolhida embaixo.
-import { GitBranch, ListOrdered, Play, Repeat, Workflow } from 'lucide-react'
-import { Fragment, useEffect, useState } from 'react'
+// O painel recolhe numa faixa fina pelo botão do cabeçalho (ou em Ajustes); a faixa reabre e avisa decisão pendente.
+import { GitBranch, ListOrdered, PanelRightClose, PanelRightOpen, Play, Repeat, Workflow } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { filaDaConversa, filaDaTask, situacaoDe, taskEscolhida } from '@shared/fila'
 import { type AvisoDeFormato, avisosDoConsumo, dicaDosAvisos } from '@shared/formatos'
 import { rotuloDoEffort, rotuloDoModelo } from '@shared/modelos'
@@ -240,6 +241,8 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
   const doOrca = Object.entries(consumo.porWorker).filter(([, w]) => w.origem === 'orca')
   const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
   const linhaDoTotal = linhaDeConsumo({ ...total, parcial: false })
+  // Recolhida: só o total em tokens e o custo; a linha inteira (saída, entrada, cache) fica dentro.
+  const resumoCurto = `${tokensCurtos(total.tokens)}${total.custo !== null ? ` · ≈ ${formatarCusto(total.custo)}` : ''}`
   const etiquetas =
     consumo.lendo || total.parcial || parado || etiquetaDoFormato ? (
       <span className="consumo-etiquetas">
@@ -259,8 +262,7 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
       titulo="Consumo"
       className="consumo"
       extra={etiquetas}
-      resumo={totalDeTokens(total.tokens) > 0 ? <LinhaEmPartes texto={linhaDoTotal} /> : null}
-      resumoAbaixo>
+      resumo={totalDeTokens(total.tokens) > 0 ? resumoCurto : null}>
       <p className="consumo-total" title={`Soma das partes: ${somaDasPartes} tokens`}>
         <b>
           <LinhaEmPartes texto={linhaDoTotal} />
@@ -407,7 +409,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </div>
       )}
 
-      <SecaoDoPainel secao="estrategia" titulo="Estratégia">
+      <SecaoDoPainel secao="estrategia" titulo="Estratégia" resumo={task.estrategia?.rotulo}>
         <div className="estrategia">
           <strong>
             {task.estrategia?.rotulo ??
@@ -418,7 +420,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </div>
       </SecaoDoPainel>
 
-      <SecaoDoPainel secao="pedido" titulo="Pedido">
+      <SecaoDoPainel secao="pedido" titulo="O que foi pedido">
         {/* As palavras do Marcus que criaram a task sem cartão (Decisão 67): texto, nunca HTML. */}
         {fila.trecho && (
           <blockquote className="trecho" title="O que você escreveu na conversa">
@@ -499,7 +501,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </SecaoDoPainel>
       )}
 
-      <SecaoDoPainel secao="eventos" titulo="Eventos" resumo={task.eventos.length}>
+      <SecaoDoPainel secao="eventos" titulo="Histórico" resumo={task.eventos.length}>
         <ol className="eventos">
           {[...task.eventos]
             .reverse()
@@ -518,8 +520,21 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
 }
 
 export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
-  const { estado } = useOrq()
+  const { estado, painelAberto, abrirPainel } = useOrq()
   const [escolhida, setEscolhida] = useState<string | null>(null)
+  // Recolher e reabrir pelos botões do painel levam o foco ao botão que desfaz (o outro some da tela). Pelo Ajustes, não.
+  const botaoDaFaixa = useRef<HTMLButtonElement>(null)
+  const botaoDeRecolher = useRef<HTMLButtonElement>(null)
+  const focarDepois = useRef(false)
+  useEffect(() => {
+    if (!focarDepois.current) return
+    focarDepois.current = false
+    ;(painelAberto ? botaoDeRecolher : botaoDaFaixa).current?.focus()
+  }, [painelAberto])
+  const alternarPainel = (aberto: boolean) => {
+    focarDepois.current = true
+    abrirPainel(aberto)
+  }
   // Sessão do orquestrador: a lista é a da conversa, lida de todas as tasks (vale também com o terminal encerrado).
   const vinculo = sessao?.vinculo
   const conversa = vinculo?.papel === 'orquestrador' && vinculo.conversa ? vinculo.conversa : null
@@ -531,18 +546,42 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
   const conversaSemTask = sessao ? estado?.conversas.find((c) => c.sessao === sessao.id) : undefined
   const orquestrador = sessao && !sessao.encerrada && !sessao.fechada ? sessao : null
 
+  // Decisões que o painel mostraria em cartão (não as da conversa do orquestrador): a faixa recolhida avisa delas.
+  const decisoesPendentes = sessao ? tasks.filter((t) => t.orquestrador !== sessao.id).reduce((n, t) => n + t.decisoes.filter((d) => !d.resposta && !d.erro).length, 0) : 0
+  const titulo = vinculo?.papel === 'worker' ? 'Task deste worker' : daFila ? 'Tasks da conversa' : 'Task'
+
+  if (!painelAberto) {
+    const aviso = decisoesPendentes === 1 ? '1 decisão esperando você' : `${decisoesPendentes} decisões esperando você`
+    return (
+      <aside className="coluna lateral painel-lateral recolhido" aria-label={titulo}>
+        <button
+          type="button"
+          ref={botaoDaFaixa}
+          className={`faixa-reabrir${decisoesPendentes ? ' com-aviso' : ''}`}
+          onClick={() => alternarPainel(true)}
+          title={decisoesPendentes ? `Mostrar o painel da task: ${aviso}` : 'Mostrar o painel da task'}
+          aria-label={decisoesPendentes ? `Mostrar o painel da task (${aviso})` : 'Mostrar o painel da task'}
+        >
+          <PanelRightOpen size={16} aria-hidden />
+          {decisoesPendentes > 0 && <span className="contador-aviso">{decisoesPendentes}</span>}
+          <span className="faixa-rotulo">{titulo}</span>
+        </button>
+      </aside>
+    )
+  }
+
   return (
     <aside className="coluna lateral painel-lateral" aria-label="Task">
       <div className="cabeca-coluna">
         {daFila ? <ListOrdered size={15} aria-hidden color="var(--texto-3)" /> : <GitBranch size={15} aria-hidden color="var(--texto-3)" />}
-        <span className="rotulo">{vinculo?.papel === 'worker' ? 'Task deste worker' : daFila ? 'Tasks da conversa' : 'Task'}</span>
+        <span className="titulo-painel">{titulo}</span>
         {daFila && (
           <span className="contador" title={`${daFila.abertas.length} abertas, ${daFila.recolhidas.length} concluídas ou canceladas`}>
             {daFila.abertas.length}
           </span>
         )}
-        {/* Worker: sempre que a sessão tem task, mesmo uma só, a aba marcada diz qual task o painel mostra. */}
-        {!daFila && tasks.length > 0 && (
+        {/* Mais de uma task na sessão: as abas dizem qual o painel mostra. Com uma só, o título dela já está logo abaixo. */}
+        {!daFila && tasks.length > 1 && (
           <div className="abas-task" role="group" aria-label="Tasks da sessão">
             {tasks.map((t) => (
               <button
@@ -558,6 +597,9 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
             ))}
           </div>
         )}
+        <button ref={botaoDeRecolher} type="button" className="botao fantasma icone pequeno recolher-painel" onClick={() => alternarPainel(false)} title="Recolher o painel" aria-label="Recolher o painel da task">
+          <PanelRightClose size={16} aria-hidden />
+        </button>
       </div>
       <div className="rolagem">
         {!sessao && <div className="vazio">A task da sessão escolhida aparece aqui.</div>}
@@ -581,7 +623,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
             </span>
             <p className="dica">O orquestrador está lendo o pedido. A task aparece aqui assim que ele a criar.</p>
             <div className="secao">
-              <span className="rotulo">Pedido · {conversaSemTask.id}</span>
+              <span className="rotulo">O que foi pedido · {conversaSemTask.id}</span>
               <p>{conversaSemTask.pedido}</p>
             </div>
           </div>
