@@ -77,6 +77,10 @@ node --version; git --version; claude --version
 Os três precisam responder com uma versão. Se o `winget` não existir, peça à pessoa para instalar o "Instalador de
 Aplicativo" pela Microsoft Store, ou baixar o Node em <https://nodejs.org> e o Git em <https://git-scm.com>.
 
+Ou use o painel **Ferramentas** do app (botão no topo, ao lado de "Nova conversa"), se o Houdini já estiver instalado:
+ele mostra Claude Code, Codex, Node e Git como instalado (com a versão) ou ausente, e o botão "Instalar" roda o
+instalador oficial num terminal do próprio app. Ao terminar, o painel relê o PATH e confere de novo sozinho.
+
 ### 3. Baixar o instalador da última release
 
 Com o GitHub CLI (`gh`), se ele estiver instalado:
@@ -129,8 +133,9 @@ o assistente com a escolha de pasta, rode o mesmo comando sem `/S`.
 
 **Manual (peça à pessoa):** o Houdini usa o login do Claude Code de quem está no PC; cada pessoa usa a própria conta.
 Se você, agente, está rodando no Claude Code desta máquina com uma conta do Claude, o login já existe. Senão, peça à
-pessoa para abrir um PowerShell, rodar `claude` e seguir o login no navegador. Você não faz esse login por ela e não
-lê o arquivo de credenciais.
+pessoa para abrir um PowerShell, rodar `claude` e seguir o login no navegador, ou usar o painel **Ferramentas** do
+app: o botão "Fazer login" abre o `claude` (ou o `codex login`) num terminal do app. Você não faz esse login por ela e
+não lê o arquivo de credenciais; o app também não.
 
 Para conferir sem abrir o arquivo:
 

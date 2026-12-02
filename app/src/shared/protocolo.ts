@@ -1,4 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
 import type { SubagenteDaSessao } from './subagentes'
 import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
@@ -627,4 +628,20 @@ export type PonteOrq = {
   copiarTexto(texto: string): Promise<void>
   /** Cola no elemento em foco como o Ctrl+V do sistema (dispara o evento paste com texto, imagem ou arquivos). */
   colarDaArea(): Promise<void>
+  // ---- painel Ferramentas: Claude Code, Codex, Node e Git ----
+  /** O último retrato, sem detectar de novo. */
+  ferramentas(): Promise<RetratoDasFerramentas>
+  /** Relê o PATH do registro e detecta as quatro de novo. */
+  detectarFerramentas(): Promise<RetratoDasFerramentas>
+  aoMudarFerramentas(ouvinte: (retrato: RetratoDasFerramentas) => void): () => void
+  /** Abre o instalador oficial num terminal do app. Recusa com outro terminal do painel aberto. */
+  instalarFerramenta(id: IdDaFerramenta): Promise<RetratoDasFerramentas>
+  /** Abre o próprio agente num terminal do app para a pessoa logar nele. O app não lê credencial. */
+  loginNaFerramenta(id: FerramentaComLogin): Promise<RetratoDasFerramentas>
+  anexarTerminalDaFerramenta(terminal: string, cols: number, rows: number): Promise<string>
+  desanexarTerminalDaFerramenta(terminal: string): Promise<void>
+  aoReceberDoTerminalDaFerramenta(terminal: string, ouvinte: (dados: string) => void): () => void
+  escreverNoTerminalDaFerramenta(terminal: string, texto: string): Promise<void>
+  redimensionarTerminalDaFerramenta(terminal: string, cols: number, rows: number): Promise<void>
+  encerrarTerminalDaFerramenta(terminal: string): Promise<void>
 }

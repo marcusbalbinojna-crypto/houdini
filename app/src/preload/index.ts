@@ -1,5 +1,6 @@
 // As telas só enxergam estes métodos, em window.orq. Nada de fs, child_process ou ipcRenderer cru.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { RetratoDasFerramentas } from '@shared/ferramentas'
 import type { Conversa, DadosDoTerminal, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
 
 function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
@@ -62,7 +63,21 @@ const ponte: PonteOrq = {
   retomarOrquestrador: (projetoId, task) => ipcRenderer.invoke('orquestrador.retomar', { projetoId, task }),
   aparencia: () => ipcRenderer.invoke('terminal.aparencia'),
   copiarTexto: (texto) => ipcRenderer.invoke('area.copiar', texto),
-  colarDaArea: () => ipcRenderer.invoke('area.colar')
+  colarDaArea: () => ipcRenderer.invoke('area.colar'),
+  ferramentas: () => ipcRenderer.invoke('ferramentas.retrato'),
+  detectarFerramentas: () => ipcRenderer.invoke('ferramentas.detectar'),
+  aoMudarFerramentas: (ouvinte) => ouvir<RetratoDasFerramentas>('ferramentas', ouvinte),
+  instalarFerramenta: (id) => ipcRenderer.invoke('ferramentas.instalar', id),
+  loginNaFerramenta: (id) => ipcRenderer.invoke('ferramentas.login', id),
+  anexarTerminalDaFerramenta: (terminal, cols, rows) => ipcRenderer.invoke('ferramentas.terminal.anexar', { terminal, cols, rows }),
+  desanexarTerminalDaFerramenta: (terminal) => ipcRenderer.invoke('ferramentas.terminal.desanexar', terminal),
+  aoReceberDoTerminalDaFerramenta: (terminal, ouvinte) =>
+    ouvir<{ terminal: string; dados: string }>('ferramentas.dados', (d) => {
+      if (d.terminal === terminal) ouvinte(d.dados)
+    }),
+  escreverNoTerminalDaFerramenta: (terminal, texto) => ipcRenderer.invoke('ferramentas.terminal.escrever', { terminal, texto }),
+  redimensionarTerminalDaFerramenta: (terminal, cols, rows) => ipcRenderer.invoke('ferramentas.terminal.redimensionar', { terminal, cols, rows }),
+  encerrarTerminalDaFerramenta: (terminal) => ipcRenderer.invoke('ferramentas.terminal.encerrar', terminal)
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

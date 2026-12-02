@@ -9,6 +9,8 @@ import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
+import { registrarPonteDasFerramentas } from './ferramentas/ponte'
+import type { Ferramentas } from './ferramentas/servico'
 
 const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
 const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
@@ -57,7 +59,13 @@ function tratar<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>) {
 /** As três ações da atualização (Decisão 109): o processo principal valida a transição; a tela só pede. */
 export type AcoesDaAtualizacao = { procurar(): Promise<Resultado>; baixar(): Promise<Resultado>; instalar(): Promise<Resultado> }
 
-export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesDaAtualizacao | null = null, trocarServico: (() => Promise<Resultado>) | null = null): void {
+export function registrarPonte(
+  motor: Motor,
+  guarda: Guarda,
+  atualizacao: AcoesDaAtualizacao | null = null,
+  trocarServico: (() => Promise<Resultado>) | null = null,
+  ferramentas: Ferramentas | null = null
+): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
   ipcMain.handle('conversa.fechar', tratar(() => motor.fecharConversa()))
@@ -213,6 +221,8 @@ export function registrarPonte(motor: Motor, guarda: Guarda, atualizacao: AcoesD
     })
   )
   ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
+  // Painel Ferramentas: detectar, instalar, logar e o terminal dele (validados em `ferramentas/ponte.ts`).
+  if (ferramentas) registrarPonteDasFerramentas((canal, fn) => ipcMain.handle(canal, tratar(fn as (...args: unknown[]) => unknown)), ferramentas)
   // Sem argumento: a tela só pede; o token fica no leitor do Fable e a resposta é só o resultado.
   ipcMain.handle('cota.recarregar', tratar(() => motor.recarregarCota()))
 

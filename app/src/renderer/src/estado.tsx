@@ -1,5 +1,6 @@
 // Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { type RetratoDasFerramentas, pedeFerramentas } from '@shared/ferramentas'
 import {
   type Conversa,
   type Estado,
@@ -14,7 +15,8 @@ import {
 } from '@shared/protocolo'
 import { alternarSecaoDoPainel } from './util'
 
-export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string }
+/** `acao`: o aviso leva um botão; "ferramentas" abre o painel Ferramentas (recusa por CLI ausente). */
+export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string; acao?: 'ferramentas' }
 
 type Contexto = {
   estado: Estado | null
@@ -37,6 +39,10 @@ type Contexto = {
   /** Vista do centro (chat ou terminal) escolhida por sessão do app. Guardado nas preferências. */
   vistas: Record<string, VistaDaConversa>
   mudarVista(sessao: string, vista: VistaDaConversa): void
+  /** Painel Ferramentas: o que está instalado e o terminal do instalador. Nulo antes da primeira resposta. */
+  ferramentas: RetratoDasFerramentas | null
+  ferramentasAbertas: boolean
+  abrirFerramentas(abertas: boolean): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -53,6 +59,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [lista, setLista] = useState<PreferenciasDaLista>(LISTA_PADRAO)
   const mudarLista = useCallback((mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista) => setLista(mudanca), [])
   const [projetosAbertos, abrirProjetos] = useState(false)
+  const [ferramentas, setFerramentas] = useState<RetratoDasFerramentas | null>(null)
+  const [ferramentasAbertas, abrirFerramentas] = useState(false)
   const [painel, setPainel] = useState<PreferenciasDoPainel>(PAINEL_PADRAO)
   const alternarSecao = useCallback((secao: SecaoDoPainel) => setPainel((atual) => alternarSecaoDoPainel(atual, secao)), [])
   const [vistas, setVistas] = useState<Record<string, VistaDaConversa>>({})
@@ -69,8 +77,10 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
 
   const avisar = useCallback((texto: string, tom: Toast['tom'] = 'neutro') => {
     const id = proximoToast.current++
-    setToasts((lista) => [...lista.slice(-3), { id, tom, texto }])
-    window.setTimeout(() => setToasts((lista) => lista.filter((t) => t.id !== id)), tom === 'erro' ? 9000 : 5500)
+    // A recusa por CLI ausente leva o botão "Abrir Ferramentas" e fica mais tempo, para dar tempo de clicar.
+    const acao = pedeFerramentas(texto) ? ('ferramentas' as const) : undefined
+    setToasts((lista) => [...lista.slice(-3), { id, tom, texto, ...(acao ? { acao } : {}) }])
+    window.setTimeout(() => setToasts((lista) => lista.filter((t) => t.id !== id)), acao ? 15000 : tom === 'erro' ? 9000 : 5500)
   }, [])
   const fecharToast = useCallback((id: number) => setToasts((lista) => lista.filter((t) => t.id !== id)), [])
 
@@ -91,6 +101,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
     const pararEstado = window.orq.aoMudar(setEstado)
+    void window.orq.ferramentas().then(setFerramentas)
+    const pararFerramentas = window.orq.aoMudarFerramentas(setFerramentas)
     const pararConversa = window.orq.aoMudarConversa((c) => {
       if (c.sessao === sessaoAtual.current) setConversa(c)
     })
@@ -100,6 +112,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
     })
     return () => {
       pararEstado()
+      pararFerramentas()
       pararConversa()
       pararNavegacao()
     }
@@ -136,8 +149,29 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   }, [nav, lista, painel, vistas])
 
   const valor = useMemo(
-    () => ({ estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, lista, mudarLista, projetosAbertos, abrirProjetos, painel, alternarSecao, vistas, mudarVista }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista]
+    () => ({
+      estado,
+      conversa,
+      nav,
+      irPara,
+      avisar,
+      toasts,
+      fecharToast,
+      novaConversaAberta,
+      abrirNovaConversa,
+      lista,
+      mudarLista,
+      projetosAbertos,
+      abrirProjetos,
+      painel,
+      alternarSecao,
+      vistas,
+      mudarVista,
+      ferramentas,
+      ferramentasAbertas,
+      abrirFerramentas
+    }),
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, ferramentas, ferramentasAbertas]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

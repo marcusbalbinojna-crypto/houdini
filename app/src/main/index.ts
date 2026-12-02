@@ -42,6 +42,10 @@ import { type Fontes, type Garantido, type Procura, apagarVivo, encerrarAForca, 
 import { criarTroca, esperarATroca, retomarAoAbrir } from './terminais/servico/troca'
 import { executarProcesso } from './terminais/titulos'
 import { comandoCurto } from './comandoCurto'
+import { powershellDoWindows } from './ferramentas/comandos'
+import { detectarFerramentas, localizarNoPath } from './ferramentas/deteccao'
+import { atualizarPathDoRegistro } from './ferramentas/pathDoWindows'
+import { criarFerramentas } from './ferramentas/servico'
 import { criarExportadorDoOpencode } from './terminais/opencode'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
@@ -907,7 +911,21 @@ app.whenReady().then(async () => {
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
-  registrarPonte(motor, guarda, atualizacao, () => troca.trocar())
+  // Painel Ferramentas: o que falta no PC, o instalador oficial num terminal do app e o login de cada agente.
+  const powershell = powershellDoWindows()
+  const ferramentas = criarFerramentas({
+    spawn: pty.spawn as unknown as Spawn,
+    detectar: () => detectarFerramentas({ localizarAgente, localizarNoPath, comando: comandoCurto }),
+    atualizarPath: () => atualizarPathDoRegistro(comandoCurto, powershell),
+    localizarAgente,
+    powershell,
+    pasta: homedir(),
+    nodeAoAbrir: node !== null,
+    emitir: (retrato) => janela?.webContents.send('ferramentas', retrato),
+    emitirDados: (dados) => janela?.webContents.send('ferramentas.dados', dados),
+    log
+  })
+  registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
@@ -957,6 +975,8 @@ app.whenReady().then(async () => {
   void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
   // U4: serviço anterior (ou de outra versão) sem nenhum terminal: troca sozinho para o desta versão, sem perder nada.
   avaliarTroca()
+  // A primeira detecção sai logo depois de abrir, com o PATH de agora: a faixa de cima avisa se falta uma obrigatória.
+  setTimeout(() => void ferramentas.detectar(false), 1500)
   if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
   app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
@@ -969,6 +989,7 @@ app.whenReady().then(async () => {
     motor.parar()
     terminais?.encerrarOsDoApp()
     terminais?.fechar()
+    ferramentas.fechar()
     cliente.fechar()
     uso.fechar()
     thread.fechar()

@@ -226,6 +226,12 @@ export function criarGerente(deps: DepsDoGerente) {
     pid: (id: string): number | null => vivos.get(id)?.processo.pid ?? null,
     /** A tela de um terminal, viva ou do processo que já saiu nesta execução do app. */
     espelho: (id: string): Espelho | null => espelhos.get(id) ?? null,
+    /** Descarta a tela de um terminal que já saiu (o painel Ferramentas guarda só a do último). Vivo fica como está. */
+    esquecer(id: string): void {
+      if (vivos.has(id)) return
+      espelhos.get(id)?.descartar()
+      espelhos.delete(id)
+    },
     encerrarTodos(): void {
       for (const id of [...vivos.keys()]) this.encerrar(id)
     },

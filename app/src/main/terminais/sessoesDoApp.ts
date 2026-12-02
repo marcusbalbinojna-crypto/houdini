@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { type EscolhaDoOrquestrador, GASTO_INICIAL, type Gasto, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
+import { mensagemDeAgenteAusente } from '@shared/ferramentas'
 import { REGUA, menuAberto } from '@shared/menu'
 import { type Agente, CATALOGO_FIXO, type CatalogoDoAgente } from '@shared/modelos'
 import { ORQUESTRADOR_DO_MODO_OPENCODE, modeloDoOrquestradorNoOpencode } from '@shared/modoOpencode'
@@ -945,7 +946,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    */
   function iniciarProcesso(registro: RegistroDeSessao, argumentos: string[], comPedido: boolean, retomada = false): void {
     const comando = localizarAgente(registro.agente)
-    if (!comando) throw new RecusaDoApp(`não achei o ${registro.agente} (procurei em ~/.local/bin e no PATH)`)
+    if (!comando) throw new RecusaDoApp(mensagemDeAgenteAusente(registro.agente))
     const doAgente = registro.agente === 'opencode' ? variaveisDoOpencode(registro, registro.modelo ?? null) : {}
     // Um pedido de encerrar de antes (processo que não saiu) não cala as paradas do processo novo.
     saidasSemAviso.delete(registro.id)
@@ -1975,7 +1976,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       throw new RecusaDoApp(`o orquestrador no OpenCode abre só com ${ORQUESTRADOR_DO_MODO_OPENCODE.principal} ou ${ORQUESTRADOR_DO_MODO_OPENCODE.reserva}`)
     }
     // Sem o opencode, nada é gravado: nem conversa, nem catálogo. O ambiente é montado antes, pela mesma razão.
-    if (!localizarAgente('opencode')) throw new RecusaDoApp('não achei o opencode (procurei em ~/.local/bin e no PATH)')
+    if (!localizarAgente('opencode')) throw new RecusaDoApp(mensagemDeAgenteAusente('opencode'))
     variaveisDoOpencode({ pasta: projeto.caminho, papel: 'orquestrador', projetoId: projeto.id }, modelo)
     const { texto } = validado
     const conversa = `C-${randomBytes(3).toString('hex')}`
@@ -2169,7 +2170,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (orquestrador) return novaConversaNoOpencode(projeto, validado, gasto, opencode, orquestrador.modelo)
       const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
-      if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
+      if (!localizarAgente('claude')) throw new RecusaDoApp(mensagemDeAgenteAusente('claude'))
       const conversa = `C-${randomBytes(3).toString('hex')}`
       gravarPedido(projeto.caminho, conversa, validado)
       const id = novoId()
@@ -2322,7 +2323,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      */
     trazerDoOrca(t: { projeto: Projeto; pasta: string; claudeSessionId: string; titulo: string; papel: 'conversa' | 'orquestrador'; conversa: string | null }): string {
       if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && vivoEmAlgumLugar(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
-      if (!localizarAgente('claude')) throw new RecusaDoApp('não achei o claude (procurei em ~/.local/bin e no PATH)')
+      if (!localizarAgente('claude')) throw new RecusaDoApp(mensagemDeAgenteAusente('claude'))
       const id = novoId()
       // Orquestrador de uma conversa `orq`: o modo dela, se tiver (quase nunca: pelo Orca a conversa abre sem modo).
       const escolha = t.papel === 'orquestrador' ? escolhaDoOrquestrador(t.projeto.caminho, t.conversa, null) : escolhaDoGasto(null)

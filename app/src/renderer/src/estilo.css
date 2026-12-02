@@ -3926,3 +3926,110 @@ button:disabled {
   color: var(--texto-2);
   overflow-wrap: anywhere;
 }
+
+/* ---------- painel Ferramentas (Claude Code, Codex, Node e Git) ---------- */
+
+/* Botão fixo do topo, ao lado de "Nova conversa". O ponto âmbar diz que falta uma obrigatória; o título repete. */
+.botao-ferramentas {
+  position: relative;
+  flex: none;
+}
+.botao-ferramentas .ponto-de-falta {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--esperando);
+  box-shadow: 0 0 0 2px var(--painel);
+}
+.botao-ferramentas.falta {
+  color: var(--esperando);
+}
+
+.dialogo.painel-ferramentas {
+  width: min(880px, calc(100% - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.dialogo.painel-ferramentas .corpo {
+  min-height: 0;
+  overflow-y: auto;
+}
+.dialogo.painel-ferramentas .faixa {
+  border: 1px solid var(--esperando-borda);
+  border-radius: var(--r-2);
+}
+.lista-ferramentas {
+  max-height: none;
+  overflow: visible;
+}
+.ferramenta-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--linha);
+}
+.ferramenta-linha:last-child {
+  border-bottom: 0;
+}
+.ferramenta-cabeca {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.ferramenta-papel {
+  font-size: 12px;
+  color: var(--texto-2);
+}
+.ferramenta-comando code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: var(--r-1);
+  background: var(--fundo);
+  border: 1px solid var(--linha);
+  color: var(--texto-2);
+  font: 400 11.5px/1.5 var(--f-mono);
+  overflow-wrap: anywhere;
+}
+.ferramenta-dica {
+  font-size: 12px;
+  color: var(--esperando);
+}
+.ferramenta-linha .projeto-acoes {
+  flex: none;
+  gap: 6px;
+  align-self: center;
+}
+
+/* O terminal do instalador ou do login: o mesmo xterm das sessões, numa caixa de altura fixa. */
+.ferramenta-terminal {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.ferramenta-terminal header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--linha);
+  background: var(--elevado);
+}
+.ferramenta-terminal header .botao {
+  margin-left: auto;
+}
+.ferramenta-terminal .terminal-do-app {
+  flex: none;
+  height: 300px;
+}
+.ferramentas-conferido {
+  margin-right: auto;
+  font-size: 12px;
+}
