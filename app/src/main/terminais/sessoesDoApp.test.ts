@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -16,6 +17,7 @@ import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarD
 import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
 import { criarCatalogo } from './catalogo'
+import { criarConversaNaBranch } from './conversaNaBranch'
 import { criarEspelho } from './espelho'
 import { gravarSettingsComSkills, gravarSettingsDaGeracao, gravarSettingsDoWorkerDaGeracao, settingsComunsComSkills, settingsDaGeracao, settingsDoWorkerComEsteGancho, settingsDoWorkerDaGeracao } from './ganchos'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
@@ -2819,6 +2821,38 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect(pedidos).toEqual([['comum', 22], ['worker', 22], ['worker', 16]])
   })
 
+  it('modo escritório no serviço: settings() e settingsDoWorker() recebem as regras das outras pessoas; desligado, uma lista vazia (U3, M15)', async () => {
+    const s = servicoFalso()
+    const pedidos: [string, readonly string[]][] = []
+    const servico: ServicoDasSessoes = {
+      ...s.servico,
+      settings: (_desligadas = [], negar = []) => {
+        pedidos.push(['comum', negar])
+        return 'C:/g1/ganchos-comum.json'
+      },
+      settingsDoWorker: (_desligadas = [], negar = []) => {
+        pedidos.push(['worker', negar])
+        return 'C:/g1/ganchos-worker.json'
+      }
+    }
+    let ligado = true
+    const deps: Partial<DepsDasSessoesDoApp> = {
+      servico,
+      escritorioNaLinha: () => (ligado ? { pessoa: 'pessoa-a', pastaBase: 'Z:\\projetos' } : null),
+      listarSubpastas: () => ['pessoa-a', 'pessoa-b']
+    }
+    const m = await comWorker(undefined, deps, (orq, d) => s.controles.get(orq)?.produzir(d))
+    expect(pedidos).toEqual([
+      ['comum', ['Read(//z/projetos/pessoa-b/**)']],
+      ['worker', ['Read(//z/projetos/pessoa-b/**)']]
+    ])
+    ligado = false
+    s.controles.get(m.w)?.abrir()
+    s.controles.get(m.w)?.sair(0)
+    m.app.retomar(m.w)
+    expect(pedidos[2]).toEqual(['worker', []])
+  })
+
   describe('serviço de geração anterior (D-007)', () => {
     const NODE = 'C:\\node\\node.exe'
     const GANCHO = resolve(__dirname, '..', '..', '..', 'scripts', 'gancho.cjs')
@@ -3555,5 +3589,194 @@ describe('diário das esperas dos avisos: a tela que contou, sem o rascunho do M
     const n = await comWorker()
     n.processos[0].produzir(`\x1b[2J\x1b[H✻ Pensando… (esc to interrupt)\r\n${regua}\r\n❯ \r\n${regua}`)
     expect(await n.app.retratoParaODiario(n.orq)).toEqual({ estado: 'done', tela: ['✻ Pensando… (esc to interrupt)', regua, '❯', regua] })
+  })
+})
+
+describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142 e 143)', () => {
+  /** Os extras de hoje de quem usa bypass e modo forçado, mais um que fica. */
+  const EXTRAS = ['--dangerously-skip-permissions', '--permission-mode', 'auto', '--verbose']
+  const PREPARADO = { pessoa: 'pessoa-a', pastaBase: 'Z:\\projetos' }
+  const REGRA_B = 'Read(//z/projetos/pessoa-b/**)'
+  const REGRA_C = 'Read(//z/projetos/pessoa-c/**)'
+  const WORKER_NA_WORKTREE = { caminho: 'C:\\repo\\.claude\\worktrees\\T-0000000b', branch: 'orq/T-0000000b', repo: 'C:\\repo' }
+  const g = (p: string, ...a: string[]) => execFileSync('git', ['-C', p, ...a], { windowsHide: true, encoding: 'utf8' }).trim()
+  const settingsDe = (args: string[]) => args[args.indexOf('--settings') + 1]
+  const lerSettings = (arquivo: string) => readFileSync(arquivo, 'utf8')
+
+  /** O projeto num repositório git de verdade, com a worktree de uma conversa criada como o app cria. */
+  function projetoComConversa() {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-escritorio-linha-'))
+    pastas.push(caminho)
+    g(caminho, 'init', '-q', '-b', 'main')
+    g(caminho, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'inicio')
+    const conversa = criarConversaNaBranch(caminho, 'C-abc123', () => undefined)
+    if (!conversa) throw new Error('a worktree da conversa não foi criada')
+    return { caminho, conversa }
+  }
+
+  /** Quatro sessões encerradas: orquestrador na worktree da conversa, orquestrador sem worktree, worker numa worktree e conversa. */
+  function registros(caminho: string, conversa: NonNullable<ReturnType<typeof criarConversaNaBranch>>) {
+    const base = (id: string, n: number, mudanca: Record<string, unknown>) => ({
+      id,
+      agente: 'claude',
+      papel: 'conversa',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: `11111111-2222-4333-8444-00000000000${n}`,
+      sessoesAnteriores: [],
+      transcricao: null,
+      titulo: id,
+      task: null,
+      conversa: null,
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: null,
+      criadaEm: '2026-12-01T10:00:00.000Z',
+      atualizadaEm: '2026-12-01T10:05:00.000Z',
+      encerradaEm: '2026-12-01T10:05:00.000Z',
+      codigoSaida: 0,
+      ...mudanca
+    })
+    return [
+      base('T-0000000a', 1, { papel: 'orquestrador', conversa: 'C-abc123', pasta: conversa.worktree, worktree: conversa.catalogo }),
+      base('T-0000000c', 2, { papel: 'orquestrador' }),
+      base('T-0000000b', 3, { papel: 'worker', task: 'importar', orquestrador: 'T-0000000a', worktree: WORKER_NA_WORKTREE }),
+      base('T-0000000d', 4, {})
+    ]
+  }
+  const IDS = ['T-0000000a', 'T-0000000c', 'T-0000000b', 'T-0000000d']
+
+  /** Abre o app no projeto e retoma as quatro sessões; devolve a linha de cada uma, na ordem de `IDS`. */
+  async function retomarTodas(caminho: string, conversa: NonNullable<ReturnType<typeof criarConversaNaBranch>>, deps: Partial<DepsDasSessoesDoApp> = {}, extras = EXTRAS) {
+    const m = await montar(undefined, undefined, undefined, { caminho, extras, sessoesGravadas: (c) => registros(c, conversa), deps })
+    for (const id of IDS) m.app.retomar(id)
+    expect(m.processos).toHaveLength(IDS.length)
+    return { m, linhas: m.processos.map((p) => p.args) }
+  }
+
+  /** O `settingsComSkills` como o index.ts o entrega: grava de verdade na pasta de dados do teste e anota as regras. */
+  function comArquivos(pedidos: (readonly string[])[] = []): Pick<DepsDasSessoesDoApp, 'settingsComSkills'> {
+    const dados = mkdtempSync(join(tmpdir(), 'orq-escritorio-dados-'))
+    pastas.push(dados)
+    return {
+      settingsComSkills: (worker, desligadas, negar) => {
+        pedidos.push(negar)
+        return gravarSettingsComSkills(dados, worker, 'C:\\node\\node.exe', 'C:\\app\\scripts\\gancho.cjs', null, desligadas, negar)
+      }
+    }
+  }
+
+  it('modo desligado: a linha com escritorioNaLinha nulo é igual à de sem a dep, extras inclusos; sem --add-dir e sem listar a pasta base (AT-ESC-01 parte 1, AT-U3-4)', async () => {
+    const { caminho, conversa } = projetoComConversa()
+    const hoje = (await retomarTodas(caminho, conversa)).linhas
+    let listou = 0
+    const desligado = (
+      await retomarTodas(caminho, conversa, {
+        escritorioNaLinha: () => null,
+        listarSubpastas: () => {
+          listou += 1
+          return ['pessoa-b']
+        }
+      })
+    ).linhas
+    expect(desligado).toEqual(hoje)
+    expect(listou).toBe(0)
+    for (const linha of desligado) {
+      expect(linha.some((a) => a.startsWith('--add-dir'))).toBe(false)
+      expect(linha).toEqual(expect.arrayContaining(EXTRAS))
+    }
+  })
+
+  it('PC preparado: --add-dir da raiz só nas sessões em worktree, depois do --disallowedTools e antes dos extras (AT-U3-2)', async () => {
+    const { caminho, conversa } = projetoComConversa()
+    const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a', 'pessoa-b'] })
+    const [orquestrador, semWorktree, worker, conversaDoMarcus] = linhas
+    const addDir = `--add-dir=${conversa.catalogo.repo}`
+    expect(orquestrador.filter((a) => a.startsWith('--add-dir'))).toEqual([addDir])
+    expect(orquestrador.indexOf(addDir)).toBe(orquestrador.findIndex((a) => a.startsWith('--disallowedTools=')) + 1)
+    expect(orquestrador.indexOf(addDir)).toBeLessThan(orquestrador.indexOf('--verbose'))
+    expect(worker.filter((a) => a.startsWith('--add-dir'))).toEqual(['--add-dir=C:\\repo'])
+    expect(worker.indexOf('--add-dir=C:\\repo')).toBe(worker.indexOf('--verbose') - 1)
+    expect(semWorktree.some((a) => a.startsWith('--add-dir'))).toBe(false)
+    expect(conversaDoMarcus.some((a) => a.startsWith('--add-dir'))).toBe(false)
+  })
+
+  it('PC preparado: nenhuma linha tem o bypass nem --permission-mode; o que fica dos extras segue; o log diz o que foi ignorado (AT-U3-3, AT-U3-7)', async () => {
+    const { caminho, conversa } = projetoComConversa()
+    const log: string[] = []
+    const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a'], log: (m) => log.push(m) })
+    for (const linha of linhas) {
+      expect(linha).not.toContain('--dangerously-skip-permissions')
+      expect(linha.some((a) => /^--permission-mode/i.test(a))).toBe(false)
+      expect(linha).not.toContain('auto')
+      expect(linha).toContain('--verbose')
+    }
+    const ignorei = log.filter((l) => l.includes('ignorei'))
+    expect(ignorei).toHaveLength(IDS.length)
+    expect(ignorei[0]).toContain('--dangerously-skip-permissions --permission-mode auto')
+  })
+
+  it('PC preparado: --settings= dos extras é ignorado; a linha tem um só --settings, o do app (AT-U3-9)', async () => {
+    const { caminho, conversa } = projetoComConversa()
+    const { m, linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a'] }, ['--settings=C:\\houdini-teste\\r3-1.json'])
+    for (const linha of linhas) {
+      expect(linha.filter((a) => a.startsWith('--settings'))).toEqual(['--settings'])
+      expect(linha.join(' ')).not.toContain('houdini-teste')
+    }
+    expect(settingsDe(linhas[3])).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+  })
+
+  it('PC preparado: o --settings de cada sessão nega a leitura da pasta de cada outra pessoa e não cita a da pessoa (AT-U3-5)', async () => {
+    const { caminho, conversa } = projetoComConversa()
+    const pedidos: (readonly string[])[] = []
+    const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a', 'pessoa-b'], ...comArquivos(pedidos) })
+    expect(pedidos).toEqual(IDS.map(() => [REGRA_B]))
+    for (const linha of linhas) {
+      const settings = JSON.parse(lerSettings(settingsDe(linha))) as { permissions: { deny: string[] } }
+      expect(settings.permissions.deny).toContain(REGRA_B)
+      expect(lerSettings(settingsDe(linha))).not.toContain('pessoa-a')
+    }
+    // O worker segue com os segredos negados, e a regra vem no fim.
+    const doWorker = JSON.parse(lerSettings(settingsDe(linhas[2]))) as { permissions: { deny: string[] } }
+    expect(doWorker.permissions.deny[doWorker.permissions.deny.length - 1]).toBe(REGRA_B)
+    expect(doWorker.permissions.deny).toContain('Read(//**/.env)')
+  })
+
+  it('PC preparado: pasta de pessoa nova vale na próxima sessão; o --settings da que já abriu não muda (AT-U3-6)', async () => {
+    let subpastas = ['pessoa-a', 'pessoa-b']
+    const m = await montar(undefined, undefined, undefined, {
+      deps: { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => subpastas, ...comArquivos() }
+    })
+    m.app.novaConversa(m.projeto, 'primeira')
+    const primeira = settingsDe(m.processos[0].args)
+    const antes = lerSettings(primeira)
+    subpastas = ['pessoa-a', 'pessoa-b', 'pessoa-c']
+    m.app.novaConversa(m.projeto, 'segunda')
+    const segunda = settingsDe(m.processos[1].args)
+    expect(segunda).not.toBe(primeira)
+    expect(lerSettings(segunda)).toContain(REGRA_C)
+    expect(lerSettings(primeira)).toBe(antes)
+    expect(antes).not.toContain('pessoa-c')
+  })
+
+  it('PC preparado com a pasta base ilegível: a sessão abre sem nenhuma regra Read e o motivo vai ao log (AT-U3-8)', async () => {
+    const log: string[] = []
+    const m = await montar(undefined, undefined, undefined, {
+      deps: {
+        escritorioNaLinha: () => PREPARADO,
+        listarSubpastas: () => {
+          throw new Error('ENOENT: no such file or directory')
+        },
+        log: (l) => log.push(l),
+        ...comArquivos()
+      }
+    })
+    const { sessao } = m.app.novaConversa(m.projeto, 'oi')
+    expect(sessao).toBeTruthy()
+    expect(m.processos).toHaveLength(1)
+    expect(lerSettings(settingsDe(m.processos[0].args))).not.toContain('Read(')
+    expect(log.some((l) => l.includes('não consegui listar Z:\\projetos') && l.includes('ENOENT'))).toBe(true)
   })
 })

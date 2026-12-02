@@ -20,6 +20,7 @@ import { type ContextoDaSessao, type UsoNoRetrato, consumoNaConclusao, contextoD
 import { criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
+import { addDirDaSessao, filtrarExtras, listarSubpastas, regrasDasOutrasPessoas } from '../escritorio/linha'
 import { LIMITE_DO_TEXTO, gravarPedido, pedidoDeAbertura, textoComAnexos, validarAnexos, validarPedido } from '../orca/envio'
 import { pastaDasTranscricoes } from '../orca/transcricao'
 import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
@@ -78,17 +79,17 @@ export type ServicoDasSessoes = {
   /**
    * --settings na pasta da geração do serviço (Decisão 97), com as skills desligadas no projeto da sessão (P-4), que
    * dão um arquivo por conteúdo, gravado na hora. Não lança: sem conseguir gravar, o da geração, sem a chave. Nulo: sem
-   * node para rodar o gancho e sem skill a desligar.
+   * node para rodar o gancho e sem skill a desligar. `negar`: as regras do modo escritório (M15), no mesmo arquivo.
    */
-  settings(skillsDesligadas?: readonly string[]): string | null
+  settings(skillsDesligadas?: readonly string[], negar?: readonly string[]): string | null
   /**
    * --settings dos workers do Claude na pasta da geração: o da geração mais a leitura de segredos negada (U1 de
    * AJUSTES_ORQUESTRACAO) e as skills desligadas no projeto (P-4). Ausente ou nulo: o worker abre com o `settings()`.
    * Chamado a cada worker que abre ou é retomado; num serviço de geração anterior, aponta para o gancho deste build,
    * gravado na hora (D-007). Não lança; nulo também quando o arquivo do worker não existe no serviço adotado (o worker
-   * cai no `settings()`).
+   * cai no `settings()`). `negar`: as regras do modo escritório (M15), no mesmo arquivo.
    */
-  settingsDoWorker?(skillsDesligadas?: readonly string[]): string | null
+  settingsDoWorker?(skillsDesligadas?: readonly string[], negar?: readonly string[]): string | null
   reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }>
   esquecer(id: string): Promise<void>
   /** O canal do serviço (onda 2). Ausente: o app não usa o canal do serviço (os terminais ficam com o do app). */
@@ -132,8 +133,16 @@ export type DepsDasSessoesDoApp = {
    * O --settings de uma sessão dentro do app com as skills desligadas no projeto dela (P-4): o comum ou o do worker,
    * mais o `skillOverrides`, num arquivo por conteúdo. Não lança. Ausente ou nulo (não gravou): a sessão abre com o
    * `settingsDoWorker` ou o `settings`, sem a chave. No serviço valem o `settings()` e o `settingsDoWorker()` dele.
+   * `negar`: a leitura das pastas das outras pessoas negada (modo escritório, M15, Decisão 142), no mesmo arquivo.
    */
-  settingsComSkills?(worker: boolean, skillsDesligadas: readonly string[]): string | null
+  settingsComSkills?(worker: boolean, skillsDesligadas: readonly string[], negar: readonly string[]): string | null
+  /**
+   * Modo escritório no PC preparado (U3, Decisões 142 e 143): a pessoa e a pasta base. Nulo com o modo desligado, sem
+   * pessoa ou sem `pcPreparado`, e então a linha do `claude` é a de sempre. Ausente: como nulo.
+   */
+  escritorioNaLinha?(): { pessoa: string; pastaBase: string } | null
+  /** As subpastas da pasta base (M15). Lança se não conseguir ler. Trocável nos testes; ausente: `listarSubpastas`. */
+  listarSubpastas?(pasta: string): string[]
   /** Serviço de terminais. Ausente: todos os terminais rodam dentro do app, como antes. */
   servico?: ServicoDasSessoes
   /** Onde os terminais novos rodam agora (preferência, ou a escolha "dentro do app nesta execução"). */
@@ -914,9 +923,26 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * as dele pelo settings. O `--model` e o `--effort` do worker vêm depois dos argumentos extras da preferência: com
    * dois na linha, vale o último (Decisões 34 e 40). Só saem de listas fixas (`@shared/modelos`); o motivo nunca vem
    * aqui.
+   *
+   * No PC preparado do modo escritório (U3, `escritorioNaLinha()` não nulo), três coisas mudam e nenhuma é acrescentada
+   * fora delas: o `--settings` nega a leitura das pastas das outras pessoas (M15, Decisão 142), a sessão numa worktree
+   * ganha `--add-dir=<raiz>` depois do `--disallowedTools` (M12) e os extras perdem o bypass, o `--permission-mode`, o
+   * `--add-dir` e o `--settings` (M13, Decisão 143). Com ele nulo (o padrão), a linha é a de sempre (AT-ESC-01).
    */
-  function argumentosDoClaude(papel: PapelNoApp, projetoId: string, sessao: { nova?: string; retomar?: string }, pedido: string | null, escolha: EscolhaDaLinha): string[] {
+  function argumentosDoClaude(
+    papel: PapelNoApp,
+    projetoId: string,
+    sessao: { nova?: string; retomar?: string },
+    pedido: string | null,
+    escolha: EscolhaDaLinha,
+    worktree: WorktreeDoWorker | null
+  ): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
+    const esc = deps.escritorioNaLinha?.() ?? null
+    const outras = esc ? regrasDasOutrasPessoas(esc.pastaBase, esc.pessoa, deps.listarSubpastas ?? listarSubpastas) : null
+    if (outras?.motivo) log(outras.motivo)
+    if (outras?.puladas.length) log(`modo escritório: fora das regras de leitura negada (nome que a regra do nome recusa): ${outras.puladas.join(', ')}`)
+    const negar = outras?.regras ?? []
     // No serviço, o --settings da geração dele (Decisão 97); dentro do app, o de sempre. `iniciarProcesso` escolhe o
     // mesmo modo na mesma volta. Nos dois, o worker abre e retoma com o settings dele (segredos negados); orquestrador
     // e conversa, com o comum (P1 de AJUSTES_ORQUESTRACAO). Todos levam as skills desligadas no projeto da sessão
@@ -926,13 +952,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const servico = usaServico() ? (deps.servico as ServicoDasSessoes) : null
     const desligadas = skillsDesligadas(deps.projeto(projetoId)?.skillsLiberadas)
     const settings = servico
-      ? ((worker ? servico.settingsDoWorker?.(desligadas) : null) ?? servico.settings(desligadas))
-      : ((desligadas.length ? deps.settingsComSkills?.(worker, desligadas) : null) ?? (worker ? deps.settingsDoWorker : null) ?? deps.settings)
+      ? ((worker ? servico.settingsDoWorker?.(desligadas, negar) : null) ?? servico.settings(desligadas, negar))
+      : ((desligadas.length || negar.length ? deps.settingsComSkills?.(worker, desligadas, negar) : null) ?? (worker ? deps.settingsDoWorker : null) ?? deps.settings)
     if (settings) args.push('--settings', settings)
     // O orquestrador sem as ferramentas embutidas que não usa (P-1): o settings comum serve também às conversas do
     // Marcus, então o corte vai na linha. Com `=`: a flag aceita vários valores e, separada, engoliria o pedido.
     if (papel === 'orquestrador') args.push(`--disallowedTools=${FERRAMENTAS_FORA_DO_ORQUESTRADOR.join(',')}`)
-    args.push(...deps.argumentosExtras())
+    const extras = deps.argumentosExtras()
+    if (esc) {
+      args.push(...addDirDaSessao(worktree, esc.pastaBase))
+      const { mantidos, ignorados } = filtrarExtras(extras)
+      if (ignorados.length) log(`sessão ${sessao.nova ?? sessao.retomar}: modo escritório, ignorei nos argumentos extras ${ignorados.join(' ')}`)
+      args.push(...mantidos)
+    } else args.push(...extras)
     if (escolha.modelo) args.push('--model', escolha.modelo)
     // --effort não persiste no --resume (A-M9): a retomada sempre repassa o gravado.
     if (escolha.effort) args.push('--effort', escolha.effort)
@@ -1080,7 +1112,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro), sessaoDoAgente)
+      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha, novo.worktree) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro), sessaoDoAgente)
     if (novo.pedido) digitados.lembrar(id, novo.pedido, 'abertura')
     iniciarProcesso(registro, argumentos, true)
     if (novo.agente === 'opencode' && novo.pedido && novo.modelo) {
@@ -1690,15 +1722,17 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const volta = mudancaParaReabrir(r, caminho, log)
     if (volta) catalogo.mudar(id, volta, true)
     // Orquestrador: o modo atual da conversa (M8), também ao voltar do segundo plano e na retomada ao abrir o app.
-    // Worker e conversa: o modelo e o effort gravados (Decisões 36 e 40).
+    // Worker e conversa: o modelo e o effort gravados (Decisões 36 e 40). A worktree é a do registro depois da volta
+    // (a conversa cuja worktree sumiu retoma na pasta do projeto, sem `--add-dir`).
+    const atual = catalogo.obter(id) as RegistroDeSessao
     if (r.papel === 'orquestrador' && r.conversa) {
       const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
       // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
-      iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, escolha), false, true)
+      iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, escolha, atual.worktree), false, true)
       catalogo.mudar(id, comoAbriu(escolha), true)
       return
     }
-    iniciarProcesso(catalogo.obter(id) as RegistroDeSessao, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }), false, true)
+    iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }, atual.worktree), false, true)
   }
 
   /**
@@ -1717,7 +1751,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
-      iniciarProcesso(catalogo.obter(dono.id) as RegistroDeSessao, argumentosDoClaude(dono.papel, dono.projetoId, { retomar: claudeSessionId }, null, escolha), false, true)
+      const atual = catalogo.obter(dono.id) as RegistroDeSessao
+      iniciarProcesso(atual, argumentosDoClaude(dono.papel, dono.projetoId, { retomar: claudeSessionId }, null, escolha, atual.worktree), false, true)
       // Só depois que o processo abriu (M7), como em `retomarDireto`.
       catalogo.mudar(dono.id, comoAbriu(escolha), true)
       return dono.id
@@ -1739,7 +1774,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: destino.worktree,
       ...comoAbriu(escolha)
     })
-    iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: claudeSessionId }, null, escolha), false, true)
+    iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: claudeSessionId }, null, escolha, registro.worktree), false, true)
     void titulos?.daConversa(id)
     return id
   }
@@ -2196,7 +2231,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       })
       const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto, opencode)
       digitados.lembrar(registro.id, abertura, 'abertura')
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha), true)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha, registro.worktree), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
@@ -2342,7 +2377,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         worktree: null,
         ...(t.papel === 'orquestrador' ? comoAbriu(escolha) : {})
       })
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: t.claudeSessionId }, null, escolha), false)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: t.claudeSessionId }, null, escolha, registro.worktree), false)
       return id
     },
 
