@@ -3624,6 +3624,25 @@ button:disabled {
   resize: vertical;
   line-height: 1.5;
 }
+/* Modo escritório (U1): o nome e a pasta base do primeiro uso, e o "Novo projeto". */
+.campo input[type='text'] {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha-forte);
+  background: var(--fundo);
+}
+.erro-do-campo {
+  margin: 0;
+  color: var(--erro);
+  font-size: 12px;
+}
+.novo-projeto {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 
 @keyframes aparece {
   from {

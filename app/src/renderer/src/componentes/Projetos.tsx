@@ -1,7 +1,9 @@
 // Projetos do app (Decisões 23 a 25): a lista própria, com a pasta de cada um. Adicionar abre o seletor do Windows
-// no processo de fundo; remover tira só da lista, sem apagar nada no disco nem no Orca.
-import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, ImagePlus, LoaderCircle, Pencil, RotateCcw, Trash2, X } from 'lucide-react'
+// no processo de fundo; remover tira só da lista, sem apagar nada no disco nem no Orca. No modo escritório, "Novo
+// projeto" cria uma pasta dentro da pasta da pessoa (M4).
+import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, ImagePlus, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
+import { LIMITE_DO_NOME_DA_PESSOA, motivoParaRecusarNome } from '@shared/nomeDaPessoa'
 import type { ProjetoNaTela } from '@shared/protocolo'
 import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
 import { mensagemDeErro, useOrq } from '../estado'
@@ -35,6 +37,71 @@ export function useAdicionarPasta(): [() => Promise<ProjetoNaTela | null>, boole
 }
 
 type Remocao = { id: string; nome: string; tasks: number | null }
+
+/**
+ * "Novo projeto" do modo escritório (M4, M5): o nome vira `<pasta da pessoa>\<nome>`, criada sem git e posta na lista.
+ * A regra do nome é a mesma da pessoa; o motor confere de novo e recusa nome que já existe na pasta.
+ */
+function NovoProjeto({ pastaDaPessoa, aoFechar }: { pastaDaPessoa: string; aoFechar(): void }) {
+  const { avisar } = useOrq()
+  const [nome, setNome] = useState('')
+  const [motivo, setMotivo] = useState<string | null>(null)
+  const [criando, setCriando] = useState(false)
+  const limpo = nome.trim()
+  const motivoDoNome = limpo ? motivoParaRecusarNome(limpo) : null
+  async function criar() {
+    if (criando || !limpo || motivoDoNome) return
+    setCriando(true)
+    setMotivo(null)
+    try {
+      const r = await window.orq.novoProjeto(limpo)
+      if (!r.ok) {
+        setMotivo(r.motivo ?? 'Não foi possível criar a pasta.')
+        return
+      }
+      avisar(r.aviso ? `${r.projeto?.nome ?? limpo} entrou na lista. ${r.aviso}` : `${r.projeto?.nome ?? limpo} entrou na lista.`, r.aviso ? 'atencao' : 'ok')
+      aoFechar()
+    } catch (erro) {
+      setMotivo(mensagemDeErro(erro))
+    } finally {
+      setCriando(false)
+    }
+  }
+  return (
+    <div className="cartao novo-projeto" role="group" aria-labelledby="titulo-novo-projeto">
+      <div className="campo">
+        <label className="rotulo" id="titulo-novo-projeto" htmlFor="novo-projeto-nome">
+          Novo projeto em <span className="mono">{pastaDaPessoa}</span>
+        </label>
+        <input
+          id="novo-projeto-nome"
+          type="text"
+          value={nome}
+          maxLength={LIMITE_DO_NOME_DA_PESSOA}
+          autoFocus
+          placeholder="Nome da pasta do projeto"
+          onChange={(e) => {
+            setNome(e.target.value)
+            setMotivo(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void criar()
+          }}
+        />
+        {(motivoDoNome || motivo) && <span className="erro-do-campo">{motivoDoNome ?? `Não criei a pasta: ${motivo}.`}</span>}
+      </div>
+      <div className="linha-acoes">
+        <button type="button" className="botao primario pequeno" onClick={() => void criar()} disabled={criando || !limpo || Boolean(motivoDoNome)}>
+          {criando && <LoaderCircle size={13} className="girando" aria-hidden />}
+          Criar pasta e adicionar
+        </button>
+        <button type="button" className="botao fantasma pequeno" onClick={aoFechar} disabled={criando}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Skills que o app desliga por padrão (P-4), com liga/desliga por projeto. A liberada aparece nas sessões do app deste
@@ -187,16 +254,20 @@ export function Projetos() {
   const [adicionar, adicionando] = useAdicionarPasta()
   const [remocao, setRemocao] = useState<Remocao | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  /** Só no modo escritório, com a pasta da pessoa gravada. */
+  const pastaDaPessoa = estado?.escritorio?.pessoa.pastaDaPessoa ?? null
+  const [novoAberto, setNovoAberto] = useState(false)
 
   useEffect(() => {
     const fechar = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (remocao) setRemocao(null)
+      else if (novoAberto) setNovoAberto(false)
       else abrirProjetos(false)
     }
     window.addEventListener('keydown', fechar)
     return () => window.removeEventListener('keydown', fechar)
-  }, [abrirProjetos, remocao])
+  }, [abrirProjetos, remocao, novoAberto])
 
   async function renomear(projeto: ProjetoNaTela, nome: string): Promise<boolean> {
     setOcupado(true)
@@ -307,8 +378,15 @@ export function Projetos() {
               </div>
             </div>
           )}
+          {pastaDaPessoa && novoAberto && <NovoProjeto pastaDaPessoa={pastaDaPessoa} aoFechar={() => setNovoAberto(false)} />}
         </div>
         <footer>
+          {pastaDaPessoa && (
+            <button type="button" className="botao" onClick={() => setNovoAberto(true)} disabled={novoAberto} title={`Criar uma pasta nova em ${pastaDaPessoa} e adicioná-la à lista`}>
+              <Plus size={14} aria-hidden />
+              Novo projeto
+            </button>
+          )}
           <button type="button" className="botao primario" onClick={() => void adicionar()} disabled={adicionando}>
             {adicionando ? <LoaderCircle size={14} className="girando" aria-hidden /> : <FolderPlus size={14} aria-hidden />}
             Adicionar pasta…

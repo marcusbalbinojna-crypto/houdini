@@ -15,6 +15,7 @@ import {
   type VistaDaConversa
 } from '@shared/protocolo'
 import { ESCRITORIO_PADRAO, type Escritorio } from '@shared/escritorio'
+import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -66,8 +67,8 @@ export function validarEscritorio(valor: unknown): Escritorio {
   const p = (e.pcPreparado ?? null) as Record<string, unknown> | null
   return {
     ligado: e.ligado === true,
-    // No passo 0: texto de 1 a 80 caracteres, sem quebra de linha. A U1 troca por `motivoParaRecusarNome(x) === null`.
-    pessoa: typeof e.pessoa === 'string' && /^[^\r\n\t]{1,80}$/.test(e.pessoa) ? e.pessoa : null,
+    // A mesma regra da pergunta do primeiro uso (Decisão 144): nome que não serve de pasta vira nulo.
+    pessoa: typeof e.pessoa === 'string' && motivoParaRecusarNome(e.pessoa) === null ? e.pessoa : null,
     pastaBase: typeof e.pastaBase === 'string' && /^[A-Za-z]:\\[^\r\n\t]{0,197}$/.test(e.pastaBase) ? e.pastaBase : null,
     pcPreparado:
       p && Number.isInteger(p.versao) && (p.versao as number) >= 1 && typeof p.hash === 'string' && /^[0-9a-f]{64}$/.test(p.hash) && typeof p.em === 'string'

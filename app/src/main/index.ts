@@ -2,11 +2,12 @@
 // 87 a 102): os agentes rodam nele e sobrevivem ao app; a saída passa por `saida.ts`. A atualização do app (U3,
 // Decisões 103 a 115) mora em `atualizacao/`; aqui ela só é ligada à saída, à bandeja, ao motor e à ponte.
 import { writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { BrowserWindow, Notification, app, dialog, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
+import type { EstadoDoEscritorio } from '@shared/escritorio'
 import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
 import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
 import { oQueFecha, perguntaAntesDeAtualizar } from './atualizacao/antes'
@@ -18,6 +19,7 @@ import { ARQUIVO_DO_DIARIO, criarDiario, criarUpdater } from './atualizacao/upda
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
 import { type Motor, criarMotor } from './estado'
+import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
 import { TIPOS_DO_LOGO } from './projetos/logo'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import {
@@ -187,9 +189,12 @@ function capturarESair(alvo: BrowserWindow, arquivo: string, esperaMs: number, m
   }, esperaMs)
 }
 
-/** "Adicionar pasta" (Decisão 24): o seletor nativo do Windows, preso à janela. Nulo quando cancelado. */
-async function escolherPasta(): Promise<string | null> {
-  const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Houdini', properties: ['openDirectory'] }
+/**
+ * "Adicionar pasta" (Decisão 24): o seletor nativo do Windows, preso à janela. Nulo quando cancelado. Com o modo
+ * escritório ligado, abre na pasta da pessoa (M3).
+ */
+async function escolherPasta(pastaInicial?: string): Promise<string | null> {
+  const opcoes: Electron.OpenDialogOptions = { title: 'Adicionar pasta ao Houdini', properties: ['openDirectory'], ...(pastaInicial ? { defaultPath: pastaInicial } : {}) }
   const { canceled, filePaths } = janela && !janela.isDestroyed() ? await dialog.showOpenDialog(janela, opcoes) : await dialog.showOpenDialog(opcoes)
   return canceled ? null : (filePaths[0] ?? null)
 }
@@ -874,6 +879,22 @@ app.whenReady().then(async () => {
     agy: { comando: comandoCurto, localizar: () => localizarAgente('agy') },
     log
   })
+  // Modo escritório (Decisão 131): nulo com o modo desligado, e então nada dele aparece nem roda.
+  let usuarioDoWindows: string
+  try {
+    usuarioDoWindows = userInfo().username
+  } catch {
+    usuarioDoWindows = process.env.USERNAME ?? ''
+  }
+  const estadoDoEscritorio = (): EstadoDoEscritorio | null => {
+    const e = guarda.escritorio()
+    if (!e.ligado) return null
+    return {
+      pessoa: estadoDaPessoa(e, usuarioDoWindows),
+      trava: null, // U2
+      argumentosIgnorados: [] // U3
+    }
+  }
   const motor = criarMotor({
     app: () => terminais,
     uso,
@@ -900,6 +921,9 @@ app.whenReady().then(async () => {
     servico: () => ({ modo: ondeRodam(), ...servico, vivos: terminais?.vivosNoServico() ?? 0, orfaos: terminais?.plano()?.orfaos.length ?? 0 }),
     atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),
     opencodeInstalado,
+    escritorio: estadoDoEscritorio,
+    guardaDoEscritorio: guarda,
+    discoDoEscritorio,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
     // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
     diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS))
@@ -944,6 +968,18 @@ app.whenReady().then(async () => {
       // Ligado de volta com o serviço ausente: sobe agora, sem esperar o primeiro terminal.
       if (valor === 'servico' && !conexaoAtual && servico.situacao !== 'inalcancavel' && servico.situacao !== 'outra-versao') void conexao().catch(() => undefined)
       motor.marcarApp()
+    },
+    escritorioLigado: () => guarda.escritorio().ligado,
+    trocarEscritorio: (ligado) => {
+      // Desligar não apaga pessoa, pasta base nem pcPreparado, nem desfaz nada no disco (Decisão 131).
+      if (!guarda.salvarEscritorio({ ligado })) log('modo escritório: a troca não foi gravada no disco')
+      motor.marcarApp()
+      // Ligado sem pessoa: a janela aparece, na tela em que estava, com a pergunta do primeiro uso.
+      if (ligado && !estadoDoEscritorio()?.pessoa.pastaDaPessoa && janela && !janela.isDestroyed()) {
+        if (janela.isMinimized()) janela.restore()
+        janela.show()
+        janela.focus()
+      }
     }
   })
   bandejaCriada = bandeja

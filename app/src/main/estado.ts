@@ -11,6 +11,8 @@ import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { mensagemDeAgenteAusente } from '@shared/ferramentas'
 import { menuAberto } from '@shared/menu'
 import type { ResultadoDoRecarregar } from '@shared/uso'
+import { type Escritorio, type EstadoDoEscritorio, type ResultadoDaPessoa, VARREDURA_NO_ESCRITORIO_MS } from '@shared/escritorio'
+import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
 import type {
   AlvoDeDecisao,
   CancelamentoNaFila,
@@ -62,12 +64,23 @@ import {
   liberarSkill as liberarNaLista,
   mesclarComOrca,
   migrarProjetosAntigos,
+  normalizarCaminho,
   renomearProjeto as renomearNaLista,
   sistemaReal,
   situacaoDaPasta,
   removerProjeto as tirarDaLista
 } from './projetos/lista'
 import { type DiscoDoLogo, type LogoResolvido, criarResolvedorDeLogo, motivoParaRecusarLogo } from './projetos/logo'
+import {
+  type DiscoDoEscritorio,
+  RecusaDoEscritorio,
+  criarPastaDaPessoa,
+  criarPastaDeProjeto,
+  discoReal as discoRealDoEscritorio,
+  motivoParaRecusarPastaBase,
+  pastaBaseLimpa,
+  pastaDaPessoa
+} from './escritorio/pasta'
 import { type AvisoNovo, criarDecisoes, descartarAvisoPendente } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
@@ -117,8 +130,8 @@ export type DepsDoMotor = {
   removidosGuardados?: Guardado<Removido[]>
   /** Sessões do Orca que vieram para o app: saem da lista do Orca enquanto não tiverem terminal vivo (Decisão 28). */
   trazidasGuardadas?: Guardado<Trazida[]>
-  /** Seletor de pasta do Windows (Decisão 24). Nulo: cancelado. */
-  escolherPasta?: () => Promise<string | null>
+  /** Seletor de pasta do Windows (Decisão 24), aberto em `pastaInicial` quando vem (M3). Nulo: cancelado. */
+  escolherPasta?: (pastaInicial?: string) => Promise<string | null>
   /** Seletor de imagem do Windows para o logo do projeto, aberto na pasta dele. Nulo: cancelado. */
   escolherImagem?: (pastaInicial: string) => Promise<string | null>
   /** Disco onde se procura e se lê o logo dos projetos. Trocável nos testes. */
@@ -135,6 +148,15 @@ export type DepsDoMotor = {
   servico?: () => EstadoDoServico | null
   /** Versão e atualização para a tela (Decisão 109). Sem ela, o retrato não leva `atualizacao`. */
   atualizacao?: () => EstadoDaAtualizacao | null
+  /**
+   * Modo escritório (DESIGN_HOUDINI_NO_ESCRITORIO, Decisão 140): o retrato do escritório montado no `index.ts`, nulo com
+   * o modo desligado. Sem ela, o retrato não leva `escritorio` (testes da etapa anterior).
+   */
+  escritorio?: () => EstadoDoEscritorio | null
+  /** A chave `escritorio` das preferências. Sem ela, o modo conta como desligado: nenhuma pasta é criada. */
+  guardaDoEscritorio?: { escritorio(): Escritorio; salvarEscritorio(m: Partial<Escritorio>): boolean }
+  /** Onde o modo escritório cria pastas (M2, M4). Trocável nos testes. */
+  discoDoEscritorio?: DiscoDoEscritorio
   /** O `opencode` está instalado? Sem ela, o retrato não leva `opencodeInstalado` e a janela não mostra o Modo OpenCode. */
   opencodeInstalado?: () => boolean
   agora?: () => number
@@ -221,7 +243,16 @@ export function criarMotor(deps: DepsDoMotor) {
     }
   }
 
-  const ritmo = (chave: keyof typeof RITMOS): number => RITMOS[chave][deps.janelaVisivel() ? 0 : 1]
+  /** Preferências do modo escritório, ou nulo com o modo desligado (Decisão 131): uma condição só, aqui. */
+  const escritorioLigado = (): Escritorio | null => {
+    const e = deps.guardaDoEscritorio?.escritorio()
+    return e?.ligado ? e : null
+  }
+  const discoDoEscritorio = deps.discoDoEscritorio ?? discoRealDoEscritorio
+
+  // Com o modo escritório ligado, a revarredura do registro segue a constante dele (U0: T4, R2); hoje é o mesmo valor.
+  const ritmo = (chave: keyof typeof RITMOS): number =>
+    chave === 'varredura' && escritorioLigado() ? VARREDURA_NO_ESCRITORIO_MS : RITMOS[chave][deps.janelaVisivel() ? 0 : 1]
 
   // ---- leitura do Orca ----
 
@@ -479,7 +510,8 @@ export function criarMotor(deps: DepsDoMotor) {
       estrategias: estadoAtual.estrategias,
       ...(deps.uso ? { uso: deps.uso.retrato() } : {}),
       ...(deps.servico ? { servico: deps.servico() } : {}),
-      ...(deps.atualizacao ? { atualizacao: deps.atualizacao() } : {})
+      ...(deps.atualizacao ? { atualizacao: deps.atualizacao() } : {}),
+      ...(deps.escritorio ? { escritorio: deps.escritorio() } : {})
     }
     const { agora: _agora, ...semRelogio } = estadoAtual
     const texto = JSON.stringify(semRelogio)
@@ -1015,13 +1047,86 @@ export function criarMotor(deps: DepsDoMotor) {
 
     // ---- lista de projetos (Decisões 23 a 25) ----
 
-    /** "Adicionar pasta": o seletor do Windows escolhe; a tela nunca manda um caminho (Decisão 24). */
+    /**
+     * "Adicionar pasta": o seletor do Windows escolhe; a tela nunca manda um caminho (Decisão 24). Com o modo escritório
+     * ligado e a pasta da pessoa no disco, o seletor abre nela (M3).
+     */
     async adicionarProjeto(): Promise<ResultadoDeProjeto> {
       if (!deps.escolherPasta) return { ok: false, motivo: 'o seletor de pasta não está disponível' }
-      const escolhida = await deps.escolherPasta()
+      const e = escritorioLigado()
+      const daPessoa = e ? pastaDaPessoa(e) : null
+      const inicial = daPessoa && discoDoEscritorio.existe(daPessoa) ? daPessoa : null
+      const escolhida = inicial ? await deps.escolherPasta(inicial) : await deps.escolherPasta()
       if (!escolhida) return { ok: false, motivo: null }
       try {
         const r = adicionarPasta(projetos, removidos, escolhida, new Date(agora()).toISOString(), sistema)
+        const gravou = gravarLista(r.lista, r.removidos)
+        recalcular()
+        return { ok: true, motivo: null, projeto: naTela(r.projeto), aviso: [r.aviso, gravou ? null : NAO_GRAVOU].filter(Boolean).join(' ') || null }
+      } catch (erro) {
+        return recusaDaLista(erro)
+      }
+    },
+
+    // ---- modo escritório (U1): a pessoa, a pasta dela e "Novo projeto" ----
+
+    /**
+     * Primeiro uso (M1, M2, S1): confere o nome e a pasta base, pergunta "É sua?" quando a pasta da pessoa já existe,
+     * cria as pastas que faltam e só então grava `pessoa` e `pastaBase` e adiciona a pasta à lista. Qualquer recusa
+     * (modo desligado, nome, unidade, disco, lista) volta com o motivo e não grava a pessoa.
+     */
+    definirPessoa(nome: string, pastaBase: string, confirmado: boolean): ResultadoDaPessoa {
+      if (!escritorioLigado() || !deps.guardaDoEscritorio) return { ok: false, motivo: 'o modo escritório está desligado' }
+      const guarda = deps.guardaDoEscritorio
+      const motivoDoNome = motivoParaRecusarNome(nome)
+      if (motivoDoNome) return { ok: false, motivo: motivoDoNome }
+      const base = pastaBaseLimpa(pastaBase)
+      const motivoDaBase = motivoParaRecusarPastaBase(base)
+      if (motivoDaBase) return { ok: false, motivo: motivoDaBase }
+      const daPessoa = pastaDaPessoa({ ligado: true, pessoa: nome, pastaBase: base, pcPreparado: null }) as string
+      // Antes de criar qualquer coisa: a pasta que já existe pode ser de outra pessoa com o mesmo nome (S1).
+      if (!confirmado && discoDoEscritorio.existe(daPessoa)) return { ok: false, motivo: null, confirmar: 'pasta-existe' }
+      let caminho: string
+      try {
+        caminho = criarPastaDaPessoa(base, nome, discoDoEscritorio).caminho
+      } catch (erro) {
+        if (erro instanceof RecusaDoEscritorio) return { ok: false, motivo: erro.message }
+        throw erro
+      }
+      // A lista é conferida antes de gravar a pessoa: pasta que já está na lista segue sem erro.
+      const naLista = projetos.some((p) => normalizarCaminho(p.caminho) === normalizarCaminho(caminho))
+      let novaLista: ReturnType<typeof adicionarPasta> | null = null
+      if (!naLista) {
+        try {
+          novaLista = adicionarPasta(projetos, removidos, caminho, new Date(agora()).toISOString(), sistema)
+        } catch (erro) {
+          if (erro instanceof RecusaDeLista) return { ok: false, motivo: erro.message }
+          throw erro
+        }
+      }
+      const gravouPessoa = guarda.salvarEscritorio({ pessoa: nome, pastaBase: base })
+      const gravouLista = novaLista ? gravarLista(novaLista.lista, novaLista.removidos) : true
+      if (!gravouPessoa) log('modo escritório: a pessoa não foi gravada no disco')
+      recalcular()
+      const aviso = [novaLista?.aviso ?? null, gravouPessoa && gravouLista ? null : NAO_GRAVOU].filter(Boolean).join(' ') || null
+      return { ok: true, motivo: null, aviso }
+    },
+
+    /** "Novo projeto" (M4, M5): cria `<pasta da pessoa>\<nome>`, sem git, e adiciona à lista com o aviso de sem git. */
+    novoProjeto(nome: string): ResultadoDeProjeto {
+      const e = escritorioLigado()
+      if (!e) return { ok: false, motivo: 'o modo escritório está desligado' }
+      const daPessoa = pastaDaPessoa(e)
+      if (!daPessoa) return { ok: false, motivo: 'responda primeiro o nome da pessoa deste PC' }
+      let caminho: string
+      try {
+        caminho = criarPastaDeProjeto(daPessoa, nome, discoDoEscritorio)
+      } catch (erro) {
+        if (erro instanceof RecusaDoEscritorio) return { ok: false, motivo: erro.message }
+        throw erro
+      }
+      try {
+        const r = adicionarPasta(projetos, removidos, caminho, new Date(agora()).toISOString(), sistema)
         const gravou = gravarLista(r.lista, r.removidos)
         recalcular()
         return { ok: true, motivo: null, projeto: naTela(r.projeto), aviso: [r.aviso, gravou ? null : NAO_GRAVOU].filter(Boolean).join(' ') || null }

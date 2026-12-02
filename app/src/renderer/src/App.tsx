@@ -10,6 +10,7 @@ import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
 import { Ferramentas } from './componentes/Ferramentas'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
 import { NovaConversa } from './componentes/NovaConversa'
+import { PrimeiroUso } from './componentes/PrimeiroUso'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
@@ -367,6 +368,7 @@ export function App() {
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
       {ferramentasAbertas && <Ferramentas />}
+      {estado?.escritorio?.pessoa.primeiroUso && <PrimeiroUso pessoa={estado.escritorio.pessoa} />}
       <Toasts />
     </div>
   )

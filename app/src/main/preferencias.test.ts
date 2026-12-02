@@ -225,6 +225,9 @@ describe('modo escritório (Decisões 131 e 132)', () => {
     expect(validarEscritorio({ ligado: true }).ligado).toBe(true)
     for (const pessoa of ['', 'a\nb', 'tab\taqui', 'x'.repeat(81), 7, null]) expect(validarEscritorio({ pessoa }).pessoa).toBeNull()
     expect(validarEscritorio({ pessoa: 'x'.repeat(80) }).pessoa).toBe('x'.repeat(80))
+    // U1: a mesma regra da pergunta do primeiro uso (Decisão 144).
+    for (const pessoa of ['a/b', 'CON', 'teste.', ' Ana', 'a(b)']) expect(validarEscritorio({ pessoa }).pessoa).toBeNull()
+    expect(validarEscritorio({ pessoa: 'José Teste' }).pessoa).toBe('José Teste')
     for (const pastaBase of ['projetos', '\\\\servidor\\projetos', 'Z:/projetos', `Z:\\${'p'.repeat(198)}`, 'Z:\\a\nb', 3]) expect(validarEscritorio({ pastaBase }).pastaBase).toBeNull()
     expect(validarEscritorio({ pastaBase: 'Z:\\' }).pastaBase).toBe('Z:\\')
     expect(validarEscritorio({ pastaBase: `Z:\\${'p'.repeat(197)}` }).pastaBase).toHaveLength(200)

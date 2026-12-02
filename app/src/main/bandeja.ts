@@ -22,6 +22,9 @@ export type DepsDaBandeja = {
   trocarOndeRodam(ondeRodam: OndeRodam): void
   /** Procura o serviço de terminais de novo e refaz a conferência (depois de "Deixar" numa caixa dele). */
   conferirServico(): void
+  /** Modo escritório (Decisão 131): desligado por padrão; ligado só por este menu. */
+  escritorioLigado(): boolean
+  trocarEscritorio(ligado: boolean): void
 }
 
 export function criarBandeja(deps: DepsDaBandeja) {
@@ -102,6 +105,16 @@ export function criarBandeja(deps: DepsDaBandeja) {
           toolTip: 'Ligado: os terminais novos sobrevivem a reiniciar o app. Desligado: rodam dentro do app e morrem com ele.',
           click: (item) => {
             deps.trocarOndeRodam(item.checked ? 'servico' : 'app')
+            montarMenu()
+          }
+        },
+        {
+          label: 'Modo escritório',
+          type: 'checkbox',
+          checked: deps.escritorioLigado(),
+          toolTip: 'Ligado: o Houdini pergunta o nome da pessoa, cria a pasta dela e oferece "Novo projeto". Desligado: tudo como antes; nada é apagado.',
+          click: (item) => {
+            deps.trocarEscritorio(item.checked)
             montarMenu()
           }
         },

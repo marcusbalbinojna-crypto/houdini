@@ -20,6 +20,7 @@ const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
 const ID_DE_CONVERSA = /^C-[a-z0-9]{4,12}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LIMITE_DO_NOME = 80
+const LIMITE_DA_PASTA_BASE = 200
 
 function exigir(condicao: unknown, mensagem: string): asserts condicao {
   if (!condicao) throw new Recusa(mensagem)
@@ -208,6 +209,19 @@ export function registrarPonte(
   // Logo do projeto: a tela só diz qual projeto; o seletor de imagem do Windows escolhe o arquivo.
   ipcMain.handle('projeto.escolherLogo', tratar((dados: { projetoId?: unknown }) => motor.escolherLogo(projetoValido(dados?.projetoId))))
   ipcMain.handle('projeto.logoAutomatico', tratar((dados: { projetoId?: unknown }) => motor.logoAutomatico(projetoValido(dados?.projetoId))))
+
+  // ---- modo escritório (U1): nome e pasta base só viram caminho no motor, depois da regra do nome e da unidade ----
+  ipcMain.handle(
+    'escritorio.pessoa',
+    tratar((dados: { nome?: unknown; pastaBase?: unknown; confirmado?: unknown }) => {
+      const nome = texto(dados?.nome, LIMITE_DO_NOME)
+      const pastaBase = texto(dados?.pastaBase, LIMITE_DA_PASTA_BASE)
+      exigir(/^[A-Za-z]:[\\/]/.test(pastaBase) && !/[\r\n\t]/.test(pastaBase), 'a pasta base precisa começar com a letra de uma unidade, como Z:\\')
+      exigir(typeof dados?.confirmado === 'boolean', 'confirmado precisa ser verdadeiro ou falso')
+      return motor.definirPessoa(nome, pastaBase, dados.confirmado === true)
+    })
+  )
+  ipcMain.handle('projeto.novo', tratar((dados: { nome?: unknown }) => motor.novoProjeto(texto(dados?.nome, LIMITE_DO_NOME))))
 
   // ---- trazer para o app: só sessão do Orca; o id do Claude Code só como uuid (Decisão 27) ----
 

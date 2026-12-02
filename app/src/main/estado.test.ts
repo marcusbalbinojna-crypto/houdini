@@ -15,6 +15,10 @@ import type { UsoNoRetrato } from '@shared/uso'
 import { ErroDoOrca } from './orca/cli'
 import type { AgenteDoCli, TerminalDoCli } from './orca/sessoes'
 import { pastaDasTranscricoes } from './orca/transcricao'
+import { ESCRITORIO_PADRAO, type Escritorio } from '@shared/escritorio'
+import { estadoDaPessoa } from './escritorio/pasta'
+import { validarEscritorio } from './preferencias'
+import { AVISO_SEM_GIT } from './projetos/lista'
 
 const raizDoRepo = resolve(__dirname, '..', '..', '..')
 const pastas: string[] = []
@@ -1405,5 +1409,163 @@ describe('chat da sessão do app', () => {
     expect(await motor.enviar(doApp.id, 'segue', [])).toEqual({ situacao: 'entregue', motivo: null })
     expect(enviadas).toEqual([[doApp.id, 'segue', []]])
     expect(orca.some((a) => a[0] === 'terminal' && a[1] === 'send')).toBe(false)
+  })
+})
+
+/**
+ * Modo escritório, U1 (DESIGN_HOUDINI_NO_ESCRITORIO). A pasta base fica dentro de uma pasta temporária do C: e o disco
+ * do escritório é falso (um conjunto em memória): nenhum teste toca uma unidade de rede.
+ */
+describe('modo escritório: pessoa e pasta da pessoa (U1)', () => {
+  function cenarioDoEscritorio(opcoes: { ligado?: boolean; pessoa?: string; semUnidade?: boolean; existentes?: (base: string) => string[] } = {}) {
+    const raiz = mkdtempSync(join(tmpdir(), 'orq-escritorio-'))
+    pastas.push(raiz)
+    const unidade = (/^[A-Za-z]:\\/.exec(raiz) as RegExpExecArray)[0]
+    const base = join(raiz, 'projetos')
+    const existentes = new Set<string>([...(opcoes.semUnidade ? [] : [unidade]), ...(opcoes.existentes?.(base) ?? [])])
+    const criadas: string[] = []
+    const salvas: Partial<Escritorio>[] = []
+    const escolhas: unknown[][] = []
+    let preferencia: Escritorio = { ...ESCRITORIO_PADRAO, ligado: opcoes.ligado ?? true, ...(opcoes.pessoa ? { pessoa: opcoes.pessoa, pastaBase: base } : {}) }
+    let guardados: Projeto[] = []
+    let ids = 0
+    const motor = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo,
+      janelaVisivel: () => false,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => guardados, gravar: (lista) => (guardados = lista) },
+      escolherPasta: async (...args: unknown[]) => {
+        escolhas.push(args)
+        return null
+      },
+      sistema: { ehPasta: (c) => existentes.has(c), temGit: () => false, novoId: () => `P-escr${++ids}` },
+      discoDoLogo: { info: () => null, ler: () => Buffer.alloc(0) },
+      // Como o index.ts: nulo com o modo desligado.
+      escritorio: () => (preferencia.ligado ? { pessoa: estadoDaPessoa(preferencia, 'jose'), trava: null, argumentosIgnorados: [] } : null),
+      guardaDoEscritorio: {
+        escritorio: () => preferencia,
+        salvarEscritorio: (m) => {
+          salvas.push(m)
+          preferencia = validarEscritorio({ ...preferencia, ...m })
+          return true
+        }
+      },
+      discoDoEscritorio: {
+        existe: (c) => existentes.has(c),
+        criarPasta: (c) => {
+          criadas.push(c)
+          existentes.add(c)
+        }
+      }
+    })
+    return { motor, base, existentes, criadas, salvas, escolhas, guardados: () => guardados, preferencia: () => preferencia }
+  }
+
+  it('modo desligado não muda nada: sem escritorio no retrato, sem pessoa, seletor sem pasta inicial, nenhuma pasta criada (AT-ESC-01, parte 3)', async () => {
+    const c = cenarioDoEscritorio({ ligado: false, pessoa: 'Ana', existentes: (base) => [base, join(base, 'Ana')] })
+    await c.motor.ciclo()
+    expect(c.motor.estado().escritorio ?? null).toBeNull()
+    expect(c.motor.definirPessoa('José Teste', c.base, false)).toEqual({ ok: false, motivo: 'o modo escritório está desligado' })
+    expect(c.motor.definirPessoa('José Teste', c.base, true)).toEqual({ ok: false, motivo: 'o modo escritório está desligado' })
+    expect(c.motor.novoProjeto('Cliente Ácido')).toEqual({ ok: false, motivo: 'o modo escritório está desligado' })
+    await c.motor.adicionarProjeto()
+    expect(c.escolhas).toEqual([[]])
+    expect(c.criadas).toEqual([])
+    expect(c.salvas).toEqual([])
+    expect(c.guardados()).toEqual([])
+    // Motor sem nada do escritório (como antes da feature): o retrato não leva o campo e nada é criado.
+    const sem = criarMotor({
+      orca: async () => {
+        throw new ErroDoOrca('sem-resposta', 'o Orca não respondeu')
+      },
+      raizDoRepo, janelaVisivel: () => false, janelaEmFoco: () => false, emitirEstado: () => undefined, emitirConversa: () => undefined, notificar: () => undefined, projetosGuardados: { ler: () => [], gravar: () => undefined }
+    })
+    await sem.ciclo()
+    expect(sem.estado()).not.toHaveProperty('escritorio')
+    expect(sem.definirPessoa('Ana', 'Z:\\projetos', true)).toEqual({ ok: false, motivo: 'o modo escritório está desligado' })
+  })
+
+  it('primeiro uso: cria a pasta base e a da pessoa, grava pessoa e pasta base e põe a pasta na lista (AT-U1-1, AT-U1-2)', async () => {
+    const c = cenarioDoEscritorio()
+    await c.motor.ciclo()
+    expect(c.motor.estado().escritorio?.pessoa).toMatchObject({ primeiroUso: true, nomeSugerido: 'jose', pessoa: null })
+    const pasta = join(c.base, 'José Teste')
+    const r = c.motor.definirPessoa('José Teste', c.base, false)
+    expect(r).toMatchObject({ ok: true, motivo: null })
+    expect(r.aviso).toBe(AVISO_SEM_GIT)
+    expect(c.criadas).toEqual([c.base, pasta])
+    expect(c.salvas).toEqual([{ pessoa: 'José Teste', pastaBase: c.base }])
+    expect(c.guardados().map((p) => p.caminho)).toEqual([pasta])
+    expect(c.motor.estado().escritorio?.pessoa).toMatchObject({ primeiroUso: false, pessoa: 'José Teste', pastaDaPessoa: pasta })
+    expect(c.motor.estado().projetos.map((p) => p.caminho)).toEqual([pasta])
+  })
+
+  it('nome recusado: o motivo volta e nada é criado nem gravado (AT-U1-3)', () => {
+    const c = cenarioDoEscritorio()
+    for (const nome of ['a/b', 'CON', 'teste.', '']) {
+      const r = c.motor.definirPessoa(nome, c.base, false)
+      expect(r.ok, nome).toBe(false)
+      expect(r.motivo, nome).toEqual(expect.any(String))
+    }
+    expect(c.motor.definirPessoa('Ana', 'projetos', false)).toMatchObject({ ok: false, motivo: expect.stringContaining('letra de uma unidade') })
+    expect(c.criadas).toEqual([])
+    expect(c.salvas).toEqual([])
+    expect(c.guardados()).toEqual([])
+  })
+
+  it('pasta da pessoa que já existe: pergunta antes, sem criar nada; confirmada, é usada como está (AT-U1-4, S1)', () => {
+    const c = cenarioDoEscritorio({ existentes: (base) => [base, join(base, 'Ana')] })
+    expect(c.motor.definirPessoa('Ana', c.base, false)).toEqual({ ok: false, motivo: null, confirmar: 'pasta-existe' })
+    expect(c.criadas).toEqual([])
+    expect(c.salvas).toEqual([])
+    expect(c.motor.definirPessoa('Ana', c.base, true)).toMatchObject({ ok: true })
+    expect(c.criadas).toEqual([])
+    expect(c.preferencia()).toMatchObject({ pessoa: 'Ana', pastaBase: c.base })
+    // Já na lista: segue sem erro e sem repetir o projeto.
+    expect(c.motor.definirPessoa('Ana', c.base, true)).toMatchObject({ ok: true, aviso: null })
+    expect(c.guardados()).toHaveLength(1)
+  })
+
+  it('unidade desconectada: diz que não está acessível e não grava a pessoa (AT-U1-5)', () => {
+    const c = cenarioDoEscritorio({ semUnidade: true })
+    const r = c.motor.definirPessoa('Ana', c.base, false)
+    expect(r.ok).toBe(false)
+    expect(r.motivo).toContain('não está acessível')
+    expect(c.salvas).toEqual([])
+    expect(c.criadas).toEqual([])
+  })
+
+  it('"Adicionar pasta…" abre na pasta da pessoa quando ela existe (AT-U1-6, M3)', async () => {
+    const c = cenarioDoEscritorio()
+    await c.motor.adicionarProjeto()
+    expect(c.escolhas).toEqual([[]])
+    c.motor.definirPessoa('Ana', c.base, false)
+    await c.motor.adicionarProjeto()
+    expect(c.escolhas.at(-1)).toEqual([join(c.base, 'Ana')])
+    c.existentes.delete(join(c.base, 'Ana'))
+    await c.motor.adicionarProjeto()
+    expect(c.escolhas.at(-1)).toEqual([])
+  })
+
+  it('"Novo projeto": cria a pasta dentro da da pessoa, sem git, adiciona com o aviso; o mesmo nome de novo é recusado (AT-U1-7, M4, M5)', () => {
+    const c = cenarioDoEscritorio()
+    expect(c.motor.novoProjeto('Cliente Ácido')).toEqual({ ok: false, motivo: 'responda primeiro o nome da pessoa deste PC' })
+    c.motor.definirPessoa('Ana', c.base, false)
+    const projeto = join(c.base, 'Ana', 'Cliente Ácido')
+    const r = c.motor.novoProjeto('Cliente Ácido')
+    expect(r).toMatchObject({ ok: true, motivo: null, aviso: AVISO_SEM_GIT, projeto: { caminho: projeto, nome: 'Cliente Ácido', origem: 'app', git: false } })
+    expect(c.criadas.at(-1)).toBe(projeto)
+    expect(c.guardados().map((p) => p.caminho)).toContain(projeto)
+    const deNovo = c.motor.novoProjeto('Cliente Ácido')
+    expect(deNovo.ok).toBe(false)
+    expect(deNovo.motivo).toContain('já existe uma pasta com este nome')
+    expect(c.motor.novoProjeto('a(b)')).toMatchObject({ ok: false, motivo: expect.stringContaining('parênteses') })
+    expect(c.criadas.filter((x) => x === projeto)).toHaveLength(1)
   })
 })
