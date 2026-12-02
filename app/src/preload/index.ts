@@ -77,7 +77,14 @@ const ponte: PonteOrq = {
     }),
   escreverNoTerminalDaFerramenta: (terminal, texto) => ipcRenderer.invoke('ferramentas.terminal.escrever', { terminal, texto }),
   redimensionarTerminalDaFerramenta: (terminal, cols, rows) => ipcRenderer.invoke('ferramentas.terminal.redimensionar', { terminal, cols, rows }),
-  encerrarTerminalDaFerramenta: (terminal) => ipcRenderer.invoke('ferramentas.terminal.encerrar', terminal)
+  encerrarTerminalDaFerramenta: (terminal) => ipcRenderer.invoke('ferramentas.terminal.encerrar', terminal),
+  // Modo escritório (DESIGN_HOUDINI_NO_ESCRITORIO, Padrão 2).
+  definirPessoa: (nome, pastaBase, confirmado) => ipcRenderer.invoke('escritorio.pessoa', { nome, pastaBase, confirmado }),
+  novoProjeto: (nome) => ipcRenderer.invoke('projeto.novo', { nome }),
+  conferirAntesDePreparar: () => ipcRenderer.invoke('escritorio.conferir'),
+  prepararEstePc: (mesmoComAviso) => ipcRenderer.invoke('escritorio.preparar', { mesmoComAviso }),
+  confirmarStatus: (viu) => ipcRenderer.invoke('escritorio.status', { viu }),
+  atualizarFerramenta: (id) => ipcRenderer.invoke('ferramentas.atualizar', id)
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

@@ -14,6 +14,7 @@ import {
   type Tela,
   type VistaDaConversa
 } from '@shared/protocolo'
+import { ESCRITORIO_PADRAO, type Escritorio } from '@shared/escritorio'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -40,6 +41,8 @@ export type Guardado = {
   projetosRemovidos: Removido[]
   trazidasDoOrca: Trazida[]
   terminal: DoTerminal
+  /** Modo escritório (Decisão 132). Desligado por padrão, inclusive em arquivo de antes desta versão. */
+  escritorio: Escritorio
 }
 
 export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8, ondeRodam: 'servico' }
@@ -57,6 +60,22 @@ export function validarTerminal(valor: unknown): DoTerminal {
   return { aparencia: { fonte, tamanho, tema: 'tango-dark' }, argumentosDoAgente: argumentos, limiteDeWorkers: limite, ondeRodam }
 }
 
+/** Decisão 132. Valor estranho em qualquer campo vira o padrão daquele campo; `ligado` só com `true` literal. */
+export function validarEscritorio(valor: unknown): Escritorio {
+  const e = (valor ?? {}) as Record<string, unknown>
+  const p = (e.pcPreparado ?? null) as Record<string, unknown> | null
+  return {
+    ligado: e.ligado === true,
+    // No passo 0: texto de 1 a 80 caracteres, sem quebra de linha. A U1 troca por `motivoParaRecusarNome(x) === null`.
+    pessoa: typeof e.pessoa === 'string' && /^[^\r\n\t]{1,80}$/.test(e.pessoa) ? e.pessoa : null,
+    pastaBase: typeof e.pastaBase === 'string' && /^[A-Za-z]:\\[^\r\n\t]{0,197}$/.test(e.pastaBase) ? e.pastaBase : null,
+    pcPreparado:
+      p && Number.isInteger(p.versao) && (p.versao as number) >= 1 && typeof p.hash === 'string' && /^[0-9a-f]{64}$/.test(p.hash) && typeof p.em === 'string'
+        ? { versao: p.versao as number, hash: p.hash, em: p.em }
+        : null
+  }
+}
+
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
@@ -64,7 +83,8 @@ const PADRAO: Guardado = {
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
-  terminal: TERMINAL_PADRAO
+  terminal: TERMINAL_PADRAO,
+  escritorio: ESCRITORIO_PADRAO
 }
 
 const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo']
@@ -154,7 +174,8 @@ export function criarGuarda(pasta: string) {
         projetos: Array.isArray(lido.projetos) ? migrarProjetosAntigos(lido.projetos as Projeto[]) : [],
         projetosRemovidos: validarRemovidos(lido.projetosRemovidos),
         trazidasDoOrca: validarTrazidas(lido.trazidasDoOrca),
-        terminal: validarTerminal(lido.terminal)
+        terminal: validarTerminal(lido.terminal),
+        escritorio: validarEscritorio(lido.escritorio)
       }
     }
   } catch {
@@ -187,7 +208,10 @@ export function criarGuarda(pasta: string) {
     salvarTrazidas: (trazidas: Trazida[]) => salvar({ trazidasDoOrca: trazidas.slice(-LIMITE_DE_TRAZIDAS) }),
     terminal: (): DoTerminal => atual.terminal,
     /** Troca onde os terminais novos rodam (bandeja, S2). Falso quando não gravou. */
-    salvarOndeRodam: (ondeRodam: OndeRodam): boolean => salvar({ terminal: { ...atual.terminal, ondeRodam } })
+    salvarOndeRodam: (ondeRodam: OndeRodam): boolean => salvar({ terminal: { ...atual.terminal, ondeRodam } }),
+    escritorio: (): Escritorio => atual.escritorio,
+    /** Grava a parte do modo escritório que mudou, revalidada (Decisão 132). Falso quando não gravou. */
+    salvarEscritorio: (m: Partial<Escritorio>): boolean => salvar({ escritorio: validarEscritorio({ ...atual.escritorio, ...m }) })
   }
 }
 

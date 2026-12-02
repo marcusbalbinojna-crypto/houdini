@@ -1,4 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoStatus } from './escritorio'
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
 import type { SubagenteDaSessao } from './subagentes'
@@ -427,6 +428,8 @@ export type Estado = {
    * serviço de uso (testes), não tem o campo e a tela não mostra nada de uso.
    */
   uso?: UsoNoRetrato | null
+  /** Modo escritório (Decisão 140). Nulo com o modo desligado; opcional: retrato antigo, ou motor sem ele (testes). */
+  escritorio?: EstadoDoEscritorio | null
 }
 
 /**
@@ -644,4 +647,17 @@ export type PonteOrq = {
   escreverNoTerminalDaFerramenta(terminal: string, texto: string): Promise<void>
   redimensionarTerminalDaFerramenta(terminal: string, cols: number, rows: number): Promise<void>
   encerrarTerminalDaFerramenta(terminal: string): Promise<void>
+  // ---- modo escritório (DESIGN_HOUDINI_NO_ESCRITORIO, Padrão 2) ----
+  /** Primeiro uso: grava a pessoa e a pasta base (`escritorio.pessoa`). */
+  definirPessoa(nome: string, pastaBase: string, confirmado: boolean): Promise<ResultadoDaPessoa>
+  /** Cria a pasta do projeto dentro da pasta da pessoa e adiciona o projeto (`projeto.novo`). */
+  novoProjeto(nome: string): Promise<ResultadoDeProjeto>
+  /** As conferências de antes do "Preparar este PC" (`escritorio.conferir`). */
+  conferirAntesDePreparar(): Promise<ResultadoDoPreparo>
+  /** Grava a trava com elevação (`escritorio.preparar`). */
+  prepararEstePc(mesmoComAviso: boolean): Promise<ResultadoDoPreparo>
+  /** O que a pessoa viu no `/status` do Claude Code (`escritorio.status`). */
+  confirmarStatus(viu: ViuNoStatus): Promise<ResultadoDoPreparo>
+  /** Atualiza o Claude Code num terminal do painel Ferramentas (`ferramentas.atualizar`). */
+  atualizarFerramenta(id: 'claude'): Promise<RetratoDasFerramentas>
 }

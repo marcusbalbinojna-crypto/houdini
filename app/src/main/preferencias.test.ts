@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
-import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarPreferencias, validarTerminal } from './preferencias'
+import { ESCRITORIO_PADRAO } from '@shared/escritorio'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarPreferencias, validarTerminal } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -202,5 +203,56 @@ describe('vista do centro por sessão do app', () => {
     expect(Object.keys(vistas)).toHaveLength(LIMITE_DE_VISTAS)
     expect(vistas[`T-${LIMITE_DE_VISTAS + 4}`]).toBe('terminal')
     expect(vistas['T-0']).toBeUndefined()
+  })
+})
+
+describe('modo escritório (Decisões 131 e 132)', () => {
+  const hash = 'a'.repeat(64)
+
+  it('orquestrador.json sem a chave, e sem arquivo, dá o padrão: modo desligado', () => {
+    expect(ESCRITORIO_PADRAO).toEqual({ ligado: false, pessoa: null, pastaBase: null, pcPreparado: null })
+    expect(criarGuarda(pasta()).escritorio()).toEqual(ESCRITORIO_PADRAO)
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, terminal: { limiteDeWorkers: 3 } }))
+    expect(criarGuarda(dados).escritorio()).toEqual(ESCRITORIO_PADRAO)
+    expect(validarEscritorio(undefined)).toEqual(ESCRITORIO_PADRAO)
+    expect(validarEscritorio('ligado')).toEqual(ESCRITORIO_PADRAO)
+  })
+
+  it('valor estranho em cada campo vira o padrão daquele campo; ligado só com true literal', () => {
+    expect(validarEscritorio({ ligado: 'true', pessoa: 'Ana', pastaBase: 'Z:\\projetos' })).toEqual({ ligado: false, pessoa: 'Ana', pastaBase: 'Z:\\projetos', pcPreparado: null })
+    expect(validarEscritorio({ ligado: 1 }).ligado).toBe(false)
+    expect(validarEscritorio({ ligado: true }).ligado).toBe(true)
+    for (const pessoa of ['', 'a\nb', 'tab\taqui', 'x'.repeat(81), 7, null]) expect(validarEscritorio({ pessoa }).pessoa).toBeNull()
+    expect(validarEscritorio({ pessoa: 'x'.repeat(80) }).pessoa).toBe('x'.repeat(80))
+    for (const pastaBase of ['projetos', '\\\\servidor\\projetos', 'Z:/projetos', `Z:\\${'p'.repeat(198)}`, 'Z:\\a\nb', 3]) expect(validarEscritorio({ pastaBase }).pastaBase).toBeNull()
+    expect(validarEscritorio({ pastaBase: 'Z:\\' }).pastaBase).toBe('Z:\\')
+    expect(validarEscritorio({ pastaBase: `Z:\\${'p'.repeat(197)}` }).pastaBase).toHaveLength(200)
+  })
+
+  it('pcPreparado só com versão inteira ≥ 1, hash de 64 hex minúsculos e "em" texto', () => {
+    const certo = { versao: 1, hash, em: '2026-12-02T10:00:00.000Z' }
+    expect(validarEscritorio({ pcPreparado: certo }).pcPreparado).toEqual(certo)
+    expect(validarEscritorio({ pcPreparado: { ...certo, extra: 1 } }).pcPreparado).toEqual(certo)
+    for (const estranho of [{ ...certo, versao: 0 }, { ...certo, versao: 1.5 }, { ...certo, versao: '1' }, { ...certo, hash: 'A'.repeat(64) }, { ...certo, hash: 'a'.repeat(63) }, { ...certo, em: 5 }, 'sim', 42])
+      expect(validarEscritorio({ pcPreparado: estranho }).pcPreparado).toBeNull()
+  })
+
+  it('salvarEscritorio grava só o que mudou, revalida e sobrevive a reabrir sem mexer no resto', () => {
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, terminal: { ondeRodam: 'app' } }))
+    const guarda = criarGuarda(dados)
+    expect(guarda.salvarEscritorio({ ligado: true })).toBe(true)
+    expect(guarda.salvarEscritorio({ pessoa: 'Ana', pastaBase: 'Z:\\projetos' })).toBe(true)
+    expect(guarda.escritorio()).toEqual({ ligado: true, pessoa: 'Ana', pastaBase: 'Z:\\projetos', pcPreparado: null })
+    // Valor estranho na mudança vira o padrão do campo; o resto fica.
+    expect(guarda.salvarEscritorio({ pastaBase: 'projetos' })).toBe(true)
+    const reaberta = criarGuarda(dados)
+    expect(reaberta.escritorio()).toEqual({ ligado: true, pessoa: 'Ana', pastaBase: null, pcPreparado: null })
+    expect(reaberta.terminal().ondeRodam).toBe('app')
+    // Desligar mantém pessoa e pasta (Decisão 131).
+    expect(reaberta.salvarEscritorio({ ligado: false })).toBe(true)
+    expect(criarGuarda(dados).escritorio()).toMatchObject({ ligado: false, pessoa: 'Ana' })
+    expect(JSON.parse(readFileSync(join(dados, 'orquestrador.json'), 'utf8')).escritorio.ligado).toBe(false)
   })
 })
