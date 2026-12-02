@@ -307,10 +307,15 @@ orca plugin dev load ./plugin --json     # mostra os acessos pedidos e um códig
 Depois, na paleta do Orca, "Orquestrador: instalar ou atualizar a skill orq" e "Orquestrador: abrir o quadro deste
 projeto". Para remover: `orca plugin dev unload ./plugin`.
 
+## Fluxo SDD
+
+As features do Houdini passam por um fluxo de especificação (brainstorm, requisitos, desenho, build e entrega),
+descrito em [.claude/sdd/README.md](.claude/sdd/README.md).
+
 ## Licença
 
-Veja o arquivo [LICENSE](LICENSE). Material de terceiros mantém a licença original; veja
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+O Houdini é distribuído sob a [Apache License 2.0](LICENSE) (`Apache-2.0`). As pastas e os arquivos de terceiros
+mantêm as licenças originais; os avisos e os textos delas estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Marcas de terceiros, sem afiliação
 
