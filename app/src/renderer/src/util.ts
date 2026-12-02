@@ -2,6 +2,9 @@
 import type { EstadoDoNode } from '@shared/fluxo'
 import type { Andamento, EntradaDaConversa, EstadoDoWorker, EstadoSessao, PreferenciasDoPainel, SecaoDoPainel, Sessao, SituacaoNaFila, TaskCartao, VistaDaConversa } from '@shared/protocolo'
 import type { EventoDaConversa } from '@shared/protocolo'
+import { ordemDeCriacao } from '@shared/protocolo'
+
+export { ordemDeCriacao }
 
 export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
   working: 'trabalhando',
@@ -153,14 +156,6 @@ export function separarAtivas(sessoes: Sessao[], todas: Sessao[]): { ativas: Ses
   for (const s of sessoes) (vaiParaInativas(s, todas) ? inativas : ativas).push(s)
   return { ativas, inativas }
 }
-
-/**
- * Ordem das sessões dentro de um projeto e dos workers embaixo do orquestrador: a mais nova em cima, pela criação, e o
- * id desempata. Não usa `atualizadaEm`: a conversa que recebe mensagem não pula de lugar. Sem `criadaEm` (retrato
- * antigo), vai para o fim.
- */
-export const ordemDeCriacao = (a: Pick<Sessao, 'id' | 'criadaEm'>, b: Pick<Sessao, 'id' | 'criadaEm'>): number =>
-  (b.criadaEm ?? 0) - (a.criadaEm ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** Um nó da árvore: a sessão e, se for orquestrador, os workers dele embaixo. */
 export type NoDaLista = { sessao: Sessao; workers: Sessao[] }

@@ -3,6 +3,7 @@
 // o turno, não; task criada pelo pedido do Marcus, sem cartão, também não (S2).
 import { precisaDoMarcus } from '@shared/andamento'
 import type { MarcaDaSessao, Sessao, TaskCartao } from '@shared/protocolo'
+import { ordemDeCriacao } from '@shared/protocolo'
 
 export type Retrato = { sessoes: Sessao[]; tasks: TaskCartao[] }
 
@@ -72,7 +73,8 @@ export function avisosEntre(antes: Retrato | null, depois: Retrato, vistas: Set<
 const PRIORIDADE: Record<MarcaDaSessao, number> = { pedido: 0, decisao: 1, concluida: 2 }
 
 /**
- * Marca cada sessão com o que espera o Marcus e põe as marcadas no topo. `concluidas` são sessões de
+ * Marca cada sessão com o que espera o Marcus e põe as marcadas no topo. Na mesma prioridade, pela criação
+ * (`ordemDeCriacao`), não pela atividade: aviso novo de um worker não troca dois orquestradores de lugar. `concluidas` são sessões de
  * orquestrador cuja task terminou e que o Marcus ainda não abriu.
  */
 export function marcarSessoes(sessoes: Sessao[], tasks: TaskCartao[], concluidas: Set<string>): Sessao[] {
@@ -85,6 +87,6 @@ export function marcarSessoes(sessoes: Sessao[], tasks: TaskCartao[], concluidas
     .sort((a, b) => {
       const pa = a.marca ? PRIORIDADE[a.marca] : 9
       const pb = b.marca ? PRIORIDADE[b.marca] : 9
-      return pa - pb || b.atualizadaEm - a.atualizadaEm
+      return pa - pb || ordemDeCriacao(a, b)
     })
 }

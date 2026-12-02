@@ -503,6 +503,14 @@ export type PreferenciasDaLista = {
   fixadas: string[]
 }
 
+/**
+ * Ordem estável das sessões na lista (dentro de um projeto, workers embaixo do orquestrador e o topo "Precisa de
+ * você" na mesma prioridade): a mais nova em cima, pela criação, e o id desempata. Não usa `atualizadaEm`: a conversa
+ * que recebe mensagem não pula de lugar. Sem `criadaEm` (retrato antigo), vai para o fim.
+ */
+export const ordemDeCriacao = (a: Pick<Sessao, 'id' | 'criadaEm'>, b: Pick<Sessao, 'id' | 'criadaEm'>): number =>
+  (b.criadaEm ?? 0) - (a.criadaEm ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
 export const LISTA_PADRAO: PreferenciasDaLista = { inativasAbertas: false, projetosRecolhidos: [], orquestradoresRecolhidos: [], fixadas: [] }
 
 /**

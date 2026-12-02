@@ -81,6 +81,20 @@ describe('marcarSessoes', () => {
       ['avulsa', null]
     ])
   })
+
+  it('na mesma prioridade, a criação ordena (mais nova em cima, depois o id): mudar atualizadaEm não troca ninguém', () => {
+    const tasks = [task({ chave: 'r1/a', orquestrador: 'orq-a', decisoes: [decisao('D-001')] }), task({ chave: 'r1/b', orquestrador: 'orq-b', decisoes: [decisao('D-001')] })]
+    const ordem = (sessoes: Sessao[]) => marcarSessoes(sessoes, tasks, new Set()).map((s) => [s.id, s.marca])
+    const a = sessao('orq-a', 'done', { criadaEm: 10, atualizadaEm: 10 })
+    const b = sessao('orq-b', 'done', { criadaEm: 20, atualizadaEm: 20 })
+    const antes = [['orq-b', 'decisao'], ['orq-a', 'decisao']]
+    expect(ordem([a, b])).toEqual(antes)
+    // Aviso de worker atualiza o orquestrador mais antigo: ele não sobe.
+    expect(ordem([{ ...a, atualizadaEm: 999 }, b])).toEqual(antes)
+    expect(ordem([b, { ...a, atualizadaEm: 999 }])).toEqual(antes)
+    // Mesma criação: o id desempata, qualquer que seja a atividade.
+    expect(ordem([{ ...b, criadaEm: 10, atualizadaEm: 1 }, { ...a, atualizadaEm: 500 }])).toEqual([['orq-a', 'decisao'], ['orq-b', 'decisao']])
+  })
 })
 
 describe('fila da conversa e notificações (S2, AT-F18)', () => {
