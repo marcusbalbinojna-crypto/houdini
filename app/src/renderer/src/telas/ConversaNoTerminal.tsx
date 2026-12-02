@@ -21,6 +21,9 @@ import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, temChat, tempoDesde, vi
 import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
 
+/** O que o Retomar faz, que a faixa da sessão encerrada só traz no title: aqui também chega a quem usa o teclado. */
+const RETOMAR_EXPLICA = 'Reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
+
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const { estado, conversa, avisar, vistas, mudarVista, vistaPadrao } = useOrq()
   const agora = useAgora()
@@ -117,7 +120,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             className="botao primario pequeno"
             onClick={() => void retomar()}
             disabled={ocupado || trazendo || emOutroServico}
-            title={emOutroServico ? 'A sessão segue viva num serviço de terminais de outra versão: encerre os terminais dele para retomar aqui' : undefined}
+            title={emOutroServico ? 'A sessão segue viva num serviço de terminais de outra versão: encerre os terminais dele para retomar aqui' : RETOMAR_EXPLICA}
+            aria-description={emOutroServico ? undefined : RETOMAR_EXPLICA}
           >
             <Play size={13} aria-hidden />
             Retomar
