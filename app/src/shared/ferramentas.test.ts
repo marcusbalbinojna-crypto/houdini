@@ -92,6 +92,9 @@ describe('terminal do painel', () => {
     const t = { id: 'F-node-1', ferramenta: 'node' as const, acao: 'instalar' as const }
     expect(situacaoDoTerminal({ ...t, vivo: true, codigo: null })).toBe('rodando')
     expect(situacaoDoTerminal({ ...t, vivo: false, codigo: 0 })).toBe('terminou')
-    expect(situacaoDoTerminal({ ...t, vivo: false, codigo: 1 })).toBe('terminou com o código 1')
+    // No instalar, o código é o do PowerShell (0 ou 1), não o do instalador: a tela não promete mais que isso.
+    expect(situacaoDoTerminal({ ...t, vivo: false, codigo: 1 })).toBe('terminou com erro (código 1 do PowerShell)')
+    // No login, o processo é o próprio agente: o código é dele.
+    expect(situacaoDoTerminal({ id: 'F-codex-2', ferramenta: 'codex', acao: 'login', vivo: false, codigo: 3 })).toBe('terminou com o código 3')
   })
 })

@@ -40,6 +40,8 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
   let ferramentas: SituacaoDaFerramenta[] | null = null
   let detectadoEm: number | null = null
   let emDeteccao: Promise<RetratoDasFerramentas> | null = null
+  // Um terminal saiu durante uma detecção: a que corria pode ter lido o PATH antes do instalador terminar.
+  let deNovo = false
   let terminal: TerminalDaFerramenta | null = null
   let contador = 0
   // A janela recebe só o terminal anexado; durante o retrato, o que chega espera e vai depois da resposta.
@@ -62,8 +64,8 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
       terminal = { ...terminal, vivo: false, codigo }
       deps.log(`ferramentas: ${terminal.acao} do ${terminal.ferramenta} terminou (código ${codigo})`)
       emitir()
-      // O instalador mudou o PATH no registro: relê e confere tudo de novo, sozinho.
-      void detectar()
+      // O instalador mudou o PATH no registro: relê e confere tudo de novo, sozinho. Sempre uma rodada nova.
+      void detectar(true, true)
     }
   })
 
@@ -79,10 +81,14 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
   /**
    * Detecta as quatro. `relerPath`: antes, relê o PATH do registro (depois de um terminal do painel e no "Conferir de
    * novo"). A detecção da abertura do app não relê: o PATH com que o app abriu fica como está até a pessoa agir.
-   * Pedidos juntos esperam a mesma detecção.
+   * Pedidos juntos esperam a mesma detecção. `nova` (o fim de um terminal do painel): com uma detecção em curso, que
+   * pode ter lido o PATH antes do instalador terminar, roda outra logo depois dela; quem espera recebe a nova.
    */
-  function detectar(relerPath = true): Promise<RetratoDasFerramentas> {
-    if (emDeteccao) return emDeteccao
+  function detectar(relerPath = true, nova = false): Promise<RetratoDasFerramentas> {
+    if (emDeteccao) {
+      if (nova) deNovo = true
+      return emDeteccao
+    }
     const rodada = (async () => {
       try {
         if (relerPath && !(await deps.atualizarPath())) deps.log('ferramentas: não consegui reler o PATH do registro; detecto com o PATH de agora')
@@ -98,6 +104,10 @@ export function criarFerramentas(deps: DepsDasFerramentas) {
     })()
     emDeteccao = rodada.then(() => {
       emDeteccao = null
+      if (deNovo) {
+        deNovo = false
+        return detectar(true)
+      }
       emitir()
       return retrato()
     })

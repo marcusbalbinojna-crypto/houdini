@@ -36,11 +36,15 @@ function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAb
   const dados: DadosDoTerminalDaFerramenta[] = []
   const ordem: string[] = []
   const pendentes: (() => void)[] = []
+  // Travada, a detecção lê o PC na hora e só responde quando o teste soltar: uma detecção em curso.
+  let trava: Promise<void> | null = null
   const f = criarFerramentas({
     spawn: pty.spawn,
     detectar: async () => {
       ordem.push('detectar')
-      return todas(instaladas)
+      const lido = todas(instaladas)
+      if (trava) await trava
+      return lido
     },
     atualizarPath: async () => {
       ordem.push('path')
@@ -66,6 +70,14 @@ function montar(opcoes: { instaladas?: Partial<Record<string, string>>; nodeAoAb
     soltarPendentes: () => pendentes.splice(0).forEach((fn) => fn()),
     instalarNoPc: (novas: Partial<Record<string, string>>) => {
       instaladas = { ...instaladas, ...novas }
+    },
+    travarDeteccao: (): (() => void) => {
+      let soltar: () => void = () => undefined
+      trava = new Promise<void>((r) => (soltar = r))
+      return () => {
+        trava = null
+        soltar()
+      }
     }
   }
 }
@@ -134,6 +146,29 @@ describe('instalar num terminal do app', () => {
     const ultimo = m.emitidos.at(-1) as RetratoDasFerramentas
     expect(ultimo.ferramentas?.find((x) => x.id === 'git')).toMatchObject({ instalada: true, versao: '2.54.0' })
     expect(ultimo.terminal).toMatchObject({ ferramenta: 'git', vivo: false, codigo: 0 })
+  })
+
+  it('o terminal que sai durante uma detecção em curso pede outra depois dela, sem reaproveitar a que já corria', async () => {
+    const m = montar()
+    await m.f.detectar()
+    m.f.instalar('git')
+    m.ordem.length = 0
+    // "Conferir de novo" com o instalador ainda rodando: lê o PC antes de o Git aparecer.
+    const soltar = m.travarDeteccao()
+    const conferir = m.f.detectar()
+    await esperar()
+    expect(m.ordem).toEqual(['path', 'detectar'])
+    m.instalarNoPc({ git: '2.54.0' })
+    m.pty.controles[0].sair(0)
+    soltar()
+    const retrato = await conferir
+    // Quem esperava a detecção antiga recebe a nova, e o painel não mostra o retrato velho como final.
+    expect(m.ordem).toEqual(['path', 'detectar', 'path', 'detectar'])
+    expect(retrato.ferramentas?.find((x) => x.id === 'git')).toMatchObject({ instalada: true, versao: '2.54.0' })
+    expect(retrato.detectando).toBe(false)
+    const finais = m.emitidos.filter((r) => !r.detectando)
+    expect(finais.at(-1)?.ferramentas?.find((x) => x.id === 'git')).toMatchObject({ instalada: true })
+    expect(finais.some((r) => r.ferramentas?.find((x) => x.id === 'git')?.instalada === false && r.terminal?.vivo === false)).toBe(false)
   })
 
   it('recusa id fora da lista, ferramenta já instalada e um segundo terminal com o primeiro vivo', async () => {

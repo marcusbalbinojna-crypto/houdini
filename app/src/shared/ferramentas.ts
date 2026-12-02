@@ -101,10 +101,14 @@ export function tituloDoTerminal(t: Pick<TerminalDaFerramenta, 'ferramenta' | 'a
   return t.acao === 'instalar' ? `Instalando o ${nome}` : `Login no ${nome}`
 }
 
-/** Situação do terminal em palavras: rodando, ou como terminou. */
+/**
+ * Situação do terminal em palavras: rodando, ou como terminou. No instalar, o código é o do PowerShell (0 ou 1, ver
+ * `comandoDeInstalar`), não o do instalador; no login, é o do próprio agente.
+ */
 export function situacaoDoTerminal(t: TerminalDaFerramenta): string {
   if (t.vivo) return 'rodando'
-  return t.codigo === 0 ? 'terminou' : `terminou com o código ${t.codigo ?? '?'}`
+  if (t.codigo === 0) return 'terminou'
+  return t.acao === 'instalar' ? `terminou com erro (código ${t.codigo ?? '?'} do PowerShell)` : `terminou com o código ${t.codigo ?? '?'}`
 }
 
 /**

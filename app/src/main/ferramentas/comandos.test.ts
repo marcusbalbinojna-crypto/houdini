@@ -21,7 +21,7 @@ describe('linha do instalador', () => {
       expect(c.comando).toBe(PS)
       expect(c.argumentos.slice(0, 5)).toEqual(['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command'])
       expect(c.argumentos).toHaveLength(6)
-      // O instalador vem por último: o código de saída do PowerShell é o dele.
+      // Sem `exit $LASTEXITCODE`: o código de saída é o do PowerShell (0 ou 1), como diz `comandoDeInstalar`.
       expect(c.argumentos[5]).toBe(`Write-Host '> ${linha}' -ForegroundColor DarkGray; ${linha}`)
     }
   })
