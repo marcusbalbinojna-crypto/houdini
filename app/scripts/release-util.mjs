@@ -84,21 +84,10 @@ export function lerPublish(yml) {
   return { provider: campo('provider'), dono: campo('owner'), repo: campo('repo'), releaseType: campo('releaseType') }
 }
 
-/** O token de leitura de app/.env.local, ou nulo. */
-export function tokenDoEnvLocal(texto) {
-  const m = /^\s*MAIN_VITE_ATUALIZACAO_TOKEN\s*=\s*(.*?)\s*$/m.exec(texto ?? '')
-  const valor = m?.[1]?.replace(/^["']|["']$/g, '') ?? ''
-  return valor || null
-}
-
-/** A variável do processo vale mais que o app/.env.local: definida e vazia, o build sairia sem token (achado 7). */
-const tokenVazioNoAmbiente = (valor) => typeof valor === 'string' && !valor.trim()
-const TOKEN_VAZIO =
-  'MAIN_VITE_ATUALIZACAO_TOKEN está vazia neste terminal e vale mais que o app/.env.local: o build sairia sem o token de leitura. Tire a variável (PowerShell: Remove-Item Env:MAIN_VITE_ATUALIZACAO_TOKEN)'
-
 /**
  * Passo 1: o que impede a release, sem mudar nada. Uma lista vazia: pode seguir. No ensaio, branch, remoto, token de
- * escrita e tag remota não contam (Decisão 112); a árvore limpa e o token de leitura, sim.
+ * escrita e tag remota não contam (Decisão 112); a árvore limpa, sim. Não há token de leitura: as releases são
+ * públicas, e a guarda depois do build confere que nenhum token foi para dentro do app (`conferirSemTokenNoBuild`).
  */
 export function conferirCondicoes(f) {
   const p = []
@@ -111,8 +100,6 @@ export function conferirCondicoes(f) {
     if (f.tagRemota) p.push(`a tag v${f.nova} já existe no remoto`)
   }
   if (!f.dono || f.dono === 'DONO-A-DEFINIR' || !f.repo) p.push('o publish do electron-builder.yml não tem dono e repositório')
-  if (tokenVazioNoAmbiente(f.tokenNoAmbiente)) p.push(TOKEN_VAZIO)
-  if (!f.temTokenDeLeitura) p.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN: o build não conseguiria se atualizar (Decisão 106)')
   if (f.tagLocal) p.push(`a tag v${f.nova} já existe no repositório local`)
   return p
 }
@@ -319,8 +306,6 @@ async function retomar(versao, opcoes, deps, log, parar) {
   const problemas = []
   if (f.branch !== 'main') problemas.push(`a release sai só da main; a branch atual é ${f.branch}`)
   if (!f.temTokenDeEscrita) problemas.push('sem token de escrita: rode "gh auth login" ou defina GITHUB_RELEASE_TOKEN neste terminal')
-  if (!f.temTokenDeLeitura) problemas.push('app/.env.local não tem MAIN_VITE_ATUALIZACAO_TOKEN')
-  if (tokenVazioNoAmbiente(f.tokenNoAmbiente)) problemas.push(TOKEN_VAZIO)
   if (!f.commitFeito && f.sujos.some((s) => s !== 'app/package.json' && s !== 'app/package-lock.json')) problemas.push(`há mudanças além da versão: ${f.sujos.join(', ')}`)
   if (f.commitFeito && f.sujos.length) problemas.push(`há mudanças não commitadas: ${f.sujos.join(', ')}`)
   if (problemas.length) return parar(1, `não dá para retomar:\n  - ${problemas.join('\n  - ')}`, 'Nada mudou.')

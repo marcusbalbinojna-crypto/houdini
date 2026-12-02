@@ -1,9 +1,9 @@
 // Efeitos do comando de release que dá para testar contra um repositório git de verdade (revisão da U3, achados 1, 5,
 // 6 e 7). Nada aqui fala com o GitHub, roda o electron-builder ou lê o token de escrita. `release.mjs` os usa.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { deveRestaurarEnsaio, tokenDoEnvLocal } from './release-util.mjs'
+import { deveRestaurarEnsaio } from './release-util.mjs'
 
 /** Roda e devolve a saída como veio (sem `trim`: no `git status` o espaço do começo da linha conta). */
 function rodarCru(cmd, args, cwd) {
@@ -88,21 +88,33 @@ export function commitDoBuild(app, versao) {
   }
 }
 
-// ---------------------------------------------------------------- token de leitura no build (achado 7)
+// ---------------------------------------------------------------- nenhum token no build (repo público)
 
-/** O token que o build vai gravar: o do ambiente, se tiver valor (ele vale mais que o arquivo), ou o do app/.env.local. */
-export function tokenDeLeituraEsperado(app, env) {
-  const doAmbiente = env.MAIN_VITE_ATUALIZACAO_TOKEN?.trim()
-  if (doAmbiente) return doAmbiente
-  try {
-    return tokenDoEnvLocal(readFileSync(join(app, '.env.local'), 'utf8'))
-  } catch {
-    return null
-  }
+/** O prefixo do token fine-grained do GitHub. Montado em partes para este arquivo não casar com a própria busca. */
+export const PREFIXO_DO_TOKEN = ['github', 'pat', ''].join('_')
+
+/** Os arquivos de `out/` (tudo vai para o app.asar) que trazem um token do GitHub, relativos a `app`. Só os nomes. */
+export function arquivosComToken(app) {
+  const out = join(app, 'out')
+  if (!existsSync(out)) return []
+  return readdirSync(out, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath ?? e.path, e.name))
+    .filter((arquivo) => readFileSync(arquivo).includes(PREFIXO_DO_TOKEN))
+    .map((arquivo) => relative(app, arquivo).split('\\').join('/'))
+    .sort()
 }
 
-/** Depois do build: o token de leitura está em out/main. Sem ele, o instalador não se atualizaria. */
-export function conferirTokenNoBuild(app, token) {
-  const principal = readFileSync(join(app, 'out', 'main', 'index.js'), 'utf8')
-  if (!token || !principal.includes(token)) throw new Error('o token de leitura não foi embutido em out/main: o instalador não conseguiria se atualizar')
+/**
+ * Depois do build e antes de empacotar: as releases são públicas e o app não usa token, então nenhum pode ir dentro do
+ * instalador. Sem `out/main/index.js` o build falhou e a guarda também para. Nunca imprime o valor, só onde está.
+ */
+export function conferirSemTokenNoBuild(app) {
+  if (!existsSync(join(app, 'out', 'main', 'index.js'))) throw new Error('não achei out/main/index.js: o build não gerou o processo principal')
+  const achados = arquivosComToken(app)
+  if (achados.length) {
+    throw new Error(
+      `o build gravou um token do GitHub (${PREFIXO_DO_TOKEN}…) em ${achados.join(', ')}: o instalador o levaria para todo mundo. O app não usa mais token (as releases são públicas); ache de onde ele veio (app/.env.local, variáveis MAIN_VITE_ do terminal), tire e gere de novo`
+    )
+  }
 }

@@ -1,6 +1,7 @@
 // O único arquivo que importa o electron-updater (Decisão 104). Configura o updater para consultar sozinho e baixar e
-// instalar só por pedido, aponta o feed (Decisão 105: token nas opções, nunca no ambiente) e traduz o que ele faz para
-// o `Atualizador` do serviço. O diário (`atualizacao.log`, S3) recebe tudo o que o updater escreve, já sem token.
+// instalar só por pedido, aponta o feed (Decisão 105; as releases são públicas, sem token) e traduz o que ele faz para
+// o `Atualizador` do serviço. O diário (`atualizacao.log`, S3) recebe tudo o que o updater escreve, passado pelo
+// `semToken` por garantia.
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { autoUpdater } from 'electron-updater'
@@ -46,24 +47,24 @@ function conferirArquivosDoFeedLocal(info: { path?: string; files?: { url: strin
 
 /** Configura o autoUpdater do electron-updater e o devolve como `Atualizador`. Só com um feed que permite consultar. */
 export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => void): Atualizador {
-  const tokens = feed.tipo === 'github' ? [feed.token] : []
-  const escrever = (nivel: string) => (m: unknown) => diario(`updater ${nivel}: ${semToken(m instanceof Error ? (m.stack ?? m.message) : String(m), tokens)}`)
+  const escrever = (nivel: string) => (m: unknown) => diario(`updater ${nivel}: ${semToken(m instanceof Error ? (m.stack ?? m.message) : String(m))}`)
   autoUpdater.logger = { info: escrever('info'), warn: escrever('aviso'), error: escrever('erro'), debug: () => undefined }
   // D-007: baixa no clique. M7: "Sair", "Reiniciar o Houdini" e o Windows desligando nunca instalam.
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
-  // YAGNI do brainstorm; no provedor privado o .blockmap não se deriva do endereço da API (Decisão 104).
+  // YAGNI do brainstorm (Decisão 104): baixa o instalador inteiro, sem o .blockmap.
   autoUpdater.disableDifferentialDownload = true
   autoUpdater.disableWebInstaller = true
   autoUpdater.allowPrerelease = false
   autoUpdater.allowDowngrade = false
-  // Sem `private`: o updater não lê GH_TOKEN/GITHUB_TOKEN do ambiente (providerFactory.js:24); com o token nas opções,
-  // usa o provedor privado, que fala com api.github.com e manda o token só no cabeçalho.
-  autoUpdater.setFeedURL(feed.tipo === 'local' ? { provider: 'generic', url: feed.url } : { provider: 'github', owner: feed.dono, repo: feed.repo, token: feed.token })
+  // Sem `private` e sem `token`: o updater não lê GH_TOKEN/GITHUB_TOKEN do ambiente e usa o provedor público
+  // (providerFactory.js:24-26), que lê as releases em github.com sem autenticação. Um token aqui levaria ao provedor
+  // privado e precisaria estar dentro do instalador.
+  autoUpdater.setFeedURL(feed.tipo === 'local' ? { provider: 'generic', url: feed.url } : { provider: 'github', owner: feed.dono, repo: feed.repo })
   diario(`updater: feed ${feed.tipo === 'local' ? `local ${feed.url}` : `github ${feed.dono}/${feed.repo}`}`)
 
   // Sem ouvinte, um 'error' emitido pelo updater derrubaria o processo principal. As falhas chegam pelas promessas.
-  autoUpdater.on('error', (erro) => diario(`updater evento de erro: ${semToken(String((erro as Error)?.message ?? erro), tokens)}`))
+  autoUpdater.on('error', (erro) => diario(`updater evento de erro: ${semToken(String((erro as Error)?.message ?? erro))}`))
   let achada: string | null = null
   /** O serviço de terminais que a versão achada traz (`vendor` do latest.yml, U4); nulo quando a release não diz. */
   let servicoDaAchada: ServicoDaVersao | null = null
@@ -110,7 +111,7 @@ export function criarUpdater(feed: FeedConsultavel, diario: (linha: string) => v
         autoUpdater.quitAndInstall(true, true)
       } catch (erro) {
         falhou = true
-        diario(`updater: quitAndInstall lançou: ${semToken((erro as Error).message, tokens)}`)
+        diario(`updater: quitAndInstall lançou: ${semToken((erro as Error).message)}`)
       } finally {
         autoUpdater.removeListener('error', aoErrar)
       }

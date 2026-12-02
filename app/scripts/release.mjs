@@ -55,7 +55,6 @@ const opcoes = (() => {
 const raiz = git('rev-parse', '--show-toplevel')
 const versaoDoPackage = () => JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).version
 const publish = lerPublish(readFileSync(join(app, 'electron-builder.yml'), 'utf8'))
-const temTokenDeLeitura = () => Boolean(efeitos.tokenDeLeituraEsperado(app, process.env))
 
 /** Token de escrita (D-018): GITHUB_RELEASE_TOKEN, se existir; senão o do GitHub CLI. Nulo sem nenhum. */
 let tokenDeEscritaGuardado
@@ -115,8 +114,6 @@ const deps = {
       igualAoRemoto,
       dono: publish.dono,
       repo: publish.repo,
-      temTokenDeLeitura: temTokenDeLeitura(),
-      tokenNoAmbiente: process.env.MAIN_VITE_ATUALIZACAO_TOKEN,
       temTokenDeEscrita: ensaio ? false : Boolean(tokenDeEscrita()),
       tagLocal: Boolean(git('tag', '-l', `v${nova}`)),
       tagRemota: !ensaio && temRemoto ? existeTagRemota(`v${nova}`) : false
@@ -126,8 +123,6 @@ const deps = {
     return {
       branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
       temTokenDeEscrita: Boolean(tokenDeEscrita()),
-      temTokenDeLeitura: temTokenDeLeitura(),
-      tokenNoAmbiente: process.env.MAIN_VITE_ATUALIZACAO_TOKEN,
       commitFeito: git('log', '-1', '--format=%s') === `chore(release): v${versao}`,
       sujos: efeitos.lerSujos(raiz)
     }
@@ -148,8 +143,8 @@ const deps = {
     // De qual commit o instalador sai: o passo 5 confere que o HEAD não mudou até lá (achado 5).
     const commit = efeitos.commitDaFonte(raiz, nova)
     rodar('npm', ['run', 'build'], { shell, mostrar: true, env: ambienteDoBuilder(false) })
-    // O token de leitura tem de estar no out/main antes de empacotar (achado 7).
-    efeitos.conferirTokenNoBuild(app, efeitos.tokenDeLeituraEsperado(app, process.env))
+    // Guarda invertida (repo público): nenhum token do GitHub no out/ antes de empacotar; com um, o release para aqui.
+    efeitos.conferirSemTokenNoBuild(app)
     // U4: o serviço de terminais que esta versão leva vai no latest.yml; o Houdini instalado o lê antes de instalar e
     // avisa se a versão nova traz o serviço de outro protocolo (os terminais ficariam fora do app).
     const servico = servicoDoBuild(app)

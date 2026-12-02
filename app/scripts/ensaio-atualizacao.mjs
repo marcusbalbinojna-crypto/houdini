@@ -18,13 +18,14 @@
 // botões da faixa de cima, sair. Guardas: para antes de abrir qualquer coisa se o build não for o de ensaio (A-A7) ou
 // se alguma pasta calculada for do Houdini real; o app nunca abre com as variáveis de um terminal do Houdini.
 import { spawn, spawnSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { abrirFeed, publicarNoFeed, sha512Base64 } from './feed-local.mjs'
+import { PREFIXO_DO_TOKEN, arquivosComToken, conferirSemTokenNoBuild } from './release-efeitos.mjs'
 import { argumentoDoBuilder, servicoDoBuild, servicoNoLatest } from './servico-do-build.mjs'
 
 // ---------------------------------------------------------------- nomes e guardas
@@ -193,13 +194,13 @@ function chavesDeDesinstalacaoDoEnsaio() {
 // ---------------------------------------------------------------- build de ensaio
 
 /**
- * Build de ensaio na pasta `saida` (alvo NSIS: o `win-unpacked` traz o app-update.yml, A-A7). `token`: o de leitura
- * gravado no build; vazio para um build sem token (a variável do processo vale mais que o app/.env.local).
+ * Build de ensaio na pasta `saida` (alvo NSIS: o `win-unpacked` traz o app-update.yml, A-A7). Sem token: as releases
+ * são públicas e o app não usa nenhum; a mesma guarda do release confere que nenhum foi para o out/.
  */
-function construir(versao, token, saida, opcoes = {}) {
-  log(`build de ensaio ${versao} (${token ? 'com token de teste' : 'sem token'}${opcoes.marcaNoServico ? `, serviço de terminais com a marca "${opcoes.marcaNoServico}"` : ''}) em ${saida}`)
-  const env = { ...process.env, MAIN_VITE_ATUALIZACAO_TOKEN: token }
-  for (const n of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_RELEASE_TOKEN']) delete env[n]
+function construir(versao, saida, opcoes = {}) {
+  log(`build de ensaio ${versao}${opcoes.marcaNoServico ? ` (serviço de terminais com a marca "${opcoes.marcaNoServico}")` : ''} em ${saida}`)
+  const env = { ...process.env }
+  for (const n of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_RELEASE_TOKEN', 'MAIN_VITE_ATUALIZACAO_TOKEN']) delete env[n]
   rodar(process.execPath, [join(app, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), 'build'], { env })
   rodar(process.execPath, [join(app, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '-c', 'vite.servico.config.mts'], { env })
   // U4: uma versão de ensaio que muda o serviço de terminais (outra geração, o mesmo protocolo) sem mudar arquivo
@@ -207,10 +208,8 @@ function construir(versao, token, saida, opcoes = {}) {
   if (opcoes.marcaNoServico) appendFileSync(join(app, 'out', 'servico', 'servico.cjs'), `\n// ensaio U4: ${opcoes.marcaNoServico}\n`)
   // U4: o serviço de terminais que o build leva, como a release grava no latest.yml (releaseInfo.vendor).
   const servico = servicoDoBuild(app)
-  // Guarda: o build tem exatamente o token pedido. Um build "sem token" com o do app/.env.local iria ao GitHub.
-  const principal = readFileSync(join(app, 'out', 'main', 'index.js'), 'utf8')
-  // (Um valor de token, não o padrão do semToken, que também está no out/main.)
-  if (token ? !principal.includes(token) : /github_pat_[A-Za-z0-9]{10}|gh[pousr]_[A-Za-z0-9]{20}/.test(principal)) throw new Error(`guarda: o out/main do build ${versao} não tem o token esperado`)
+  // Guarda (a mesma do release): nenhum token do GitHub em out/, que vai inteiro para o app.asar.
+  conferirSemTokenNoBuild(app)
   const argumentos = [
     '--win',
     '--publish',
@@ -550,9 +549,9 @@ async function ensaioA(tmp, build1) {
     exigir('S1', e2.atualizacao.nova === '9.9.9', `clique na versão consultou: "${i2.texto}" com ${i2.botoes.join(', ')}`)
     exigir('AT-A02 (cache vazio)', instaladorNoCache().length === 0 && !feed.chamadas().some((c) => c.endsWith('.exe')), `cache do updater sem instalador; chamadas ${feed.chamadas().join(', ')}`)
 
-    // AT-A16 (parte): o token de teste não aparece no Estado nem no ambiente do processo principal.
+    // AT-A16 (parte): nenhum token do GitHub no Estado nem no ambiente do processo principal.
     const ambiente = await a.avaliar('JSON.stringify(process.env)')
-    exigir('AT-A16 (Estado e ambiente)', !e2.json.includes(TOKEN_DE_TESTE) && !ambiente.includes(TOKEN_DE_TESTE) && !ambiente.includes('github_pat_'), 'o token não está no retrato da tela nem no ambiente que os terminais herdam')
+    exigir('AT-A16 (Estado e ambiente)', !e2.json.includes(PREFIXO_DO_TOKEN) && !ambiente.includes(PREFIXO_DO_TOKEN), 'nenhum token no retrato da tela nem no ambiente que os terminais herdam')
 
     // AT-A05: baixar com o percentual subindo; ao fim, pronta; o arquivo no cache tem o sha512 do latest.yml.
     feed.ritmo = 8 * 1024 * 1024
@@ -620,7 +619,7 @@ async function ensaioA(tmp, build1) {
     feed.modo = '401'
     await procurar(a)
     e = await estadoQue(a, 'erro 401', (x) => x.situacao === 'erro' && /recusou/.test(x.motivo), 30_000)
-    casos.push(['token recusado (401)', e.atualizacao.motivo, /recusou o token de leitura/.test(e.atualizacao.motivo)])
+    casos.push(['consulta recusada (401)', e.atualizacao.motivo, /recusou a consulta \(HTTP 401\)/.test(e.atualizacao.motivo)])
     feed.modo = 'normal'
     renameSync(join(feedDir, 'latest.yml'), join(feedDir, 'latest.yml.fora'))
     await a.botao('Tentar de novo')
@@ -700,8 +699,8 @@ async function ensaioA(tmp, build1) {
     await sairDoApp(a)
     gravarJson(join(DADOS, 'atualizacao.local.json'), { feed: feed.url })
 
-    // AT-A16 (diário): o token de teste nunca chegou ao atualizacao.log.
-    exigir('AT-A16 (diário)', !diario().includes(TOKEN_DE_TESTE), 'o atualizacao.log do ensaio não tem o token')
+    // AT-A16 (diário): nenhum token do GitHub chegou ao atualizacao.log.
+    exigir('AT-A16 (diário)', !diario().includes(PREFIXO_DO_TOKEN), 'o atualizacao.log do ensaio não tem token')
   } finally {
     await feed.fechar()
   }
@@ -766,17 +765,18 @@ async function abrirConversa(a, projetoId, rotulo) {
 const processosDaConversa = (uuid) => processos().filter((p) => /^claude\.exe$/i.test(p.nome ?? '') && (p.linha ?? '').includes(uuid))
 
 async function ensaioB(tmp, build1, build2) {
-  // AT-A14: build sem token, sem arquivo local: nenhuma chamada e o motivo.
+  // AT-A14 (repo público): build sem arquivo local: o feed é o GitHub público, sem token. A consulta que o app faz
+  // sozinho vai a github.com (só leitura); o ensaio não espera o resultado dela, só confere o feed configurado.
   rmSync(DADOS, { recursive: true, force: true })
   rmSync(CACHE, { recursive: true, force: true })
   gravarJson(join(DADOS, 'orquestrador.json'), { v: 1, terminal: { ondeRodam: 'app' } })
   let a = await abrirApp(build2.exe, 'b0', tmp)
-  let e = await estadoQue(a, 'o erro sem token', (x) => x.situacao === 'erro', 30_000)
-  await pausa(12_000)
+  await esperar('o feed do GitHub no diário', () => /updater: feed github \S+\/\S+/.test(diario()), 30_000, 500)
+  let e = await estadoQue(a, 'o estado do app', () => true, 30_000)
   exigir(
     'AT-A14',
-    e.atualizacao.motivo === 'este build não tem o token de leitura das releases' && e.atualizacao.etapa === null && /atualização sem consulta: este build não tem o token/.test(diario()) && !/updater: feed/.test(diario()),
-    `"${e.atualizacao.motivo}"; o updater nem foi configurado: nenhuma chamada`
+    !/atualização sem consulta/.test(diario()) && !diario().includes(PREFIXO_DO_TOKEN) && !e.json.includes(PREFIXO_DO_TOKEN),
+    `${/updater: feed github \S+/.exec(diario())?.[0]}; sem token no diário nem no Estado`
   )
   await sairDoApp(a)
   rmSync(DADOS, { recursive: true, force: true })
@@ -1320,8 +1320,6 @@ $b.Save('${arquivo}')`)
 
 // ---------------------------------------------------------------- roteiro
 
-const TOKEN_DE_TESTE = `github_pat_ENSAIOU3${randomBytes(12).toString('hex')}`
-
 async function principal() {
   guardasDosNomes()
   const houdiniReal = processos().filter((p) => comecaCom(p.caminho, REAIS.instalado) && !/--type=/.test(p.linha ?? '')).map((p) => p.pid)
@@ -1337,20 +1335,19 @@ async function principal() {
     if (fazer.has('limpar') && fazer.size === 1) return
     // Sobras de um ensaio anterior que parou no meio: limpa antes (só nomes do ensaio).
     if ([PROGRAMAS, DADOS, CACHE, BASE_DO_SERVICO, PROJETO].some((p) => existsSync(p))) log(`sobras de um ensaio anterior: ${JSON.stringify(await limpar([]))}`)
-    const build1 = construir('0.0.1', TOKEN_DE_TESTE, join(tmp, 'build-0.0.1'))
-    // AT-A16 (build): o token de teste só em out/main; nem no preload, nem na tela, nem no git.
-    const emOut = (pasta) => rodar('findstr', ['/s', '/m', '/c:' + TOKEN_DE_TESTE, join(app, 'out', pasta, '*')], { tolerar: true }).trim()
-    const gitGrep = rodar('git', ['grep', '-l', '-e', 'ENSAIOU3[0-9a-f]', '--', '.'], { cwd: raizDoRepo, tolerar: true }).trim()
-    exigir('AT-A16 (build)', emOut('main') && !emOut('preload') && !emOut('renderer') && !gitGrep, `token de teste em ${emOut('main').split(/\r?\n/).map((l) => basename(l)).join(', ')} de out/main; nada em out/preload, out/renderer nem no git`)
+    const build1 = construir('0.0.1', join(tmp, 'build-0.0.1'))
+    // AT-A16 (build): nenhum token do GitHub em out/ (main, preload, renderer, serviço): o app público não leva token.
+    const comToken = arquivosComToken(app)
+    exigir('AT-A16 (build)', comToken.length === 0, comToken.length ? `token em ${comToken.join(', ')}` : 'nenhum token em out/ (main, preload, renderer, serviço)')
     if (fazer.has('a')) {
       await ensaioA(tmp, build1)
       await ensaioDev(tmp)
     }
-    const build2 = fazer.has('b') || fazer.has('c') ? construir('0.0.2', '', join(tmp, 'build-0.0.2')) : null
+    const build2 = fazer.has('b') || fazer.has('c') ? construir('0.0.2', join(tmp, 'build-0.0.2')) : null
     if (fazer.has('b')) await ensaioB(tmp, build1, build2)
     if (fazer.has('c')) {
       // O 0.0.3 muda o serviço de terminais (outra geração). Por último: o out/servico fica com a marca até o próximo build.
-      const build3 = construir('0.0.3', '', join(tmp, 'build-0.0.3'), { marcaNoServico: 'versão 0.0.3 de ensaio, serviço novo' })
+      const build3 = construir('0.0.3', join(tmp, 'build-0.0.3'), { marcaNoServico: 'versão 0.0.3 de ensaio, serviço novo' })
       // O C começa do zero: o que o B instalou e abriu sai antes (só nomes do ensaio).
       if (fazer.has('b')) log(`entre o B e o C: ${JSON.stringify(await limpar([]))}`)
       await ensaioC(tmp, build1, build2, build3)

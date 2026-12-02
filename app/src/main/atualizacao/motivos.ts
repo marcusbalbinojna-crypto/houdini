@@ -1,11 +1,15 @@
 // Erro do updater → frase para o Marcus (Decisão 106, "Tratamento de erros" do DESIGN_ATUALIZACAO_DO_APP). Todo
-// texto que sai daqui passou por `semToken`. O provedor privado do GitHub embrulha as falhas da consulta num código só,
-// com a mensagem original dentro (PrivateGitHubProvider.js:74): 401, 404 e rede são separados pelo texto. O que não
-// for reconhecido mostra a primeira linha da mensagem original (A-A12).
+// texto que sai daqui passou por `semToken` (o feed não usa token, mas um texto de fora pode trazer um). O provedor
+// público do GitHub embrulha as falhas da consulta num código só, com a mensagem original dentro
+// (GitHubProvider.js:173): 401, 404 e rede são separados pelo texto. O que não for reconhecido mostra a primeira linha
+// da mensagem original (A-A12).
 import type { EtapaDaAtualizacao } from '@shared/protocolo'
 
-/** Token do GitHub (fine-grained, clássico, de app) ou o valor depois de "token"/"bearer" num cabeçalho. */
-const PADROES_DE_TOKEN = [/github_pat_[A-Za-z0-9_]+/g, /\bgh[pousr]_[A-Za-z0-9]+/g, /\b(authorization["']?\s*[:=]\s*["']?(?:token|bearer)\s+)[^\s"',}]+/gi]
+/**
+ * Token do GitHub (fine-grained, clássico, de app) ou o valor depois de "token"/"bearer" num cabeçalho. O `[_]` deixa o
+ * padrão fora do texto que a guarda do release procura no out/main: o prefixo do token fine-grained não aparece no app.
+ */
+const PADROES_DE_TOKEN = [/github[_]pat_[A-Za-z0-9_]+/g, /\bgh[pousr]_[A-Za-z0-9]+/g, /\b(authorization["']?\s*[:=]\s*["']?(?:token|bearer)\s+)[^\s"',}]+/gi]
 
 /** Troca por `[token]` qualquer token do GitHub no texto, e também os valores exatos passados (o token em uso). */
 export function semToken(texto: string, conhecidos: readonly (string | null | undefined)[] = []): string {
@@ -67,13 +71,16 @@ export function motivoDe(erro: unknown, etapa: EtapaDaAtualizacao, ctx: Contexto
     return `Sem conexão com ${onde}`
   }
   const s = statusHttp(erro)
-  if (s === 401) return 'O GitHub recusou o token de leitura (vencido ou revogado). Gere outro e grave em atualizacao.local.json, na pasta de dados'
+  if (s === 401) {
+    if (ctx.origem === 'local') return 'O feed local recusou a consulta (HTTP 401)'
+    return `O GitHub recusou a consulta (HTTP 401): as releases de ${ctx.dono ?? '?'}/${ctx.repo ?? '?'} deveriam ser públicas`
+  }
   if (s === 403 && /rate limit|x-ratelimit-remaining"?:\s*"?0\b/i.test(texto)) return 'Limite de consultas do GitHub atingido; o app tenta de novo na próxima consulta'
   if (codigo === 'ERR_CHECKSUM_MISMATCH' || /checksum mismatch/i.test(texto)) return 'O arquivo baixado não confere com a release; baixe de novo'
   if (INCOMPLETA.has(codigo)) return 'A release mais recente está incompleta'
   if (s === 404) {
     if (ctx.origem === 'local') return 'O feed local não tem a release'
-    return `Repositório ou release não encontrados: o token não enxerga ${ctx.dono ?? '?'}/${ctx.repo ?? '?'}, ou ainda não há release publicada`
+    return `Repositório ou release não encontrados: ${ctx.dono ?? '?'}/${ctx.repo ?? '?'} não é público, ou ainda não há release publicada`
   }
   if (etapa === 'download') {
     const m = /\b(EACCES|EPERM|ENOSPC|EBUSY|EROFS|EMFILE)\b/.exec(`${codigo}\n${texto}`)

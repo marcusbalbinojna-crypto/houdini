@@ -106,22 +106,55 @@ describe('o commit que gerou o instalador (achado 5)', () => {
   })
 })
 
-describe('token de leitura no build (achado 7)', () => {
-  it('o esperado vem do ambiente, se tiver valor, ou do app/.env.local', () => {
-    const { app } = repositorio()
-    assert.equal(efeitos.tokenDeLeituraEsperado(app, {}), null)
-    writeFileSync(join(app, '.env.local'), 'MAIN_VITE_ATUALIZACAO_TOKEN=github_pat_DOARQUIVO\n')
-    assert.equal(efeitos.tokenDeLeituraEsperado(app, {}), 'github_pat_DOARQUIVO')
-    assert.equal(efeitos.tokenDeLeituraEsperado(app, { MAIN_VITE_ATUALIZACAO_TOKEN: 'github_pat_DOAMBIENTE' }), 'github_pat_DOAMBIENTE')
-  })
+describe('guarda invertida: nenhum token no build (repo público)', () => {
+  const TOKEN = 'github_pat_11FALSO0123456789_abcdefghijklmnopqrstuvwxyz'
 
-  it('depois do build, o token tem de estar em out/main; sem ele, o comando para', () => {
+  it('build sem token passa; o .env.local com token não conta, só o que foi para out/', () => {
     const { app } = repositorio()
     mkdirSync(join(app, 'out', 'main'), { recursive: true })
-    writeFileSync(join(app, 'out', 'main', 'index.js'), 'const t = ""\n')
-    assert.throws(() => efeitos.conferirTokenNoBuild(app, 'github_pat_DOARQUIVO'), /não foi embutido em out\/main/)
-    writeFileSync(join(app, 'out', 'main', 'index.js'), 'const t = "github_pat_DOARQUIVO"\n')
-    assert.doesNotThrow(() => efeitos.conferirTokenNoBuild(app, 'github_pat_DOARQUIVO'))
+    mkdirSync(join(app, 'out', 'renderer', 'assets'), { recursive: true })
+    writeFileSync(join(app, 'out', 'main', 'index.js'), 'const padrao = /github[_]pat_[A-Za-z0-9_]+/g\n')
+    writeFileSync(join(app, 'out', 'renderer', 'assets', 'index.js'), 'export {}\n')
+    writeFileSync(join(app, '.env.local'), `MAIN_VITE_ATUALIZACAO_TOKEN=${TOKEN}\n`)
+    assert.deepEqual(efeitos.arquivosComToken(app), [])
+    assert.doesNotThrow(() => efeitos.conferirSemTokenNoBuild(app))
+  })
+
+  it('token em out/main/index.js: o release para, diz onde e não imprime o valor', () => {
+    const { app } = repositorio()
+    mkdirSync(join(app, 'out', 'main'), { recursive: true })
+    writeFileSync(join(app, 'out', 'main', 'index.js'), `const t = ${JSON.stringify(TOKEN)}\n`)
+    assert.deepEqual(efeitos.arquivosComToken(app), ['out/main/index.js'])
+    assert.throws(
+      () => efeitos.conferirSemTokenNoBuild(app),
+      (erro) => {
+        assert.match(erro.message, /gravou um token do GitHub \(github_pat_…\) em out\/main\/index\.js/)
+        assert.ok(!erro.message.includes(TOKEN), 'a mensagem não pode trazer o token')
+        return true
+      }
+    )
+  })
+
+  it('token em outro arquivo de out/ (tudo vai para o app.asar): também para, com todos os arquivos', () => {
+    const { app } = repositorio()
+    mkdirSync(join(app, 'out', 'main', 'chunks'), { recursive: true })
+    mkdirSync(join(app, 'out', 'preload'), { recursive: true })
+    writeFileSync(join(app, 'out', 'main', 'index.js'), 'export {}\n')
+    writeFileSync(join(app, 'out', 'main', 'chunks', 'feed.js'), `x(${JSON.stringify(TOKEN)})\n`)
+    writeFileSync(join(app, 'out', 'preload', 'index.js'), `y(${JSON.stringify(TOKEN)})\n`)
+    assert.deepEqual(efeitos.arquivosComToken(app), ['out/main/chunks/feed.js', 'out/preload/index.js'])
+    assert.throws(() => efeitos.conferirSemTokenNoBuild(app), /em out\/main\/chunks\/feed\.js, out\/preload\/index\.js:/)
+  })
+
+  it('sem out/main/index.js o build falhou: a guarda para em vez de passar sem conferir', () => {
+    const { app } = repositorio()
+    assert.deepEqual(efeitos.arquivosComToken(app), [])
+    assert.throws(() => efeitos.conferirSemTokenNoBuild(app), /não achei out\/main\/index\.js/)
+  })
+
+  it('o próprio script da guarda não traz o prefixo literal (não casaria consigo mesmo se fosse empacotado)', () => {
+    assert.equal(efeitos.PREFIXO_DO_TOKEN, 'github_pat_')
+    assert.ok(!readFileSync(fileURLToPath(new URL('./release-efeitos.mjs', import.meta.url)), 'utf8').includes(efeitos.PREFIXO_DO_TOKEN))
   })
 })
 

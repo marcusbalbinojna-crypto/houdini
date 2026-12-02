@@ -24,6 +24,9 @@ const falso = vi.hoisted(() => {
 })
 vi.mock('electron-updater', () => ({ autoUpdater: falso }))
 
+import { createClient } from 'electron-updater/out/providerFactory'
+import { GitHubProvider } from 'electron-updater/out/providers/GitHubProvider'
+import { PrivateGitHubProvider } from 'electron-updater/out/providers/PrivateGitHubProvider'
 import { criarDiario, criarUpdater } from './updater'
 
 const TOKEN = 'github_pat_11ABCDEF_segredo0123456789'
@@ -48,17 +51,39 @@ describe('adaptador do electron-updater (Decisão 104)', () => {
     expect(() => falso.emit('error', new Error('x'))).not.toThrow()
   })
 
-  it('github: o token vai nas opções do feed, sem `private` (o updater não lê GH_TOKEN), e nunca no diário', async () => {
+  it('github público: o feed vai sem token e sem `private` (o updater não lê GH_TOKEN), e o diário segue sem token', async () => {
     const linhas: string[] = []
-    criarUpdater({ tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini', token: TOKEN }, (l) => linhas.push(l))
-    expect(falso.setFeedURL).toHaveBeenCalledWith({ provider: 'github', owner: 'marcusbalbinojna-crypto', repo: 'houdini', token: TOKEN })
+    criarUpdater({ tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini' }, (l) => linhas.push(l))
+    expect(falso.setFeedURL).toHaveBeenCalledTimes(1)
+    expect(falso.setFeedURL.mock.calls[0][0]).toEqual({ provider: 'github', owner: 'marcusbalbinojna-crypto', repo: 'houdini' })
+    expect(falso.setFeedURL.mock.calls[0][0]).not.toHaveProperty('token')
     expect(falso.setFeedURL.mock.calls[0][0]).not.toHaveProperty('private')
+    expect(linhas).toContain('updater: feed github marcusbalbinojna-crypto/houdini')
     const logger = falso.logger as { info(m: unknown): void; error(m: unknown): void }
     logger.info(`Checking with authorization: token ${TOKEN}`)
     logger.error(new Error(`falhou ${TOKEN}`))
     falso.emit('error', new Error(`evento ${TOKEN}`))
     expect(linhas.join('\n')).not.toContain(TOKEN)
     expect(linhas.join('\n')).toContain('[token]')
+  })
+
+  it('github público: o feed que o adaptador passa vira o provedor público do updater, mesmo com GH_TOKEN no ambiente', () => {
+    criarUpdater({ tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini' }, () => undefined)
+    const opcoes = falso.setFeedURL.mock.calls[0][0]
+    const antes = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN }
+    process.env.GH_TOKEN = 'ghp_doAmbienteQueNaoPodeSerUsado'
+    process.env.GITHUB_TOKEN = 'ghp_doAmbienteQueNaoPodeSerUsado'
+    try {
+      // A fábrica de verdade do electron-updater 6.8.12 (providerFactory.js:24-26), sem rede: só escolhe o provedor.
+      const provedor = createClient(opcoes, { channel: null } as never, {} as never)
+      expect(provedor).toBeInstanceOf(GitHubProvider)
+      expect(provedor).not.toBeInstanceOf(PrivateGitHubProvider)
+    } finally {
+      for (const [nome, valor] of Object.entries(antes)) {
+        if (valor === undefined) delete process.env[nome]
+        else process.env[nome] = valor
+      }
+    }
   })
 
   it('consultar devolve a versão maior ou nulo; baixar devolve a versão baixada e guarda o instalador', async () => {
@@ -113,7 +138,7 @@ describe('adaptador do electron-updater (Decisão 104)', () => {
       expect(await u.consultar()).toBe('9.9.9')
     }
     // No GitHub os arquivos vêm da API, de outro endereço: a regra é só do feed local.
-    const g = criarUpdater({ tipo: 'github', dono: 'd', repo: 'r', token: TOKEN }, () => undefined)
+    const g = criarUpdater({ tipo: 'github', dono: 'd', repo: 'r' }, () => undefined)
     falso.checkForUpdates.mockResolvedValueOnce(info('https://github.com/d/r/releases/download/v9.9.9/x.exe'))
     expect(await g.consultar()).toBe('9.9.9')
   })

@@ -11,8 +11,7 @@ import {
   lerPublish,
   nomesDaRelease,
   proximaVersao,
-  rodarRelease,
-  tokenDoEnvLocal
+  rodarRelease
 } from './release-util.mjs'
 import * as util from './release-util.mjs'
 
@@ -44,12 +43,12 @@ describe('versão (Decisão 103, M2)', () => {
 })
 
 describe('condições do passo 1 (Decisão 112; D-017, D-018)', () => {
-  const tudoCerto = { arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'marcusbalbinojna-crypto', repo: 'houdini', temTokenDeLeitura: true, temTokenDeEscrita: true, tagLocal: false, tagRemota: false, nova: '0.2.0', ensaio: false }
+  const tudoCerto = { arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'marcusbalbinojna-crypto', repo: 'houdini', temTokenDeEscrita: true, tagLocal: false, tagRemota: false, nova: '0.2.0', ensaio: false }
 
   it('tudo certo: nenhuma recusa; cada condição que falta é dita', () => {
     assert.deepEqual(conferirCondicoes(tudoCerto), [])
-    const recusas = conferirCondicoes({ ...tudoCerto, arvoreLimpa: false, branch: 'feat/x', igualAoRemoto: false, temTokenDeEscrita: false, tagRemota: true, tagLocal: true, temTokenDeLeitura: false, dono: 'DONO-A-DEFINIR' })
-    for (const re of [/não commitadas/, /só da main/, /igual a origin\/main/, /token de escrita/, /já existe no remoto/, /já existe no repositório local/, /MAIN_VITE_ATUALIZACAO_TOKEN/, /dono e repositório/]) {
+    const recusas = conferirCondicoes({ ...tudoCerto, arvoreLimpa: false, branch: 'feat/x', igualAoRemoto: false, temTokenDeEscrita: false, tagRemota: true, tagLocal: true, dono: 'DONO-A-DEFINIR' })
+    for (const re of [/não commitadas/, /só da main/, /igual a origin\/main/, /token de escrita/, /já existe no remoto/, /já existe no repositório local/, /dono e repositório/]) {
       assert.ok(recusas.some((r) => re.test(r)), `faltou ${re}`)
     }
     assert.match(conferirCondicoes({ ...tudoCerto, temRemoto: false }).join(), /não há remote "origin"/)
@@ -61,12 +60,9 @@ describe('condições do passo 1 (Decisão 112; D-017, D-018)', () => {
     assert.match(conferirCondicoes({ ...ensaio, arvoreLimpa: false }).join(), /não commitadas/)
   })
 
-  it('lê o publish do electron-builder.yml e o token de app/.env.local', () => {
+  it('lê o publish do electron-builder.yml', () => {
     const yml = 'appId: x\npublish:\n  provider: github\n  owner: marcusbalbinojna-crypto\n  repo: houdini\n  releaseType: draft\nwin:\n  target: nsis\n'
     assert.deepEqual(lerPublish(yml), { provider: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini', releaseType: 'draft' })
-    assert.equal(tokenDoEnvLocal('# x\nMAIN_VITE_ATUALIZACAO_TOKEN=github_pat_ABC\n'), 'github_pat_ABC')
-    assert.equal(tokenDoEnvLocal('MAIN_VITE_ATUALIZACAO_TOKEN=\n'), null)
-    assert.equal(tokenDoEnvLocal(''), null)
   })
 })
 
@@ -140,8 +136,8 @@ function depsFalsas(gh, opcoes = {}) {
   let versao = opcoes.versao ?? '0.1.0'
   const deps = {
     versaoAtual: () => versao,
-    fatos: async () => ({ arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'marcusbalbinojna-crypto', repo: 'houdini', temTokenDeLeitura: true, temTokenDeEscrita: true, tagLocal: false, tagRemota: false, ...opcoes.fatos }),
-    fatosDaRetomada: async () => ({ branch: 'main', temTokenDeEscrita: true, temTokenDeLeitura: true, commitFeito: false, sujos: ['app/package.json', 'app/package-lock.json'], ...opcoes.retomada }),
+    fatos: async () => ({ arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'marcusbalbinojna-crypto', repo: 'houdini', temTokenDeEscrita: true, tagLocal: false, tagRemota: false, ...opcoes.fatos }),
+    fatosDaRetomada: async () => ({ branch: 'main', temTokenDeEscrita: true, commitFeito: false, sujos: ['app/package.json', 'app/package-lock.json'], ...opcoes.retomada }),
     check: async () => passos.push('check'),
     subirVersao: async (nova) => {
       passos.push(`subir ${nova}`)
@@ -296,13 +292,18 @@ describe('revisão da U3: npm sem "--", confirmação, token vazio, HEAD e ensai
     assert.deepEqual(lerArgumentos(['minor']), { pedido: 'minor', ensaio: false, retomar: false, sim: false })
   })
 
-  it('MAIN_VITE_ATUALIZACAO_TOKEN vazia no terminal vence o app/.env.local: recusa no passo 1 (achado 7)', () => {
-    const base = { arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'd', repo: 'r', temTokenDeLeitura: true, temTokenDeEscrita: true, tagLocal: false, tagRemota: false, nova: '0.2.0', ensaio: false }
-    assert.deepEqual(conferirCondicoes({ ...base, tokenNoAmbiente: undefined }), [])
-    assert.deepEqual(conferirCondicoes({ ...base, tokenNoAmbiente: 'github_pat_X' }), [])
-    for (const vazio of ['', '   ']) {
-      for (const ensaio of [false, true]) assert.match(conferirCondicoes({ ...base, ensaio, tokenNoAmbiente: vazio }).join(), /MAIN_VITE_ATUALIZACAO_TOKEN está vazia neste terminal/)
+  it('repo público: o passo 1 e a retomada não pedem token de leitura nem olham MAIN_VITE_ATUALIZACAO_TOKEN', async () => {
+    const base = { arvoreLimpa: true, branch: 'main', temRemoto: true, igualAoRemoto: true, dono: 'd', repo: 'r', temTokenDeEscrita: true, tagLocal: false, tagRemota: false, nova: '0.2.0', ensaio: false }
+    for (const ensaio of [false, true]) {
+      assert.deepEqual(conferirCondicoes({ ...base, ensaio }), [])
+      // Campos antigos, se alguém ainda os mandar, não mudam nada.
+      for (const tokenNoAmbiente of [undefined, '', '   ']) assert.deepEqual(conferirCondicoes({ ...base, ensaio, temTokenDeLeitura: false, tokenNoAmbiente }), [])
     }
+    const tudoRecusado = conferirCondicoes({ ...base, arvoreLimpa: false, branch: 'x', temRemoto: false, temTokenDeEscrita: false, tagLocal: true, dono: null }).join('\n')
+    assert.doesNotMatch(tudoRecusado, /MAIN_VITE_ATUALIZACAO_TOKEN|token de leitura|\.env\.local/)
+    const retomada = depsFalsas(githubFalso(), { retomada: { temTokenDeLeitura: false, tokenNoAmbiente: '' } })
+    const r = await rodarRelease({ pedido: 'patch', ensaio: false, retomar: true, sim: true }, retomada.deps)
+    assert.doesNotMatch(r.mensagem ?? '', /MAIN_VITE_ATUALIZACAO_TOKEN|token de leitura/)
   })
 
   it('a confirmação digitada é pedida antes de mudar qualquer coisa; recusada, nada muda; --sim a pula; o ensaio não pergunta (achado 2)', async () => {

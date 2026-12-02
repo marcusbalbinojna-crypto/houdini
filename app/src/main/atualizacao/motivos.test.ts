@@ -7,9 +7,9 @@ const TOKEN = 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz01234567
 const github = { origem: 'github' as const, dono: 'marcusbalbinojna-crypto', repo: 'houdini', tokens: [TOKEN] }
 const local = { origem: 'local' as const }
 
-/** Como o PrivateGitHubProvider embrulha a falha de /releases/latest (PrivateGitHubProvider.js:74). */
-function doProvedorPrivado(interno: Error): Error {
-  const url = 'https://api.github.com/repos/marcusbalbinojna-crypto/houdini/releases/latest'
+/** Como o GitHubProvider (público, sem token) embrulha a falha do feed de releases (GitHubProvider.js:173). */
+function doProvedorPublico(interno: Error): Error {
+  const url = 'https://github.com/marcusbalbinojna-crypto/houdini/releases.atom'
   return newError(`Unable to find latest version on GitHub (${url}), please ensure a production release exists: ${interno.stack || interno.message}`, 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND')
 }
 
@@ -30,8 +30,8 @@ describe('motivoDe e ehFalhaDeRede (M11, AT-A11)', () => {
   it('sem conexão: erro do net do Electron e ECONNREFUSED do feed local são de rede', () => {
     const semRede = new Error('net::ERR_INTERNET_DISCONNECTED')
     expect(ehFalhaDeRede(semRede)).toBe(true)
-    expect(ehFalhaDeRede(doProvedorPrivado(semRede))).toBe(true)
-    expect(motivoDe(doProvedorPrivado(semRede), 'consulta', github)).toBe('Sem conexão com o GitHub')
+    expect(ehFalhaDeRede(doProvedorPublico(semRede))).toBe(true)
+    expect(motivoDe(doProvedorPublico(semRede), 'consulta', github)).toBe('Sem conexão com o GitHub')
     const recusado = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:61234'), { code: 'ECONNREFUSED' })
     expect(ehFalhaDeRede(recusado)).toBe(true)
     expect(motivoDe(recusado, 'consulta', local)).toBe('Sem conexão com o feed local')
@@ -39,36 +39,37 @@ describe('motivoDe e ehFalhaDeRede (M11, AT-A11)', () => {
   })
 
   it('o GitHub fora do ar (5xx) repete quieto como rede e diz o status', () => {
-    const e = doProvedorPrivado(http(503, 'Service Unavailable'))
+    const e = doProvedorPublico(http(503, 'Service Unavailable'))
     expect(statusHttp(e)).toBe(503)
     expect(ehFalhaDeRede(e)).toBe(true)
     expect(motivoDe(e, 'consulta', github)).toMatch(/O GitHub não respondeu agora \(HTTP 503\)/)
   })
 
-  it('token recusado (401), embrulhado pelo provedor privado: não é rede e diz o que fazer, sem o token', () => {
-    const e = doProvedorPrivado(http(401, 'Unauthorized'))
+  it('consulta recusada (401), embrulhada pelo provedor público: não é rede, diz o repositório e não fala de token', () => {
+    const e = doProvedorPublico(http(401, 'Unauthorized'))
     expect(statusHttp(e)).toBe(401)
     expect(ehFalhaDeRede(e)).toBe(false)
     const m = motivoDe(e, 'consulta', github)
-    expect(m).toMatch(/O GitHub recusou o token de leitura \(vencido ou revogado\)/)
-    expect(m).toMatch(/atualizacao\.local\.json/)
+    expect(m).toBe('O GitHub recusou a consulta (HTTP 401): as releases de marcusbalbinojna-crypto/houdini deveriam ser públicas')
+    expect(m).not.toMatch(/token|atualizacao\.local\.json/)
+    expect(motivoDe(http(401, 'Unauthorized'), 'consulta', local)).toBe('O feed local recusou a consulta (HTTP 401)')
   })
 
   it('não encontrado (404): o repositório ou a release, com dono e repositório; no feed local, a release', () => {
-    const e = doProvedorPrivado(http(404, 'Not Found'))
+    const e = doProvedorPublico(http(404, 'Not Found'))
     expect(motivoDe(e, 'consulta', github)).toBe(
-      'Repositório ou release não encontrados: o token não enxerga marcusbalbinojna-crypto/houdini, ou ainda não há release publicada'
+      'Repositório ou release não encontrados: marcusbalbinojna-crypto/houdini não é público, ou ainda não há release publicada'
     )
     expect(motivoDe(http(404, 'Not Found'), 'download', local)).toBe('O feed local não tem a release')
   })
 
   it('limite de chamadas (403 com o limite zerado); 403 de outro tipo cai no texto original', () => {
-    const limite = doProvedorPrivado(http(403, 'Forbidden', { 'x-ratelimit-remaining': '0' }))
+    const limite = doProvedorPublico(http(403, 'Forbidden', { 'x-ratelimit-remaining': '0' }))
     expect(motivoDe(limite, 'consulta', github)).toMatch(/Limite de consultas do GitHub atingido/)
-    expect(motivoDe(doProvedorPrivado(http(403, 'Forbidden')), 'consulta', github)).toMatch(/^Falha na atualização: Unable to find latest version on GitHub/)
+    expect(motivoDe(doProvedorPublico(http(403, 'Forbidden')), 'consulta', github)).toMatch(/^Falha na atualização: Unable to find latest version on GitHub/)
   })
 
-  it('release sem latest.yml (generic e privado) ou sem o instalador: incompleta', () => {
+  it('release sem latest.yml (generic e GitHub) ou sem o instalador: incompleta', () => {
     const generic = newError('Cannot find channel "latest.yml" update info: HttpError: 404 Not Found', 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND')
     expect(motivoDe(generic, 'consulta', local)).toBe('A release mais recente está incompleta')
     expect(motivoDe(newError('Cannot find latest.yml in the latest release artifacts (x)', 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND'), 'consulta', github)).toBe('A release mais recente está incompleta')

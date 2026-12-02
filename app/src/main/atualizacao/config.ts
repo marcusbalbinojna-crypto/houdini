@@ -1,6 +1,7 @@
-// De onde vem a versão nova (Decisão 113): função pura sobre o que o app sabe ao abrir. O arquivo local
-// (`atualizacao.local.json`, na pasta de dados, nunca escrito pelo app) troca o token (renovação, Decisão 106) ou
-// aponta o feed para um servidor de ensaio, e só em 127.0.0.1 (M15).
+// De onde vem a versão nova (Decisão 113): função pura sobre o que o app sabe ao abrir. As releases são públicas: o
+// feed do GitHub não leva token nenhum. O arquivo local (`atualizacao.local.json`, na pasta de dados, nunca escrito pelo
+// app) só aponta o feed para um servidor de ensaio, e só em 127.0.0.1 (M15). O antigo campo `token` (renovação do token
+// do repositório privado, Decisão 106) não é mais lido.
 import { readFileSync } from 'node:fs'
 import { DONO_A_DEFINIR } from './feed'
 
@@ -11,10 +12,10 @@ export type FeedResolvido =
   /** Configuração que impede consultar: nenhuma chamada de rede. */
   | { tipo: 'erro'; motivo: string }
   | { tipo: 'local'; url: string }
-  | { tipo: 'github'; dono: string; repo: string; token: string }
+  | { tipo: 'github'; dono: string; repo: string }
 
 /** O que o arquivo local trouxe: os campos crus, ou o motivo de não ter conseguido lê-lo. */
-export type Local = { token?: unknown; feed?: unknown } | { invalido: string } | null
+export type Local = { feed?: unknown } | { invalido: string } | null
 
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):(\d{2,5})\/$/
 
@@ -29,11 +30,10 @@ export const MOTIVOS_DO_FEED = {
   desenvolvimento: 'atualização desligada em desenvolvimento',
   captura: 'atualização desligada na captura de teste',
   feedForaDoLocal: `${ARQUIVO_LOCAL}: o feed só pode apontar para http://127.0.0.1:<porta>/`,
-  semEndereco: 'o endereço das releases não foi configurado neste build',
-  semToken: 'este build não tem o token de leitura das releases'
+  semEndereco: 'o endereço das releases não foi configurado neste build'
 } as const
 
-export function resolverFeed(e: { empacotado: boolean; captura: boolean; dono: string; repo: string; tokenDoBuild: string | null | undefined; local: Local }): FeedResolvido {
+export function resolverFeed(e: { empacotado: boolean; captura: boolean; dono: string; repo: string; local: Local }): FeedResolvido {
   if (!e.empacotado) return { tipo: 'desligada', motivo: MOTIVOS_DO_FEED.desenvolvimento }
   if (e.captura) return { tipo: 'desligada', motivo: MOTIVOS_DO_FEED.captura }
   if (e.local && 'invalido' in e.local) return { tipo: 'erro', motivo: e.local.invalido }
@@ -43,10 +43,7 @@ export function resolverFeed(e: { empacotado: boolean; captura: boolean; dono: s
     return { tipo: 'local', url: feed }
   }
   if (!e.dono || e.dono === DONO_A_DEFINIR || !e.repo) return { tipo: 'erro', motivo: MOTIVOS_DO_FEED.semEndereco }
-  const doArquivo = typeof e.local?.token === 'string' ? e.local.token.trim() : ''
-  const token = doArquivo || (e.tokenDoBuild ?? '').trim()
-  if (!token) return { tipo: 'erro', motivo: MOTIVOS_DO_FEED.semToken }
-  return { tipo: 'github', dono: e.dono, repo: e.repo, token }
+  return { tipo: 'github', dono: e.dono, repo: e.repo }
 }
 
 /** Lê o arquivo local. Ausente: nulo. Ilegível ou fora do formato: o motivo, e o app não consulta. */
@@ -61,8 +58,8 @@ export function lerLocal(caminho: string): Local {
   try {
     const valor = JSON.parse(texto.replace(/^﻿/, '')) as unknown
     if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return { invalido: `${ARQUIVO_LOCAL}: o arquivo não é um objeto JSON` }
-    const { token, feed } = valor as Record<string, unknown>
-    return { ...(token !== undefined ? { token } : {}), ...(feed !== undefined ? { feed } : {}) }
+    const { feed } = valor as Record<string, unknown>
+    return feed !== undefined ? { feed } : {}
   } catch {
     return { invalido: `${ARQUIVO_LOCAL}: o arquivo não é um JSON válido` }
   }

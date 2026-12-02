@@ -6,7 +6,7 @@ import { type Atualizador, type DepsDaAtualizacao, RITMO, criarAtualizacao } fro
 const HORA = 60 * 60_000
 const MIN = 60_000
 const semRede = () => Object.assign(new Error('net::ERR_INTERNET_DISCONNECTED'), {})
-const token401 = () => new Error('Unable to find latest version on GitHub (x): HttpError: 401 Unauthorized')
+const recusada401 = () => new Error('Unable to find latest version on GitHub (x): HttpError: 401 Unauthorized')
 
 type Falso = Atualizador & { consultas: number; downloads: number; disparos: number; progresso(p: number): void }
 
@@ -59,7 +59,7 @@ function pendenteFalso(inicial: RegistroPendente | null = null, passos: string[]
   return p
 }
 
-const GITHUB: FeedResolvido = { tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini', token: 'github_pat_X' }
+const GITHUB: FeedResolvido = { tipo: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini' }
 
 function montar(atualizador: Atualizador | null, extra: Partial<DepsDaAtualizacao> = {}) {
   const passos: string[] = []
@@ -70,7 +70,7 @@ function montar(atualizador: Atualizador | null, extra: Partial<DepsDaAtualizaca
     feed: GITHUB,
     atualizador,
     pendente: pendenteFalso(null, passos),
-    contexto: { origem: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini', tokens: ['github_pat_X'] },
+    contexto: { origem: 'github', dono: 'marcusbalbinojna-crypto', repo: 'houdini' },
     aoMudar: () => (mudancas += 1),
     antesDeInstalar: async () => (passos.push('perguntar'), true),
     sairParaInstalar: async () => (passos.push('sair'), true),
@@ -128,16 +128,16 @@ describe('agenda da atualização (Decisão 108, AT-A04)', () => {
     s.fechar()
   })
 
-  it('desligada (npm run dev) ou sem atualizador (sem token): nenhuma consulta, nenhum temporizador (AT-A14, AT-A15)', async () => {
+  it('desligada (npm run dev) ou sem atualizador (feed com erro): nenhuma consulta, nenhum temporizador (AT-A14, AT-A15)', async () => {
     const dev = montar(null, { feed: { tipo: 'desligada', motivo: 'atualização desligada em desenvolvimento' } })
     dev.s.iniciar()
     expect(dev.s.estado()).toMatchObject({ situacao: 'desligada', versao: '0.2.0', motivo: 'atualização desligada em desenvolvimento' })
-    const semToken = montar(null, { feed: { tipo: 'erro', motivo: 'este build não tem o token de leitura das releases' } })
-    semToken.s.iniciar()
-    expect(semToken.s.estado()).toMatchObject({ situacao: 'erro', etapa: null, motivo: 'este build não tem o token de leitura das releases' })
+    const semEndereco = montar(null, { feed: { tipo: 'erro', motivo: 'o endereço das releases não foi configurado neste build' } })
+    semEndereco.s.iniciar()
+    expect(semEndereco.s.estado()).toMatchObject({ situacao: 'erro', etapa: null, motivo: 'o endereço das releases não foi configurado neste build' })
     expect(vi.getTimerCount()).toBe(0)
-    expect(await semToken.s.procurar()).toEqual({ ok: false, motivo: 'este build não tem o token de leitura das releases' })
-    expect(await semToken.s.baixar()).toMatchObject({ ok: false })
+    expect(await semEndereco.s.procurar()).toEqual({ ok: false, motivo: 'o endereço das releases não foi configurado neste build' })
+    expect(await semEndereco.s.baixar()).toMatchObject({ ok: false })
   })
 })
 
@@ -161,12 +161,12 @@ describe('falha de rede quieta (Decisão 108, AT-A11)', () => {
     s.fechar()
   })
 
-  it('consulta automática com token recusado: erro na hora; pedida pelo Marcus sem rede: erro na hora', async () => {
-    const u = updaterFalso({ respostas: [token401(), semRede()] })
+  it('consulta automática recusada (401): erro na hora; pedida pelo Marcus sem rede: erro na hora', async () => {
+    const u = updaterFalso({ respostas: [recusada401(), semRede()] })
     const { s } = montar(u)
     s.iniciar()
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(s.estado()).toMatchObject({ situacao: 'erro', etapa: 'consulta', motivo: expect.stringMatching(/recusou o token/) })
+    expect(s.estado()).toMatchObject({ situacao: 'erro', etapa: 'consulta', motivo: expect.stringMatching(/recusou a consulta \(HTTP 401\)/) })
     expect(await s.procurar()).toEqual({ ok: true, motivo: null })
     expect(s.estado()).toMatchObject({ situacao: 'erro', motivo: 'Sem conexão com o GitHub' })
     s.fechar()

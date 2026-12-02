@@ -784,19 +784,16 @@ app.whenReady().then(async () => {
     }
   }
   // ---- atualização do app (U3, Decisões 103 a 115) ----
-  // O token de leitura vem do build (app/.env.local → out/main, Decisão 106) e só é lido aqui; o arquivo local da pasta
-  // de dados o troca (renovação) ou aponta o feed para um servidor de ensaio em 127.0.0.1 (Decisão 113). Nunca vai para
-  // process.env, para o retrato nem para a tela.
+  // As releases são públicas: o feed do GitHub não leva token, e o build não grava nenhum (a guarda do release confere).
+  // O arquivo local da pasta de dados só aponta o feed para um servidor de ensaio em 127.0.0.1 (Decisão 113).
   const feed = resolverFeed({
     empacotado: app.isPackaged,
     captura: Boolean(process.env.ORQ_CAPTURA),
     dono: DONO,
     repo: REPOSITORIO,
-    tokenDoBuild: import.meta.env.MAIN_VITE_ATUALIZACAO_TOKEN ?? null,
     local: app.isPackaged ? lerLocal(join(dados, ARQUIVO_LOCAL)) : null
   })
-  const tokensDoFeed = feed.tipo === 'github' ? [feed.token] : []
-  const diario = criarDiario(join(dados, ARQUIVO_DO_DIARIO), tokensDoFeed)
+  const diario = criarDiario(join(dados, ARQUIVO_DO_DIARIO))
   if (feed.tipo !== 'desligada') diario(`app ${app.getVersion()}: ${feed.tipo === 'erro' ? `atualização sem consulta: ${feed.motivo}` : `feed ${feed.tipo}`}`)
   // Só com um feed consultável o electron-updater é configurado: desligada e erro não fazem nenhuma chamada (M16).
   const atualizador = feed.tipo === 'github' || feed.tipo === 'local' ? criarUpdater(feed, diario) : null
@@ -806,7 +803,7 @@ app.whenReady().then(async () => {
     feed,
     atualizador,
     pendente: criarPendente(join(dados, ARQUIVO_PENDENTE)),
-    contexto: { origem: feed.tipo === 'local' ? 'local' : 'github', dono: DONO, repo: REPOSITORIO, tokens: tokensDoFeed },
+    contexto: { origem: feed.tipo === 'local' ? 'local' : 'github', dono: DONO, repo: REPOSITORIO },
     aoMudar: () => motorCriado?.marcarApp(),
     // U4 (D-016, D-020): a pergunta única do que fecha mesmo assim, só quando algo fecha: os terminais de dentro do app
     // e, se a versão nova traz o serviço de outro protocolo, os do serviço (ficam vivos, mas fora do app). Cancelar é o
