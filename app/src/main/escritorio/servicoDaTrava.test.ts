@@ -121,6 +121,7 @@ function montar(o: Opcoes = {}) {
     elevados,
     logs,
     mudancas: () => mudancas,
+    disco,
     escritorio: () => escritorio
   }
 }
@@ -393,6 +394,95 @@ describe('confirmação à mão do /status (AT-U2-11)', () => {
     expect(m.encerrados).toEqual(['F-claude-7'])
     expect(m.elevados).toHaveLength(1)
     expect(m.trava.estado().preparo).toBe('confirmar-status')
+  })
+})
+
+describe('aviso de modelo novo (U4, M16, M17, S3)', () => {
+  const MODELO_ANTIGO = '{\n  "permissions": { "deny": [] }\n}\n'
+  const preparadoAntes = { pcPreparado: { versao: MODELO_DE_TRAVA.versao - 1, hash: 'hash-do-modelo-antigo', em: '2026-11-01T00:00:00.000Z' } }
+  const preparadoAgora = { pcPreparado: { versao: MODELO_DE_TRAVA.versao, hash: MODELO_DE_TRAVA.hash, em: '2026-12-02T00:00:00.000Z' } }
+  const ADICIONAIS = JSON.stringify({ permissions: { additionalDirectories: ['C:\\x'] } })
+
+  it('AT-ESC-01: com o modo desligado e um PC preparado com o modelo antigo, conferirAgora não lê nada nem avisa', () => {
+    const m = montar({ escritorio: { ligado: false, ...preparadoAntes }, configuracao: ADICIONAIS })
+    m.trava.conferirAgora()
+    expect(m.chamadas).toEqual([])
+    expect(m.mudancas()).toBe(0)
+  })
+
+  it('sem pcPreparado: conferirAgora não lê o disco e a situação continua não preparado', () => {
+    const m = montar({ configuracao: ADICIONAIS })
+    m.trava.conferirAgora()
+    expect(m.chamadas).toEqual([])
+    expect(m.mudancas()).toBe(0)
+    expect(m.trava.estado().situacao).toBe('nao-preparado')
+    expect(m.trava.estado().avisoDaConfiguracao).toBeNull()
+  })
+
+  it('arquivo igual ao modelo (CRLF e BOM) com o PC preparado: continua preparado, sem avisar a tela', () => {
+    const m = montar({ escritorio: preparadoAgora, disco: `\uFEFF${MODELO_DE_TRAVA.texto.replace(/\n/g, '\r\n')}` })
+    m.trava.conferirAgora()
+    expect(m.chamadas).toEqual(['ler'])
+    expect(m.trava.estado().situacao).toBe('preparado')
+    expect(m.mudancas()).toBe(0)
+  })
+
+  it('AT-U4-1: preferências de um modelo antigo já dão modelo novo antes de ler o disco, e o disco antigo confirma', () => {
+    const m = montar({ escritorio: preparadoAntes, disco: MODELO_ANTIGO })
+    expect(m.trava.estado().situacao).toBe('modelo-novo')
+    expect(m.trava.estado().versaoPreparada).toBe(MODELO_DE_TRAVA.versao - 1)
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('modelo-novo')
+    expect(m.mudancas()).toBe(0)
+  })
+
+  it('AT-U4-2: o arquivo some depois de preparado: arquivo-sumiu, a tela é avisada uma vez só', () => {
+    const m = montar({ escritorio: preparadoAgora, disco: MODELO_DE_TRAVA.texto })
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('preparado')
+    m.disco.delete(CAMINHO_DA_TRAVA)
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('arquivo-sumiu')
+    expect(m.mudancas()).toBe(1)
+    m.trava.conferirAgora()
+    expect(m.mudancas()).toBe(1)
+    expect(m.salvos).toEqual([])
+    expect(m.elevados).toEqual([])
+  })
+
+  it('arquivo mudado ou ilegível: arquivo-diferente; volta a preparado quando o disco volta ao modelo', () => {
+    const m = montar({ escritorio: preparadoAgora, disco: MODELO_ANTIGO })
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('arquivo-diferente')
+    m.disco.set(CAMINHO_DA_TRAVA, '{ "permissions": ')
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('arquivo-diferente')
+    m.disco.set(CAMINHO_DA_TRAVA, MODELO_DE_TRAVA.texto)
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('preparado')
+    expect(m.mudancas()).toBe(2)
+  })
+
+  it('S3: additionalDirectories na configuração da pessoa vira aviso no retrato do PC preparado', () => {
+    const m = montar({ escritorio: preparadoAgora, disco: MODELO_DE_TRAVA.texto, configuracao: ADICIONAIS })
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('preparado')
+    expect(m.trava.estado().avisoDaConfiguracao).toContain('permissions.additionalDirectories')
+    expect(m.mudancas()).toBe(1)
+  })
+
+  it('AT-U4-4: depois do modelo novo, preparar grava o pcPreparado do modelo e a situação vira preparado', async () => {
+    const m = montar({ escritorio: preparadoAntes, disco: MODELO_ANTIGO })
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('modelo-novo')
+    const r = await m.trava.preparar(false)
+    expect(r.ok).toBe(true)
+    expect(m.elevados).toHaveLength(1)
+    expect(m.salvos.at(-1)?.pcPreparado).toMatchObject({ versao: MODELO_DE_TRAVA.versao, hash: MODELO_DE_TRAVA.hash })
+    expect(m.trava.estado().situacao).toBe('preparado')
+    expect(m.trava.estado().versaoPreparada).toBe(MODELO_DE_TRAVA.versao)
+    m.trava.conferirAgora()
+    expect(m.trava.estado().situacao).toBe('preparado')
   })
 })
 

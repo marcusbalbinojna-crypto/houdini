@@ -39,6 +39,48 @@ describe('faixa do modo escritório', () => {
     expect(f).toEqual({ texto: 'Este PC não está preparado. Você cancelou a janela do Windows: nada foi gravado.', tom: 'erro', botao: BOTAO_DE_PREPARAR })
   })
 
+  it('AT-U4-1: modelo novo diz "precisa ser preparado de novo (modelo 1 → 2)", com o mesmo botão', () => {
+    const f = faixaDoEscritorio(escritorio(trava({ situacao: 'modelo-novo', versaoPreparada: 1, versaoDoModelo: 2 })))
+    expect(f).toEqual({ texto: 'Este PC precisa ser preparado de novo (modelo 1 → 2).', tom: 'atencao', botao: BOTAO_DE_PREPARAR })
+  })
+
+  it('AT-U4-2: arquivo ausente diz "o arquivo da trava sumiu", com o mesmo botão', () => {
+    const f = faixaDoEscritorio(escritorio(trava({ situacao: 'arquivo-sumiu', versaoPreparada: 1 })))
+    expect(f?.texto).toContain('o arquivo da trava sumiu')
+    expect(f?.texto).toContain('precisa ser preparado de novo')
+    expect(f?.botao).toBe(BOTAO_DE_PREPARAR)
+    expect(f?.tom).toBe('erro')
+  })
+
+  it('M17: arquivo mudado diz "foi mudado", com o mesmo botão', () => {
+    const f = faixaDoEscritorio(escritorio(trava({ situacao: 'arquivo-diferente', versaoPreparada: 1 })))
+    expect(f?.texto).toContain('o arquivo da trava foi mudado')
+    expect(f?.botao).toBe(BOTAO_DE_PREPARAR)
+  })
+
+  it('M11 + M17: o preparo de novo que falhou mostra a situação e o motivo', () => {
+    const f = faixaDoEscritorio(escritorio(trava({ situacao: 'modelo-novo', versaoPreparada: 1, versaoDoModelo: 2, motivo: 'Você cancelou a janela do Windows: nada foi gravado.' })))
+    expect(f).toEqual({
+      texto: 'Este PC precisa ser preparado de novo (modelo 1 → 2). Você cancelou a janela do Windows: nada foi gravado.',
+      tom: 'erro',
+      botao: BOTAO_DE_PREPARAR
+    })
+  })
+
+  it('S3: PC preparado com additionalDirectories na configuração da pessoa mostra o aviso', () => {
+    const aviso = 'A sua configuração do Claude Code (~/.claude/settings.json) tem additionalDirectories: o agente pode gravar fora.'
+    const f = faixaDoEscritorio(escritorio(trava({ situacao: 'preparado', versaoPreparada: 1, avisoDaConfiguracao: aviso })))
+    expect(f).toEqual({ texto: `Este PC está preparado. ${aviso}`, tom: 'atencao', botao: BOTAO_DE_PREPARAR })
+    // A situação que pede o preparo vem antes do aviso.
+    expect(faixaDoEscritorio(escritorio(trava({ situacao: 'arquivo-sumiu', versaoPreparada: 1, avisoDaConfiguracao: aviso })))?.texto).toContain('sumiu')
+  })
+
+  it('AT-ESC-01: com o modo desligado (retrato nulo), nenhuma das faixas da U4 aparece', () => {
+    expect(faixaDoEscritorio(null)).toBeNull()
+    // Primeiro uso por responder também esconde as da U4.
+    expect(faixaDoEscritorio(escritorio(trava({ situacao: 'modelo-novo', versaoPreparada: 1, versaoDoModelo: 2 }), true))).toBeNull()
+  })
+
   it('preparado, primeiro uso por responder ou trava fora do retrato: sem faixa', () => {
     expect(faixaDoEscritorio(escritorio(trava({ situacao: 'preparado', versaoPreparada: 1 })))).toBeNull()
     expect(faixaDoEscritorio(escritorio(trava(), true))).toBeNull()

@@ -969,6 +969,18 @@ app.whenReady().then(async () => {
     log,
     teste: { jsonInvalido: process.env.ORQ_ESCRITORIO_TESTE === 'json-invalido', statusManual: process.env.ORQ_ESCRITORIO_STATUS_MANUAL === '1' }
   })
+  // U4 (Decisão 145): compara o modelo com as preferências e o disco 1,5 s depois de abrir (SC5: até 10 s) e a cada
+  // 60 s. Só lê; com o modo desligado ou o PC sem preparo, não faz nada.
+  const travaCriada = trava
+  const conferirATrava = (): void => {
+    try {
+      travaCriada.conferirAgora()
+    } catch (erro) {
+      log(`trava: a conferência do modelo falhou (${(erro as Error).message})`)
+    }
+  }
+  setTimeout(conferirATrava, 1_500).unref()
+  setInterval(conferirATrava, 60_000).unref()
   registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {

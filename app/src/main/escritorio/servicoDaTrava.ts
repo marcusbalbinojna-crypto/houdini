@@ -1,7 +1,8 @@
 // O "Preparar este PC" no motor (M6 → M8 → M9 → M11, Padrão 7): as conferências sem administrador, a elevação, a
 // conferência do arquivo e do /status, e o resultado nas preferências. `pcPreparado` só é gravado depois da
 // conferência do /status (automática ou confirmada pela pessoa) e do `claude doctor`. Tudo só com o modo escritório
-// ligado (Decisão 131): desligado, cada ação recusa sem ler nem gravar nada.
+// ligado (Decisão 131): desligado, cada ação recusa sem ler nem gravar nada. A U4 compara o modelo com as preferências
+// e com o disco ao abrir e a cada 60 s (`conferirAgora`, Decisão 145).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -11,6 +12,7 @@ import {
   type EstadoDaTrava,
   type EtapaDoPreparo,
   type ResultadoDoPreparo,
+  type SituacaoDaTrava,
   type ViuNoStatus
 } from '@shared/escritorio'
 import { menuAberto } from '@shared/menu'
@@ -18,8 +20,9 @@ import type { ComandoCurto } from '../comandoCurto'
 import type { Ferramentas } from '../ferramentas/servico'
 import { impedimentoNaTela } from '../terminais/sessoesDoApp'
 import { ARGUMENTOS_DO_HKLM, type FonteDoStatus, conferirClaude, conferirConfiguracaoDoUsuario, descartesDoDoctor, interpretarHklm, juntarLinhaDoStatus, lerFontesDoStatus } from './conferencias'
+import { type ArquivoDaTrava, compararTrava, lerArquivoDaTrava } from './comparacao'
 import { type RodarPowershell, elevarEGravar } from './elevacao'
-import { MODELO_DE_TRAVA, TEXTO_DO_LIMITE, hashDaTrava } from './trava'
+import { MODELO_DE_TRAVA, TEXTO_DO_LIMITE } from './trava'
 
 export type DepsDaTrava = {
   escritorio(): Escritorio
@@ -88,6 +91,8 @@ export function criarTrava(deps: DepsDaTrava) {
   let terminal: string | null = null
   /** Um preparo (ou uma confirmação) por vez. */
   let emCurso: Promise<ResultadoDoPreparo> | null = null
+  /** A última leitura do arquivo da trava (U4). Nulo: ainda não lido; até lá, só as preferências contam. */
+  let arquivo: ArquivoDaTrava | null = null
 
   const ligado = (): boolean => deps.escritorio().ligado === true
   const desligado = (): ResultadoDoPreparo => ({ ok: false, motivo: MOTIVOS.desligado, etapa: 'parado', conferencias: [] })
@@ -133,20 +138,33 @@ export function criarTrava(deps: DepsDaTrava) {
     return e.pessoa && e.pastaBase ? join(e.pastaBase, e.pessoa) : null
   }
 
-  /** O arquivo no disco é o do modelo? Pelo hash canônico (BOM, fim de linha e indentação não contam). */
+  /**
+   * O arquivo no disco é o do modelo? Pelo hash canônico (BOM, fim de linha e indentação não contam). Cada leitura
+   * fica guardada para a situação do retrato (U4): depois de um preparo, a faixa já vê o arquivo novo.
+   */
   function arquivoNoDisco(): Arquivo {
-    let texto: string | null
-    try {
-      texto = deps.ler(CAMINHO_DA_TRAVA)
-    } catch (erro) {
-      return { igual: false, problema: `não consegui ler o arquivo (${(erro as Error).message})` }
-    }
-    if (texto === null) return { igual: false, problema: 'o arquivo não existe' }
-    try {
-      return hashDaTrava(JSON.parse(texto.replace(/^﻿/, ''))) === MODELO_DE_TRAVA.hash ? { igual: true, problema: null } : { igual: false, problema: 'o conteúdo é outro' }
-    } catch {
-      return { igual: false, problema: 'o arquivo não é um JSON válido' }
-    }
+    let erroDeLeitura: string | null = null
+    const lido = lerArquivoDaTrava((caminho) => {
+      try {
+        return deps.ler(caminho)
+      } catch (erro) {
+        erroDeLeitura = (erro as Error).message
+        throw erro
+      }
+    })
+    arquivo = lido
+    if (!lido.existe) return { igual: false, problema: 'o arquivo não existe' }
+    if (lido.hash === null) return { igual: false, problema: erroDeLeitura !== null ? `não consegui ler o arquivo (${erroDeLeitura})` : 'o arquivo não é um JSON válido' }
+    return lido.hash === MODELO_DE_TRAVA.hash ? { igual: true, problema: null } : { igual: false, problema: 'o conteúdo é outro' }
+  }
+
+  /** Decisão 145. Antes da primeira leitura do disco, só as preferências contra o modelo (o arquivo conta como igual). */
+  function situacao(): SituacaoDaTrava {
+    return compararTrava({
+      pcPreparado: deps.escritorio().pcPreparado,
+      modelo: MODELO_DE_TRAVA,
+      arquivo: arquivo ?? { existe: true, hash: MODELO_DE_TRAVA.hash }
+    })
   }
 
   /** M6: as três conferências, sem administrador. Guarda o aviso da configuração da pessoa para a faixa (S3). */
@@ -160,6 +178,11 @@ export function criarTrava(deps: DepsDaTrava) {
       claude = conferirClaude(undefined)
     }
     const hklm = interpretarHklm(await deps.comando(deps.reg, ARGUMENTOS_DO_HKLM, { tempoMs: 15_000 }))
+    return [claude, hklm, conferirAPessoa()]
+  }
+
+  /** M6 (3) e S3: `additionalDirectories` na configuração da pessoa; o motivo fica para a faixa. */
+  function conferirAPessoa(): ConferenciaAntes {
     let configuracao: string | null = null
     try {
       configuracao = deps.lerConfiguracaoDaPessoa()
@@ -168,7 +191,7 @@ export function criarTrava(deps: DepsDaTrava) {
     }
     const daPessoa = conferirConfiguracaoDoUsuario(configuracao)
     avisoDaConfiguracao = daPessoa.ok ? null : daPessoa.motivo
-    return [claude, hklm, daPessoa]
+    return daPessoa
   }
 
   /**
@@ -298,11 +321,11 @@ export function criarTrava(deps: DepsDaTrava) {
   }
 
   return {
-    /** O retrato da trava (Decisão 140). U2: preparado é ter `pcPreparado`; a U4 compara com o modelo e o disco. */
+    /** O retrato da trava (Decisão 140): `pcPreparado` comparado com o modelo e com a última leitura do disco (U4). */
     estado(): EstadoDaTrava {
       const e = deps.escritorio()
       return {
-        situacao: e.pcPreparado ? 'preparado' : 'nao-preparado',
+        situacao: situacao(),
         versaoDoModelo: MODELO_DE_TRAVA.versao,
         versaoPreparada: e.pcPreparado?.versao ?? null,
         caminho: CAMINHO_DA_TRAVA,
@@ -348,9 +371,19 @@ export function criarTrava(deps: DepsDaTrava) {
       return Promise.resolve(falhar(viu === 'outra-fonte' ? MOTIVOS.outraFonte('remote ou HKLM') : MOTIVOS.semConfirmacao))
     },
 
-    /** U4: lê o arquivo e a configuração da pessoa e refaz a situação; ao abrir e a cada 60 s. Na U2, não faz nada. */
+    /**
+     * U4 (M16, M17, S3, Decisão 145): lê o arquivo da trava e a configuração da pessoa e refaz a situação; ao abrir e a
+     * cada 60 s. Só lê, e só avisa a tela quando algo mudou. Desligado ou sem `pcPreparado`: não lê nada.
+     */
     conferirAgora(): void {
-      // A U4 completa (Decisão 145).
+      if (!ligado() || !deps.escritorio().pcPreparado) return
+      const antes = `${situacao()}|${avisoDaConfiguracao}`
+      arquivoNoDisco()
+      conferirAPessoa()
+      const depois = situacao()
+      if (`${depois}|${avisoDaConfiguracao}` === antes) return
+      deps.log(`trava: conferência ao abrir ou do minuto: ${depois}${avisoDaConfiguracao ? ' (com aviso da configuração da pessoa)' : ''}`)
+      deps.aoMudar()
     }
   }
 }
