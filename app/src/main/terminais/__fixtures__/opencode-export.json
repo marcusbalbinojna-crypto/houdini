@@ -1,5 +1,5 @@
 {
-  "_origem": "Saída real de `opencode session export --standalone ses_01a22dd55c68HnXWOMX4h9TrCA` (@opencode/cli 2.4.3), worker T-bb9a63a0 do teste do app em 30/11/2026, modelo opencode-go/glm-5.3-flash. Sem chave, token de acesso nem e-mail.",
+  "_origem": "Saída real de `opencode session export --standalone ses_01a22dd55c68HnXWOMX4h9TrCA` (@opencode/cli 2.4.3), worker T-bb9a63a0 do teste do app em 30/11/2026, modelo opencode-go/glm-5.3-flash, com caminhos e nomes de task trocados por neutros. Sem chave, token de acesso nem e-mail.",
   "info": {
     "id": "ses_01a22dd55c68HnXWOMX4h9TrCA",
     "projectID": "7730e8a2700ec60805352bfd3ae40f538b97c633",
@@ -29,7 +29,7 @@
     },
     "title": "Worker do brief-teste OpenCode",
     "location": {
-      "directory": "C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador\\.claude\\worktrees\\adicionar-o-opencode-como-agente-de-worker-teste-opencode"
+      "directory": "C:\\projetos\\exemplo\\.claude\\worktrees\\exemplo-de-task-teste"
     }
   },
   "messages": [
@@ -38,7 +38,7 @@
       "time": {
         "created": 1796065290534
       },
-      "text": "Você é um worker da task adicionar-o-opencode-como-agente-de-worker (Teste do worker OpenCode). Leia o brief em C:/Users/<usuario>/Documents/Projetos/orquestrador/.claude/orq/tasks/adicionar-o-opencode-como-agente-de-worker/brief-teste.md e execute.",
+      "text": "Você é um worker da task exemplo-de-task (Teste do worker). Leia o brief em C:/projetos/exemplo/.claude/orq/tasks/exemplo-de-task/brief-teste.md e execute.",
       "files": [],
       "agents": [],
       "type": "user"
@@ -78,7 +78,7 @@
           "state": {
             "status": "error",
             "input": {
-              "path": "C:/Users/<usuario>/Documents/Projetos/orquestrador/.claude/orq/tasks/adicionar-o-opencode-como-agente-de-worker/brief-teste.md"
+              "path": "C:/projetos/exemplo/.claude/orq/tasks/exemplo-de-task/brief-teste.md"
             },
             "error": {
               "type": "permission.rejected",
@@ -145,12 +145,12 @@
           "state": {
             "status": "completed",
             "input": {
-              "command": "Get-Content -Raw \"C:/Users/<usuario>/Documents/Projetos/orquestrador/.claude/orq/tasks/adicionar-o-opencode-como-agente-de-worker/brief-teste.md\""
+              "command": "Get-Content -Raw \"C:/projetos/exemplo/.claude/orq/tasks/exemplo-de-task/brief-teste.md\""
             },
             "content": [
               {
                 "type": "text",
-                "text": "[orq:adicionar-o-opencode-como-agente-de-worker] Teste do worker OpenCode\n\nTeste curto do worker OpenCode no app. Nǜo mexa em nenhum arquivo do projeto alǸm do pedido abaixo.\n\n## Pronto quando\n- Existe o arquivo `teste-opencode.txt` na raiz da pasta de trabalho com uma ǧnica linha: `ola do opencode`.\n- VocǦ listou os arquivos da raiz (`ls`) para conferir.\n\n## Regras fixas\n- Nǜo rode git; o orquestrador confere e descarta.\n- Nǜo leia nem procure arquivos `.env` ou chaves.\n- Termine com duas linhas:\n  STATUS: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT\n  SUMMARY: <uma linha com o que foi feito>\n\r\n"
+                "text": "[orq:exemplo-de-task] Teste do worker\n\nTeste curto do worker OpenCode no app. Nǜo mexa em nenhum arquivo do projeto alǸm do pedido abaixo.\n\n## Pronto quando\n- Existe o arquivo `teste-opencode.txt` na raiz da pasta de trabalho com uma ǧnica linha: `ola do opencode`.\n- VocǦ listou os arquivos da raiz (`ls`) para conferir.\n\n## Regras fixas\n- Nǜo rode git; o orquestrador confere e descarta.\n- Nǜo leia nem procure arquivos `.env` ou chaves.\n- Termine com duas linhas:\n  STATUS: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT\n  SUMMARY: <uma linha com o que foi feito>\n\r\n"
               }
             ],
             "metadata": {

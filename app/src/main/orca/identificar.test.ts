@@ -34,7 +34,7 @@ function montar(arquivos: Record<string, string[]>, entradas: { kind: string; ro
 ]) {
   const casa = mkdtempSync(join(tmpdir(), 'orq-identificar-'))
   pastas.push(casa)
-  const workspace = 'C:/Users/<usuario>/Documents/Projetos/orquestrador'
+  const workspace = 'C:/projetos/orquestrador'
   const pasta = pastaDasTranscricoes(workspace, casa)
   mkdirSync(pasta, { recursive: true })
   let tempo = 1_700_000_000
@@ -117,7 +117,7 @@ describe('identificar a sessão do Claude Code de uma sessão do Orca (Decisão 
 
   it('pasta de transcrições inexistente: nenhuma candidata', async () => {
     const m = montar({})
-    rmSync(pastaDasTranscricoes('C:/Users/<usuario>/Documents/Projetos/orquestrador', m.casa), { recursive: true })
+    rmSync(pastaDasTranscricoes('C:/projetos/orquestrador', m.casa), { recursive: true })
     expect(await identificar(m.orca, m.sessao, null, { casa: m.casa })).toEqual([])
   })
 })
