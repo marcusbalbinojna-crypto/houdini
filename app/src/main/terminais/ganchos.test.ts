@@ -785,6 +785,106 @@ describe('skills desligadas por projeto no --settings (P-4)', () => {
   })
 })
 
+describe('leitura das outras pessoas negada no --settings (modo escritório, M15, Decisão 142)', () => {
+  const NODE = 'C:\\node\\node.exe'
+  const GANCHO_DO_APP = 'C:\\app\\scripts\\gancho.cjs'
+  const STATUS = 'C:\\app\\scripts\\statusline.cjs'
+  const REGRA_B = 'Read(//z/projetos/pessoa-b/**)'
+  const REGRA_C = 'Read(//z/projetos/pessoa-c/**)'
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  const temporaria = () => {
+    const p = mkdtempSync(join(tmpdir(), 'orq-negar-'))
+    pastas.push(p)
+    return p
+  }
+  const ler = (arquivo: string) => JSON.parse(readFileSync(arquivo, 'utf8')) as { skillOverrides?: Record<string, string>; permissions?: { deny: string[] } }
+
+  it('negar vazio dá o mesmo objeto, o mesmo hash e o mesmo nome de arquivo de antes (AT-ESC-01, parte 2)', () => {
+    const desligadas = skillsDesligadas([])
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, [], [])).toEqual(montarSettings(NODE, GANCHO_DO_APP, STATUS))
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, desligadas, [])).toEqual(montarSettings(NODE, GANCHO_DO_APP, STATUS, desligadas))
+    expect(montarSettings(null, GANCHO_DO_APP, STATUS, [], [])).toEqual({})
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, [], [])).not.toHaveProperty('permissions')
+    expect(montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS, [], [])).toEqual(montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS))
+    expect(montarSettingsDoWorker(null, GANCHO_DO_APP, STATUS, desligadas, [])).toEqual(montarSettingsDoWorker(null, GANCHO_DO_APP, STATUS, desligadas))
+    const pasta = temporaria()
+    expect(settingsDaGeracao(pasta, NODE, [], [])).toEqual(settingsDaGeracao(pasta, NODE))
+    expect(settingsDaGeracao(pasta, NODE, desligadas, [])).toEqual(settingsDaGeracao(pasta, NODE, desligadas))
+    expect(settingsDoWorkerDaGeracao(pasta, NODE, undefined, [], [])).toEqual(settingsDoWorkerDaGeracao(pasta, NODE))
+    expect(settingsDoWorkerDaGeracao(pasta, NODE, undefined, desligadas, [])).toEqual(settingsDoWorkerDaGeracao(pasta, NODE, undefined, desligadas))
+    expect(settingsDaGeracao(pasta, NODE).arquivo).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    const dados = join(temporaria(), 'dados')
+    expect(gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, desligadas, [])).toBe(gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, desligadas))
+    expect(gravarSettingsComSkills(dados, true, NODE, GANCHO_DO_APP, STATUS, desligadas, [])).toBe(gravarSettingsComSkills(dados, true, NODE, GANCHO_DO_APP, STATUS, desligadas))
+    // No serviço, sem skill e sem regra: o da geração, sem gravar nada (nulo sem node, como antes).
+    const log: string[] = []
+    expect(settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), [])).toBe(settingsDaGeracao(pasta, NODE).arquivo)
+    expect(settingsComunsComSkills(pasta, null, [], (m) => log.push(m), [])).toBeNull()
+    expect(readdirSync(pasta)).toEqual([])
+    expect(log).toEqual([])
+  })
+
+  it('o comum ganha permissions.deny só com as regras; o do worker as soma ao fim do deny dele, com as skills juntas', () => {
+    const desligadas = skillsDesligadas([])
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, [], [REGRA_B])).toEqual({ ...montarSettings(NODE, GANCHO_DO_APP, STATUS), permissions: { deny: [REGRA_B] } })
+    expect(montarSettings(null, GANCHO_DO_APP, STATUS, [], [REGRA_B])).toEqual({ permissions: { deny: [REGRA_B] } })
+    expect(montarSettings(NODE, GANCHO_DO_APP, STATUS, desligadas, [REGRA_B, REGRA_C])).toEqual({
+      ...montarSettings(NODE, GANCHO_DO_APP, STATUS, desligadas),
+      permissions: { deny: [REGRA_B, REGRA_C] }
+    })
+    const worker = montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS, desligadas, [REGRA_B])
+    expect(worker).toEqual({ ...montarSettingsDoWorker(NODE, GANCHO_DO_APP, STATUS, desligadas), permissions: { deny: [...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER, REGRA_B] } })
+  })
+
+  it('dentro do app: arquivo por conteúdo com a regra da outra pessoa e nada da pessoa; uma pessoa nova dá outro arquivo e o primeiro não muda (AT-U3-5, AT-U3-6)', () => {
+    const dados = join(temporaria(), 'dados')
+    const so = gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, [], [REGRA_B])
+    expect(so).toMatch(/[\\/]dados[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(ler(so).permissions).toEqual({ deny: [REGRA_B] })
+    expect(readFileSync(so, 'utf8')).not.toContain('pessoa-a')
+    const antes = readFileSync(so, 'utf8')
+    const depois = gravarSettingsComSkills(dados, false, NODE, GANCHO_DO_APP, STATUS, [], [REGRA_B, REGRA_C])
+    expect(depois).not.toBe(so)
+    expect(ler(depois).permissions).toEqual({ deny: [REGRA_B, REGRA_C] })
+    expect(readFileSync(so, 'utf8')).toBe(antes)
+    const worker = gravarSettingsComSkills(dados, true, NODE, GANCHO_DO_APP, STATUS, skillsDesligadas([]), [REGRA_B])
+    expect(worker).toMatch(/[\\/]dados[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    expect(ler(worker).permissions?.deny.slice(-1)).toEqual([REGRA_B])
+    expect(Object.keys(ler(worker).skillOverrides ?? {})).toHaveLength(22)
+  })
+
+  it('no serviço: só com as regras (sem skill a desligar) já grava um arquivo ao lado do da geração, que não muda', () => {
+    const pasta = temporaria()
+    const daGeracao = gravarSettingsDaGeracao(pasta, NODE)
+    const doWorkerDaGeracao = gravarSettingsDoWorkerDaGeracao(pasta, NODE)
+    const antes = readFileSync(daGeracao, 'utf8')
+    const log: string[] = []
+    const comum = settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), [REGRA_B]) as string
+    expect(comum).not.toBe(daGeracao)
+    expect(comum).toBe(settingsDaGeracao(pasta, NODE, [], [REGRA_B]).arquivo)
+    expect(ler(comum)).toEqual({ ...JSON.parse(antes), permissions: { deny: [REGRA_B] } })
+    expect(readFileSync(daGeracao, 'utf8')).toBe(antes)
+    // O worker na mesma geração (sem gancho a copiar: o deste build não existe na pasta, cai no da geração).
+    const worker = settingsDoWorkerComEsteGancho(pasta, null, GANCHO, (m) => log.push(m), [], [REGRA_B]) as string
+    expect(worker).not.toBe(doWorkerDaGeracao)
+    expect(ler(worker).permissions?.deny).toEqual([...SEGREDOS_DO_WORKER, ...FERRAMENTAS_FORA_DO_WORKER, REGRA_B])
+    expect(log).toEqual([])
+  })
+
+  it('no serviço, sem conseguir gravar: a sessão abre com o da geração e o log diz que as regras ficaram de fora', () => {
+    const pasta = temporaria()
+    const daGeracao = gravarSettingsDaGeracao(pasta, NODE)
+    mkdirSync(`${settingsDaGeracao(pasta, NODE, [], [REGRA_B]).arquivo}.${process.pid}.tmp`)
+    const log: string[] = []
+    expect(settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), [REGRA_B])).toBe(daGeracao)
+    expect(log).toHaveLength(1)
+    expect(log[0]).toMatch(/sem negar a leitura das pastas das outras pessoas$/)
+  })
+})
+
 // ---- statusline do tracker de uso (Decisão 55) ----
 
 const STATUSLINE = resolve(__dirname, '..', '..', '..', 'scripts', 'statusline.cjs')

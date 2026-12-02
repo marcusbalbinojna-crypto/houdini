@@ -51,6 +51,7 @@ import { criarFerramentas } from './ferramentas/servico'
 import { regDoWindows } from './escritorio/conferencias'
 import { rodarPowershell } from './escritorio/elevacao'
 import { type Trava, criarTrava, lerSeExistir } from './escritorio/servicoDaTrava'
+import { filtrarExtras } from './escritorio/linha'
 import { criarExportadorDoOpencode } from './terminais/opencode'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
@@ -234,6 +235,15 @@ function opencodeInstalado(): boolean {
 /** O serviço de terminais como as sessões o recebem: o cliente, onde rodam os terminais novos e a conferência. */
 type ServicoParaAsSessoes = { servico: ServicoDasSessoes; ondeRodam: () => OndeRodam; conferencia: ConferenciaDoServico }
 
+/**
+ * U3 (Decisões 142 e 143): a pessoa e a pasta base quando a linha do `claude` muda, isto é, modo escritório ligado,
+ * pessoa e pasta base gravadas e o PC preparado (`pcPreparado`). Nulo em qualquer outro caso: a linha é a de sempre.
+ */
+function escritorioNaLinha(guarda: ReturnType<typeof criarGuarda>): { pessoa: string; pastaBase: string } | null {
+  const e = guarda.escritorio()
+  return e.ligado && e.pessoa && e.pastaBase && e.pcPreparado ? { pessoa: e.pessoa, pastaBase: e.pastaBase } : null
+}
+
 async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso, servico: ServicoParaAsSessoes, aoMudarSessoes: () => void = () => undefined) {
   const dados = app.getPath('userData')
   const gancho = join(pastaDosScripts, 'gancho.cjs')
@@ -256,15 +266,19 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     settings,
     settingsDoWorker,
     // As skills desligadas no projeto da sessão (P-4): um arquivo por conteúdo, ao lado dos dois de cima. Sem conseguir
-    // gravar, a sessão abre com o de sempre, sem a chave. Nunca impede a abertura.
-    settingsComSkills: (worker, desligadas) => {
+    // gravar, a sessão abre com o de sempre, sem a chave. Nunca impede a abertura. No PC preparado, o mesmo arquivo
+    // leva a leitura das pastas das outras pessoas negada (U3, M15).
+    settingsComSkills: (worker, desligadas, negar) => {
       try {
-        return gravarSettingsComSkills(dados, worker, node, gancho, statusline, desligadas)
+        return gravarSettingsComSkills(dados, worker, node, gancho, statusline, desligadas, negar)
       } catch (erro) {
-        console.log(`[orquestrador] não gravei o --settings com as skills do projeto (${(erro as Error).message}): a sessão abre sem as skills desligadas`)
+        const semRegras = negar.length ? ' e sem negar a leitura das pastas das outras pessoas' : ''
+        console.log(`[orquestrador] não gravei o --settings com as skills do projeto (${(erro as Error).message}): a sessão abre sem as skills desligadas${semRegras}`)
         return null
       }
     },
+    // Modo escritório no PC preparado (U3): a linha do claude muda só com isto não nulo.
+    escritorioNaLinha: () => escritorioNaLinha(guarda),
     servico: servico.servico,
     ondeRodam: servico.ondeRodam,
     conferencia: servico.conferencia,
@@ -768,9 +782,11 @@ app.whenReady().then(async () => {
     spawn: cliente.spawn,
     // O --settings da geração do serviço vivo; subindo, o da geração deste build (gravado antes do primeiro `abrir`).
     // Num serviço adotado, com as skills desligadas no projeto da sessão (P-4), num arquivo gravado na hora ao lado;
-    // erro: log, e o da geração. Subindo, a pasta da geração ainda pode não existir: a sessão abre sem a chave.
-    settings: (desligadas = []) => {
-      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsComunsComSkills(pastaDoServico, node, desligadas, log)
+    // erro: log, e o da geração. Subindo, a pasta da geração ainda pode não existir: a sessão abre sem a chave. As
+    // regras do modo escritório (U3, M15) seguem o mesmo caminho das skills; quando ficam de fora, o log diz.
+    settings: (desligadas = [], negar = []) => {
+      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsComunsComSkills(pastaDoServico, node, desligadas, log, negar)
+      if (negar.length) log('serviço de terminais: o serviço está subindo ou é de outra versão; a sessão abre sem negar a leitura das pastas das outras pessoas')
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return node && pasta ? settingsDaGeracao(pasta, node).arquivo : null
     },
@@ -779,8 +795,9 @@ app.whenReady().then(async () => {
     // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração; se nem
     // esse existe, nulo, e o worker abre com o comum. Subindo, o caminho sai antes do arquivo (a adoção o grava). As
     // skills desligadas no projeto (P-4) entram no mesmo arquivo, só no serviço adotado.
-    settingsDoWorker: (desligadas = []) => {
-      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log, desligadas)
+    settingsDoWorker: (desligadas = [], negar = []) => {
+      if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log, desligadas, negar)
+      if (negar.length) log('serviço de terminais: o serviço está subindo ou é de outra versão; o worker abre sem negar a leitura das pastas das outras pessoas')
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
       return pasta ? settingsDoWorkerDaGeracao(pasta, node).arquivo : null
     },
@@ -897,7 +914,8 @@ app.whenReady().then(async () => {
     return {
       pessoa: estadoDaPessoa(e, usuarioDoWindows),
       trava: trava?.estado() ?? null,
-      argumentosIgnorados: [] // U3
+      // U3 (Decisão 143): o que as sessões deste PC preparado abrem sem; vazio fora dele.
+      argumentosIgnorados: escritorioNaLinha(guarda) ? filtrarExtras(guarda.terminal().argumentosDoAgente).ignorados : []
     }
   }
   const motor = criarMotor({

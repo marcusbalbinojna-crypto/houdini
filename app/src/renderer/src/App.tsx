@@ -239,6 +239,22 @@ function AvisoDoEscritorio() {
   )
 }
 
+/**
+ * Modo escritório no PC preparado (U3, M13, Decisão 143): os argumentos extras da preferência que as sessões abrem
+ * sem. Uma faixa só, informativa, para todas as sessões; some quando não há nada ignorado ou o modo está desligado.
+ */
+function AvisoDosArgumentos() {
+  const { estado } = useOrq()
+  const ignorados = estado?.escritorio?.argumentosIgnorados ?? []
+  if (!ignorados.length) return null
+  return (
+    <div className="faixa info" role="status">
+      <ShieldAlert size={15} aria-hidden />
+      <span className="faixa-texto">Neste PC preparado o Houdini abre as sessões sem: {ignorados.join(', ')}.</span>
+    </div>
+  )
+}
+
 /** Falta uma obrigatória (Claude Code, Node ou Git): a faixa diz qual e abre o painel Ferramentas. */
 function AvisoDeFerramentas() {
   const { ferramentas, abrirFerramentas, ferramentasAbertas } = useOrq()
@@ -290,6 +306,7 @@ function AvisosGlobais() {
   return (
     <div className="avisos-globais">
       <AvisoDoEscritorio />
+      <AvisoDosArgumentos />
       <AvisoDeFerramentas />
       <AvisoDoServico />
       {estado.skill.aviso && (
