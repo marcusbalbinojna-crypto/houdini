@@ -103,6 +103,7 @@ export function juntarSessoes(
       titulo: a.title ?? '',
       ultimaMensagem: a.lastAssistantMessage ?? '',
       atualizadaEm: a.updatedAt ?? 0,
+      criadaEm: anterior?.criadaEm ?? primeiraVez(a.updatedAt, agora),
       desde: anterior && anterior.estado === estado ? anterior.desde : agora,
       terminal: handle,
       aceitaEscrita,
@@ -117,6 +118,13 @@ export function juntarSessoes(
   }
   return sessoes
 }
+
+/**
+ * O `agent list` não diz quando a sessão começou. Na primeira vez que o app a vê, a ordem dela fica presa ao último
+ * sinal que o Orca dá (sem passar de agora), e não muda mais: a sessão que nasce agora entra no topo do projeto, as
+ * que já estavam abertas quando o app subiu ficam do mais recente para o mais antigo, e a atividade não as move.
+ */
+export const primeiraVez = (updatedAt: number | undefined, agora: number): number => Math.min(updatedAt || agora, agora)
 
 /** paneKeys de sessões sem terminal que o app ainda não tentou casar: pedem um `terminal list` na hora. */
 export function paineisSemTerminal(agentes: AgenteDoCli[], terminais: TerminalDoCli[], jaPedidos: Set<string>): string[] {

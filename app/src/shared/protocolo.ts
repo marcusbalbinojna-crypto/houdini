@@ -130,6 +130,12 @@ export type Sessao = {
   conversa?: string | null
   ultimaMensagem: string
   atualizadaEm: number
+  /**
+   * Quando a sessão nasceu, em ms: é a ordem da lista dentro do projeto (mais nova em cima), que a atividade não muda.
+   * Sessão do app: a criação gravada no catálogo. Sessão do Orca (o CLI não diz quando ela começou): congelada na
+   * primeira vez que o app a vê. Ausente em retrato antigo.
+   */
+  criadaEm?: number
   /** Quando o app viu a sessão entrar no estado atual, em ms. */
   desde: number
   /** Handle do terminal (term_...), quando o terminal está vivo. */

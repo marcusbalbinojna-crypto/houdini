@@ -69,6 +69,21 @@ describe('juntarSessoes', () => {
     expect(mudou.desde).toBe(1500)
   })
 
+  it('criação da sessão do Orca: presa na primeira vez vista e não muda com a atividade (ordem estável da lista)', () => {
+    const anterior = new Map<string, Sessao>()
+    // O CLI não diz quando a sessão começou: a primeira vez vale o último sinal dela, sem passar de agora.
+    const [primeira] = juntarSessoes([{ ...agente, updatedAt: 400 }], [], projetosR1, new Map(), anterior, 1000)
+    expect(primeira.criadaEm).toBe(400)
+    anterior.set('s1', primeira)
+    const [depois] = juntarSessoes([{ ...agente, updatedAt: 5000 }], [], projetosR1, new Map(), anterior, 6000)
+    expect(depois).toMatchObject({ atualizadaEm: 5000, criadaEm: 400 })
+    // Sessão que nasce depois entra acima das que já estavam; sem updatedAt (ou no futuro), vale agora.
+    const [nova] = juntarSessoes([{ ...agente, orcaSessionId: 's2', updatedAt: undefined }], [], projetosR1, new Map(), anterior, 7000)
+    expect(nova.criadaEm).toBe(7000)
+    const [adiantada] = juntarSessoes([{ ...agente, orcaSessionId: 's3', updatedAt: 9999 }], [], projetosR1, new Map(), anterior, 8000)
+    expect(adiantada.criadaEm).toBe(8000)
+  })
+
   it('ignora sessões de outras máquinas e estado desconhecido vira done', () => {
     const lista = juntarSessoes(
       [{ ...agente, hostId: 'outra' }, { ...agente, orcaSessionId: 's2', state: 'estranho' }],

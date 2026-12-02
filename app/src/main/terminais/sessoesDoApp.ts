@@ -1939,6 +1939,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       conversa: r.conversa,
       ultimaMensagem: r.ultimaMensagem,
       atualizadaEm: Date.parse(r.atualizadaEm) || 0,
+      criadaEm: Date.parse(r.criadaEm) || 0,
       desde: vivo?.desde ?? (Date.parse(r.encerradaEm ?? r.atualizadaEm) || 0),
       terminal: null,
       aceitaEscrita: false,

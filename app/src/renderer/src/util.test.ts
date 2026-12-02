@@ -6,6 +6,7 @@ import {
   LIMITE_DE_TRAVADA_MS,
   MINIMO_PARA_RECOLHER_WORKERS,
   agruparPorProjeto,
+  ordemDeCriacao,
   contarFerramentas,
   emBlocos,
   alternarRecolhido,
@@ -40,6 +41,8 @@ describe('ROTULO_DO_NODE (revisão do Fluxo, P7)', () => {
 
 let relogio = 1000
 function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
+  // A criada antes conta como a mais nova e a mais recente: os testes de antes da ordem por criação seguem iguais.
+  const marca = relogio--
   return {
     id,
     origem: 'app',
@@ -57,7 +60,8 @@ function sessao(id: string, extra: Partial<Sessao> = {}): Sessao {
     painel: null,
     titulo: id,
     ultimaMensagem: '',
-    atualizadaEm: relogio--,
+    atualizadaEm: marca,
+    criadaEm: marca,
     desde: 0,
     terminal: null,
     aceitaEscrita: true,
@@ -410,9 +414,10 @@ describe('seções recolhíveis do painel da task', () => {
 })
 
 describe('ordem dos projetos na lateral', () => {
-  it('os grupos seguem o cadastro e não mudam de lugar com a atividade; as conversas vão pela mais recente', () => {
-    const velha = sessao('velha', { projeto: 'alfa', atualizadaEm: 1 })
-    const nova = sessao('nova', { projeto: 'alfa', atualizadaEm: 3 })
+  // Antes as conversas iam pela atividade (`atualizadaEm`); agora vão pela criação, para não pularem de lugar.
+  it('os grupos seguem o cadastro e não mudam de lugar com a atividade; as conversas vão pela mais nova', () => {
+    const velha = sessao('velha', { projeto: 'alfa', criadaEm: 1, atualizadaEm: 50 })
+    const nova = sessao('nova', { projeto: 'alfa', criadaEm: 3, atualizadaEm: 3 })
     const ativa = sessao('ativa', { projeto: 'beta', atualizadaEm: 99 })
     const ordem = ['alfa', 'beta']
     expect(agruparPorProjeto([velha, nova, ativa], ordem).map((g) => [g.projeto, g.nos.map((n) => n.sessao.id)])).toEqual([
@@ -424,6 +429,48 @@ describe('ordem dos projetos na lateral', () => {
   it('projeto fora do cadastro vai para o fim, em ordem alfabética', () => {
     const todas = [sessao('z', { projeto: 'zeta', atualizadaEm: 9 }), sessao('m', { projeto: 'meio', atualizadaEm: 8 }), sessao('a', { projeto: 'alfa' })]
     expect(agruparPorProjeto(todas, ['alfa']).map((g) => g.projeto)).toEqual(['alfa', 'meio', 'zeta'])
+  })
+})
+
+describe('ordem estável das conversas dentro do projeto', () => {
+  const ordemDe = (sessoes: Sessao[]) => agruparPorProjeto(sessoes)[0].nos.map((n) => [n.sessao.id, ids(n.workers)])
+  const o1 = orq('o1', { criadaEm: 10, atualizadaEm: 10, vinculo: vinculo('orquestrador', 't1') })
+  const o2 = orq('o2', { criadaEm: 20, atualizadaEm: 20, vinculo: vinculo('orquestrador', 't2') })
+  const w1a = worker('w1a', { criadaEm: 11, atualizadaEm: 11 })
+  const w1b = worker('w1b', { criadaEm: 12, atualizadaEm: 12 })
+  const avulsa = sessao('avulsa', { criadaEm: 5, atualizadaEm: 5 })
+  const antes = [['o2', []], ['o1', ['w1b', 'w1a']], ['avulsa', []]]
+
+  it('mensagem nova numa sessão existente não muda a ordem de orquestradores, workers e avulsas', () => {
+    expect(ordemDe([o1, o2, w1a, w1b, avulsa])).toEqual(antes)
+    const depois = [{ ...o1, atualizadaEm: 999 }, o2, { ...w1a, atualizadaEm: 1000 }, w1b, { ...avulsa, atualizadaEm: 1001 }]
+    expect(ordemDe(depois)).toEqual(antes)
+  })
+
+  it('sessão nova entra no topo do projeto e as outras não se mexem', () => {
+    const nova = sessao('nova', { criadaEm: 30, atualizadaEm: 30 })
+    expect(ordemDe([o1, o2, w1a, w1b, avulsa, nova])).toEqual([['o2', []], ['o1', ['w1b', 'w1a']], ['nova', []], ['avulsa', []]])
+    const orqNovo = orq('o3', { criadaEm: 31, atualizadaEm: 31, vinculo: vinculo('orquestrador', 't3') })
+    expect(ordemDe([o1, o2, w1a, w1b, avulsa, orqNovo])[0]).toEqual(['o3', []])
+  })
+
+  it('worker novo entra no topo do orquestrador dele; o fixado com os workers segue a mesma ordem', () => {
+    const w1c = worker('w1c', { criadaEm: 13, atualizadaEm: 13 })
+    expect(ordemDe([o1, { ...w1a, atualizadaEm: 500 }, w1b, w1c])).toEqual([['o1', ['w1c', 'w1b', 'w1a']]])
+    const fixado = separarFixadas([o1, { ...w1a, atualizadaEm: 500 }, w1b, w1c], ['o1'])
+    expect(fixado.nos.map((n) => ids(n.workers))).toEqual([['w1c', 'w1b', 'w1a']])
+  })
+
+  it('mesma criação desempata pelo id; sem criação vai para o fim', () => {
+    const b = sessao('b', { criadaEm: 7, atualizadaEm: 1 })
+    const a = sessao('a', { criadaEm: 7, atualizadaEm: 2 })
+    const semData = sessao('sem', { criadaEm: undefined, atualizadaEm: 99 })
+    expect(ordemDe([semData, b, a])).toEqual([['a', []], ['b', []], ['sem', []]])
+    expect(ordemDeCriacao(a, b)).toBeLessThan(0)
+  })
+
+  it('o grupo ainda guarda a última atividade', () => {
+    expect(agruparPorProjeto([o1, { ...w1a, atualizadaEm: 777 }])[0].atividade).toBe(777)
   })
 })
 

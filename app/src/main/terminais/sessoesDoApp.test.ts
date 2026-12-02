@@ -261,6 +261,22 @@ describe('sessões do app', () => {
     expect(m.processos).toHaveLength(0)
   })
 
+  it('a criação vem do catálogo: atividade não a muda e ela volta igual depois de reabrir o app (ordem estável da lista)', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const criada = m.app.sessoes()[0].criadaEm
+    expect(criada).toBeGreaterThan(0)
+    await new Promise((r) => setTimeout(r, 5))
+    await gancho(m.app, sessao, { hook_event_name: 'Stop', last_assistant_message: 'pronto' })
+    const depois = m.app.sessoes()[0]
+    expect(depois.criadaEm).toBe(criada)
+    expect(depois.atualizadaEm).toBeGreaterThan(criada ?? 0)
+    // Gravada só em `criadaEm` do catálogo (dados/sessoes.json), que já existia: reabrir lê o mesmo valor.
+    const gravadas = JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes
+    const reaberto = await montar(undefined, undefined, undefined, { sessoesGravadas: () => gravadas })
+    expect(reaberto.app.sessoes().find((s) => s.id === sessao)?.criadaEm).toBe(criada)
+  })
+
   it('ganchos mudam o estado; Stop guarda a última mensagem; /clear troca a sessão e guarda a anterior', async () => {
     const m = await montar()
     const { sessao } = m.app.novaConversa(m.projeto, 'x')

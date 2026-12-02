@@ -154,6 +154,14 @@ export function separarAtivas(sessoes: Sessao[], todas: Sessao[]): { ativas: Ses
   return { ativas, inativas }
 }
 
+/**
+ * Ordem das sessões dentro de um projeto e dos workers embaixo do orquestrador: a mais nova em cima, pela criação, e o
+ * id desempata. Não usa `atualizadaEm`: a conversa que recebe mensagem não pula de lugar. Sem `criadaEm` (retrato
+ * antigo), vai para o fim.
+ */
+export const ordemDeCriacao = (a: Pick<Sessao, 'id' | 'criadaEm'>, b: Pick<Sessao, 'id' | 'criadaEm'>): number =>
+  (b.criadaEm ?? 0) - (a.criadaEm ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
 /** Um nó da árvore: a sessão e, se for orquestrador, os workers dele embaixo. */
 export type NoDaLista = { sessao: Sessao; workers: Sessao[] }
 /** `total` conta orquestradores, workers e avulsas do grupo: é o contador do cabeçalho. */
@@ -161,7 +169,8 @@ export type GrupoDeProjeto = { projeto: string; nos: NoDaLista[]; total: number;
 
 /**
  * Orquestradores com os workers embaixo; depois as sessões avulsas e os workers sem orquestrador na mesma lista.
- * Sessões do mais recente para o mais antigo. Os grupos ficam parados: na ordem de `ordemDosProjetos` (os nomes
+ * Sessões da mais nova para a mais antiga pela criação (`ordemDeCriacao`): mensagem nova não muda a posição de
+ * ninguém. Os grupos ficam parados: na ordem de `ordemDosProjetos` (os nomes
  * do cadastro de projetos) e, os que não estão nela, depois, em ordem alfabética. A atividade não move um grupo.
  */
 export function agruparPorProjeto(sessoes: Sessao[], ordemDosProjetos: string[] = []): GrupoDeProjeto[] {
@@ -169,7 +178,7 @@ export function agruparPorProjeto(sessoes: Sessao[], ordemDosProjetos: string[] 
   for (const s of sessoes) porProjeto.set(s.projeto, [...(porProjeto.get(s.projeto) ?? []), s])
   const grupos: GrupoDeProjeto[] = []
   for (const [projeto, lista] of porProjeto) {
-    const recentes = [...lista].sort((a, b) => b.atualizadaEm - a.atualizadaEm)
+    const recentes = [...lista].sort(ordemDeCriacao)
     const usadas = new Set<string>()
     const nos: NoDaLista[] = []
     for (const orq of recentes.filter((s) => s.vinculo?.papel === 'orquestrador')) {
@@ -179,7 +188,7 @@ export function agruparPorProjeto(sessoes: Sessao[], ordemDosProjetos: string[] 
       nos.push({ sessao: orq, workers })
     }
     for (const s of recentes) if (!usadas.has(s.id)) nos.push({ sessao: s, workers: [] })
-    grupos.push({ projeto, nos, total: recentes.length, atividade: recentes[0]?.atualizadaEm ?? 0 })
+    grupos.push({ projeto, nos, total: recentes.length, atividade: Math.max(0, ...recentes.map((s) => s.atualizadaEm)) })
   }
   const posicao = new Map(ordemDosProjetos.map((nome, i) => [nome, i]))
   const lugar = (g: GrupoDeProjeto) => posicao.get(g.projeto) ?? Number.MAX_SAFE_INTEGER
@@ -246,7 +255,7 @@ export function separarFixadas(sessoes: Sessao[], fixadas: string[]): { nos: NoD
     if (s.vinculo?.papel === 'worker' && orqs.some((o) => o.id !== id && ligadoAoOrquestrador(o, s))) continue
     usadas.add(id)
     const workers = orqs.includes(s)
-      ? sessoes.filter((w) => !usadas.has(w.id) && ligadoAoOrquestrador(s, w)).sort((a, b) => b.atualizadaEm - a.atualizadaEm)
+      ? sessoes.filter((w) => !usadas.has(w.id) && ligadoAoOrquestrador(s, w)).sort(ordemDeCriacao)
       : []
     for (const w of workers) usadas.add(w.id)
     nos.push({ sessao: s, workers })
