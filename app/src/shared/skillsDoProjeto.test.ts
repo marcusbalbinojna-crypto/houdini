@@ -5,7 +5,7 @@ const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-
 const HYPERFRAMES = ['hyperframes', 'hyperframes-animation', 'hyperframes-audio', 'hyperframes-cli', 'hyperframes-core', 'hyperframes-creative', 'hyperframes-keyframes', 'hyperframes-registry', 'hyperframes-studio']
 
 describe('skills por projeto (P-4 da revisão de tokens)', () => {
-  it('a lista que o app desliga por padrão é a da decisão do Marcus (D-001, D-002)', () => {
+  it('a lista que o app desliga por padrão é a da decisão registrada (D-001, D-002)', () => {
     expect(SKILLS_DESLIGADAS_POR_PADRAO).toEqual([...HYPERFRAMES, ...DO_AXION, 'logo-design', 'logo-generator', 'image-use', 'media-use', 'reverse-any-video', 'reverse-engineer-anything', 'style-sampling'])
     expect(new Set(SKILLS_DESLIGADAS_POR_PADRAO).size).toBe(22)
     // Nenhuma skill de plugin (`plugin:skill`): o skillOverrides não vale para elas.
@@ -13,18 +13,18 @@ describe('skills por projeto (P-4 da revisão de tokens)', () => {
   })
 
   it('valor inicial: projeto do Axion libera as do escritório, pelo nome ou pela pasta, sem diferenciar maiúsculas', () => {
-    expect(liberadasIniciais('axion-hub', 'C:\\Users\\<usuario>\\Documents\\Projetos\\axion-hub')).toEqual(DO_AXION)
+    expect(liberadasIniciais('axion-hub', 'C:\\projetos\\axion-hub')).toEqual(DO_AXION)
     expect(liberadasIniciais('Hub', 'C:\\Projetos\\AXION-FLOW')).toEqual(DO_AXION)
     expect(liberadasIniciais('Jna-Hub', 'D:\\x')).toEqual(DO_AXION)
     expect(liberadasIniciais('hub', 'd:\\clientes\\JNA-HUB')).toEqual(DO_AXION)
     expect(liberadasIniciais('Inteligencia V2', 'D:\\x')).toEqual(DO_AXION)
-    expect(liberadasIniciais('V2', 'C:\\Users\\<usuario>\\Documents\\Projetos\\Axion\\Inteligência V2')).toEqual(DO_AXION)
+    expect(liberadasIniciais('V2', 'C:\\projetos\\Inteligência V2')).toEqual(DO_AXION)
   })
 
   it('valor inicial: "Videos" no nome ou na pasta libera as hyperframes; os outros projetos, nenhuma', () => {
     expect(liberadasIniciais('Videos', 'D:\\x')).toEqual(HYPERFRAMES)
-    expect(liberadasIniciais('cortes', 'C:\\Users\\<usuario>\\Vídeos\\cortes')).toEqual(HYPERFRAMES)
-    expect(liberadasIniciais('orquestrador', 'C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador')).toEqual([])
+    expect(liberadasIniciais('cortes', 'C:\\Users\\x\\Vídeos\\cortes')).toEqual(HYPERFRAMES)
+    expect(liberadasIniciais('orquestrador', 'C:\\projetos\\orquestrador')).toEqual([])
     // Os dois casos juntos somam, na ordem da lista.
     expect(liberadasIniciais('videos do axion', 'D:\\x')).toEqual([...HYPERFRAMES, ...DO_AXION])
   })

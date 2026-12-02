@@ -26,7 +26,7 @@ const AGORA = '2026-11-23T12:00:00.000Z'
 // Skills por projeto (P-4), na ordem da lista do app.
 const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
 const HYPERFRAMES = ['hyperframes', 'hyperframes-animation', 'hyperframes-audio', 'hyperframes-cli', 'hyperframes-core', 'hyperframes-creative', 'hyperframes-keyframes', 'hyperframes-registry', 'hyperframes-studio']
-const orquestrador: ProjetoGuardado = { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador', origem: 'orca', orcaId: 'r-orq', adicionadoEm: '', skillsLiberadas: [] }
+const orquestrador: ProjetoGuardado = { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\projetos\\orquestrador', origem: 'orca', orcaId: 'r-orq', adicionadoEm: '', skillsLiberadas: [] }
 const sistema = (pastasQueExistem: string[], comGit: string[] = pastasQueExistem): SistemaDeArquivos => {
   let n = 0
   return {
@@ -38,8 +38,8 @@ const sistema = (pastasQueExistem: string[], comGit: string[] = pastasQueExistem
 
 describe('lista de projetos', () => {
   it('normaliza maiúsculas, barras e barra no fim (AT-S03)', () => {
-    expect(normalizarCaminho('c:/Users/<usuario>/documents/projetos/orquestrador/')).toBe(normalizarCaminho('C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador'))
-    expect(normalizarCaminho('C:\\Users\\<usuario>\\Documents\\Projetos\\orquestrador\\\\')).toBe('c:\\Users\\<usuario>\\documents\\projetos\\orquestrador')
+    expect(normalizarCaminho('c:/projetos/orquestrador/')).toBe(normalizarCaminho('C:\\Projetos\\Orquestrador'))
+    expect(normalizarCaminho('C:\\Projetos\\Orquestrador\\\\')).toBe('c:\\projetos\\orquestrador')
   })
 
   it('adicionar pasta: projeto do app com id P-, nome da pasta, sem o Orca (AT-S01)', () => {
@@ -51,7 +51,7 @@ describe('lista de projetos', () => {
 
   it('pasta repetida em outra grafia é recusada e a lista não muda (AT-S03)', () => {
     const lista = [orquestrador]
-    expect(() => adicionarPasta(lista, [], 'c:/Users/<usuario>/documents/projetos/orquestrador/', AGORA, sistema([orquestrador.caminho]))).toThrow('esta pasta já está na lista')
+    expect(() => adicionarPasta(lista, [], 'c:/projetos/orquestrador/', AGORA, sistema([orquestrador.caminho]))).toThrow('esta pasta já está na lista')
     expect(lista).toEqual([orquestrador])
   })
 
@@ -65,27 +65,27 @@ describe('lista de projetos', () => {
     const r = adicionarPasta([], [{ orcaId: 'r-orq', caminho: orquestrador.caminho }], orquestrador.caminho.toLowerCase(), AGORA, sistema([orquestrador.caminho]))
     expect(r.removidos).toEqual([])
     // Na próxima leitura do Orca, a pasta ganha o orcaId e mantém o id do app.
-    const depois = mesclarComOrca(r.lista, [{ id: 'r-orq', path: 'C:/Users/<usuario>/Documents/Projetos/orquestrador', displayName: 'orquestrador' }], r.removidos, AGORA)
+    const depois = mesclarComOrca(r.lista, [{ id: 'r-orq', path: 'C:/projetos/orquestrador', displayName: 'orquestrador' }], r.removidos, AGORA)
     expect(depois).toHaveLength(1)
     expect(depois[0]).toMatchObject({ id: 'P-00000001', orcaId: 'r-orq', origem: 'app' })
   })
 
-  it('o Orca acrescenta com o id dele e não renomeia o que o Marcus renomeou (P1, AT-S04)', () => {
+  it('o Orca acrescenta com o id dele e não renomeia o que o usuário renomeou (P1, AT-S04)', () => {
     const repos = [
-      { id: 'r-orq', path: 'C:/Users/<usuario>/Documents/Projetos/orquestrador', displayName: 'outro nome' },
-      { id: 'r-hub', path: 'C:/Users/<usuario>/Documents/Projetos/axion-hub', displayName: 'axion-hub' }
+      { id: 'r-orq', path: 'C:/projetos/orquestrador', displayName: 'outro nome' },
+      { id: 'r-vid', path: 'C:/projetos/videos', displayName: 'videos' }
     ]
     const lista = mesclarComOrca([{ ...orquestrador, nome: 'meu nome' }], repos, [], AGORA)
     expect(lista).toEqual([
       { ...orquestrador, nome: 'meu nome' },
-      { id: 'r-hub', orcaId: 'r-hub', origem: 'orca', nome: 'axion-hub', caminho: 'C:\\Users\\<usuario>\\Documents\\Projetos\\axion-hub', adicionadoEm: AGORA, skillsLiberadas: DO_AXION }
+      { id: 'r-vid', orcaId: 'r-vid', origem: 'orca', nome: 'videos', caminho: 'C:\\projetos\\videos', adicionadoEm: AGORA, skillsLiberadas: HYPERFRAMES }
     ])
   })
 
   it('projeto que some do Orca continua na lista (AT-S05)', () => {
-    const lista = mesclarComOrca([orquestrador], [{ id: 'r-hub', path: 'C:/axion-hub' }], [], AGORA)
+    const lista = mesclarComOrca([orquestrador], [{ id: 'r-loja', path: 'C:/projetos/loja' }], [], AGORA)
     const depois = mesclarComOrca(lista, [], [], AGORA)
-    expect(depois.map((p) => p.id)).toEqual(['r-orq', 'r-hub'])
+    expect(depois.map((p) => p.id)).toEqual(['r-orq', 'r-loja'])
   })
 
   it('removido com orcaId não volta na leitura do Orca (AT-S06)', () => {
@@ -104,7 +104,7 @@ describe('lista de projetos', () => {
   })
 
   it('renomear: uma linha, até 80 caracteres (C1)', () => {
-    expect(renomearProjeto([orquestrador], 'r-orq', '  Orquestrador do Marcus ')[0].nome).toBe('Orquestrador do Marcus')
+    expect(renomearProjeto([orquestrador], 'r-orq', '  Meu orquestrador ')[0].nome).toBe('Meu orquestrador')
     expect(() => renomearProjeto([orquestrador], 'r-orq', 'a\nb')).toThrow()
     expect(() => renomearProjeto([orquestrador], 'r-orq', 'x'.repeat(81))).toThrow()
     expect(() => renomearProjeto([orquestrador], 'r-orq', '   ')).toThrow()
@@ -119,11 +119,11 @@ describe('lista de projetos', () => {
   it('skills por projeto: projeto sem o campo ganha o valor inicial; com o campo, vale o gravado, mesmo vazio (P-4, D-002)', () => {
     const antigos = [
       { id: 'r-hub', nome: 'axion-hub', caminho: 'C:\\Projetos\\axion-hub' },
-      { id: 'r-vid', nome: 'cortes', caminho: 'C:\\Users\\<usuario>\\Videos\\cortes' },
+      { id: 'r-vid', nome: 'cortes', caminho: 'C:\\Users\\x\\Videos\\cortes' },
       { id: 'r-orq', nome: 'orquestrador', caminho: 'C:\\Projetos\\orquestrador' }
     ]
     expect(migrarProjetosAntigos(antigos).map((p) => p.skillsLiberadas)).toEqual([DO_AXION, HYPERFRAMES, []])
-    // O Marcus tirou todas no projeto do Axion e liberou uma no orquestrador: a leitura seguinte não recalcula.
+    // O usuário tirou todas no projeto do Axion e liberou uma no orquestrador: a leitura seguinte não recalcula.
     const editados = [
       { ...antigos[0], skillsLiberadas: [] },
       { ...antigos[2], skillsLiberadas: ['logo-design', 'não-existe', 'logo-design'] }
@@ -135,14 +135,14 @@ describe('lista de projetos', () => {
   })
 
   it('skills por projeto: pasta adicionada e projeto novo do Orca também entram com o valor inicial', () => {
-    const r = adicionarPasta([], [], 'D:\\Axion\\Inteligencia V2', AGORA, sistema(['D:\\Axion\\Inteligencia V2']))
+    const r = adicionarPasta([], [], 'D:\\projetos\\axion', AGORA, sistema(['D:\\projetos\\axion']))
     expect(r.projeto.skillsLiberadas).toEqual(DO_AXION)
     const lista = mesclarComOrca([], [{ id: 'r-vid', path: 'D:/Videos', displayName: 'Videos' }, { id: 'r-x', path: 'D:/x' }], [], AGORA)
     expect(lista.map((p) => p.skillsLiberadas)).toEqual([HYPERFRAMES, []])
   })
 
   it('liberar skill: liga e desliga só no projeto pedido; skill fora da lista e projeto fora da lista são recusados', () => {
-    const hub: ProjetoGuardado = { id: 'r-hub', nome: 'axion-hub', caminho: 'C:\\axion-hub', origem: 'orca', orcaId: 'r-hub', adicionadoEm: '', skillsLiberadas: DO_AXION }
+    const hub: ProjetoGuardado = { id: 'r-hub', nome: 'loja', caminho: 'C:\\projetos\\loja', origem: 'orca', orcaId: 'r-hub', adicionadoEm: '', skillsLiberadas: DO_AXION }
     const ligada = liberarSkill([orquestrador, hub], 'r-orq', 'logo-design', true)
     expect(ligada.map((p) => p.skillsLiberadas)).toEqual([['logo-design'], DO_AXION])
     // Ligar de novo não repete; a ordem é a da lista do app.

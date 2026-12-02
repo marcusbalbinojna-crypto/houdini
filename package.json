@@ -1,6 +1,7 @@
 {
   "name": "orquestrador",
   "private": true,
+  "license": "Apache-2.0",
   "description": "App do Windows e plugin do Orca para acompanhar e responder as sessões de IA de todos os projetos.",
   "scripts": {
     "app": "npm --prefix app run dev",
