@@ -1,11 +1,28 @@
 // Detalhe do cartão (M4, S4): a descrição em markdown formatada, editar título e descrição, excluir com confirmação na
 // própria janela e as datas de criação, edição e movimento. Desenhado num portal, fora do cartão, para não depender de
-// transformações do cartão (o arrastar de U2 move o cartão por `transform`).
+// transformações do cartão (o arrastar de U2 move o cartão por `transform`). U3 (M13): prioridade, prazo, etiquetas e
+// entregas, editados ali mesmo no modo de ver e gravados a cada gesto.
 import { Pencil, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { type CamposEditaveis, LIMITE_DA_DESCRICAO, LIMITE_DO_TITULO, TITULO_DA_COLUNA, motivoParaRecusarDescricao, motivoParaRecusarTitulo } from '@shared/kanban'
+import {
+  type CamposEditaveis,
+  type CartaoDoKanban,
+  LIMITE_DA_DESCRICAO,
+  LIMITE_DA_ETIQUETA,
+  LIMITE_DE_ETIQUETAS,
+  LIMITE_DO_TITULO,
+  PRIORIDADES,
+  ROTULO_DA_PRIORIDADE,
+  TITULO_DA_COLUNA,
+  chipDoPrazo,
+  dataLocal,
+  motivoParaRecusarDescricao,
+  motivoParaRecusarEtiqueta,
+  motivoParaRecusarTitulo
+} from '@shared/kanban'
 import { Markdown } from '../basicos'
+import { Entregas } from './Entregas'
 import { useKanbanAtual } from './useKanban'
 
 type Modo = 'ver' | 'editar' | 'excluir'
@@ -115,6 +132,8 @@ export function DialogoDoCartao({ id, fechar }: { id: string; fechar(): void }) 
               <div className="linha-do-cartao">
                 <span className="etiqueta">{TITULO_DA_COLUNA[cartao.coluna]}</span>
               </div>
+              <PropriedadesDoCartao cartao={cartao} />
+              <Entregas cartao={cartao} />
               {cartao.descricao.trim() ? <Markdown texto={cartao.descricao} /> : <span className="dica">Sem descrição.</span>}
             </>
           )}
@@ -171,5 +190,110 @@ export function DialogoDoCartao({ id, fechar }: { id: string; fechar(): void }) 
       </div>
     </div>,
     document.body
+  )
+}
+
+const maiuscula = (frase: string) => frase.charAt(0).toUpperCase() + frase.slice(1)
+
+/** Prioridade, prazo e etiquetas (M13), cada um gravado na hora com `editar`. */
+function PropriedadesDoCartao({ cartao }: { cartao: CartaoDoKanban }) {
+  const { mudar } = useKanbanAtual()
+  const editar = (campos: CamposEditaveis) => mudar({ tipo: 'editar', id: cartao.id, campos })
+  const etiquetas = cartao.etiquetas ?? []
+  const [nova, setNova] = useState('')
+  const [motivo, setMotivo] = useState<string | null>(null)
+  // O campo de data dá um valor a cada parte digitada (ano 0002, 0020, 0202…): só grava um ano plausível.
+  const [prazo, setPrazo] = useState(cartao.prazo ?? '')
+  useEffect(() => setPrazo(cartao.prazo ?? ''), [cartao.prazo])
+  const chip = chipDoPrazo(cartao.prazo, dataLocal())
+
+  const mudarPrazo = (valor: string) => {
+    setPrazo(valor)
+    if (valor && valor !== cartao.prazo && Number(valor.slice(0, 4)) >= 2000) void editar({ prazo: valor })
+  }
+  const acrescentarEtiqueta = async () => {
+    const texto = nova.trim()
+    const recusa =
+      motivoParaRecusarEtiqueta(texto) ??
+      (etiquetas.length >= LIMITE_DE_ETIQUETAS ? `o cartão pode ter até ${LIMITE_DE_ETIQUETAS} etiquetas` : null) ??
+      (etiquetas.some((e) => e.toLocaleLowerCase('pt-BR') === texto.toLocaleLowerCase('pt-BR')) ? `a etiqueta "${texto}" já está no cartão` : null)
+    setMotivo(texto ? recusa : null)
+    if (recusa) return
+    if (await editar({ etiquetas: [...etiquetas, texto] })) setNova('')
+  }
+
+  return (
+    <div className="propriedades-do-cartao">
+      <label className="rotulo" htmlFor="cartao-prioridade">
+        Prioridade
+      </label>
+      <select
+        id="cartao-prioridade"
+        className={cartao.prioridade ? `prioridade-${cartao.prioridade}` : undefined}
+        value={cartao.prioridade ?? ''}
+        onChange={(e) => {
+          const valor = PRIORIDADES.find((p) => p === e.target.value) ?? null
+          void editar({ prioridade: valor })
+        }}
+      >
+        <option value="">Nenhuma</option>
+        {PRIORIDADES.map((p) => (
+          <option key={p} value={p}>
+            {ROTULO_DA_PRIORIDADE[p]}
+          </option>
+        ))}
+      </select>
+
+      <label className="rotulo" htmlFor="cartao-prazo">
+        Prazo
+      </label>
+      <div className="prazo-do-cartao">
+        <input id="cartao-prazo" type="date" value={prazo} min="2000-01-01" max="9999-12-31" onChange={(e) => mudarPrazo(e.target.value)} />
+        {chip && <span className={`chip-prazo ${chip.tipo}`}>{chip.rotulo}</span>}
+        {cartao.prazo && (
+          <button type="button" className="botao fantasma icone" onClick={() => void editar({ prazo: null })} aria-label="Tirar o prazo" title="Tirar o prazo">
+            <X size={13} />
+          </button>
+        )}
+      </div>
+
+      <label className="rotulo" htmlFor="cartao-etiqueta">
+        Etiquetas
+      </label>
+      <div className="etiquetas-do-cartao">
+        {etiquetas.map((e) => (
+          <span key={e} className="etiqueta etiqueta-livre">
+            <span className="etiqueta-texto">{e}</span>
+            <button type="button" onClick={() => void editar({ etiquetas: etiquetas.filter((x) => x !== e) })} aria-label={`Tirar a etiqueta "${e}"`} title="Tirar">
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+        {etiquetas.length < LIMITE_DE_ETIQUETAS && (
+          <input
+            id="cartao-etiqueta"
+            type="text"
+            value={nova}
+            maxLength={LIMITE_DA_ETIQUETA}
+            placeholder="Nova etiqueta (Enter)"
+            onChange={(e) => {
+              setNova(e.target.value)
+              setMotivo(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void acrescentarEtiqueta()
+              } else if (e.key === 'Escape' && nova) {
+                e.stopPropagation()
+                setNova('')
+                setMotivo(null)
+              }
+            }}
+          />
+        )}
+        {motivo && <p className="erro-do-campo">{maiuscula(motivo)}.</p>}
+      </div>
+    </div>
   )
 }

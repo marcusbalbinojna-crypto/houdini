@@ -18,6 +18,18 @@ export const LIMITE_DA_DESCRICAO = 20_000
 export const LIMITE_DE_CARTOES = 2000
 const ID_DE_CARTAO = /^K-[0-9a-f]{8}$/
 
+// U3: campos do gerenciador, todos opcionais (ausente = vazio), sem trocar `v`.
+export const PRIORIDADES = ['alta', 'media', 'baixa'] as const
+export type Prioridade = (typeof PRIORIDADES)[number]
+export const ROTULO_DA_PRIORIDADE: Record<Prioridade, string> = { alta: 'Alta', media: 'Média', baixa: 'Baixa' }
+export type Entrega = { id: string; texto: string; feita: boolean }
+export const LIMITE_DE_ENTREGAS = 100
+export const LIMITE_DO_TEXTO_DA_ENTREGA = 300
+export const LIMITE_DE_ETIQUETAS = 10
+export const LIMITE_DA_ETIQUETA = 30
+const ID_DE_ENTREGA = /^E-[0-9a-f]{6}$/
+const DATA_DO_PRAZO = /^(\d{4})-(\d{2})-(\d{2})$/
+
 /**
  * Campos desconhecidos (no cartão e na raiz) são mantidos como vieram: um app mais velho, com o mesmo `v`, nunca
  * apaga o campo que um mais novo gravou (U3 e U4 acrescentam campos sem trocar `v`).
@@ -36,6 +48,15 @@ export type CartaoDoKanban = {
   editadoEm: string
   /** Igual a `criadoEm` até o primeiro movimento. */
   movidoEm: string
+  // U3, todos opcionais (ausente = vazio).
+  /** Até 100; id 'E-' + 6 hex, único no cartão; texto de 1 a 300 caracteres numa linha. */
+  entregas?: Entrega[]
+  /** `null` ou ausente = nenhuma. */
+  prioridade?: Prioridade | null
+  /** Até 10; cada uma de 1 a 30 caracteres numa linha; sem repetir (sem diferenciar maiúsculas). */
+  etiquetas?: string[]
+  /** 'AAAA-MM-DD', uma data que existe no calendário; `null` ou ausente = sem prazo. */
+  prazo?: string | null
 }
 
 export type Kanban = { v: 1; cartoes: CartaoDoKanban[] }
@@ -46,8 +67,8 @@ export const KANBAN_VAZIO: Kanban = { v: 1, cartoes: [] }
 export type LeituraDoKanban = { arquivo: string; kanban: Kanban; erro: null } | { arquivo: string; kanban: null; erro: string }
 
 /** U1: título e descrição. U3 acrescenta entregas, prioridade, etiquetas e prazo. */
-export type CamposEditaveis = Partial<Pick<CartaoDoKanban, 'titulo' | 'descricao'>>
-const CAMPOS_EDITAVEIS = ['titulo', 'descricao'] as const
+export type CamposEditaveis = Partial<Pick<CartaoDoKanban, 'titulo' | 'descricao' | 'entregas' | 'prioridade' | 'etiquetas' | 'prazo'>>
+const CAMPOS_EDITAVEIS = ['titulo', 'descricao', 'entregas', 'prioridade', 'etiquetas', 'prazo'] as const
 
 export type OperacaoDoKanban =
   | { tipo: 'criar'; id: string; coluna: ColunaDoKanban; titulo: string; descricao?: string }
@@ -91,6 +112,84 @@ export function motivoParaRecusarDescricao(descricao: unknown): string | null {
   return null
 }
 
+/** A data 'AAAA-MM-DD' em milissegundos UTC, ou nulo se não está no formato ou não existe (2026-02-30). */
+function diaDoPrazo(valor: unknown): number | null {
+  if (typeof valor !== 'string') return null
+  const partes = DATA_DO_PRAZO.exec(valor)
+  if (!partes) return null
+  const [ano, mes, dia] = [Number(partes[1]), Number(partes[2]), Number(partes[3])]
+  const data = new Date(Date.UTC(ano, mes - 1, dia))
+  if (data.getUTCFullYear() !== ano || data.getUTCMonth() !== mes - 1 || data.getUTCDate() !== dia) return null
+  return data.getTime()
+}
+
+export function motivoParaRecusarPrazo(prazo: unknown): string | null {
+  if (prazo === null) return null
+  return diaDoPrazo(prazo) === null ? 'o prazo precisa ser uma data AAAA-MM-DD que exista' : null
+}
+
+export function motivoParaRecusarPrioridade(prioridade: unknown): string | null {
+  if (prioridade === null || (PRIORIDADES as readonly unknown[]).includes(prioridade)) return null
+  return 'prioridade desconhecida (alta, media, baixa ou nenhuma)'
+}
+
+/** O motivo de recusar uma etiqueta sozinha (a tela usa antes de acrescentar), ou nulo. */
+export function motivoParaRecusarEtiqueta(etiqueta: unknown): string | null {
+  if (typeof etiqueta !== 'string' || !etiqueta.trim()) return 'a etiqueta não pode ficar vazia'
+  if (/[\r\n]/.test(etiqueta)) return 'a etiqueta precisa caber numa linha'
+  if (etiqueta.length > LIMITE_DA_ETIQUETA) return `a etiqueta pode ter até ${LIMITE_DA_ETIQUETA} caracteres`
+  return null
+}
+
+const chaveDaEtiqueta = (etiqueta: string): string => etiqueta.trim().toLocaleLowerCase('pt-BR')
+
+export function motivoParaRecusarEtiquetas(etiquetas: unknown): string | null {
+  if (!Array.isArray(etiquetas)) return 'as etiquetas precisam ser uma lista'
+  if (etiquetas.length > LIMITE_DE_ETIQUETAS) return `o cartão pode ter até ${LIMITE_DE_ETIQUETAS} etiquetas`
+  const vistas = new Set<string>()
+  for (const etiqueta of etiquetas) {
+    const motivo = motivoParaRecusarEtiqueta(etiqueta)
+    if (motivo) return motivo
+    const chave = chaveDaEtiqueta(etiqueta as string)
+    if (vistas.has(chave)) return `etiqueta repetida (${etiqueta as string})`
+    vistas.add(chave)
+  }
+  return null
+}
+
+/** O motivo de recusar o texto de uma entrega (a tela usa antes de gravar), ou nulo. */
+export function motivoParaRecusarTextoDaEntrega(texto: unknown): string | null {
+  if (typeof texto !== 'string' || !texto.trim()) return 'a entrega não pode ficar vazia'
+  if (/[\r\n]/.test(texto)) return 'a entrega precisa caber numa linha'
+  if (texto.length > LIMITE_DO_TEXTO_DA_ENTREGA) return `a entrega pode ter até ${LIMITE_DO_TEXTO_DA_ENTREGA} caracteres`
+  return null
+}
+
+export function motivoParaRecusarEntregas(entregas: unknown): string | null {
+  if (!Array.isArray(entregas)) return 'as entregas precisam ser uma lista'
+  if (entregas.length > LIMITE_DE_ENTREGAS) return `o cartão pode ter até ${LIMITE_DE_ENTREGAS} entregas`
+  const vistos = new Set<string>()
+  for (const [i, entrega] of entregas.entries()) {
+    if (!ehObjeto(entrega)) return `entrega ${i + 1}: não é um objeto`
+    if (typeof entrega.id !== 'string' || !ID_DE_ENTREGA.test(entrega.id)) return `entrega ${i + 1}: id inválido`
+    if (vistos.has(entrega.id)) return `entrega ${i + 1}: id repetido (${entrega.id})`
+    vistos.add(entrega.id)
+    const texto = motivoParaRecusarTextoDaEntrega(entrega.texto)
+    if (texto) return `entrega ${i + 1}: ${texto}`
+    if (typeof entrega.feita !== 'boolean') return `entrega ${i + 1}: feita precisa ser verdadeiro ou falso`
+  }
+  return null
+}
+
+/** As regras dos quatro campos de U3, as mesmas no arquivo e na operação. Ausente (`undefined`) é sempre válido. */
+const MOTIVO_DO_CAMPO = {
+  entregas: motivoParaRecusarEntregas,
+  prioridade: motivoParaRecusarPrioridade,
+  etiquetas: motivoParaRecusarEtiquetas,
+  prazo: motivoParaRecusarPrazo
+} as const
+const CAMPOS_DE_U3 = Object.keys(MOTIVO_DO_CAMPO) as (keyof typeof MOTIVO_DO_CAMPO)[]
+
 function validarCartao(valor: unknown, indice: number): CartaoDoKanban {
   const falha = (motivo: string) => new ErroDoKanban(`cartão ${indice + 1}: ${motivo}`)
   if (!ehObjeto(valor)) throw falha('não é um objeto')
@@ -103,6 +202,10 @@ function validarCartao(valor: unknown, indice: number): CartaoDoKanban {
   if (typeof valor.ordem !== 'number' || !Number.isFinite(valor.ordem)) throw falha('ordem inválida')
   for (const campo of ['criadoEm', 'editadoEm', 'movidoEm'] as const) {
     if (!ehData(valor[campo])) throw falha(`${campo} não é uma data`)
+  }
+  for (const campo of CAMPOS_DE_U3) {
+    const motivo = valor[campo] === undefined ? null : MOTIVO_DO_CAMPO[campo](valor[campo])
+    if (motivo) throw falha(motivo)
   }
   // Cópia rasa: os campos desconhecidos vão junto, como vieram.
   return { ...valor } as CartaoDoKanban
@@ -178,6 +281,28 @@ export function validarOperacao(valor: unknown): OperacaoDoKanban {
         exigir(motivoParaRecusarDescricao(valor.campos.descricao))
         campos.descricao = valor.campos.descricao as string
       }
+      const { entregas, prioridade, etiquetas, prazo } = valor.campos
+      if (entregas !== undefined) {
+        // Tira o espaço das pontas de cada texto e guarda só os três campos de uma entrega.
+        const limpas = Array.isArray(entregas)
+          ? entregas.map((e: unknown) => (ehObjeto(e) ? { id: e.id, texto: typeof e.texto === 'string' ? e.texto.trim() : e.texto, feita: e.feita } : e))
+          : entregas
+        exigir(motivoParaRecusarEntregas(limpas))
+        campos.entregas = limpas as Entrega[]
+      }
+      if (prioridade !== undefined) {
+        exigir(motivoParaRecusarPrioridade(prioridade))
+        campos.prioridade = prioridade as Prioridade | null
+      }
+      if (etiquetas !== undefined) {
+        const limpas = Array.isArray(etiquetas) ? etiquetas.map((e: unknown) => (typeof e === 'string' ? e.trim() : e)) : etiquetas
+        exigir(motivoParaRecusarEtiquetas(limpas))
+        campos.etiquetas = limpas as string[]
+      }
+      if (prazo !== undefined) {
+        exigir(motivoParaRecusarPrazo(prazo))
+        campos.prazo = prazo as string | null
+      }
       if (!Object.keys(campos).length) throw new ErroDoKanban('nada para editar')
       return { tipo: 'editar', id, campos }
     }
@@ -204,6 +329,12 @@ function comColunas(k: Kanban, colunas: Partial<Record<ColunaDoKanban, CartaoDoK
   return validarKanban({ ...k, cartoes: [...intactos, ...novos] })
 }
 
+/** Campo vazio de U3 (`null`, `[]` ou ausente) vale o mesmo; listas comparam pelo conteúdo. */
+function mesmoValor(campo: (typeof CAMPOS_EDITAVEIS)[number], a: unknown, b: unknown): boolean {
+  const vazio = campo === 'entregas' || campo === 'etiquetas' ? [] : campo === 'prioridade' || campo === 'prazo' ? null : undefined
+  return JSON.stringify(a ?? vazio) === JSON.stringify(b ?? vazio)
+}
+
 /**
  * Aplica a operação e devolve o kanban novo, já validado. Devolve **o mesmo objeto** quando nada muda (mover para o
  * mesmo lugar, editar com os mesmos valores): quem chama não grava. Pura: não toca em `k`.
@@ -227,7 +358,7 @@ export function aplicarOperacao(k: Kanban, op: OperacaoDoKanban, agora: string):
   if (!atual) throw new ErroDoKanban('o cartão não existe mais; a tela foi atualizada')
   switch (op.tipo) {
     case 'editar': {
-      const mudou = CAMPOS_EDITAVEIS.some((campo) => op.campos[campo] !== undefined && op.campos[campo] !== atual[campo])
+      const mudou = CAMPOS_EDITAVEIS.some((campo) => op.campos[campo] !== undefined && !mesmoValor(campo, op.campos[campo], atual[campo]))
       if (!mudou) return k
       const editado = { ...atual, ...op.campos, editadoEm: agora }
       return comColunas(k, { [atual.coluna]: cartoesDaColuna(k, atual.coluna).map((c) => (c.id === op.id ? editado : c)) })
@@ -250,6 +381,49 @@ export function aplicarOperacao(k: Kanban, op: OperacaoDoKanban, agora: string):
 export function novoIdDeCartao(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(4))
   return `K-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** 'E-' + 6 hex, pelo `crypto.getRandomValues`. Único no cartão: quem acrescenta confere (a validação recusa repetido). */
+export function novoIdDeEntrega(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(3))
+  return `E-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Quantas entregas estão feitas e quantas existem ("2/5"). Sem entregas: 0/0, e o cartão não mostra nada. */
+export function progressoDasEntregas(entregas: readonly Entrega[] | null | undefined): { feitas: number; total: number } {
+  const lista = entregas ?? []
+  return { feitas: lista.filter((e) => e.feita).length, total: lista.length }
+}
+
+/** A data local do relógio em 'AAAA-MM-DD' (o "hoje" do `chipDoPrazo`). */
+export function dataLocal(agora: Date = new Date()): string {
+  const dois = (n: number) => String(n).padStart(2, '0')
+  return `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`
+}
+
+export type ChipDoPrazo = {
+  tipo: 'venceu' | 'hoje' | 'amanha' | 'data'
+  /** O que aparece no chip: "venceu", "hoje", "amanhã" ou a data (05/12, com o ano quando não é o de hoje). */
+  rotulo: string
+  /** A data inteira, DD/MM/AAAA, para a dica. */
+  data: string
+}
+
+/**
+ * O chip do prazo comparado a `hoje` (os dois 'AAAA-MM-DD', datas de calendário, sem fuso). Antes de hoje: "venceu";
+ * hoje; amanhã; depois disso, a data, sem alerta. Sem prazo (ou prazo que não é data): nulo.
+ */
+export function chipDoPrazo(prazo: string | null | undefined, hoje: string): ChipDoPrazo | null {
+  const dia = diaDoPrazo(prazo)
+  const diaDeHoje = diaDoPrazo(hoje)
+  if (dia === null || diaDeHoje === null || !prazo) return null
+  const [ano, mes, d] = prazo.split('-')
+  const data = `${d}/${mes}/${ano}`
+  const dias = Math.round((dia - diaDeHoje) / 86_400_000)
+  if (dias < 0) return { tipo: 'venceu', rotulo: 'venceu', data }
+  if (dias === 0) return { tipo: 'hoje', rotulo: 'hoje', data }
+  if (dias === 1) return { tipo: 'amanha', rotulo: 'amanhã', data }
+  return { tipo: 'data', rotulo: ano === hoje.slice(0, 4) ? `${d}/${mes}` : data, data }
 }
 
 /**

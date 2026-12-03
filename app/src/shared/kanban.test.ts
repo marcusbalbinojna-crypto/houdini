@@ -8,8 +8,12 @@ import {
   type Kanban,
   aplicarOperacao,
   cartoesDaColuna,
+  chipDoPrazo,
+  dataLocal,
   mesmoCaminho,
   novoIdDeCartao,
+  novoIdDeEntrega,
+  progressoDasEntregas,
   resumoDaDescricao,
   validarKanban,
   validarOperacao
@@ -73,13 +77,13 @@ describe('formato do kanban (Decisão 116)', () => {
   })
 
   it('campo desconhecido é mantido, no cartão e na raiz, e sobrevive a uma operação', () => {
-    const a = { ...cartao('ideias', 0), prioridade: 'alta', etiquetas: ['tela'] }
+    const a = { ...cartao('ideias', 0), prioridade: 'alta', etiquetas: ['tela'], cor: { fundo: 'azul' } }
     const lido = validarKanban({ v: 1, cartoes: [a], visao: { compacta: true } })
     expect(lido).toMatchObject({ visao: { compacta: true } })
-    expect(lido.cartoes[0]).toMatchObject({ prioridade: 'alta', etiquetas: ['tela'] })
+    expect(lido.cartoes[0]).toMatchObject({ prioridade: 'alta', etiquetas: ['tela'], cor: { fundo: 'azul' } })
     const movido = aplicarOperacao(lido, { tipo: 'mover', id: a.id, coluna: 'fazendo', posicao: null }, AGORA)
     expect(movido).toMatchObject({ visao: { compacta: true } })
-    expect(movido.cartoes[0]).toMatchObject({ prioridade: 'alta', etiquetas: ['tela'], coluna: 'fazendo' })
+    expect(movido.cartoes[0]).toMatchObject({ prioridade: 'alta', etiquetas: ['tela'], cor: { fundo: 'azul' }, coluna: 'fazendo' })
   })
 
   it('renumera a ordem por coluna: ordem, depois criação, depois id', () => {
@@ -217,12 +221,13 @@ describe('validarOperacao', () => {
     expect(validarOperacao({ tipo: 'excluir', id: 'K-0000aaaa' })).toEqual({ tipo: 'excluir', id: 'K-0000aaaa' })
   })
 
-  it('recusa tipo desconhecido, campo desconhecido e campos de U3 ainda não liberados', () => {
+  it('recusa tipo desconhecido e campo desconhecido; os campos de U3 estão liberados', () => {
     expect(() => validarOperacao({ tipo: 'arquivar', id: 'K-0000aaaa' })).toThrow('tipo de operação desconhecido')
     expect(() => validarOperacao({ tipo: 'ligar-conversa', id: 'K-0000aaaa', conversa: 'C-abcd' })).toThrow('tipo de operação desconhecido')
     expect(() => validarOperacao({ tipo: 'excluir', id: 'K-0000aaaa', tudo: true })).toThrow('campo desconhecido na operação: tudo')
-    expect(() => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { prioridade: 'alta' } })).toThrow('campo desconhecido: prioridade')
+    expect(validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { prioridade: 'alta' } })).toEqual({ tipo: 'editar', id: 'K-0000aaaa', campos: { prioridade: 'alta' } })
     expect(() => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { coluna: 'fazendo' } })).toThrow('campo desconhecido: coluna')
+    expect(() => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { conversa: null } })).toThrow('campo desconhecido: conversa')
   })
 
   it('recusa id, coluna, posição, título e descrição inválidos, e editar sem nada', () => {
@@ -259,5 +264,151 @@ describe('apoio', () => {
     expect(resumoDaDescricao('\n\n## O botão some\nmais')).toBe('O botão some')
     expect(resumoDaDescricao('- [ ] medir em **1280 px**')).toBe('medir em 1280 px')
     expect(resumoDaDescricao('')).toBe('')
+  })
+})
+
+describe('campos do gerenciador (U3, M13)', () => {
+  const entrega = (n: number, feita = false) => ({ id: `E-${n.toString(16).padStart(6, '0')}`, texto: `Entrega ${n}`, feita })
+  const cinco = [entrega(1, true), entrega(2, true), entrega(3), entrega(4), entrega(5)]
+
+  it('cartão de U1, sem nenhum dos quatro campos, continua válido e sem eles', () => {
+    const a = cartao('ideias', 0)
+    const lido = kanban(a)
+    expect(lido.cartoes[0]).toEqual({ ...a, ordem: 0 })
+    for (const campo of ['entregas', 'prioridade', 'etiquetas', 'prazo']) expect(lido.cartoes[0]).not.toHaveProperty(campo)
+  })
+
+  it('os quatro campos preenchidos, e os vazios (null, []), são válidos sem mudar v', () => {
+    const cheio = kanban(cartao('ideias', 0, { entregas: cinco, prioridade: 'alta', etiquetas: ['bug', 'tela'], prazo: '2026-12-05' }))
+    expect(cheio.v).toBe(1)
+    expect(cheio.cartoes[0]).toMatchObject({ entregas: cinco, prioridade: 'alta', etiquetas: ['bug', 'tela'], prazo: '2026-12-05' })
+    expect(kanban(cartao('ideias', 0, { entregas: [], prioridade: null, etiquetas: [], prazo: null })).cartoes).toHaveLength(1)
+  })
+
+  it('entregas: acima de 100, texto vazio, id repetido, id fora do formato e feita que não é booleano são recusados', () => {
+    const muitas = Array.from({ length: 101 }, (_, i) => entrega(i))
+    expect(() => kanban(cartao('ideias', 0, { entregas: muitas }))).toThrow('cartão 1: o cartão pode ter até 100 entregas')
+    expect(kanban(cartao('ideias', 0, { entregas: muitas.slice(0, 100) })).cartoes[0].entregas).toHaveLength(100)
+    expect(() => kanban(cartao('ideias', 0, { entregas: [{ ...entrega(1), texto: '  ' }] }))).toThrow('entrega 1: a entrega não pode ficar vazia')
+    expect(() => kanban(cartao('ideias', 0, { entregas: [{ ...entrega(1), texto: 'x'.repeat(301) }] }))).toThrow('até 300 caracteres')
+    expect(() => kanban(cartao('ideias', 0, { entregas: [entrega(1), { ...entrega(1), texto: 'outra' }] }))).toThrow('entrega 2: id repetido (E-000001)')
+    expect(() => kanban(cartao('ideias', 0, { entregas: [{ ...entrega(1), id: 'E-1' }] }))).toThrow('entrega 1: id inválido')
+    expect(() => kanban(cartao('ideias', 0, { entregas: [{ ...entrega(1), feita: 'sim' as unknown as boolean }] }))).toThrow('feita precisa ser')
+    expect(() => kanban(cartao('ideias', 0, { entregas: 'tudo' as unknown as [] }))).toThrow('as entregas precisam ser uma lista')
+  })
+
+  it('prioridade fora da lista é recusada', () => {
+    for (const prioridade of ['urgente', 'Alta', 'nenhuma', 1]) {
+      expect(() => kanban(cartao('ideias', 0, { prioridade: prioridade as 'alta' }))).toThrow('prioridade desconhecida')
+    }
+    for (const prioridade of ['alta', 'media', 'baixa'] as const) expect(kanban(cartao('ideias', 0, { prioridade })).cartoes[0].prioridade).toBe(prioridade)
+  })
+
+  it('etiquetas: repetida com outra caixa, 11 etiquetas, 31 caracteres e vazia são recusadas', () => {
+    expect(() => kanban(cartao('ideias', 0, { etiquetas: ['Bug', 'tela', 'bug'] }))).toThrow('etiqueta repetida (bug)')
+    const onze = Array.from({ length: 11 }, (_, i) => `e${i}`)
+    expect(() => kanban(cartao('ideias', 0, { etiquetas: onze }))).toThrow('até 10 etiquetas')
+    expect(kanban(cartao('ideias', 0, { etiquetas: onze.slice(0, 10) })).cartoes[0].etiquetas).toHaveLength(10)
+    expect(() => kanban(cartao('ideias', 0, { etiquetas: ['x'.repeat(31)] }))).toThrow('até 30 caracteres')
+    expect(kanban(cartao('ideias', 0, { etiquetas: ['x'.repeat(30)] })).cartoes).toHaveLength(1)
+    expect(() => kanban(cartao('ideias', 0, { etiquetas: [''] }))).toThrow('a etiqueta não pode ficar vazia')
+    expect(() => kanban(cartao('ideias', 0, { etiquetas: ['a\nb'] }))).toThrow('numa linha')
+  })
+
+  it('prazo: 2026-02-30 e formato errado são recusados; 29 de fevereiro só em ano bissexto', () => {
+    for (const prazo of ['2026-02-30', '2026-13-01', '05/12/2026', '2026-12-5', '2026-12-05T00:00:00Z', 'amanhã', '']) {
+      expect(() => kanban(cartao('ideias', 0, { prazo }))).toThrow('o prazo precisa ser uma data AAAA-MM-DD que exista')
+    }
+    expect(() => kanban(cartao('ideias', 0, { prazo: '2026-02-29' }))).toThrow('o prazo precisa')
+    expect(kanban(cartao('ideias', 0, { prazo: '2028-02-29' })).cartoes[0].prazo).toBe('2028-02-29')
+  })
+
+  it('editar aceita os quatro campos, grava editadoEm e os mesmos valores (ou vazio igual a ausente) não gravam', () => {
+    const a = cartao('fazendo', 0)
+    const k = kanban(a)
+    const campos = { entregas: cinco, prioridade: 'media' as const, etiquetas: ['bug', 'tela'], prazo: '2026-12-05' }
+    const editado = aplicarOperacao(k, { tipo: 'editar', id: a.id, campos }, AGORA)
+    expect(editado.cartoes[0]).toMatchObject({ ...campos, editadoEm: AGORA, coluna: 'fazendo', movidoEm: ANTES })
+    // Listas comparam pelo conteúdo: uma cópia igual não grava.
+    expect(aplicarOperacao(editado, { tipo: 'editar', id: a.id, campos: { ...campos, entregas: cinco.map((e) => ({ ...e })) } }, AGORA)).toBe(editado)
+    // Ausente vale o mesmo que vazio.
+    expect(aplicarOperacao(k, { tipo: 'editar', id: a.id, campos: { prioridade: null, prazo: null, etiquetas: [], entregas: [] } }, AGORA)).toBe(k)
+    // Tirar volta ao vazio.
+    const limpo = aplicarOperacao(editado, { tipo: 'editar', id: a.id, campos: { prioridade: null, prazo: null, etiquetas: [], entregas: [] } }, AGORA)
+    expect(limpo.cartoes[0]).toMatchObject({ prioridade: null, prazo: null, etiquetas: [], entregas: [] })
+    expect(() => aplicarOperacao(k, { tipo: 'editar', id: a.id, campos: { prazo: '2026-02-30' } }, AGORA)).toThrow(ErroDoKanban)
+  })
+
+  it('AT-K15: marcar duas de cinco entregas grava e dá 2/5', () => {
+    const a = cartao('fazendo', 0, { entregas: cinco.map((e) => ({ ...e, feita: false })) })
+    const marcadas = (a.entregas ?? []).map((e, i) => (i < 2 ? { ...e, feita: true } : e))
+    const k = aplicarOperacao(kanban(a), { tipo: 'editar', id: a.id, campos: { entregas: marcadas } }, AGORA)
+    expect(progressoDasEntregas(validarKanban(JSON.parse(JSON.stringify(k))).cartoes[0].entregas)).toEqual({ feitas: 2, total: 5 })
+  })
+
+  it('validarOperacao: tira o espaço das pontas de entregas e etiquetas e recusa o que o arquivo recusa', () => {
+    const op = validarOperacao({
+      tipo: 'editar',
+      id: 'K-0000aaaa',
+      campos: { entregas: [{ id: 'E-0000aa', texto: '  Medir em 1280 px ', feita: false, extra: 1 }], etiquetas: [' bug '], prioridade: null, prazo: '2026-12-05' }
+    })
+    expect(op).toEqual({
+      tipo: 'editar',
+      id: 'K-0000aaaa',
+      campos: { entregas: [{ id: 'E-0000aa', texto: 'Medir em 1280 px', feita: false }], etiquetas: ['bug'], prioridade: null, prazo: '2026-12-05' }
+    })
+    const editar = (campos: Record<string, unknown>) => () => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos })
+    expect(editar({ prioridade: 'urgente' })).toThrow('prioridade desconhecida')
+    expect(editar({ etiquetas: ['Tela', ' tela'] })).toThrow('etiqueta repetida')
+    expect(editar({ prazo: '2026-02-30' })).toThrow('o prazo precisa')
+    expect(editar({ entregas: [{ id: 'E-0000aa', texto: '   ', feita: false }] })).toThrow('a entrega não pode ficar vazia')
+    expect(editar({ entregas: [{ id: 'E-0000aa', texto: 'x', feita: false }, { id: 'E-0000aa', texto: 'y', feita: true }] })).toThrow('id repetido')
+  })
+
+  it('novoIdDeEntrega: E- e 6 hex, aceito pela validação', () => {
+    const id = novoIdDeEntrega()
+    expect(id).toMatch(/^E-[0-9a-f]{6}$/)
+    expect(kanban(cartao('ideias', 0, { entregas: [{ id, texto: 'x', feita: false }] })).cartoes).toHaveLength(1)
+  })
+
+  it('progressoDasEntregas: 2/5 e 0/0 (sem entregas)', () => {
+    expect(progressoDasEntregas(cinco)).toEqual({ feitas: 2, total: 5 })
+    expect(progressoDasEntregas([])).toEqual({ feitas: 0, total: 0 })
+    expect(progressoDasEntregas(undefined)).toEqual({ feitas: 0, total: 0 })
+  })
+
+  describe('chipDoPrazo (AT-K16)', () => {
+    const HOJE = '2026-12-02'
+    it('ontem venceu; hoje; amanhã; semana que vem mostra a data, sem alerta', () => {
+      expect(chipDoPrazo('2026-12-01', HOJE)).toEqual({ tipo: 'venceu', rotulo: 'venceu', data: '01/12/2026' })
+      expect(chipDoPrazo('2025-06-10', HOJE)).toMatchObject({ tipo: 'venceu' })
+      expect(chipDoPrazo('2026-12-02', HOJE)).toEqual({ tipo: 'hoje', rotulo: 'hoje', data: '02/12/2026' })
+      expect(chipDoPrazo('2026-12-03', HOJE)).toEqual({ tipo: 'amanha', rotulo: 'amanhã', data: '03/12/2026' })
+      expect(chipDoPrazo('2026-12-09', HOJE)).toEqual({ tipo: 'data', rotulo: '09/12', data: '09/12/2026' })
+    })
+
+    it('sem prazo, ou prazo que não é data: nada', () => {
+      expect(chipDoPrazo(null, HOJE)).toBeNull()
+      expect(chipDoPrazo(undefined, HOJE)).toBeNull()
+      expect(chipDoPrazo('2026-02-30', HOJE)).toBeNull()
+    })
+
+    it('virada de mês: 31/01 para 01/02 é amanhã; 01/03 depois de 28/02 também; 30/11 visto em 01/12 venceu', () => {
+      expect(chipDoPrazo('2026-02-01', '2026-01-31')).toMatchObject({ tipo: 'amanha' })
+      expect(chipDoPrazo('2026-03-01', '2026-02-28')).toMatchObject({ tipo: 'amanha' })
+      expect(chipDoPrazo('2028-03-01', '2028-02-28')).toMatchObject({ tipo: 'data', rotulo: '01/03' })
+      expect(chipDoPrazo('2026-11-30', '2026-12-01')).toMatchObject({ tipo: 'venceu' })
+    })
+
+    it('virada de ano: 01/01 visto em 31/12 é amanhã; 31/12 visto em 01/01 venceu; outro ano leva o ano na data', () => {
+      expect(chipDoPrazo('2027-01-01', '2026-12-31')).toEqual({ tipo: 'amanha', rotulo: 'amanhã', data: '01/01/2027' })
+      expect(chipDoPrazo('2026-12-31', '2027-01-01')).toMatchObject({ tipo: 'venceu' })
+      expect(chipDoPrazo('2027-01-05', '2026-12-31')).toEqual({ tipo: 'data', rotulo: '05/01/2027', data: '05/01/2027' })
+    })
+
+    it('dataLocal devolve AAAA-MM-DD do relógio local', () => {
+      expect(dataLocal(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+      expect(dataLocal(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31')
+    })
   })
 })
