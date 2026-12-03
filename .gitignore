@@ -5,6 +5,8 @@ plugin/.orca/
 # Quadro do orquestrador: fica só nesta máquina, nunca vai para o GitHub (D-021)
 .claude/orq/tasks/
 .claude/orq/conversas/
+# Kanban do projeto: fica só nesta máquina (D-001 do kanban)
+.claude/orq/kanban/
 
 # --- Fora do repositório público, de propósito (os arquivos continuam no disco) ---
 # O que fica versionado em .claude/ é o kit SDD (comandos workflow, os agentes que

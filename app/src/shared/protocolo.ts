@@ -2,6 +2,7 @@
 import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoStatus } from './escritorio'
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
+import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from './kanban'
 import type { SubagenteDaSessao } from './subagentes'
 import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
 
@@ -485,7 +486,7 @@ export type RespostaDePedido = {
   pedido: PedidoDoAgente | null
 }
 
-export type Tela = 'conversas' | 'quadro' | 'fluxo'
+export type Tela = 'conversas' | 'quadro' | 'fluxo' | 'kanban'
 
 export type Navegacao = { tela: Tela; sessao: string | null; task: string | null }
 
@@ -543,7 +544,9 @@ export const VISTA_PADRAO: VistaDaConversa = 'terminal'
 /**
  * `vistas`: a vista escolhida por sessão do app (pelo id do terminal); a sessão que não está aqui abre em `vistaPadrao`.
  * `painelAberto`: o painel lateral da tela Conversas aberto (padrão) ou recolhido numa faixa fina.
- * Os três são opcionais: arquivo de antes destas versões não tem os campos.
+ * `kanbanProjeto`: caminho da pasta do último projeto escolhido na aba Kanban (pelo caminho, não pelo id `P-`, que muda
+ * ao remover e adicionar a pasta).
+ * Todos opcionais: arquivo de antes destas versões não tem os campos.
  */
 export type Preferencias = {
   tela: Tela
@@ -554,6 +557,7 @@ export type Preferencias = {
   vistas?: Record<string, VistaDaConversa>
   vistaPadrao?: VistaDaConversa
   painelAberto?: boolean
+  kanbanProjeto?: string | null
 }
 
 /** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
@@ -590,6 +594,10 @@ export type PonteOrq = {
   cancelarNaFila(projetoId: string, task: string): Promise<CancelamentoNaFila>
   /** "Seguir a fila" (Q2): digita a linha fixa no orquestrador parado da conversa. */
   seguirFila(projetoId: string, conversa: string): Promise<Entrega>
+  /** Kanban da pasta do projeto (Decisão 119). Arquivo ilegível ou de versão mais nova vem com `erro` e sem kanban. */
+  lerKanban(projetoId: string): Promise<LeituraDoKanban>
+  /** Aplica a operação sobre o arquivo e devolve o kanban gravado. Nunca abre terminal, conversa nem agente (M6). */
+  mudarKanban(projetoId: string, operacao: OperacaoDoKanban): Promise<Kanban>
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
   /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */

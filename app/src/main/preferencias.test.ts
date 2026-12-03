@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
 import { ESCRITORIO_PADRAO } from '@shared/escritorio'
-import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarPreferencias, validarTerminal } from './preferencias'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarKanbanProjeto, validarPreferencias, validarTerminal } from './preferencias'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -79,7 +79,9 @@ describe('lista lateral nas preferências', () => {
       // Sem vista guardada nem vista padrão: as sessões do app abrem no terminal, e o painel lateral vem aberto.
       vistas: {},
       vistaPadrao: 'terminal',
-      painelAberto: true
+      painelAberto: true,
+      // Nenhum projeto escolhido ainda na aba Kanban.
+      kanbanProjeto: null
     })
   })
 })
@@ -199,6 +201,30 @@ describe('painel lateral e vista padrão (Ajustes)', () => {
     const dados = pasta()
     criarGuarda(dados).salvarPreferencias({ tela: 'conversas', sessao: null, task: null, lista: {}, painel: PAINEL_PADRAO, painelAberto: false, vistaPadrao: 'chat' })
     expect(criarGuarda(dados).preferencias()).toMatchObject({ painelAberto: false, vistaPadrao: 'chat' })
+  })
+})
+
+describe('aba Kanban nas preferências (Decisões 117 e 121)', () => {
+  it("tela 'kanban' volta 'kanban'; tela desconhecida volta a Conversas", () => {
+    expect(validarPreferencias({ tela: 'kanban' }).tela).toBe('kanban')
+    expect(validarPreferencias({ tela: 'tabuleiro' }).tela).toBe('conversas')
+  })
+
+  it('kanbanProjeto válido é mantido; com quebra de linha, tabulação, 1001 caracteres, vazio ou número vira nulo', () => {
+    expect(validarPreferencias({ kanbanProjeto: 'C:\\Projetos\\orquestrador' }).kanbanProjeto).toBe('C:\\Projetos\\orquestrador')
+    expect(validarKanbanProjeto(`C:\\${'x'.repeat(997)}`)).toHaveLength(1000)
+    for (const valor of ['C:\\a\nb', 'C:\\a\tb', 'C:\\a\rb', 'x'.repeat(1001), '', 42, null, ['C:\\x']]) {
+      expect(validarPreferencias({ kanbanProjeto: valor }).kanbanProjeto).toBeNull()
+    }
+  })
+
+  it('arquivo antigo, sem o campo, dá nulo; a escolha e a aba sobrevivem a reabrir o app (AT-K05)', () => {
+    expect(validarPreferencias({}).kanbanProjeto).toBeNull()
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, preferencias: { tela: 'quadro' } }))
+    expect(criarGuarda(dados).preferencias()).toMatchObject({ tela: 'quadro', kanbanProjeto: null })
+    criarGuarda(dados).salvarPreferencias({ tela: 'kanban', sessao: null, task: null, lista: {}, painel: PAINEL_PADRAO, kanbanProjeto: 'C:\\Projetos\\houdini' })
+    expect(criarGuarda(dados).preferencias()).toMatchObject({ tela: 'kanban', kanbanProjeto: 'C:\\Projetos\\houdini' })
   })
 })
 

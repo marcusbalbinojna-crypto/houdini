@@ -81,7 +81,7 @@ export function validarEscritorio(valor: unknown): Escritorio {
 const PADRAO: Guardado = {
   v: 1,
   janela: { width: 1440, height: 900, maximizada: false },
-  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {}, vistaPadrao: VISTA_PADRAO, painelAberto: true },
+  preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {}, vistaPadrao: VISTA_PADRAO, painelAberto: true, kanbanProjeto: null },
   projetos: [],
   projetosRemovidos: [],
   trazidasDoOrca: [],
@@ -89,7 +89,7 @@ const PADRAO: Guardado = {
   escritorio: ESCRITORIO_PADRAO
 }
 
-const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo']
+const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo', 'kanban']
 
 function gravarJson(arquivo: string, valor: unknown): void {
   mkdirSync(dirname(arquivo), { recursive: true })
@@ -153,8 +153,14 @@ export function validarPreferencias(valor: unknown): Preferencias {
     vistas: validarVistas(p.vistas),
     // Arquivo de antes desta versão, ou valor estranho: terminal e painel aberto, como era.
     vistaPadrao: p.vistaPadrao === 'chat' || p.vistaPadrao === 'terminal' ? p.vistaPadrao : VISTA_PADRAO,
-    painelAberto: typeof p.painelAberto === 'boolean' ? p.painelAberto : true
+    painelAberto: typeof p.painelAberto === 'boolean' ? p.painelAberto : true,
+    kanbanProjeto: validarKanbanProjeto(p.kanbanProjeto)
   }
+}
+
+/** Caminho do último projeto da aba Kanban (Decisão 117): texto de 1 a 1000 caracteres numa linha; senão nulo. */
+export function validarKanbanProjeto(valor: unknown): string | null {
+  return typeof valor === 'string' && valor.length >= 1 && valor.length <= 1000 && !/[\r\n\t]/.test(valor) ? valor : null
 }
 
 export function validarTrazidas(valor: unknown): Trazida[] {

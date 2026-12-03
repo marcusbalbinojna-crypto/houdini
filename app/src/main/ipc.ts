@@ -8,6 +8,7 @@ import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
 import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
 import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
+import { type OperacaoDoKanban, validarOperacao } from '@shared/kanban'
 import { LIMITE_DO_TEXTO, Recusa, gravarImagem } from './orca/envio'
 import type { Guarda } from './preferencias'
 import { registrarPonteDasFerramentas } from './ferramentas/ponte'
@@ -141,6 +142,29 @@ export function registrarPonte(
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(typeof dados?.conversa === 'string' && ID_DE_CONVERSA.test(dados.conversa), 'conversa inválida')
       return motor.seguirFila(dados.projetoId as string, dados.conversa as string)
+    })
+  )
+
+  // ---- kanban do projeto (Decisão 119): a tela manda o id do projeto e uma operação; nunca um caminho ----
+  const operacaoValida = (valor: unknown): OperacaoDoKanban => {
+    try {
+      return validarOperacao(valor)
+    } catch (erro) {
+      throw new Recusa((erro as Error).message)
+    }
+  }
+  ipcMain.handle(
+    'kanban.ler',
+    tratar((dados: { projetoId?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      return motor.lerKanban(dados.projetoId as string)
+    })
+  )
+  ipcMain.handle(
+    'kanban.mudar',
+    tratar((dados: { projetoId?: unknown; operacao?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      return motor.mudarKanban(dados.projetoId as string, operacaoValida(dados.operacao))
     })
   )
 

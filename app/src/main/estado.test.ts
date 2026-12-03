@@ -1569,3 +1569,94 @@ describe('modo escritório: pessoa e pasta da pessoa (U1)', () => {
     expect(c.criadas.filter((x) => x === projeto)).toHaveLength(1)
   })
 })
+
+describe('kanban do projeto (DESIGN_KANBAN_DE_PROJETOS, U1)', () => {
+  /** Motor com os terminais do app e o Orca falsos, contando cada chamada: o kanban não pode chamar nenhum dos dois. */
+  function motorDoKanban() {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-kanban-'))
+    pastas.push(caminho)
+    const sumiu = join(caminho, 'pasta-que-sumiu')
+    const projetos: Projeto[] = [
+      { id: 'r1', nome: 'projeto', caminho },
+      { id: 'r2', nome: 'sumiu', caminho: sumiu }
+    ]
+    const chamadasAoOrca: string[][] = []
+    const chamadasAoApp: string[] = []
+    const app = new Proxy(
+      {
+        sessoes: () => [],
+        atualizarAproximados: async () => false,
+        atualizarSubagentes: () => false,
+        entregarAvisosPendentes: async () => undefined,
+        trabalhando: () => 0
+      } as Record<string, unknown>,
+      {
+        // Qualquer outro método do app (novaConversa, retomar, encerrar…) conta como chamada proibida.
+        get: (alvo, nome: string) =>
+          nome in alvo
+            ? alvo[nome]
+            : (...args: unknown[]) => {
+                chamadasAoApp.push(nome)
+                return args.length ? { conversa: 'C-a0a0a0', sessao: 'T-0000000a' } : undefined
+              }
+      }
+    )
+    const motor = criarMotor({
+      orca: async <T,>(args: string[]): Promise<T> => {
+        chamadasAoOrca.push(args)
+        const r = (valor: unknown) => valor as T
+        const [a, b] = args
+        if (a === 'repo' && b === 'list') return r({ repos: [] })
+        if (a === 'agent' && b === 'list') return r({ agents: [] })
+        if (a === 'terminal' && b === 'list') return r({ terminals: [] })
+        if (a === 'status') return r({ runtime: { appVersion: '1.4.271' } })
+        if (a === 'orchestration') return r({ terminal: null })
+        throw new Error(`chamada inesperada: ${args.join(' ')}`)
+      },
+      raizDoRepo,
+      app: () => app as unknown as SessoesDoApp,
+      janelaVisivel: () => true,
+      janelaEmFoco: () => true,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: { ler: () => projetos, gravar: () => undefined }
+    })
+    return { motor, caminho, sumiu, chamadasAoOrca, chamadasAoApp }
+  }
+
+  it('criar, editar, mover e excluir gravam na pasta do projeto sem chamar o app nem o Orca e sem abrir conversa ou task (M6, SC2)', async () => {
+    const c = motorDoKanban()
+    await c.motor.ciclo()
+    const sessoesAntes = c.motor.estado().sessoes.length
+    const orcaAntes = c.chamadasAoOrca.length
+    expect(c.motor.lerKanban('r1')).toMatchObject({ kanban: { v: 1, cartoes: [] }, erro: null })
+    for (let i = 0; i < 10; i++) {
+      const id = `K-0000000${i}`
+      c.motor.mudarKanban('r1', { tipo: 'criar', id, coluna: 'ideias', titulo: `Cartão ${i}` })
+      c.motor.mudarKanban('r1', { tipo: 'editar', id, campos: { descricao: `**${i}**` } })
+      c.motor.mudarKanban('r1', { tipo: 'mover', id, coluna: i % 2 ? 'fazendo' : 'a-fazer', posicao: 0 })
+    }
+    const lido = c.motor.lerKanban('r1')
+    expect(lido.arquivo).toBe(join(c.caminho, '.claude', 'orq', 'kanban', 'kanban.json'))
+    expect(lido.kanban?.cartoes).toHaveLength(10)
+    for (let i = 0; i < 10; i++) c.motor.mudarKanban('r1', { tipo: 'excluir', id: `K-0000000${i}` })
+    expect(c.motor.lerKanban('r1').kanban?.cartoes).toEqual([])
+    expect(c.chamadasAoApp).toEqual([])
+    expect(c.chamadasAoOrca.length).toBe(orcaAntes)
+    expect(c.motor.estado().sessoes).toHaveLength(sessoesAntes)
+    expect(existsSync(join(c.caminho, '.claude', 'orq', 'conversas'))).toBe(false)
+    expect(existsSync(join(c.caminho, '.claude', 'orq', 'tasks'))).toBe(false)
+  })
+
+  it('projeto desconhecido recusa; pasta inexistente recusa com o caminho e nada é criado no disco (AT-K07)', async () => {
+    const c = motorDoKanban()
+    await c.motor.ciclo()
+    expect(() => c.motor.lerKanban('r9')).toThrow('Este projeto não está na lista do app')
+    expect(() => c.motor.mudarKanban('r9', { tipo: 'excluir', id: 'K-00000000' })).toThrow('Este projeto não está na lista do app')
+    expect(() => c.motor.lerKanban('r2')).toThrow(`a pasta deste projeto não foi encontrada (${c.sumiu})`)
+    expect(() => c.motor.mudarKanban('r2', { tipo: 'criar', id: 'K-00000000', coluna: 'ideias', titulo: 'x' })).toThrow('a pasta deste projeto não foi encontrada')
+    expect(existsSync(c.sumiu)).toBe(false)
+    expect(c.chamadasAoApp).toEqual([])
+  })
+})

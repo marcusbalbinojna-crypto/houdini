@@ -87,6 +87,8 @@ import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
+import * as kanban from './kanban'
+import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from '@shared/kanban'
 
 /** Ritmos da Decisão 3, em ms: [janela visível, janela em segundo plano]. */
 export const RITMOS = {
@@ -406,7 +408,9 @@ export function criarMotor(deps: DepsDoMotor) {
     for (const pasta of pastas) {
       if (vigias.has(pasta)) continue
       try {
-        const vigia = watch(pasta, { recursive: true }, () => {
+        // Gravar o kanban não muda o registro: o evento dentro de `kanban/` não faz reler nada (Decisão 124).
+        const vigia = watch(pasta, { recursive: true }, (_evento, nome) => {
+          if (kanban.ehDoKanban(nome)) return
           registroSujo = true
         })
         vigia.on('error', () => {
@@ -858,6 +862,13 @@ export function criarMotor(deps: DepsDoMotor) {
     return projeto
   }
 
+  /** O caminho do projeto da lista, só com a pasta no disco: o kanban nunca cria a pasta de um projeto que sumiu. */
+  function pastaDoKanban(projetoId: string): string {
+    const projeto = projetoPorId(projetoId)
+    if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
+    return projeto.caminho
+  }
+
   const recusaDaLista = (erro: unknown): ResultadoDeProjeto => {
     if (erro instanceof RecusaDeLista) return { ok: false, motivo: erro.message }
     throw erro
@@ -982,6 +993,21 @@ export function criarMotor(deps: DepsDoMotor) {
     seguirFila(projetoId: string, conversa: string): Promise<Entrega> {
       projetoPorId(projetoId)
       return naFila(() => fila.seguir(projetoId, conversa))
+    },
+
+    // ---- kanban do projeto (DESIGN_KANBAN_DE_PROJETOS, Decisão 119): fora do retrato, sem tocar no registro ----
+
+    /** Lê o kanban da pasta do projeto. Pasta inexistente recusa com a frase da Nova conversa e não cria nada. */
+    lerKanban(projetoId: string): LeituraDoKanban {
+      return kanban.lerKanban(pastaDoKanban(projetoId))
+    },
+
+    /**
+     * Aplica a operação sobre o que está no disco e grava. Não abre terminal, conversa, orquestrador nem worker, e não
+     * marca o registro sujo: o kanban não entra no retrato (M6, S2).
+     */
+    mudarKanban(projetoId: string, operacao: OperacaoDoKanban): Kanban {
+      return kanban.mudarKanban(pastaDoKanban(projetoId), operacao)
     },
 
     /**
