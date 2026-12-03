@@ -1,0 +1,18 @@
+/* Arrastar do kanban (DESIGN_KANBAN_DE_PROJETOS, Decisão 125): arquivo próprio, importado pela coluna, para não
+   dividir o estilo.css com a U3. Só variáveis de :root. O foco do teclado no cartão usa o :focus-visible global. */
+
+.colunas.kanban .cartao-arrastavel {
+  border-radius: var(--r-3);
+}
+
+/* O cartão que está sendo levado: sombra para sair do plano das colunas. */
+.colunas.kanban .cartao-arrastavel.arrastando {
+  box-shadow: 0 12px 28px -8px var(--fundo);
+  cursor: grabbing;
+}
+
+/* A coluna onde o cartão cai se for solto agora. */
+.colunas.kanban .coluna-kanban.alvo-do-arraste {
+  border-color: var(--orq-trilho-forte);
+  background: var(--orq-fundo);
+}
