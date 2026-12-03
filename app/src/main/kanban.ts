@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { gravarJson, pastaOrq } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import { ErroDeVersaoDoKanban, ErroDoKanban, type Kanban, type LeituraDoKanban, type OperacaoDoKanban, aplicarOperacao, validarKanban } from '@shared/kanban'
 
-/** Acima disto o arquivo não é lido: com centenas de cartões ele fica em dezenas de KB. */
+/** Acima disto o arquivo não é lido nem gravado: com centenas de cartões ele fica em dezenas de KB. */
 export const LIMITE_DO_ARQUIVO = 5 * 1024 * 1024
 
 export function arquivoDoKanban(caminhoDoProjeto: string): string {
@@ -50,6 +50,12 @@ export function mudarKanban(caminhoDoProjeto: string, op: OperacaoDoKanban, agor
   if (lido.erro !== null) throw new ErroDoKanban(lido.erro)
   const novo = aplicarOperacao(lido.kanban, op, agora)
   if (novo === lido.kanban) return novo
+  // O limite da leitura vale também na gravação: um arquivo maior travaria ler, criar e excluir dali em diante.
+  // Mede o mesmo texto que o gravarJson escreve. Excluir e editar para menos sempre cabem, porque o lido já coube.
+  const bytes = Buffer.byteLength(`${JSON.stringify(novo, null, 2)}\n`, 'utf8')
+  if (bytes > LIMITE_DO_ARQUIVO) {
+    throw new ErroDoKanban(`o kanban passaria de ${LIMITE_DO_ARQUIVO / 1024 / 1024} MB e a mudança não foi gravada; exclua cartões ou encurte descrições`)
+  }
   try {
     mkdirSync(dirname(lido.arquivo), { recursive: true })
     gravarJson(lido.arquivo, novo)

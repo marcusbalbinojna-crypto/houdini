@@ -95,6 +95,41 @@ describe('arquivo do kanban (Decisões 116 e 118)', () => {
     expect(hash(arquivo)).toBe(antes)
   })
 
+  it('a mudança que passaria de 5 MB é recusada antes de gravar; excluir e encurtar continuam valendo', () => {
+    const p = projeto()
+    mudarKanban(p, CRIAR)
+    const arquivo = arquivoDoKanban(p)
+    const base = JSON.parse(readFileSync(arquivo, 'utf8')).cartoes[0]
+    const texto = (cartoes: unknown[]) => `${JSON.stringify({ v: 1, cartoes }, null, 2)}\n`
+    const bytes = (cartoes: unknown[]) => Buffer.byteLength(texto(cartoes), 'utf8')
+    // Cartões com 20 000 caracteres acentuados (40 000 bytes) até perto do limite, e o último completa até sobrar ~100 bytes.
+    const cartoes: Record<string, unknown>[] = []
+    const novo = (i: number, descricao: string) => ({ ...base, id: `K-${i.toString(16).padStart(8, '0')}`, titulo: `Cartão ${i}`, ordem: i - 1, descricao })
+    while (bytes([...cartoes, novo(cartoes.length + 1, 'ç'.repeat(20_000))]) <= LIMITE_DO_ARQUIVO) cartoes.push(novo(cartoes.length + 1, 'ç'.repeat(20_000)))
+    const ultimo = novo(cartoes.length + 1, '')
+    const folga = LIMITE_DO_ARQUIVO - bytes([...cartoes, ultimo]) - 100
+    ultimo.descricao = 'ç'.repeat(Math.floor(folga / 2))
+    cartoes.push(ultimo)
+    writeFileSync(arquivo, texto(cartoes), 'utf8')
+    expect(statSync(arquivo).size).toBeLessThanOrEqual(LIMITE_DO_ARQUIVO)
+    expect(statSync(arquivo).size).toBeGreaterThan(LIMITE_DO_ARQUIVO - 200)
+    expect(lerKanban(p).erro).toBeNull()
+    const antes = hash(arquivo)
+
+    // Criar e aumentar uma descrição passariam do limite: recusa com a frase clara e o arquivo fica igual.
+    expect(() => mudarKanban(p, { ...CRIAR, id: 'K-ffffffff' })).toThrow('o kanban passaria de 5 MB')
+    expect(() => mudarKanban(p, { tipo: 'editar', id: cartoes[0].id as string, campos: { titulo: 'ã'.repeat(200) } })).toThrow('o kanban passaria de 5 MB')
+    expect(hash(arquivo)).toBe(antes)
+    expect(readdirSync(join(p, '.claude', 'orq', 'kanban'))).toEqual(['kanban.json'])
+    expect(lerKanban(p).erro).toBeNull()
+
+    // Encurtar e excluir diminuem o arquivo e gravam.
+    expect(mudarKanban(p, { tipo: 'editar', id: ultimo.id as string, campos: { descricao: 'curta' } }).cartoes).toHaveLength(cartoes.length)
+    expect(mudarKanban(p, { tipo: 'excluir', id: cartoes[1].id as string }).cartoes).toHaveLength(cartoes.length - 1)
+    expect(statSync(arquivo).size).toBeLessThan(LIMITE_DO_ARQUIVO - 40_000)
+    expect(lerKanban(p).erro).toBeNull()
+  })
+
   it('mover para o mesmo lugar não regrava (mtime igual)', () => {
     const p = projeto()
     mudarKanban(p, CRIAR)
