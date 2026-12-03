@@ -4420,3 +4420,89 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---------- Kanban (DESIGN_KANBAN_DE_PROJETOS, Decisão 125): reaproveita o Quadro; U2 tem o seu arrastar.css ---------- */
+
+.colunas.kanban {
+  grid-template-columns: repeat(4, minmax(240px, 1fr));
+}
+.quadro-barra .kanban-arquivo {
+  margin-left: auto;
+}
+.kanban-carregando {
+  padding: var(--s-3) var(--s-4);
+}
+.coluna-kanban header {
+  gap: var(--s-2);
+}
+.coluna-kanban header .rotulo {
+  margin-right: auto;
+}
+.coluna-kanban .cartoes {
+  margin: 0;
+  list-style: none;
+}
+.coluna-kanban .cartoes > li {
+  display: flex;
+  flex-direction: column;
+}
+.coluna-vazia {
+  padding: 6px;
+}
+/* O título é o botão que abre o detalhe: sem cara de botão, com o foco visível do teclado. */
+.cartao-kanban .titulo-do-cartao {
+  all: unset;
+  cursor: pointer;
+  border-radius: var(--r-1);
+  overflow-wrap: anywhere;
+}
+.cartao-kanban .titulo-do-cartao:focus-visible {
+  outline: 2px solid var(--orq);
+  outline-offset: 2px;
+}
+.cartao-kanban .acoes {
+  justify-content: flex-end;
+}
+.menu-mover {
+  height: 26px;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha);
+  background: var(--painel);
+  color: var(--texto-3);
+  font: 400 12px/1 var(--f-texto);
+  cursor: pointer;
+}
+.menu-mover:hover,
+.menu-mover:focus-visible {
+  border-color: var(--linha-forte);
+  color: var(--texto);
+}
+.novo-cartao {
+  gap: 4px;
+}
+.novo-cartao input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--orq-trilho-forte);
+  background: var(--fundo);
+}
+.dialogo-cartao .corpo {
+  max-height: min(70vh, 720px);
+  overflow-y: auto;
+}
+.dialogo-cartao h2 {
+  overflow-wrap: anywhere;
+}
+.dialogo-cartao .linha-do-cartao {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dialogo .corpo p.datas-do-cartao {
+  font-size: 12px;
+  color: var(--texto-3);
+}

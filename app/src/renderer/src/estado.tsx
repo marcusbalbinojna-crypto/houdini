@@ -53,6 +53,9 @@ type Contexto = {
   ferramentas: RetratoDasFerramentas | null
   ferramentasAbertas: boolean
   abrirFerramentas(abertas: boolean): void
+  /** Aba Kanban: caminho da pasta do último projeto escolhido (Decisão 117). Guardado nas preferências. */
+  kanbanProjeto: string | null
+  escolherProjetoDoKanban(caminho: string): void
 }
 
 const Ctx = createContext<Contexto | null>(null)
@@ -84,6 +87,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [vistaPadrao, mudarVistaPadrao] = useState<VistaDaConversa>(VISTA_PADRAO)
   const [painelAberto, abrirPainel] = useState(true)
   const [ajustesAbertos, abrirAjustes] = useState(false)
+  const [kanbanProjeto, escolherProjetoDoKanban] = useState<string | null>(null)
   const carregouPreferencias = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
@@ -113,6 +117,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       // Preferências de antes destes campos: terminal e painel aberto, como era.
       mudarVistaPadrao(p.vistaPadrao ?? VISTA_PADRAO)
       abrirPainel(p.painelAberto ?? true)
+      escolherProjetoDoKanban(p.kanbanProjeto ?? null)
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
@@ -161,11 +166,11 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!carregouPreferencias.current) return
     const espera = window.setTimeout(
-      () => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel, vistas, vistaPadrao, painelAberto }),
+      () => void window.orq.salvarPreferencias({ tela: nav.tela, sessao: nav.sessao, task: nav.task, lista, painel, vistas, vistaPadrao, painelAberto, kanbanProjeto }),
       400
     )
     return () => window.clearTimeout(espera)
-  }, [nav, lista, painel, vistas, vistaPadrao, painelAberto])
+  }, [nav, lista, painel, vistas, vistaPadrao, painelAberto, kanbanProjeto])
 
   const valor = useMemo(
     () => ({
@@ -194,9 +199,11 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       abrirAjustes,
       ferramentas,
       ferramentasAbertas,
-      abrirFerramentas
+      abrirFerramentas,
+      kanbanProjeto,
+      escolherProjetoDoKanban
     }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas]
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas, kanbanProjeto]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }
@@ -220,5 +227,6 @@ export function useAgora(): number {
 export const TELAS: { tela: Tela; titulo: string; tecla: string }[] = [
   { tela: 'conversas', titulo: 'Conversas', tecla: '1' },
   { tela: 'quadro', titulo: 'Quadro', tecla: '2' },
-  { tela: 'fluxo', titulo: 'Fluxo', tecla: '3' }
+  { tela: 'fluxo', titulo: 'Fluxo', tecla: '3' },
+  { tela: 'kanban', titulo: 'Kanban', tecla: '4' }
 ]

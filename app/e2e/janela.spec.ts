@@ -55,7 +55,7 @@ async function semProcessosDaPasta(pasta: string, tempoMs = 20_000): Promise<str
   return vivos
 }
 
-test('a janela abre, Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, e o painel Ferramentas abre do topo', async () => {
+test('a janela abre, Ctrl+1 a Ctrl+4 levam a Conversas, Quadro, Fluxo e Kanban, e o painel Ferramentas abre do topo', async () => {
   expect(existsSync(join(app, 'out', 'main', 'index.js')), 'out/ do build (rode pelo "npm run e2e", que compila antes)').toBe(true)
   expect(existsSync(executavel), 'electron.exe (node node_modules/electron/install.js)').toBe(true)
 
@@ -96,6 +96,13 @@ test('a janela abre, Ctrl+1, Ctrl+2 e Ctrl+3 levam a Conversas, Quadro e Fluxo, 
     await expect(aba('Fluxo')).toHaveAttribute('aria-selected', 'true')
     await expect(janela.getByRole('region', { name: 'Mapa da task' })).toBeVisible()
     await expect(janela.getByRole('complementary', { name: 'Tasks' })).toBeVisible()
+
+    // Kanban (DESIGN_KANBAN_DE_PROJETOS, M1): a quarta aba, com o seletor de projeto. Sem projeto na pasta de dados do
+    // teste, as colunas não aparecem; o seletor, sim.
+    await janela.keyboard.press('Control+4')
+    await expect(aba('Kanban')).toHaveAttribute('aria-selected', 'true')
+    await expect(janela.getByLabel('Projeto do kanban')).toBeVisible()
+    await expect(janela.getByRole('region', { name: 'Mapa da task' })).toHaveCount(0)
 
     await janela.keyboard.press('Control+1')
     await expect(aba('Conversas')).toHaveAttribute('aria-selected', 'true')
