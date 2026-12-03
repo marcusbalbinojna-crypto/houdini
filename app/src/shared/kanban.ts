@@ -29,6 +29,11 @@ export const LIMITE_DE_ETIQUETAS = 10
 export const LIMITE_DA_ETIQUETA = 30
 const ID_DE_ENTREGA = /^E-[0-9a-f]{6}$/
 const DATA_DO_PRAZO = /^(\d{4})-(\d{2})-(\d{2})$/
+/** O mesmo formato que o IPC `conversa.nova` aceita (`main/ipc.ts`). */
+const ID_DE_CONVERSA = /^C-[a-z0-9]{4,12}$/
+
+/** U4: a conversa aberta pelo "Mandar ao orquestrador" e quando o cartão a gravou. */
+export type ConversaDoCartao = { id: string; em: string }
 
 /**
  * Campos desconhecidos (no cartão e na raiz) são mantidos como vieram: um app mais velho, com o mesmo `v`, nunca
@@ -57,6 +62,8 @@ export type CartaoDoKanban = {
   etiquetas?: string[]
   /** 'AAAA-MM-DD', uma data que existe no calendário; `null` ou ausente = sem prazo. */
   prazo?: string | null
+  /** U4: a última conversa aberta a partir do cartão; ausente ou `null` = nunca mandado. Não muda a coluna. */
+  conversa?: ConversaDoCartao | null
 }
 
 export type Kanban = { v: 1; cartoes: CartaoDoKanban[] }
@@ -76,6 +83,8 @@ export type OperacaoDoKanban =
   /** `posicao`: índice final na coluna de destino, já sem o próprio cartão; `null` (ou além do fim) = fim. */
   | { tipo: 'mover'; id: string; coluna: ColunaDoKanban; posicao: number | null }
   | { tipo: 'excluir'; id: string }
+  /** U4: grava a conversa aberta pelo cartão (substitui a anterior), sem mudar coluna nem ordem. */
+  | { tipo: 'ligar-conversa'; id: string; conversa: string }
 
 export class ErroDoKanban extends Error {
   constructor(mensagem: string) {
@@ -181,6 +190,14 @@ export function motivoParaRecusarEntregas(entregas: unknown): string | null {
   return null
 }
 
+export function motivoParaRecusarConversa(conversa: unknown): string | null {
+  if (conversa === null) return null
+  if (!ehObjeto(conversa)) return 'a conversa do cartão não é um objeto'
+  if (typeof conversa.id !== 'string' || !ID_DE_CONVERSA.test(conversa.id)) return 'id de conversa inválido'
+  if (!ehData(conversa.em)) return 'a data da conversa do cartão não é uma data'
+  return null
+}
+
 /** As regras dos quatro campos de U3, as mesmas no arquivo e na operação. Ausente (`undefined`) é sempre válido. */
 const MOTIVO_DO_CAMPO = {
   entregas: motivoParaRecusarEntregas,
@@ -207,6 +224,8 @@ function validarCartao(valor: unknown, indice: number): CartaoDoKanban {
     const motivo = valor[campo] === undefined ? null : MOTIVO_DO_CAMPO[campo](valor[campo])
     if (motivo) throw falha(motivo)
   }
+  const conversa = valor.conversa === undefined ? null : motivoParaRecusarConversa(valor.conversa)
+  if (conversa) throw falha(conversa)
   // Cópia rasa: os campos desconhecidos vão junto, como vieram.
   return { ...valor } as CartaoDoKanban
 }
@@ -316,6 +335,10 @@ export function validarOperacao(valor: unknown): OperacaoDoKanban {
     case 'excluir':
       chaves(['tipo', 'id'])
       return { tipo: 'excluir', id }
+    case 'ligar-conversa':
+      chaves(['tipo', 'id', 'conversa'])
+      if (typeof valor.conversa !== 'string' || !ID_DE_CONVERSA.test(valor.conversa)) throw new ErroDoKanban('id de conversa inválido')
+      return { tipo: 'ligar-conversa', id, conversa: valor.conversa }
     default:
       throw new ErroDoKanban('tipo de operação desconhecido')
   }
@@ -374,6 +397,12 @@ export function aplicarOperacao(k: Kanban, op: OperacaoDoKanban, agora: string):
     }
     case 'excluir':
       return comColunas(k, { [atual.coluna]: cartoesDaColuna(k, atual.coluna).filter((c) => c.id !== op.id) })
+    case 'ligar-conversa': {
+      // A mesma conversa de novo não muda nada; outra substitui a anterior. Coluna, ordem e datas do cartão ficam.
+      if (atual.conversa?.id === op.conversa) return k
+      const ligado = { ...atual, conversa: { id: op.conversa, em: agora } }
+      return validarKanban({ ...k, cartoes: k.cartoes.map((c) => (c.id === op.id ? ligado : c)) })
+    }
   }
 }
 

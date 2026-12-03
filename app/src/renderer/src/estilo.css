@@ -4462,6 +4462,24 @@ button:disabled {
 }
 .cartao-kanban .acoes {
   justify-content: flex-end;
+  flex-wrap: wrap;
+}
+/* U4 (Decisão 123): a etiqueta do andamento da conversa; clicável quando o orquestrador está aberto. */
+.etiqueta-andamento {
+  max-width: 100%;
+}
+button.etiqueta-andamento {
+  cursor: pointer;
+}
+button.etiqueta-andamento:hover {
+  border-color: var(--texto-3);
+}
+button.etiqueta-andamento:focus-visible {
+  outline: 2px solid var(--orq);
+  outline-offset: 2px;
+}
+.cartao-kanban .mandar-ao-orquestrador {
+  margin-right: auto;
 }
 .menu-mover {
   height: 26px;

@@ -1,5 +1,6 @@
 // Nova conversa em qualquer projeto (M5): escolhe o projeto, o modo de gasto (MODOS_DE_GASTO), liga ou não o Modo
 // OpenCode e escreve o pedido (com anexos, como no Compositor); o motor abre o orquestrador com a skill orq.
+// Aberta pelo kanban (Decisão 122), começa com o projeto travado e o pedido do cartão; o resto é igual.
 import { FolderPlus, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { GASTO_INICIAL, type Gasto } from '@shared/gasto'
@@ -11,14 +12,17 @@ import { ResumoDoModoOpencode, ResumoDoOrquestradorNoOpencode, SwitchDoOpencode,
 import { useAdicionarPasta } from './Projetos'
 
 export function NovaConversa() {
-  const { estado, nav, irPara, avisar, abrirNovaConversa } = useOrq()
+  const { estado, nav, irPara, avisar, abrirNovaConversa, novaConversaInicio } = useOrq()
+  // O início desta abertura, guardado na montagem: a janela monta a cada abertura.
+  const [inicio] = useState(() => novaConversaInicio ?? {})
+  const travado = Boolean(inicio.projetoId)
   const projetos = estado?.projetos ?? []
   const daSessao = estado?.sessoes.find((s) => s.id === nav.sessao)?.projetoId
   const sugerido = projetos.find((p) => p.id === daSessao && p.pastaExiste)?.id ?? projetos.find((p) => p.pastaExiste)?.id ?? projetos[0]?.id ?? ''
-  const [projeto, setProjeto] = useState(sugerido)
+  const [projeto, setProjeto] = useState(inicio.projetoId ?? sugerido)
   const [adicionarPasta, adicionando] = useAdicionarPasta()
   const escolhido = projetos.find((p) => p.id === projeto)
-  const [pedido, setPedido] = useState('')
+  const [pedido, setPedido] = useState(inicio.pedido ?? '')
   const { anexos, juntar, tirar, colar, arrastando, soltura } = useAnexos()
   const [enviando, setEnviando] = useState(false)
   // A janela monta a cada abertura: começa sempre no Padrão, sem lembrar a última escolha (D-008).
@@ -50,7 +54,9 @@ export function NovaConversa() {
       ? 'O Orca não está aberto.'
       : !projetos.length
         ? 'Adicione a pasta de um projeto para começar.'
-        : escolhido && !escolhido.pastaExiste
+        : travado && !escolhido
+          ? 'O projeto do kanban saiu da lista de projetos.'
+          : escolhido && !escolhido.pastaExiste
           ? `A pasta deste projeto não foi encontrada (${escolhido.caminho}). Ela foi renomeada, apagada ou está num disco desligado.`
           : estado.skill.estado !== 'ok'
             ? (estado.skill.aviso ?? 'A skill orq precisa ser instalada.')
@@ -69,6 +75,12 @@ export function NovaConversa() {
         comOpencode && orquestradorOpencode ? true : undefined
       )
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
+      // A conversa já abriu: quem pediu (o cartão do kanban) guarda o id antes de a janela fechar e a tela mudar.
+      try {
+        inicio.aoAbrir?.(conversa)
+      } catch (erro) {
+        avisar(`Conversa ${conversa} aberta, mas o cartão não guardou: ${mensagemDeErro(erro)}`, 'erro')
+      }
       abrirNovaConversa(false)
       if (sessao) irPara({ tela: 'conversas', sessao })
       else avisar(`Conversa ${conversa} aberta em ${nome}. Ela aparece na lista em instantes.`, 'ok')
@@ -94,24 +106,33 @@ export function NovaConversa() {
               Projeto
             </label>
             <div className="linha-projeto">
-              <select id="nova-projeto" value={projeto} onChange={(e) => setProjeto(e.target.value)}>
+              <select
+                id="nova-projeto"
+                value={projeto}
+                onChange={(e) => setProjeto(e.target.value)}
+                disabled={travado}
+                title={travado ? 'Projeto do kanban' : undefined}
+              >
                 {projetos.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.pastaExiste ? p.nome : `${p.nome} (pasta não encontrada)`}
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                className="botao"
-                onClick={() => void adicionarPasta().then((novo) => novo && setProjeto(novo.id))}
-                disabled={adicionando}
-                title="Escolher uma pasta no Windows e incluí-la na lista de projetos"
-              >
-                {adicionando ? <LoaderCircle size={14} className="girando" aria-hidden /> : <FolderPlus size={14} aria-hidden />}
-                Adicionar pasta…
-              </button>
+              {!travado && (
+                <button
+                  type="button"
+                  className="botao"
+                  onClick={() => void adicionarPasta().then((novo) => novo && setProjeto(novo.id))}
+                  disabled={adicionando}
+                  title="Escolher uma pasta no Windows e incluí-la na lista de projetos"
+                >
+                  {adicionando ? <LoaderCircle size={14} className="girando" aria-hidden /> : <FolderPlus size={14} aria-hidden />}
+                  Adicionar pasta…
+                </button>
+              )}
             </div>
+            {travado && <span className="dica">Projeto do kanban.</span>}
             {escolhido && escolhido.pastaExiste && !escolhido.git && <span className="dica">Esta pasta não é um repositório git: workers com worktree não abrem nela.</span>}
           </div>
           <div className="campo">

@@ -19,6 +19,19 @@ import { alternarSecaoDoPainel } from './util'
 /** `acao`: o aviso leva um botão; "ferramentas" abre o painel Ferramentas (recusa por CLI ausente). */
 export type Toast = { id: number; tom: 'ok' | 'erro' | 'atencao' | 'neutro'; texto: string; acao?: 'ferramentas' }
 
+/**
+ * Como a janela Nova conversa abre (Decisão 122). Sem nada, como sempre: seletor livre e pedido vazio. O kanban passa
+ * o projeto (travado no seletor), o pedido montado do cartão (editável) e quem avisar depois que a conversa abriu.
+ */
+export type InicioDaNovaConversa = {
+  /** Projeto escolhido e travado no seletor. */
+  projetoId?: string
+  /** Texto inicial do pedido, editável. */
+  pedido?: string
+  /** Chamado depois que `window.orq.novaConversa` respondeu, antes de fechar a janela. Fechar sem abrir não chama. */
+  aoAbrir?: (conversa: string) => void
+}
+
 type Contexto = {
   estado: Estado | null
   conversa: Conversa | null
@@ -28,7 +41,10 @@ type Contexto = {
   toasts: Toast[]
   fecharToast(id: number): void
   novaConversaAberta: boolean
-  abrirNovaConversa(aberta: boolean): void
+  /** O `inicio` vale só para esta abertura; sem ele a janela abre como sempre. */
+  abrirNovaConversa(aberta: boolean, inicio?: InicioDaNovaConversa): void
+  /** Com o que a janela aberta começou; nulo com ela fechada. */
+  novaConversaInicio: InicioDaNovaConversa | null
   /** Lista lateral: seção das inativas e projetos recolhidos. Guardado nas preferências. */
   lista: PreferenciasDaLista
   mudarLista(mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista): void
@@ -68,7 +84,13 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [conversa, setConversa] = useState<Conversa | null>(null)
   const [nav, setNav] = useState<Navegacao>({ tela: 'conversas', sessao: null, task: null })
   const [toasts, setToasts] = useState<Toast[]>([])
-  const [novaConversaAberta, abrirNovaConversa] = useState(false)
+  const [novaConversaInicio, setNovaConversaInicio] = useState<InicioDaNovaConversa | null>(null)
+  const novaConversaAberta = novaConversaInicio !== null
+  // Com a janela já aberta (Ctrl+N de novo), o início dela fica: o projeto travado e o `aoAbrir` não se perdem.
+  const abrirNovaConversa = useCallback(
+    (aberta: boolean, inicio?: InicioDaNovaConversa) => setNovaConversaInicio((atual) => (aberta ? (atual ?? inicio ?? {}) : null)),
+    []
+  )
   const [lista, setLista] = useState<PreferenciasDaLista>(LISTA_PADRAO)
   const mudarLista = useCallback((mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista) => setLista(mudanca), [])
   const [projetosAbertos, abrirProjetos] = useState(false)
@@ -183,6 +205,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       fecharToast,
       novaConversaAberta,
       abrirNovaConversa,
+      novaConversaInicio,
       lista,
       mudarLista,
       projetosAbertos,
@@ -203,7 +226,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       kanbanProjeto,
       escolherProjetoDoKanban
     }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas, kanbanProjeto]
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, novaConversaInicio, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas, kanbanProjeto]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

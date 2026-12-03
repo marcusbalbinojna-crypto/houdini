@@ -223,7 +223,7 @@ describe('validarOperacao', () => {
 
   it('recusa tipo desconhecido e campo desconhecido; os campos de U3 estão liberados', () => {
     expect(() => validarOperacao({ tipo: 'arquivar', id: 'K-0000aaaa' })).toThrow('tipo de operação desconhecido')
-    expect(() => validarOperacao({ tipo: 'ligar-conversa', id: 'K-0000aaaa', conversa: 'C-abcd' })).toThrow('tipo de operação desconhecido')
+    expect(() => validarOperacao({ tipo: 'desligar-conversa', id: 'K-0000aaaa', conversa: 'C-abcd' })).toThrow('tipo de operação desconhecido')
     expect(() => validarOperacao({ tipo: 'excluir', id: 'K-0000aaaa', tudo: true })).toThrow('campo desconhecido na operação: tudo')
     expect(validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { prioridade: 'alta' } })).toEqual({ tipo: 'editar', id: 'K-0000aaaa', campos: { prioridade: 'alta' } })
     expect(() => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { coluna: 'fazendo' } })).toThrow('campo desconhecido: coluna')
@@ -410,5 +410,59 @@ describe('campos do gerenciador (U3, M13)', () => {
       expect(dataLocal(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
       expect(dataLocal(new Date(2026, 11, 31, 0, 1))).toBe('2026-12-31')
     })
+  })
+})
+
+describe('conversa do cartão (U4, M15)', () => {
+  it('ligar-conversa grava { id, em } e mantém coluna, ordem e as datas do cartão', () => {
+    const a = cartao('a-fazer', 0)
+    const b = cartao('a-fazer', 1)
+    const c = cartao('a-fazer', 2)
+    const k = kanban(a, b, c)
+    const ligado = aplicarOperacao(k, { tipo: 'ligar-conversa', id: b.id, conversa: 'C-x7k2q9' }, AGORA)
+    const novo = ligado.cartoes.find((x) => x.id === b.id)
+    expect(novo?.conversa).toEqual({ id: 'C-x7k2q9', em: AGORA })
+    expect(novo).toMatchObject({ coluna: 'a-fazer', ordem: 1, editadoEm: ANTES, movidoEm: ANTES })
+    expect(titulos(ligado, 'a-fazer')).toEqual(titulos(k, 'a-fazer'))
+    expect(ordens(ligado, 'a-fazer')).toEqual([0, 1, 2])
+    expect(k.cartoes.find((x) => x.id === b.id)?.conversa).toBeUndefined()
+  })
+
+  it('ligar de novo substitui a conversa anterior; a mesma conversa devolve o mesmo objeto', () => {
+    const a = cartao('fazendo', 0)
+    const k1 = aplicarOperacao(kanban(a), { tipo: 'ligar-conversa', id: a.id, conversa: 'C-aaaa11' }, ANTES)
+    const k2 = aplicarOperacao(k1, { tipo: 'ligar-conversa', id: a.id, conversa: 'C-bbbb22' }, AGORA)
+    expect(k2.cartoes[0].conversa).toEqual({ id: 'C-bbbb22', em: AGORA })
+    expect(aplicarOperacao(k2, { tipo: 'ligar-conversa', id: a.id, conversa: 'C-bbbb22' }, AGORA)).toBe(k2)
+  })
+
+  it('validarOperacao aceita ligar-conversa e recusa id de conversa inválido e campo a mais', () => {
+    expect(validarOperacao({ tipo: 'ligar-conversa', id: 'K-0000aaaa', conversa: 'C-x7k2q9' })).toEqual({
+      tipo: 'ligar-conversa',
+      id: 'K-0000aaaa',
+      conversa: 'C-x7k2q9'
+    })
+    for (const conversa of ['', 'C-', 'C-AB12', 'X-abcd12', 'C-abcd/..', 'C-' + 'a'.repeat(13), 12, null, undefined]) {
+      expect(() => validarOperacao({ tipo: 'ligar-conversa', id: 'K-0000aaaa', conversa })).toThrow('id de conversa inválido')
+    }
+    expect(() => validarOperacao({ tipo: 'ligar-conversa', id: 'K-0000aaaa', conversa: 'C-abcd', coluna: 'entregue' })).toThrow(
+      'campo desconhecido na operação: coluna'
+    )
+  })
+
+  it('cartão inexistente: ligar-conversa recusa com a frase da tela', () => {
+    const k = kanban(cartao('ideias', 0))
+    expect(() => aplicarOperacao(k, { tipo: 'ligar-conversa', id: 'K-ffffffff', conversa: 'C-abcd12' }, AGORA)).toThrow(
+      'o cartão não existe mais; a tela foi atualizada'
+    )
+  })
+
+  it('no arquivo: conversa ausente ou null é válida; id ou data inválidos são recusados', () => {
+    expect(kanban(cartao('ideias', 0)).cartoes[0].conversa).toBeUndefined()
+    expect(kanban(cartao('ideias', 0, { conversa: null })).cartoes[0].conversa).toBeNull()
+    expect(kanban(cartao('ideias', 0, { conversa: { id: 'C-abcd12', em: AGORA } })).cartoes[0].conversa).toEqual({ id: 'C-abcd12', em: AGORA })
+    expect(() => kanban(cartao('ideias', 0, { conversa: { id: 'C-ABCD', em: AGORA } }))).toThrow('id de conversa inválido')
+    expect(() => kanban(cartao('ideias', 0, { conversa: { id: 'C-abcd12', em: 'ontem' } }))).toThrow(ErroDoKanban)
+    expect(() => kanban(cartao('ideias', 0, { conversa: 'C-abcd12' as never }))).toThrow(ErroDoKanban)
   })
 })
