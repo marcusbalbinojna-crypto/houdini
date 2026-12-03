@@ -9,7 +9,7 @@
 | **Feature** | KANBAN_DE_PROJETOS |
 | **Date** | 2026-12-02 |
 | **Author** | brainstorm (worker da task `tela-de-kanban-de-tasks-por-projeto`, conversa C-733188) |
-| **Status** | Aguardando as respostas do Marcus (seção "Perguntas para o Marcus") |
+| **Status** | Aprovado: o Marcus seguiu todas as recomendações (D-001, 02/12/2026); próximo: [DEFINE_KANBAN_DE_PROJETOS](./DEFINE_KANBAN_DE_PROJETOS.md) |
 
 ---
 
@@ -186,8 +186,8 @@ Comum às três: aba nova (sugestão de nome na pergunta 9) com seletor de proje
 
 | Attribute | Value |
 |-----------|-------|
-| **Chosen** | A (recomendada), pendente das perguntas 1 a 4 |
-| **User Confirmation** | Pendente |
+| **Chosen** | A, com as opções recomendadas das dez perguntas: 1 (b), 2 (b), 3 (a), 4 (a)(b)(e)(f), 5 (a), 6 (a), 7 (a), 8 (a), 9 (a), 10 (a) |
+| **User Confirmation** | Confirmada pelo Marcus na D-001, 02/12/2026: "Seguir com todas as recomendações" |
 | **Reasoning** | É a única que garante "não abre orquestrador" sem mudar o registro, a skill nem o plugin, e deixa o Marcus montar colunas e campos de gerenciador de projeto. A ligação com o orquestrador vem por um botão explícito, que reaproveita a Nova conversa (o único gatilho que existe hoje), em vez de um estado novo que três leitores precisariam entender |
 
 ---
