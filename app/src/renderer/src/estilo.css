@@ -3860,6 +3860,13 @@ button:disabled {
     display: none;
   }
 }
+/* Com quatro abas, o "Ctrl N" de cada uma tira ~140 px da faixa e cortava o chip do serviço (em 1400 px e logo acima
+   de 1600 px, onde sessões e tasks voltam). O atalho segue valendo; só o lembrete sai do topo. */
+@media (max-width: 1680px) {
+  .aba kbd {
+    display: none;
+  }
+}
 
 @media (max-width: 1180px) {
   /* O erro da atualização vira "atualização com erro"; o motivo inteiro segue na dica. */
