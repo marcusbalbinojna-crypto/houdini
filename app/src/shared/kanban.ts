@@ -132,9 +132,13 @@ function diaDoPrazo(valor: unknown): number | null {
   return data.getTime()
 }
 
+/** O mesmo piso do campo de data da tela (min="2000-01-01"): pelo IPC também não entra ano 0100 a 1999. */
+export const ANO_MINIMO_DO_PRAZO = 2000
+
 export function motivoParaRecusarPrazo(prazo: unknown): string | null {
   if (prazo === null) return null
-  return diaDoPrazo(prazo) === null ? 'o prazo precisa ser uma data AAAA-MM-DD que exista' : null
+  if (diaDoPrazo(prazo) === null) return 'o prazo precisa ser uma data AAAA-MM-DD que exista'
+  return Number((prazo as string).slice(0, 4)) < ANO_MINIMO_DO_PRAZO ? `o prazo precisa ser de ${ANO_MINIMO_DO_PRAZO} em diante` : null
 }
 
 export function motivoParaRecusarPrioridade(prioridade: unknown): string | null {

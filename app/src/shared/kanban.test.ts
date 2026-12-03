@@ -323,6 +323,15 @@ describe('campos do gerenciador (U3, M13)', () => {
     expect(kanban(cartao('ideias', 0, { prazo: '2028-02-29' })).cartoes[0].prazo).toBe('2028-02-29')
   })
 
+  it('prazo: ano antes de 2000 é recusado no arquivo e na operação, como no campo da tela', () => {
+    for (const prazo of ['0100-01-01', '0202-06-15', '1999-12-31']) {
+      expect(() => kanban(cartao('ideias', 0, { prazo }))).toThrow('o prazo precisa ser de 2000 em diante')
+      expect(() => validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { prazo } })).toThrow('o prazo precisa ser de 2000 em diante')
+    }
+    expect(kanban(cartao('ideias', 0, { prazo: '2000-01-01' })).cartoes[0].prazo).toBe('2000-01-01')
+    expect(validarOperacao({ tipo: 'editar', id: 'K-0000aaaa', campos: { prazo: '9999-12-31' } })).toMatchObject({ campos: { prazo: '9999-12-31' } })
+  })
+
   it('editar aceita os quatro campos, grava editadoEm e os mesmos valores (ou vazio igual a ausente) não gravam', () => {
     const a = cartao('fazendo', 0)
     const k = kanban(a)
