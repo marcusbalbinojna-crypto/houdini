@@ -4,11 +4,12 @@
 // Nas duas vistas ficam as decisões do orquestrador (faixa recolhível) e a situação da retomada. O cabeçalho mostra só
 // título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
 import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { type Agente, ROTULO_DO_AGENTE, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
 import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
+import { useEncerrarRetomar } from '../componentes/encerrarRetomar'
 import { TrocarGasto } from '../componentes/Gasto'
 import { LogoDaProvedora } from '../componentes/LogoDaProvedora'
 import { MenuDaConversa } from '../componentes/MenuDaConversa'
@@ -16,20 +17,18 @@ import { EtiquetaDoOpencode } from '../componentes/ModoOpencode'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { Lampada } from '../componentes/basicos'
-import { mensagemDeErro, useAgora, useOrq } from '../estado'
+import { RETOMAR_EXPLICA } from '../componentes/lista/acoesDaSessao'
+import { useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, temChat, tempoDesde, vistaDaSessao } from '../util'
 import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
 
-/** O que o Retomar faz, que a faixa da sessão encerrada só traz no title: aqui também chega a quem usa o teclado. */
-const RETOMAR_EXPLICA = 'Reabre a conversa do Claude Code no terminal do app e, se ela estiver em segundo plano no Claude Code, para a cópia de lá antes.'
-
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
-  const { estado, conversa, avisar, vistas, mudarVista, vistaPadrao } = useOrq()
+  const { estado, conversa, vistas, mudarVista, vistaPadrao } = useOrq()
   const agora = useAgora()
   const [faixaAberta, setFaixaAberta] = useState(true)
-  const [confirmarEncerrar, setConfirmarEncerrar] = useState(false)
-  const [ocupado, setOcupado] = useState(false)
+  // Encerrar (segundo clique em até 4 s) e Retomar, os mesmos do menu de botão direito da lista.
+  const { confirmarEncerrar, ocupado, retomar, encerrar } = useEncerrarRetomar(sessao.id)
   const [expandida, setExpandida] = useState<string | null>(null)
   const visivel = estadoVisivel(sessao)
   const comChat = temChat(sessao)
@@ -53,34 +52,6 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
     sessao.vinculo?.papel === 'orquestrador'
       ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
       : []
-
-  useEffect(() => {
-    if (!confirmarEncerrar) return
-    const espera = setTimeout(() => setConfirmarEncerrar(false), 4000)
-    return () => clearTimeout(espera)
-  }, [confirmarEncerrar])
-
-  async function retomar() {
-    setOcupado(true)
-    try {
-      const r = await window.orq.retomarSessao(sessao.id)
-      if (!r.ok) avisar(r.motivo ?? 'Não foi possível retomar.', 'erro')
-    } catch (erro) {
-      avisar(mensagemDeErro(erro), 'erro')
-    } finally {
-      setOcupado(false)
-    }
-  }
-
-  async function encerrar() {
-    if (!confirmarEncerrar) return setConfirmarEncerrar(true)
-    setConfirmarEncerrar(false)
-    try {
-      await window.orq.encerrarTerminal(sessao.id)
-    } catch (erro) {
-      avisar(mensagemDeErro(erro), 'erro')
-    }
-  }
 
   return (
     <main className={`coluna${vista === 'terminal' ? ' conversa-terminal' : ''}`} aria-label={vista === 'terminal' ? 'Terminal da sessão' : 'Conversa'}>
@@ -113,7 +84,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             </button>
           </div>
         )}
-        {/* Encerrada, o Retomar fica à vista: é o que a faixa de baixo manda clicar. */}
+        {/* Encerrada, o Retomar fica à vista: é o que a faixa de baixo manda clicar. A explicação também no
+            aria-description, que a faixa só traz no title: chega a quem usa o teclado. */}
         {sessao.encerrada && (
           <button
             type="button"

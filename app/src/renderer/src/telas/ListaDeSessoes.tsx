@@ -6,12 +6,17 @@
 // Teclado: a lista é uma parada só no Tab (foco itinerante). Dentro dela, setas andam linha a linha, Home e End
 // vão às pontas, Enter abre a sessão, seta para a direita e para a esquerda abrem e recolhem um grupo, e F fixa
 // ou desafixa a sessão no topo. Da busca, seta para baixo entra na lista.
+//
+// Botão direito numa linha de sessão (ou, com ela focada, a tecla de menu ou Shift+F10) abre o menu dela
+// (MenuDaSessao): abrir, retomar, fixar, copiar o código e encerrar, sem precisar selecioná-la antes.
 import { Archive, Folders, Pin, Search } from 'lucide-react'
-import { type FocusEvent, type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type FocusEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { type ApresentacaoDoWorker, apresentarWorker, workerDaSessao } from '@shared/resumoDoWorker'
 import { ArvoreDeSessoes, type LinhasDaLista } from '../componentes/lista/ArvoreDeSessoes'
+import { MenuDaSessao } from '../componentes/lista/MenuDaSessao'
 import { SecaoRecolhivel } from '../componentes/lista/SecaoRecolhivel'
+import { type Ancora, teclaDoMenu } from '../componentes/lista/acoesDaSessao'
 import { LogoDoProjeto } from '../componentes/LogoDoProjeto'
 import { useAgora, useOrq } from '../estado'
 import {
@@ -35,6 +40,13 @@ const ACESA = new Set(['working', 'waiting', 'blocked'])
 /** Linhas e cabeçalhos que as setas percorrem, na ordem da tela; as de dentro de um grupo recolhido ficam de fora. */
 const navegaveis = (raiz: HTMLElement | null): HTMLElement[] =>
   raiz ? [...raiz.querySelectorAll<HTMLElement>('[data-nav]')].filter((el) => !el.closest('[hidden]')) : []
+
+/** O botão da linha de sessão onde o evento nasceu (o da própria linha ou o de fixar ao lado); nulo fora delas. */
+const linhaDoAlvo = (alvo: EventTarget | null): HTMLElement | null =>
+  alvo instanceof Element ? (alvo.closest('.linha')?.querySelector<HTMLElement>(':scope > [data-sessao]') ?? null) : null
+
+/** O menu aberto: de que sessão, onde, e a linha (o elemento) que recebe o foco de volta. */
+type MenuAberto = { sessao: string; ancora: Ancora; linha: HTMLElement; porTeclado: boolean; em: number }
 
 export function ListaDeSessoes() {
   const { estado, nav, irPara, lista, mudarLista, abrirProjetos } = useOrq()
@@ -135,9 +147,38 @@ export function ListaDeSessoes() {
     alvo.tabIndex = 0
   }, [])
 
+  // Menu de botão direito: um por vez; abrir noutra linha troca. Pelo teclado, nasce no pé da linha.
+  const [menu, setMenu] = useState<MenuAberto | null>(null)
+  const menuAberto = useRef(menu)
+  menuAberto.current = menu
+  const abrirMenuPeloTeclado = useCallback((linha: HTMLElement) => {
+    const r = linha.getBoundingClientRect()
+    setMenu({ sessao: linha.dataset.sessao ?? '', ancora: { x: r.left + 24, y: r.bottom, topo: r.top }, linha, porTeclado: true, em: Date.now() })
+  }, [])
+  const aoMenuDeContexto = useCallback((e: MouseEvent<HTMLDivElement>) => {
+    const linha = linhaDoAlvo(e.target)
+    if (!linha?.dataset.sessao) return
+    e.preventDefault()
+    const sessao = linha.dataset.sessao
+    // A tecla de menu também solta um "contextmenu" depois do keydown: o menu que ela abriu fica onde está.
+    const m = menuAberto.current
+    if (m?.porTeclado && m.sessao === sessao && Date.now() - m.em < 1000) return
+    setMenu({ sessao, ancora: { x: e.clientX, y: e.clientY }, linha, porTeclado: false, em: Date.now() })
+  }, [])
+  const fecharMenu = useCallback((devolverFoco: boolean) => {
+    const linha = menuAberto.current?.linha
+    setMenu(null)
+    if (devolverFoco && linha?.isConnected) linha.focus()
+  }, [])
+
   const aoTeclar = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       const alvo = e.target as HTMLElement
+      if (alvo.dataset.sessao && teclaDoMenu(e)) {
+        e.preventDefault()
+        abrirMenuPeloTeclado(alvo)
+        return
+      }
       if (!alvo.hasAttribute('data-nav') || e.ctrlKey || e.metaKey || e.altKey) return
       const itens = navegaveis(rolagem.current)
       const proximo = indiceAoNavegar(e.key, itens.indexOf(alvo), itens.length)
@@ -158,7 +199,7 @@ export function ListaDeSessoes() {
         alternarFixada(alvo.dataset.sessao)
       }
     },
-    [alternarFixada]
+    [alternarFixada, abrirMenuPeloTeclado]
   )
 
   const daBuscaParaLista = useCallback((e: KeyboardEvent<HTMLInputElement>) => {
@@ -168,6 +209,12 @@ export function ListaDeSessoes() {
     e.preventDefault()
     primeiro.focus()
   }, [])
+
+  // A sessão do menu, do retrato de agora (o estado muda com o menu aberto); se ela sair da lista, o menu some.
+  const menuDaSessao = menu ? todas.find((s) => s.id === menu.sessao) : undefined
+  useEffect(() => {
+    if (menu && !menuDaSessao) setMenu(null)
+  }, [menu, menuDaSessao])
 
   const semResultado = Boolean(busca.trim()) && todas.length > 0 && sessoes.length === 0
 
@@ -191,7 +238,7 @@ export function ListaDeSessoes() {
         </button>
       </div>
       {/* Os itens (botões) é que recebem o foco; aqui só se ouvem as teclas e o foco que sobe deles. */}
-      <div className="rolagem" ref={rolagem} onKeyDown={aoTeclar} onFocus={aoFocar}>
+      <div className="rolagem" ref={rolagem} onKeyDown={aoTeclar} onFocus={aoFocar} onContextMenu={aoMenuDeContexto}>
         {!estado && <div className="vazio">Carregando…</div>}
         {estado && !estado.sessoes.length && (
           <div className="vazio">
@@ -268,6 +315,19 @@ export function ListaDeSessoes() {
           </SecaoRecolhivel>
         )}
       </div>
+      {menuDaSessao && menu && (
+        <MenuDaSessao
+          // Um menu novo a cada abertura: a confirmação do Encerrar não passa de uma sessão para outra.
+          key={`${menu.sessao}/${menu.em}`}
+          sessao={menuDaSessao}
+          titulo={apresentacoes.get(menuDaSessao.id)?.titulo || menuDaSessao.titulo || `${menuDaSessao.agente} sem título`}
+          ancora={menu.ancora}
+          fixada={lista.fixadas.includes(menuDaSessao.id)}
+          atual={nav.sessao === menuDaSessao.id}
+          aoFixar={alternarFixada}
+          aoFechar={fecharMenu}
+        />
+      )}
     </aside>
   )
 }

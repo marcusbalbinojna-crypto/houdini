@@ -1859,6 +1859,59 @@ button:disabled {
   align-self: flex-start;
 }
 
+/* Menu de botão direito das linhas da lista (MenuDeContexto): o visual do painel ⋯, em itens de ação. */
+.menu-contexto {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--r-3);
+  background: var(--painel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+}
+.menu-contexto:focus {
+  outline: none;
+}
+.menu-contexto-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--texto-2);
+  font: 400 13px/1.3 var(--f-texto);
+  text-align: left;
+  white-space: nowrap;
+}
+.menu-contexto-item:focus {
+  outline: none;
+  background: var(--elevado);
+  color: var(--texto);
+}
+.menu-contexto-item:focus-visible {
+  outline: 2px solid var(--texto);
+  outline-offset: -2px;
+}
+.menu-contexto-item[aria-disabled='true'] {
+  color: var(--texto-3);
+  cursor: not-allowed;
+}
+.menu-contexto-item[data-atencao] {
+  background: var(--esperando);
+  color: #1d1406;
+}
+.menu-contexto-separador {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--linha);
+}
+
 .mensagens {
   flex: 1;
   overflow-y: auto;

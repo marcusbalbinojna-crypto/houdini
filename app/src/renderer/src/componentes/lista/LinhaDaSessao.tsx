@@ -2,8 +2,8 @@
 // título e tempo; na segunda, só o que pede olho: o aviso para o Marcus, o progresso da task e o modo de gasto quando
 // não é o Padrão (orquestrador), ou o resumo do worker (resumoDoWorker.ts). Papel, modelo, agente, código da conversa,
 // estado escrito e tasks ficam na dica e no painel; o estado se lê pela cor da lâmpada. Ao lado, o botão de fixar no
-// topo, que aparece no hover (pelo teclado, a tecla F na linha). Memoizada: só refaz quando a sessão, o tempo ou a
-// seleção mudam.
+// topo, que aparece no hover (pelo teclado, a tecla F na linha). O botão direito (ou Shift+F10) abre o menu da sessão,
+// que a ListaDeSessoes monta (MenuDaSessao). Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
 import { BellRing, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
@@ -133,7 +133,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         data-travada={travada || undefined}
         data-marca={sessao.marca ?? undefined}
         aria-current={atual ? 'true' : undefined}
-        aria-keyshortcuts="F"
+        aria-keyshortcuts="F Shift+F10"
         onClick={() => aoEscolher(sessao.id)}
         title={dica}
       >
