@@ -1,3 +1,4 @@
+import { Terminal } from '@xterm/headless'
 import { describe, expect, it } from 'vitest'
 import { criarEspelho } from './espelho'
 
@@ -89,6 +90,32 @@ describe('espelho da tela', () => {
     expect([r.cols, r.rows]).toEqual([20, 6])
     servico.descartar()
     app.descartar()
+  })
+
+  it('o retrato leva a codificação do mouse: o xterm que o recebe não fica com a roda morta', async () => {
+    const codificacaoDe = async (retrato: string) => {
+      const t = new Terminal({ cols: 40, rows: 6, allowProposedApi: true })
+      await new Promise<void>((resolve) => t.write(retrato, resolve))
+      // A codificação não aparece em `modes`; o estado interno do xterm é o que decide como a roda sai.
+      const resultado = { protocolo: t.modes.mouseTrackingMode, codificacao: (t as unknown as { _core: { coreMouseService: { activeEncoding: string } } })._core.coreMouseService.activeEncoding }
+      t.dispose()
+      return resultado
+    }
+    const e = criarEspelho(40, 6)
+    e.escrever('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006htela cheia')
+    expect(await codificacaoDe(await e.retrato())).toEqual({ protocolo: 'any', codificacao: 'SGR' })
+    expect(await codificacaoDe((await e.retratoComPosicao()).texto)).toEqual({ protocolo: 'any', codificacao: 'SGR' })
+    // Desligada a codificação, o retrato não a religa.
+    e.escrever('\x1b[?1006l')
+    expect(await e.retrato()).not.toContain('\x1b[?1006h')
+    expect((await codificacaoDe(await e.retrato())).codificacao).toBe('DEFAULT')
+    // Vários modos num pedido só, como alguns programas mandam.
+    e.escrever('\x1b[?1000;1016h')
+    expect(await codificacaoDe(await e.retrato())).toEqual({ protocolo: 'vt200', codificacao: 'SGR_PIXELS' })
+    // RIS zera o mouse no xterm; o retrato não o religa.
+    e.escrever('\x1bc')
+    expect(await codificacaoDe(await e.retrato())).toEqual({ protocolo: 'none', codificacao: 'DEFAULT' })
+    e.descartar()
   })
 
   it('redimensionar não quebra com tamanhos mínimos', async () => {

@@ -110,6 +110,9 @@ export function TerminalDaSessao({ sessao, somenteLeitura, ponte: outraPonte, ro
       .then((retrato) => {
         if (!vivo) return
         term.write(retrato)
+        // Sessão encerrada: ninguém recebe o mouse, então o retrato não pode deixá-lo ligado, senão a roda não rola
+        // o histórico. Só no xterm daqui; nada vai ao agente.
+        if (leitura.current) term.write('\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l')
         esperandoRetrato = false
         term.focus()
       })

@@ -50,6 +50,7 @@ export function criarEspelho(cols: number, rows: number, inicio?: { texto: strin
   terminal.loadAddon(serializador)
   // O xterm processa a escrita depois; sem esperar, o retrato sai sem o que acabou de chegar.
   const processado = () => new Promise<void>((resolve) => terminal.write('', resolve))
+  const codificacao = rastrearCodificacaoDoMouse(terminal)
   if (inicio?.texto) terminal.write(inicio.texto)
   let recebidos = inicio?.ate ?? 0
   let tamanho = { cols: terminal.cols, rows: terminal.rows }
@@ -66,14 +67,14 @@ export function criarEspelho(cols: number, rows: number, inicio?: { texto: strin
     },
     async retrato() {
       await processado()
-      return serializador.serialize({ scrollback: ROLAGEM })
+      return serializador.serialize({ scrollback: ROLAGEM }) + codificacao.sequencia()
     },
     retratoComPosicao() {
       // O corte é o instante do pedido: a chamada vazia entra na fila depois de tudo o que chegou até agora, e o
       // retrato é tirado quando ela é processada, antes de qualquer pedaço que chegue depois.
       const ate = recebidos
       return new Promise((resolve) => {
-        terminal.write('', () => resolve({ texto: serializador.serialize({ scrollback: ROLAGEM }), ate, cols: terminal.cols, rows: terminal.rows }))
+        terminal.write('', () => resolve({ texto: serializador.serialize({ scrollback: ROLAGEM }) + codificacao.sequencia(), ate, cols: terminal.cols, rows: terminal.rows }))
       })
     },
     tamanho: () => tamanho,
@@ -108,6 +109,40 @@ export function criarEspelho(cols: number, rows: number, inicio?: { texto: strin
       }
       return linhas
     },
-    descartar: () => terminal.dispose()
+    descartar: () => {
+      codificacao.dispose()
+      terminal.dispose()
+    }
+  }
+}
+
+/**
+ * A codificação do mouse que o agente pediu (DECSET 1006 SGR, 1016 SGR em pixels). O serializador grava o protocolo
+ * do mouse (?1000h, ?1002h, ?1003h) mas não a codificação: o xterm que recebia o retrato ficava com o mouse ligado na
+ * codificação antiga, a roda saía por `onBinary` (que o app não escuta) e não rolava nada até o agente reenviar os
+ * modos. Segue as mesmas regras do xterm: 1006h e 1016h trocam a codificação, 1006l e 1016l voltam à antiga, RIS
+ * (ESC c) zera tudo. O DECSTR (CSI ! p) não mexe no mouse no xterm, então também não mexe aqui.
+ */
+function rastrearCodificacaoDoMouse(terminal: Terminal): { sequencia(): string; dispose(): void } {
+  let codificacao: 'antiga' | 'sgr' | 'sgr-pixels' = 'antiga'
+  const modos = (params: (number | number[])[], ligar: boolean) => {
+    for (const p of params) {
+      if (p === 1006) codificacao = ligar ? 'sgr' : 'antiga'
+      else if (p === 1016) codificacao = ligar ? 'sgr-pixels' : 'antiga'
+    }
+    // Falso: o xterm trata o modo normalmente; aqui só se observa.
+    return false
+  }
+  const ganchos = [
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => modos(params, true)),
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => modos(params, false)),
+    terminal.parser.registerEscHandler({ final: 'c' }, () => {
+      codificacao = 'antiga'
+      return false
+    })
+  ]
+  return {
+    sequencia: () => (codificacao === 'sgr' ? '[?1006h' : codificacao === 'sgr-pixels' ? '[?1016h' : ''),
+    dispose: () => ganchos.forEach((g) => g.dispose())
   }
 }
