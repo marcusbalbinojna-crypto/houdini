@@ -99,7 +99,7 @@ public static class HoudiniTela {
     [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
 
     const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
-    const uint MOVE = 0x0001, LDOWN = 0x0002, LUP = 0x0004, RDOWN = 0x0008, RUP = 0x0010, MDOWN = 0x0020, MUP = 0x0040, WHEEL = 0x0800, HWHEEL = 0x1000;
+    const uint MOVE = 0x0001, LDOWN = 0x0002, LUP = 0x0004, RDOWN = 0x0008, RUP = 0x0010, MDOWN = 0x0020, MUP = 0x0040, WHEEL = 0x0800, HWHEEL = 0x1000, VIRTUALDESK = 0x4000, ABSOLUTE = 0x8000;
     const uint KEYUP = 0x0002, UNICODE = 0x0004, EXTENDED = 0x0001;
 
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 64 };
@@ -394,10 +394,21 @@ public static class HoudiniTela {
     }
 
     static void LevarCursor(int x, int y) {
-        SetCursorPos(x, y);
-        // Why: o Chromium e outros só atualizam o hover com um evento de movimento de verdade, não só com SetCursorPos.
-        Enviar(new List<INPUT> { Mouse(MOVE) });
+        MoverPara(x, y);
         Thread.Sleep(40);
+    }
+
+    // Why: o Chromium e outros só atualizam o hover com um evento de movimento de verdade, não só com SetCursorPos.
+    // E o evento precisa carregar a coordenada: um movimento relativo de 0,0 é descartado pelo Paint novo (entrada
+    // por ponteiro), que então via apertar e soltar no mesmo ponto e não desenhava nada no arrasto. Vai um movimento
+    // absoluto na área de trabalho virtual e, depois, SetCursorPos acerta o arredondamento da normalização.
+    static void MoverPara(int x, int y) {
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+        var mov = Mouse(MOVE | ABSOLUTE | VIRTUALDESK);
+        mov.u.mi.dx = (int)Math.Round((x - vx) * 65535.0 / Math.Max(1, vw - 1));
+        mov.u.mi.dy = (int)Math.Round((y - vy) * 65535.0 / Math.Max(1, vh - 1));
+        Enviar(new List<INPUT> { mov });
+        SetCursorPos(x, y);
     }
 
     static ushort[] Modificadores(string spec) {
@@ -483,8 +494,7 @@ public static class HoudiniTela {
             Thread.Sleep(60);
             const int passos = 16;
             for (int i = 1; i <= passos; i++) {
-                SetCursorPos(de.X + (para.X - de.X) * i / passos, de.Y + (para.Y - de.Y) * i / passos);
-                Enviar(new List<INPUT> { Mouse(MOVE) });
+                MoverPara(de.X + (para.X - de.X) * i / passos, de.Y + (para.Y - de.Y) * i / passos);
                 Thread.Sleep(15);
             }
             Thread.Sleep(60);
