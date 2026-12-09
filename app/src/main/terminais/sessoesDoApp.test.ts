@@ -3796,3 +3796,70 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
     expect(log.some((l) => l.includes('não consegui listar Z:\\projetos') && l.includes('ENOENT'))).toBe(true)
   })
 })
+
+describe('sessão de uma Tarefa programada (U3, Decisão 137)', () => {
+  const programada = (extra: Record<string, unknown> = {}) =>
+    ({
+      id: 'P-0a1b2c',
+      nome: 'Downloads novos',
+      pedido: 'Liste os arquivos novos da pasta Downloads',
+      projetoId: 'r1',
+      horario: '0 8 * * *',
+      gasto: 'economico',
+      ativa: true,
+      computerUse: false,
+      apps: [],
+      atalhosDeSistema: false,
+      tempoMaximoMin: 30,
+      criadaEm: '2026-12-09T10:00:00.000Z',
+      origem: 'marcus',
+      conferidoAte: '2026-12-09T10:00:00.000Z',
+      disparos: [],
+      ...extra
+    }) as unknown as Parameters<SessoesDoApp['abrirTarefa']>[0]
+  const disparo = { id: 'E-0a1b2c3d', previstoPara: '2026-12-09T11:00:00.000Z', inicio: '2026-12-09T11:00:00.000Z', fim: null, estado: 'rodando', atrasoMin: 0, motivo: null, resumo: null, sessao: null } as Parameters<SessoesDoApp['abrirTarefa']>[1]
+  const gravados = (caminho: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]
+
+  it('abre com o papel tarefa na pasta do projeto, sem task nem branch, com o título, o pedido e a instrução da linha RESULTADO', async () => {
+    const m = await montar()
+    const id = m.app.abrirTarefa(programada(), disparo)
+    const s = m.app.sessoes().find((x) => x.id === id)
+    expect(s).toMatchObject({ papelNoApp: 'tarefa', titulo: 'Tarefa: Downloads novos' })
+    const [processo] = m.processos
+    expect(processo.env).toMatchObject({ ORQ_APP_PAPEL: 'tarefa', ORQ_APP_TERMINAL: id })
+    // O settings comum: a trava dos workers não vale para a Tarefa.
+    expect(processo.args[processo.args.indexOf('--settings') + 1]).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+    const pedido = processo.args[processo.args.length - 1]
+    expect(pedido).toContain('Liste os arquivos novos da pasta Downloads')
+    expect(pedido).toContain('RESULTADO:')
+    const registro = gravados(m.projeto.caminho).find((r) => r.id === id)
+    expect(registro).toMatchObject({ papel: 'tarefa', programada: 'P-0a1b2c', viviaAoSair: false, pasta: m.projeto.caminho, gasto: 'economico', task: null, worktree: null })
+  })
+
+  it('o Marcus escrevendo na sessão fica marcado; o pedido de abertura, não (Decisão 139)', async () => {
+    const m = await montar()
+    const id = m.app.abrirTarefa(programada(), disparo)
+    const pedido = m.processos[0].args[m.processos[0].args.length - 1]
+    await gancho(m.app, id, { hook_event_name: 'UserPromptSubmit', prompt: pedido })
+    expect(m.app.situacaoDaTarefa(id)).toMatchObject({ viva: true, digitou: false })
+    await gancho(m.app, id, { hook_event_name: 'UserPromptSubmit', prompt: 'use a pasta D:\\Downloads' })
+    expect(m.app.situacaoDaTarefa(id)?.digitou).toBe(true)
+    await gancho(m.app, id, { hook_event_name: 'Stop', last_assistant_message: 'RESULTADO: FEITO — ok' })
+    expect(m.app.situacaoDaTarefa(id)).toMatchObject({ estado: 'done', ultimaMensagem: expect.stringContaining('RESULTADO: FEITO') })
+  })
+
+  it('projeto fora da lista: recusa antes de abrir qualquer processo', async () => {
+    const m = await montar()
+    expect(() => m.app.abrirTarefa(programada({ projetoId: 'P-sumiu' }), disparo)).toThrow('o projeto não está mais na lista')
+    expect(m.processos).toEqual([])
+  })
+
+  it('não volta sozinha ao reabrir o app: prepararSaida não a marca como viva', async () => {
+    const m = await montar()
+    const id = m.app.abrirTarefa(programada(), disparo)
+    m.app.prepararSaida()
+    m.app.fechar()
+    abertos.splice(abertos.indexOf(m.app), 1)
+    expect(gravados(m.projeto.caminho).find((r) => r.id === id)?.viviaAoSair).toBe(false)
+  })
+})

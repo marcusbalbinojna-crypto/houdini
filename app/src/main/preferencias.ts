@@ -45,6 +45,11 @@ export type Guardado = {
   terminal: DoTerminal
   /** Modo escritório (Decisão 132). Desligado por padrão, inclusive em arquivo de antes desta versão. */
   escritorio: Escritorio
+  /**
+   * "Abrir com o Windows" das Tarefas (T7, Decisão 140): nulo é automático (liga com uma Tarefa ativa); falso, o Marcus
+   * desmarcou na bandeja e fica desmarcado mesmo com Tarefas novas. Nulo em arquivo de antes desta versão.
+   */
+  abrirComOWindows: null | false
 }
 
 export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8, ondeRodam: 'servico' }
@@ -86,10 +91,11 @@ const PADRAO: Guardado = {
   projetosRemovidos: [],
   trazidasDoOrca: [],
   terminal: TERMINAL_PADRAO,
-  escritorio: ESCRITORIO_PADRAO
+  escritorio: ESCRITORIO_PADRAO,
+  abrirComOWindows: null
 }
 
-const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo', 'kanban']
+const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo', 'kanban', 'tarefas']
 
 function gravarJson(arquivo: string, valor: unknown): void {
   mkdirSync(dirname(arquivo), { recursive: true })
@@ -186,7 +192,8 @@ export function criarGuarda(pasta: string) {
         projetosRemovidos: validarRemovidos(lido.projetosRemovidos),
         trazidasDoOrca: validarTrazidas(lido.trazidasDoOrca),
         terminal: validarTerminal(lido.terminal),
-        escritorio: validarEscritorio(lido.escritorio)
+        escritorio: validarEscritorio(lido.escritorio),
+        abrirComOWindows: lido.abrirComOWindows === false ? false : null
       }
     }
   } catch {
@@ -222,7 +229,10 @@ export function criarGuarda(pasta: string) {
     salvarOndeRodam: (ondeRodam: OndeRodam): boolean => salvar({ terminal: { ...atual.terminal, ondeRodam } }),
     escritorio: (): Escritorio => atual.escritorio,
     /** Grava a parte do modo escritório que mudou, revalidada (Decisão 132). Falso quando não gravou. */
-    salvarEscritorio: (m: Partial<Escritorio>): boolean => salvar({ escritorio: validarEscritorio({ ...atual.escritorio, ...m }) })
+    salvarEscritorio: (m: Partial<Escritorio>): boolean => salvar({ escritorio: validarEscritorio({ ...atual.escritorio, ...m }) }),
+    abrirComOWindows: (): null | false => atual.abrirComOWindows,
+    /** Desmarcar na bandeja grava `false`; marcar de novo volta ao automático (nulo). Falso quando não gravou. */
+    salvarAbrirComOWindows: (marcado: boolean): boolean => salvar({ abrirComOWindows: marcado ? null : false })
   }
 }
 

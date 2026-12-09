@@ -300,3 +300,20 @@ describe('modo escritório (Decisões 131 e 132)', () => {
     expect(JSON.parse(readFileSync(join(dados, 'orquestrador.json'), 'utf8')).escritorio.ligado).toBe(false)
   })
 })
+
+describe('abrir com o Windows nas preferências (T7, Decisão 140)', () => {
+  it('nulo (automático) por padrão e em arquivo antigo; desmarcar grava false e sobrevive a reabrir; marcar volta a nulo', () => {
+    const dados = pasta()
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, projetos: [] }))
+    const guarda = criarGuarda(dados)
+    expect(guarda.abrirComOWindows()).toBeNull()
+    expect(guarda.salvarAbrirComOWindows(false)).toBe(true)
+    expect(criarGuarda(dados).abrirComOWindows()).toBe(false)
+    expect(criarGuarda(dados).salvarAbrirComOWindows(true)).toBe(true)
+    expect(criarGuarda(dados).abrirComOWindows()).toBeNull()
+  })
+
+  it('a tela Tarefas é uma tela válida para lembrar', () => {
+    expect(validarPreferencias({ tela: 'tarefas' }).tela).toBe('tarefas')
+  })
+})

@@ -151,7 +151,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
     })
     const pararNavegacao = window.orq.aoNavegar((n) => {
       navegou.current = true
-      setNav((atual) => ({ tela: n.tela, sessao: n.sessao ?? atual.sessao, task: n.task ?? atual.task }))
+      setNav((atual) => ({ tela: n.tela, sessao: n.sessao ?? atual.sessao, task: n.task ?? atual.task, programada: n.programada ?? null, disparo: n.disparo ?? null }))
     })
     return () => {
       pararEstado()
@@ -251,5 +251,6 @@ export const TELAS: { tela: Tela; titulo: string; tecla: string }[] = [
   { tela: 'conversas', titulo: 'Conversas', tecla: '1' },
   { tela: 'quadro', titulo: 'Quadro', tecla: '2' },
   { tela: 'fluxo', titulo: 'Fluxo', tecla: '3' },
-  { tela: 'kanban', titulo: 'Kanban', tecla: '4' }
+  { tela: 'kanban', titulo: 'Kanban', tecla: '4' },
+  { tela: 'tarefas', titulo: 'Tarefas', tecla: '5' }
 ]

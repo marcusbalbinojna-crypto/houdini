@@ -6,7 +6,7 @@ import type { Gasto } from '@shared/gasto'
 import type { Agente } from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
 
-export type PapelNoApp = 'conversa' | 'orquestrador' | 'worker'
+export type PapelNoApp = 'conversa' | 'orquestrador' | 'worker' | 'tarefa'
 
 export type WorktreeDoWorker = { caminho: string; branch: string; repo: string }
 
@@ -68,9 +68,28 @@ export type RegistroDeSessao = {
   atualizadaEm: string
   encerradaEm: string | null
   codigoSaida: number | null
+  /** Papel `tarefa` (Decisão 137): a Tarefa programada (`P-xxxxxx`) que abriu esta sessão. Ausente nos outros papéis. */
+  programada?: string | null
 }
 
 export const LIMITE_DO_CATALOGO = 200
+
+/**
+ * Sessões de Tarefa encerradas guardadas por programada (Decisão 137): uma Tarefa a cada 5 min não empurra as
+ * conversas para fora do teto de 200. As vivas ficam sempre.
+ */
+export const ENCERRADAS_POR_PROGRAMADA = 5
+
+/** Tira as sessões de Tarefa encerradas além das 5 mais recentes de cada programada. `lista` já vem da mais recente. */
+export function podarTarefas(lista: RegistroDeSessao[]): RegistroDeSessao[] {
+  const contagem = new Map<string, number>()
+  return lista.filter((r) => {
+    if (r.papel !== 'tarefa' || !r.programada || !r.encerradaEm) return true
+    const n = (contagem.get(r.programada) ?? 0) + 1
+    contagem.set(r.programada, n)
+    return n <= ENCERRADAS_POR_PROGRAMADA
+  })
+}
 
 export function criarCatalogo(arquivo: string, agora: () => Date = () => new Date()) {
   let registros = new Map<string, RegistroDeSessao>()
@@ -89,7 +108,7 @@ export function criarCatalogo(arquivo: string, agora: () => Date = () => new Dat
   function gravarAgora(): void {
     if (gravacao) clearTimeout(gravacao)
     gravacao = null
-    const lista = [...registros.values()].sort((a, b) => (b.atualizadaEm > a.atualizadaEm ? 1 : -1)).slice(0, LIMITE_DO_CATALOGO)
+    const lista = podarTarefas([...registros.values()].sort((a, b) => (b.atualizadaEm > a.atualizadaEm ? 1 : -1))).slice(0, LIMITE_DO_CATALOGO)
     registros = new Map(lista.map((r) => [r.id, r]))
     try {
       mkdirSync(dirname(arquivo), { recursive: true })

@@ -60,6 +60,11 @@ function tratar<A extends unknown[], R>(fn: (...args: A) => R | Promise<R>) {
   }
 }
 
+/** Registra um canal com o tratamento de erro desta ponte (as pontes de cada área, como a das Tarefas). */
+export function registrarComTratamento(canal: string, fn: (...args: never[]) => unknown): void {
+  ipcMain.handle(canal, tratar(fn as (...args: unknown[]) => unknown))
+}
+
 /** As três ações da atualização (Decisão 109): o processo principal valida a transição; a tela só pede. */
 export type AcoesDaAtualizacao = { procurar(): Promise<Resultado>; baixar(): Promise<Resultado>; instalar(): Promise<Resultado> }
 

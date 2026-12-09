@@ -25,6 +25,9 @@ export type DepsDaBandeja = {
   /** Modo escritório (Decisão 131): desligado por padrão; ligado só por este menu. */
   escritorioLigado(): boolean
   trocarEscritorio(ligado: boolean): void
+  /** "Abrir com o Windows" das Tarefas (T7): só no app instalado; marcado enquanto o Marcus não desmarcar. */
+  abrirComOWindows?(): { disponivel: boolean; marcado: boolean }
+  trocarAbrirComOWindows?(marcado: boolean): void
 }
 
 export function criarBandeja(deps: DepsDaBandeja) {
@@ -93,6 +96,21 @@ export function criarBandeja(deps: DepsDaBandeja) {
     return false
   }
 
+  /** T7: com uma Tarefa ativa o Houdini abre no login, na bandeja; desmarcar tira, mesmo com Tarefas novas. */
+  function itemDoLogin(s: { disponivel: boolean; marcado: boolean }): Electron.MenuItemConstructorOptions {
+    return {
+      label: s.disponivel ? 'Abrir com o Windows' : 'Abrir com o Windows (só no app instalado)',
+      type: 'checkbox',
+      checked: s.marcado,
+      enabled: s.disponivel,
+      toolTip: 'Marcado: com uma Tarefa ativa, o Houdini abre no login do Windows, na bandeja, e as Tarefas rodam no horário.',
+      click: (item) => {
+        deps.trocarAbrirComOWindows?.(item.checked)
+        montarMenu()
+      }
+    }
+  }
+
   function montarMenu(): void {
     bandeja.setContextMenu(
       Menu.buildFromTemplate([
@@ -118,6 +136,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
             montarMenu()
           }
         },
+        ...(deps.abrirComOWindows ? [itemDoLogin(deps.abrirComOWindows())] : []),
         { label: 'Conferir o serviço de terminais', click: () => deps.conferirServico() },
         { label: 'Reiniciar o Houdini', click: () => void reiniciar() },
         { type: 'separator' },

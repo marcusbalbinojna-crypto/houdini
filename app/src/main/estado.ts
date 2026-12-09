@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { ESTRATEGIAS, acrescentarEvento, criarAviso, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
+import type { RetratoDasTarefas } from '@shared/tarefas'
 import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
 import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
@@ -161,6 +162,8 @@ export type DepsDoMotor = {
   discoDoEscritorio?: DiscoDoEscritorio
   /** O `opencode` está instalado? Sem ela, o retrato não leva `opencodeInstalado` e a janela não mostra o Modo OpenCode. */
   opencodeInstalado?: () => boolean
+  /** Tarefas programadas (U3): a lista, o próximo horário e o "Abrir com o Windows". Sem ela, o retrato não leva `tarefas`. */
+  tarefas?: () => RetratoDasTarefas | null
   agora?: () => number
   log?: (mensagem: string) => void
   /** Diário em disco das esperas dos avisos ao orquestrador (`avisos-recusados.jsonl` em userData). */
@@ -515,7 +518,8 @@ export function criarMotor(deps: DepsDoMotor) {
       ...(deps.uso ? { uso: deps.uso.retrato() } : {}),
       ...(deps.servico ? { servico: deps.servico() } : {}),
       ...(deps.atualizacao ? { atualizacao: deps.atualizacao() } : {}),
-      ...(deps.escritorio ? { escritorio: deps.escritorio() } : {})
+      ...(deps.escritorio ? { escritorio: deps.escritorio() } : {}),
+      ...(deps.tarefas ? { tarefas: deps.tarefas() } : {})
     }
     const { agora: _agora, ...semRelogio } = estadoAtual
     const texto = JSON.stringify(semRelogio)

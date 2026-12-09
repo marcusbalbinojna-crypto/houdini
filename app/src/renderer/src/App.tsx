@@ -19,6 +19,7 @@ import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Kanban } from './telas/Kanban'
+import { Tarefas } from './telas/Tarefas'
 import { Quadro } from './telas/Quadro'
 
 function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefined }) {
@@ -424,6 +425,7 @@ export function App() {
         {estado && nav.tela === 'quadro' && <Quadro />}
         {estado && nav.tela === 'fluxo' && <Fluxo />}
         {estado && nav.tela === 'kanban' && <Kanban />}
+        {estado && nav.tela === 'tarefas' && <Tarefas />}
       </div>
       <Rodape />
       {novaConversaAberta && <NovaConversa />}

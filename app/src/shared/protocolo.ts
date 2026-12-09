@@ -4,6 +4,7 @@ import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from '
 import type { Gasto } from './gasto'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from './kanban'
 import type { SubagenteDaSessao } from './subagentes'
+import type { RetratoDasTarefas, SalvamentoDaTarefa } from './tarefas'
 import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
@@ -109,7 +110,7 @@ export type Sessao = {
   id: string
   origem: OrigemDaSessao
   /** Sessão do app: com que papel o app a abriu. Só um terminal aberto como orquestrador assume uma conversa. */
-  papelNoApp: 'conversa' | 'orquestrador' | 'worker' | null
+  papelNoApp: 'conversa' | 'orquestrador' | 'worker' | 'tarefa' | null
   /** Sessão do app cujo processo terminou: aparece, pode ser retomada, não recebe tecla. */
   encerrada: boolean
   /** Sessão do app: id da sessão do Claude Code em curso (muda com `/clear`). */
@@ -437,6 +438,8 @@ export type Estado = {
   uso?: UsoNoRetrato | null
   /** Modo escritório (Decisão 140). Nulo com o modo desligado; opcional: retrato antigo, ou motor sem ele (testes). */
   escritorio?: EstadoDoEscritorio | null
+  /** Tarefas programadas (U3). Opcional: retrato antigo, ou motor sem elas (testes). */
+  tarefas?: RetratoDasTarefas | null
 }
 
 /**
@@ -486,9 +489,10 @@ export type RespostaDePedido = {
   pedido: PedidoDoAgente | null
 }
 
-export type Tela = 'conversas' | 'quadro' | 'fluxo' | 'kanban'
+export type Tela = 'conversas' | 'quadro' | 'fluxo' | 'kanban' | 'tarefas'
 
-export type Navegacao = { tela: Tela; sessao: string | null; task: string | null }
+/** `programada` e `disparo`: o clique na notificação de uma Tarefa abre a tela Tarefas nela (T12). */
+export type Navegacao = { tela: Tela; sessao: string | null; task: string | null; programada?: string | null; disparo?: string | null }
 
 export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
@@ -688,4 +692,12 @@ export type PonteOrq = {
   confirmarStatus(viu: ViuNoStatus): Promise<ResultadoDoPreparo>
   /** Atualiza o Claude Code num terminal do painel Ferramentas (`ferramentas.atualizar`). */
   atualizarFerramenta(id: 'claude'): Promise<RetratoDasFerramentas>
+  // ---- Tarefas programadas (U3, T1) ----
+  /** Cria (`id` nulo) ou edita uma Tarefa; recusa com a mensagem de cada campo. */
+  salvarTarefa(id: string | null, dados: unknown): Promise<SalvamentoDaTarefa>
+  pausarTarefa(id: string, ativa: boolean): Promise<Resultado>
+  rodarTarefaAgora(id: string): Promise<Resultado>
+  apagarTarefa(id: string): Promise<Resultado>
+  /** O Marcus viu o aviso do tarefas.json estragado: o relógio volta a rodar. */
+  verAvisoDasTarefas(): Promise<void>
 }

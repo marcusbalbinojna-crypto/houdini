@@ -86,7 +86,13 @@ const ponte: PonteOrq = {
   conferirAntesDePreparar: () => ipcRenderer.invoke('escritorio.conferir'),
   prepararEstePc: (mesmoComAviso) => ipcRenderer.invoke('escritorio.preparar', { mesmoComAviso }),
   confirmarStatus: (viu) => ipcRenderer.invoke('escritorio.status', { viu }),
-  atualizarFerramenta: (id) => ipcRenderer.invoke('ferramentas.atualizar', id)
+  atualizarFerramenta: (id) => ipcRenderer.invoke('ferramentas.atualizar', id),
+  // Tarefas programadas (U3).
+  salvarTarefa: (id, dados) => ipcRenderer.invoke('tarefas.salvar', { id, dados }),
+  pausarTarefa: (id, ativa) => ipcRenderer.invoke('tarefas.pausar', { id, ativa }),
+  rodarTarefaAgora: (id) => ipcRenderer.invoke('tarefas.rodarAgora', { id }),
+  apagarTarefa: (id) => ipcRenderer.invoke('tarefas.apagar', { id }),
+  verAvisoDasTarefas: () => ipcRenderer.invoke('tarefas.verAviso')
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

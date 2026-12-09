@@ -2,9 +2,9 @@
 // 87 a 102): os agentes rodam nele e sobrevivem ao app; a saída passa por `saida.ts`. A atualização do app (U3,
 // Decisões 103 a 115) mora em `atualizacao/`; aqui ela só é ligada à saída, à bandeja, ao motor e à ponte.
 import { writeFileSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
+import { homedir, uptime, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, powerMonitor, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import type { EstadoDoEscritorio } from '@shared/escritorio'
@@ -53,7 +53,10 @@ import { rodarPowershell } from './escritorio/elevacao'
 import { type Trava, criarTrava, lerSeExistir } from './escritorio/servicoDaTrava'
 import { filtrarExtras } from './escritorio/linha'
 import { criarExportadorDoOpencode } from './terminais/opencode'
-import { registrarPonte } from './ipc'
+import { registrarComTratamento, registrarPonte } from './ipc'
+import { ARGUMENTO_DA_BANDEJA } from './tarefas/loginItem'
+import { registrarPonteDasTarefas } from './tarefas/ponte'
+import { type Tarefas, criarTarefas } from './tarefas/servico'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
 import { type OndeRodam, criarGuarda } from './preferencias'
@@ -114,7 +117,8 @@ function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
   // Sem o menu padrão do Electron: o Alt > File > Exit dele sairia sem a pergunta do "Sair" da bandeja.
   nova.setMenu(null)
   if (salva.maximizada) nova.maximize()
-  nova.once('ready-to-show', () => nova.show())
+  // Aberto pelo login do Windows (T7, Decisão 140): fica na bandeja, sem janela; o ícone a abre.
+  if (!process.argv.includes(ARGUMENTO_DA_BANDEJA)) nova.once('ready-to-show', () => nova.show())
 
   const guardarJanela = () => {
     if (nova.isDestroyed() || nova.isMinimized()) return
@@ -155,6 +159,19 @@ function notificar(aviso: Aviso): void {
     notificacoes.delete(notificacao)
     // Sem a sessão do orquestrador ligada, a decisão é respondida pelo Fluxo da task.
     navegar(aviso.sessao ? { tela: 'conversas', sessao: aviso.sessao, task: aviso.task } : { tela: 'fluxo', sessao: null, task: aviso.task })
+  })
+  notificacao.on('close', () => notificacoes.delete(notificacao))
+  notificacao.show()
+}
+
+/** Notificação de uma Tarefa (T12): o clique abre a tela Tarefas na Tarefa e no disparo. */
+function notificarTarefa(aviso: { titulo: string; corpo: string; programada: string; disparo: string }): void {
+  if (!Notification.isSupported()) return
+  const notificacao = new Notification({ title: aviso.titulo, body: aviso.corpo, silent: true })
+  notificacoes.add(notificacao)
+  notificacao.on('click', () => {
+    notificacoes.delete(notificacao)
+    navegar({ tela: 'tarefas', sessao: null, task: null, programada: aviso.programada, disparo: aviso.disparo })
   })
   notificacao.on('close', () => notificacoes.delete(notificacao))
   notificacao.show()
@@ -341,6 +358,8 @@ app.whenReady().then(async () => {
   const guarda = criarGuarda(app.getPath('userData'))
   let terminais: SessoesDoApp | null = null
   let motorCriado: Motor | null = null
+  /** Tarefas programadas (U3): criadas depois dos terminais; o relógio sobe depois do motor. */
+  let tarefas: Tarefas | null = null
   /** U2: o "Preparar este PC", criado depois do painel Ferramentas; quem lê antes (o retrato do escritório) recebe nulo. */
   let trava: Trava | null = null
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
@@ -945,6 +964,7 @@ app.whenReady().then(async () => {
     atualizacao: () => (capturaDaAtualizacao ? { ...atualizacao.estado(), ...capturaDaAtualizacao } : atualizacao.estado()),
     opencodeInstalado,
     escritorio: estadoDoEscritorio,
+    tarefas: () => tarefas?.retrato() ?? null,
     guardaDoEscritorio: guarda,
     discoDoEscritorio,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
@@ -954,10 +974,31 @@ app.whenReady().then(async () => {
   motorCriado = motor
   try {
     // A conferência com o serviço roda aqui dentro: reanexa o que está vivo antes do primeiro retrato (Decisão 94).
-    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, avaliarTroca)
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, () => {
+      avaliarTroca()
+      tarefas?.aoMudarSessoes()
+    })
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
+  // Tarefas programadas (U3, Decisões 137 a 140): tarefas.json ao lado do sessoes.json; o relógio sobe depois do motor.
+  tarefas = criarTarefas({
+    arquivo: join(dados, 'tarefas.json'),
+    iniciadoEm: Date.now(),
+    ligadoEm: Date.now() - uptime() * 1000,
+    powerMonitor,
+    sessoes: () => {
+      const t = terminais
+      return t ? { abrir: (p, d) => t.abrirTarefa(p, d), situacao: (id) => t.situacaoDaTarefa(id), encerrar: (id) => t.encerrarTarefa(id) } : null
+    },
+    projetos: () => motor.projetos().map((p) => p.id),
+    login: { api: app, empacotado: app.isPackaged, caminho: process.execPath, preferencia: () => guarda.abrirComOWindows() },
+    notificar: notificarTarefa,
+    aoMudar: () => motor.marcarApp(),
+    log
+  })
+  const tarefasCriadas = tarefas
+  registrarPonteDasTarefas(registrarComTratamento, tarefasCriadas)
   // Painel Ferramentas: o que falta no PC, o instalador oficial num terminal do app e o login de cada agente.
   const powershell = powershellDoWindows()
   const ferramentas = criarFerramentas({
@@ -1031,6 +1072,11 @@ app.whenReady().then(async () => {
       motor.marcarApp()
     },
     escritorioLigado: () => guarda.escritorio().ligado,
+    abrirComOWindows: () => tarefasCriadas.situacaoDoLogin(),
+    trocarAbrirComOWindows: (marcado) => {
+      if (!guarda.salvarAbrirComOWindows(marcado)) log('abrir com o Windows: a troca não foi gravada no disco')
+      tarefasCriadas.atualizarLogin()
+    },
     trocarEscritorio: (ligado) => {
       // Desligar não apaga pessoa, pasta base nem pcPreparado, nem desfaz nada no disco (Decisão 131).
       if (!guarda.salvarEscritorio({ ligado })) log('modo escritório: a troca não foi gravada no disco')
@@ -1051,6 +1097,8 @@ app.whenReady().then(async () => {
   // serviço junto; na volta, as sessões retomam por --resume.
   janela.on('session-end', () => saida.prepararSaida('manter'))
   motor.iniciar()
+  // T6: o relógio das Tarefas confere já e a cada minuto, com a janela aberta ou na bandeja.
+  tarefasCriadas.iniciar()
   // A primeira consulta às releases sai 10 s depois, e a cada 6 h de relógio de parede (Decisão 108).
   atualizacao.iniciar()
   // Onda 2: os comandos de worker que esperavam o app voltar são atendidos agora, depois da fila e das saídas (já
@@ -1077,9 +1125,15 @@ app.whenReady().then(async () => {
   setTimeout(() => void ferramentas.detectar(false), 1500)
   if (process.env.ORQ_CAPTURA) capturarESair(janela, process.env.ORQ_CAPTURA, Number(process.env.ORQ_CAPTURA_ESPERA ?? 8000), motor)
 
-  app.on('second-instance', () => navegar({ tela: 'conversas', sessao: null, task: null }))
+  // Outra abertura pelo login do Windows (`--na-bandeja`) com o app já aberto: ignorada (Decisão 140).
+  app.on('second-instance', (_evento, argv) => {
+    if (argv.includes(ARGUMENTO_DA_BANDEJA)) return
+    navegar({ tela: 'conversas', sessao: null, task: null })
+  })
   app.on('before-quit', () => {
     bandeja.marcarSaida()
+    // T6: "Sair" para o relógio; as execuções abertas terminam como "o Houdini saiu".
+    tarefasCriadas.parar()
     // Quem não pediu para encerrar não encerra (instalador, captura de teste, o app fechando por outro caminho).
     saida.prepararSaida('manter')
     atualizacao.fechar()

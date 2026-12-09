@@ -52,3 +52,5 @@ nsis:
   artifactName: Houdini-Setup-${version}.${ext}
   installerIcon: resources/icone.ico
   uninstallerIcon: resources/icone.ico
+  # customUnInstall: tira o "Abrir com o Windows" das Tarefas ao desinstalar (Decisão 140).
+  include: build/instalador.nsh

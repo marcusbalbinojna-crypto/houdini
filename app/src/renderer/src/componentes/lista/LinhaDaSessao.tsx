@@ -4,7 +4,7 @@
 // estado escrito e tasks ficam na dica e no painel; o estado se lê pela cor da lâmpada. Ao lado, o botão de fixar no
 // topo, que aparece no hover (pelo teclado, a tecla F na linha). O botão direito (ou Shift+F10) abre o menu da sessão,
 // que a ListaDeSessoes monta (MenuDaSessao). Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
-import { BellRing, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
+import { BellRing, CalendarClock, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
@@ -104,7 +104,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   const estado = [rotulo, sessao.adormecida && 'workspace adormecido'].filter(Boolean).join(' · ')
   const dica = [
     sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro,
-    DICA_DO_PAPEL[papel],
+    sessao.papelNoApp === 'tarefa' ? 'Tarefa programada: aberta pelo relógio das Tarefas, sem task nem branch' : DICA_DO_PAPEL[papel],
     detalheDoWorker || [sessao.agente, modeloDoWorker].filter(Boolean).join(' · '),
     estado,
     nivel === 0 && tasks.length > 0 ? `Task: ${tasks.map((t) => t.titulo).join(', ')}` : '',
@@ -132,6 +132,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         data-adormecida={(sessao.adormecida && !exibicao.viaWorkers) || undefined}
         data-travada={travada || undefined}
         data-marca={sessao.marca ?? undefined}
+        data-tarefa={sessao.papelNoApp === 'tarefa' || undefined}
         aria-current={atual ? 'true' : undefined}
         aria-keyshortcuts="F Shift+F10"
         onClick={() => aoEscolher(sessao.id)}
@@ -140,6 +141,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
         <span className="sessao-titulo">
           <LogoDaProvedora agente={sessao.agente} />
+          {sessao.papelNoApp === 'tarefa' && <CalendarClock size={12} className="icone-tarefa" aria-label="Tarefa programada" />}
           {titulo}
         </span>
         <span className="sessao-tempo" title={travada ? `Trabalhando sem sinal novo ${tempo}: pode estar travada` : undefined}>

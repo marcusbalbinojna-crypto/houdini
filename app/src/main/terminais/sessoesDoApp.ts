@@ -15,6 +15,7 @@ import { ORQUESTRADOR_DO_MODO_OPENCODE, modeloDoOrquestradorNoOpencode } from '@
 import type { EstadoSessao, Projeto, Recibo, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { podeEnviarNoApp, textoParaOTerminal } from '@shared/regras'
 import { skillsDesligadas } from '@shared/skillsDoProjeto'
+import { type Disparo, type Programada, pedidoDaSessao } from '@shared/tarefas'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { type ContextoDaSessao, type UsoNoRetrato, consumoNaConclusao, contextoDaStatusline } from '@shared/uso'
 import { criarCanal } from '../canal/servidor'
@@ -699,6 +700,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const registro = catalogo.obter(id)
     if (!vivo || !registro) return
     vivo.ganchos = true
+    marcarDigitadoNaTarefa(registro, evento)
     const efeito = efeitoDoGancho(evento, vivo.estado)
     const mudanca: Partial<RegistroDeSessao> = {}
     let idNovo = idAceito(registro, evento, efeito.claudeSessionId)
@@ -1435,7 +1437,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- segundo plano do Claude Code (D-002) e retomada ----
 
-  const quem = (r: RegistroDeSessao): string => (r.papel === 'orquestrador' ? 'O orquestrador' : r.papel === 'worker' ? 'O worker' : 'A conversa')
+  const quem = (r: RegistroDeSessao): string => (r.papel === 'orquestrador' ? 'O orquestrador' : r.papel === 'worker' ? 'O worker' : r.papel === 'tarefa' ? 'A Tarefa' : 'A conversa')
 
   function situar(id: string, tipo: SituacaoDeRetomada['tipo'], texto: string, saida: string | null = null): void {
     situacoes.set(id, { tipo, texto, saida: saida ? saida.slice(-1_500) : null, desde: agora() })
@@ -1912,6 +1914,57 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return p
   }
 
+  // ---- Tarefas programadas (U3, Decisão 137) ----
+
+  /** Sessões de Tarefa em que o Marcus escreveu depois do pedido de abertura: o app não as encerra sozinho. */
+  const digitadoNaTarefa = new Set<string>()
+
+  /** Um pedido que não é o de abertura, numa sessão de Tarefa, é o Marcus escrevendo nela (Decisão 139). */
+  function marcarDigitadoNaTarefa(r: RegistroDeSessao, evento: EventoDeGancho): void {
+    const prompt = (evento as { prompt?: unknown }).prompt
+    if (r.papel !== 'tarefa' || evento.hook_event_name !== 'UserPromptSubmit' || typeof prompt !== 'string') return
+    if (digitados.origem(r.id, prompt) !== 'abertura') digitadoNaTarefa.add(r.id)
+  }
+
+  /**
+   * Abre a sessão de uma Tarefa (T4, Decisão 137): papel `tarefa`, na pasta do projeto, sem orquestrador, task nem
+   * branch, com o pedido mais a instrução da linha RESULTADO, no modelo e effort do modo de gasto dela. A sessão aparece
+   * na lista como "Tarefa: <nome>" e o Marcus pode abrir o terminal e escrever nela. Recusa antes de gravar qualquer
+   * coisa quando falta o `claude` ou o projeto.
+   */
+  function abrirTarefa(programada: Programada, _disparo: Disparo): string {
+    const projeto = deps.projeto(programada.projetoId)
+    if (!projeto) throw new RecusaDoApp('o projeto não está mais na lista')
+    if (!existsSync(projeto.caminho)) throw new RecusaDoApp('a pasta do projeto não existe mais')
+    if (!localizarAgente('claude')) throw new RecusaDoApp(mensagemDeAgenteAusente('claude'))
+    const escolha = escolhaDoGasto(programada.gasto)
+    const r = abrirNovo({
+      agente: 'claude',
+      papel: 'tarefa',
+      projeto,
+      pasta: projeto.caminho,
+      titulo: `Tarefa: ${programada.nome}`,
+      task: null,
+      conversa: null,
+      orquestrador: null,
+      worktree: null,
+      pedido: pedidoDaSessao(programada.pedido),
+      modelo: escolha.modelo,
+      effort: escolha.effort
+    })
+    // A sessão de uma Tarefa não volta sozinha numa reabertura do app (viviaAoSair falso).
+    catalogo.mudar(r.id, { programada: programada.id, gasto: escolha.gasto, viviaAoSair: false }, true)
+    return r.id
+  }
+
+  /** O que a execução da Tarefa olha a cada mudança (execucao.ts). Nulo: a sessão não está no catálogo. */
+  function situacaoDaTarefa(id: string): { viva: boolean; estado: EstadoSessao; ultimaMensagem: string; digitou: boolean } | null {
+    const r = catalogo.obter(id)
+    if (!r) return null
+    const vivo = vivos.get(id)
+    return { viva: Boolean(vivo) || vivoEmAlgumLugar(id), estado: vivo?.estado ?? 'done', ultimaMensagem: r.ultimaMensagem, digitou: digitadoNaTarefa.has(id) }
+  }
+
   // ---- sessões para o retrato ----
 
   function paraSessao(r: RegistroDeSessao): Sessao {
@@ -1973,7 +2026,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /** Marca quem está vivo (e em que estado) para voltar na próxima abertura (D-003, D-004) e liga `saindo`. */
   function prepararSaida(): void {
-    for (const [id, vivo] of vivos) catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
+    for (const [id, vivo] of vivos) {
+      // A sessão de uma Tarefa não é retomada sozinha (Decisão 137): o disparo dela termina como "o Houdini saiu".
+      if (catalogo.obter(id)?.papel === 'tarefa') continue
+      catalogo.mudar(id, { viviaAoSair: true, estadoAoSair: vivo.estado })
+    }
     for (const id of emRetomada) {
       const r = catalogo.obter(id)
       if (!r || vivos.has(id)) continue
@@ -2242,6 +2299,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
     modeloDoOrquestradorNoOpencode: modeloDoOrquestradorNoOpencodeAgora,
     retomarOrquestradorNoOpencode,
+
+    // ---- Tarefas programadas (U3) ----
+    abrirTarefa,
+    situacaoDaTarefa,
+    /** Encerra a sessão de uma Tarefa (resultado lido ou tempo máximo, R5). */
+    encerrarTarefa(id: string): void {
+      if (catalogo.obter(id)?.papel !== 'tarefa') throw new RecusaDoApp('esta sessão não é de uma Tarefa')
+      gerente.encerrar(id)
+    },
 
     /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). Sem conferir o daemon. */
     retomar(id: string): void {
