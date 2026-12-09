@@ -8,7 +8,7 @@
 | **Feature** | COMPUTER_USE_NO_APP (frente 1: computer use nas sessões; frente 2: Tarefas programadas) |
 | **Data** | 09/12/2026 |
 | **Autor** | Claude (worker de brainstorm da task `computer-use-e-tarefas-programadas-no-houdini-de`) |
-| **Status** | Aguardando as respostas do Marcus (seção 5) |
+| **Status** | Respondido pelo Marcus em 09/12/2026 (D-002 a D-009, seção "Respostas do Marcus"). Segue para o [DEFINE](./DEFINE_COMPUTER_USE_NO_APP.md) |
 | **Vem de** | [PESQUISA_COMPUTER_USE](./PESQUISA_COMPUTER_USE.md) (caminho A) e o protótipo `prototipos/houdini-computer/` (commits `13c7ea9` a `8c3f25e`) |
 
 Lido na branch `orq/computer-use-e-tarefas-programadas-no-houdini-de/brainstorm`, commit `8c3f25e`. Os caminhos de
@@ -290,7 +290,8 @@ A aprovação na tela não serve aqui: não há ninguém para clicar. Proposta:
 
 ## 5. Perguntas para o Marcus
 
-Cada pergunta se entende sozinha. A recomendação vem marcada.
+Cada pergunta se entende sozinha. A recomendação vem marcada. Todas respondidas em 09/12/2026; as respostas estão
+na seção seguinte e valem sobre o texto das perguntas.
 
 1. **Como o mouse e o teclado reais (o agente clicando e digitando como uma pessoa, tomando a tela) são liberados numa
    conversa do Houdini?** O modo que não toma o mouse (pela acessibilidade) vale sempre que o computer use está ligado.
@@ -348,36 +349,70 @@ navegador é controlado pelo computer use como os outros apps, e Playwright MCP 
 
 ---
 
-## 6. Quebra em unidades (sujeita às respostas)
+## Respostas do Marcus (09/12/2026)
 
-Unidade é fatia vertical que o Marcus confere com dado real.
+Fonte: `.claude/orq/tasks/computer-use-e-tarefas-programadas-no-houdini-de/respostas.md`.
+
+| Pergunta | Decisão | Resposta | Muda o quê |
+|---|---|---|---|
+| 1. Liberação do mouse real | D-002 | (c) **Sempre liberado** nas conversas com computer use ligado (não o botão recomendado) | Sai o botão "Liberar mouse". Ligar o computer use já libera o grupo real. O botão **Parar o computer use** fica, como freio |
+| 2. Quem usa | D-003 | (b) Conversas e orquestradores em que ele liga, as Tarefas programadas **e os workers de uma task com computer use ligado** | Os workers da task de uma conversa com computer use recebem o MCP. A aprovação de apps vale para a conversa inteira (orquestrador e workers). "Uma sessão com entrada real por vez" vira obrigatória, porque há paralelo |
+| 3. Aprovação de apps | D-004 | (a) Cartão por app e por conversa (Permitir/Negar), com "Sempre permitir este app" nas Preferências (recomendado) | Como proposto |
+| 4. Quando a Tarefa roda | D-005 | (a) Houdini aberto ou na bandeja, e o Houdini abre com o Windows, minimizado (recomendado) | Como proposto: agendador no app (abordagem 3.2 A) e login item |
+| 5. Horário perdido | D-006 | (a) Roda assim que puder, se ainda for o mesmo dia, e avisa que atrasou (recomendado) | Como proposto |
+| 6. O que a Tarefa abre | D-007 | (a) Sessão simples do Claude Code, sem orquestrador nem task; resultado no histórico da Tarefa (recomendado) | Como proposto. A ligação Tarefa → task da seção 3.3 (`origem: "tarefa:<id>"`) sai |
+| 7. O que a Tarefa faz sozinha | D-008 | (c) **Tudo o que o pedido descrever, inclusive salvar e enviar** (não o "só olhar" recomendado) | Sai o campo "nível" da Tarefa. O pedido da Tarefa é o "pedido explícito" que libera salvar e enviar. As travas fixas abaixo continuam valendo |
+| 8. Quem cria Tarefas | D-009 | (a) Ele na tela Tarefas, e o orquestrador propõe com cartão quando ele pede "todo dia faça X" (recomendado) | Como proposto |
+
+Os itens fora das perguntas (capturas fora do registro, navegador pelo computer use, nenhuma dependência externa)
+foram adotados sem objeção.
+
+**Travas fixas.** D-002 e D-008 ampliam o alcance, então estas travas valem em qualquer configuração e nenhuma
+preferência as desliga:
+- apps só da lista aprovada;
+- lista negada de shells, intérpretes e Registro no `launch_app`;
+- nunca digitar senha;
+- atalhos de sistema só com uma segunda liberação;
+- tempo máximo por execução;
+- pular a Tarefa com a tela bloqueada;
+- registro de cada ação;
+- o Houdini nunca recebe clique nem tecla.
+
+Elas viram requisitos no DEFINE, seção "Travas fixas".
+
+---
+
+## 6. Quebra em unidades (ajustada às respostas)
+
+Unidade é fatia vertical que o Marcus confere com dado real. A quebra final, com os requisitos de cada unidade, está
+no [DEFINE](./DEFINE_COMPUTER_USE_NO_APP.md).
 
 | # | Unidade | O que entrega e como o Marcus confere | Depende de | Paralela com | Risco |
 |---|---|---|---|---|---|
-| U0 | Prova do Domínio | Rodada **só de leitura** do protótipo com o Domínio aberto pelo Marcus: árvore ou captura, tempo, tokens e se o Domínio roda elevado (o que bloquearia tudo). Mais: o que a captura e a entrada fazem com a tela bloqueada (seção 4.2, item 5). Vira premissa do DEFINE | Marcus abrir o Domínio | todas | Domínio como administrador: o UIPI recusa a entrada |
-| U1 | Computer use ligado numa conversa | O servidor empacotado no app, com o `--mcp-config` por sessão e um botão "Computer use" na conversa. Lista negada fixa e `launch_app` só da lista. Registro das ações no painel da sessão. O Marcus liga numa conversa, pede "leia a Calculadora" e vê as ações no painel | nada | U3 | `--mcp-config` somado aos MCP do Marcus; empacotar `.ps1` no instalador sem o Defender reclamar |
-| U2 | Aprovação por app e mouse liberado na tela | Tipo `computer` no canal (app e serviço), cartão Permitir/Negar com notificação, "Sempre permitir" (pergunta 3), botão Liberar mouse e Parar (pergunta 1), uma sessão com mouse por vez, workers negados (pergunta 2). O Marcus aprova o Excel, nega o Bloco de Notas, libera o mouse e para no meio | U1 | U3, U4 | aprovação com o app fechado e o serviço vivo |
-| U3 | Tarefas sem computer use | Tela Tarefas (criar, editar, pausar, rodar agora), `tarefas.json`, relógio no processo principal, disparo (pergunta 6), execuções com resultado, notificação, regra de Tarefa perdida (pergunta 5) e "Abrir com o Windows" (pergunta 4). O Marcus cria "todo dia às 8h listar os arquivos novos em Downloads", fecha a janela e confere o histórico no dia seguinte | nada | U1, U2 | sessão parada em pedido de permissão sem ninguém; nome "Tarefa" × "task" na tela |
-| U4 | Tarefa com computer use | Lista de apps e nível na Tarefa (pergunta 7), pré-aprovação na sessão da Tarefa, `--allowedTools`, tempo máximo, pular com a tela bloqueada ou com o mouse ocupado, "precisa de você". O Marcus agenda "abrir o Domínio e conferir X" para daqui a 5 min, sai do PC e confere o resultado | U2, U3, U0 | U5 | Domínio (U0); entrada com a tela bloqueada |
-| U5 | Orquestrador propõe Tarefa | Comando novo na skill `orq` e no canal para propor uma Tarefa, que vira cartão "Confirmar a Tarefa" (pergunta 8). Só texto da skill e um tipo de cartão | U3 | U4 | confundir com o cartão "Confirmar a task" |
+| U0 | Prova do Domínio | Rodada **só de leitura** do protótipo com o Domínio aberto pelo Marcus. Mede árvore ou captura, tempo e tokens, e confere se o Domínio roda elevado, se a tela de login expõe o campo de senha como senha, e o que a captura e a entrada fazem com a tela bloqueada. Vira premissa do DESIGN | Marcus abrir o Domínio | todas | Domínio como administrador: o UIPI recusa a entrada |
+| U1 | Computer use ligado numa conversa | Servidor empacotado no app. `--mcp-config` na abertura e na retomada da sessão com computer use, já com o grupo real liberado (D-002) e as travas fixas no servidor. Registro das ações no painel da sessão e botão Parar. O Marcus liga numa conversa, pede "some 2+2 na Calculadora" e vê as ações no painel | nada | U3 | `--mcp-config` somado aos MCP do Marcus; `.ps1` no instalador sem o Defender reclamar |
+| U2 | Aprovação por app e workers | Tipo `computer` no canal (app e serviço). Cartão Permitir/Negar com notificação e "Sempre permitir" (D-004). Aprovação por conversa, valendo para o orquestrador e os workers da task (D-003). Uma sessão com entrada real por vez. Workers de conversa sem computer use com o MCP negado. O Marcus aprova o Excel, nega o Bloco de Notas, vê um worker usar o Excel já aprovado e para no meio | U1 | U3 | aprovação com o app fechado e o serviço vivo; fila de entrada real entre workers |
+| U3 | Tarefas sem computer use | Tela Tarefas (criar, editar, pausar, rodar agora), `tarefas.json` e relógio no processo principal. O disparo abre uma sessão simples (D-007). Execuções com resultado, notificação, horário perdido no mesmo dia (D-006) e "Abrir com o Windows" (D-005). O Marcus cria "todo dia às 8h listar os arquivos novos em Downloads", fecha a janela e confere o histórico | nada | U1, U2 | sessão parada em pedido de permissão sem ninguém; "Tarefa" × "task" na tela |
+| U4 | Tarefa com computer use | Lista de apps da Tarefa como única aprovação (sem cartão na execução), `--allowedTools=mcp__houdini-computer__*`, tempo máximo, pular com a tela bloqueada, espera pelo mouse ocupado e "precisa de você". Faz tudo o que o pedido descreve (D-008). O Marcus agenda "abrir o Domínio e conferir X" para daqui a 5 min, sai do PC e confere | U2, U3, U0 | U5 | Domínio (U0); tela bloqueada |
+| U5 | Orquestrador propõe Tarefa | Comando no canal e na skill `orq` para propor uma Tarefa, que vira cartão "Confirmar a Tarefa" (D-009). Junto, o texto da skill sobre quando usar o computer use nos workers (D-003) | U3 (e U2 para o texto do computer use) | U4 | confundir com o cartão "Confirmar a task" |
 
-**Formato sugerido:**
-- U1 e U2 num define/design/build `COMPUTER_USE_NO_APP`.
-- U3 e U4 num define/design/build `TAREFAS_PROGRAMADAS`, com U4 depois de U2 integrada.
-- U5 por `/slice`.
-- U0 é uma rodada do protótipo, sem código novo, e pode ir já.
-- Build no Opus 5.5, como sempre.
+**Formato:** um DEFINE só, para as duas frentes, e um DESIGN em ondas:
+- onda 1: U1 e U2;
+- onda 2: U3;
+- onda 3: U4.
 
-**Premissas a conferir antes do DEFINE:**
+U5 vai por `/slice` depois de U3 integrada. U0 é uma rodada do protótipo e pode ir já. Build no Opus 5.5.
 
-| # | Premissa | Como conferir |
-|---|---|---|
-| P1 | O Domínio expõe árvore ou aceita a captura, e não roda elevado | U0 |
-| P2 | Com a estação bloqueada, a captura sai preta e a entrada é descartada, sem erro silencioso | U0, no protótipo |
-| P3 | `--mcp-config` com `--resume` recarrega o servidor na retomada | Documentação do Claude Code (Context7) e um teste |
-| P4 | `--allowedTools` com `mcp__houdini-computer__*` pré-aprova sem pedir, e o resto ainda pede | Documentação do Claude Code (Context7) |
-| P5 | Um pedido de permissão parado numa sessão interativa sem ninguém pode ser detectado (gancho `PermissionRequest` → estado "esperando") para encerrar a execução | `estadoPorGancho.ts:66-75` e um teste |
-| P6 | `AllowSetForegroundWindow` a partir do clique em Permitir no Houdini ajuda o grupo `real_*` | Protótipo (`RESULTADO.md`, "O que isso diz sobre o caminho A", item 4) |
+**Premissas:**
+
+| # | Premissa | Como conferir | Situação |
+|---|---|---|---|
+| P1 | O Domínio expõe árvore ou aceita a captura, e não roda elevado | U0 | aberta |
+| P2 | Com a estação bloqueada, a captura sai preta e a entrada é descartada, sem erro silencioso | U0, no protótipo | aberta |
+| P3 | `--mcp-config` precisa ir de novo na retomada | Documentação do Claude Code | **Confirmada**: "Flags to pass again when you resume" lista `--mcp-config`, `--allowedTools` e `--settings` (Context7, `code.claude.com/docs/en/sessions`, 09/12/2026) |
+| P4 | `--allowedTools` com `mcp__houdini-computer__*` pré-aprova todas as ferramentas do servidor | Documentação do Claude Code | **Confirmada**: "`mcp__<server>__*` matches every tool from the server" (Context7, `code.claude.com/docs/en/permissions`, 09/12/2026) |
+| P5 | Um pedido de permissão parado numa sessão sem ninguém é detectado (gancho `PermissionRequest` → estado "esperando") | `estadoPorGancho.ts:66-75` e um teste | aberta (código lido) |
+| P6 | `AllowSetForegroundWindow` a partir do clique em Permitir no Houdini ajuda o grupo `real_*` | Protótipo | aberta |
 
 ## Não conferido
 
