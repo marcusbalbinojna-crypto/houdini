@@ -128,6 +128,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Orca (computer use no Windows)
+
+- Origem: <https://github.com/stablyai/orca>, arquivo `native/computer-use-windows/runtime.ps1` no commit
+  `2ff1e9c70641d4929bcdc72a0ae8c77984618043` (09/12/2026).
+- Uso: copiado sem mudanças para `prototipos/houdini-computer/runtime.ps1`, o motor do protótipo de computer use.
+  Algumas listas de atalhos de sistema do servidor (`prototipos/houdini-computer/servidor.mjs`) seguem as do Orca.
+- Licença: MIT.
+
+```text
+MIT License
+
+Copyright (c) 2026 Lovecast Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Fontes: IBM Plex Sans, IBM Plex Sans Condensed e JetBrains Mono
 
 - Origem: pacotes `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-sans-condensed` e `@fontsource/jetbrains-mono`

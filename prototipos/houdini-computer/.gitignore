@@ -1,0 +1,8 @@
+# Log de ações e bruto do roteiro: ficam só na máquina.
+log/
+# Capturas de tela, se algum teste gravar uma.
+*.png
+*.jpg
+*.jpeg
+*.bmp
+capturas/
