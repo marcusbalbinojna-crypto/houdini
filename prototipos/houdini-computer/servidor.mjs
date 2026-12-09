@@ -276,10 +276,15 @@ const FERRAMENTAS = [
   },
   {
     name: 'screen_type', grupo: 'real', via: 'tela',
-    description: `Digita texto na janela que recebeu o último screen_click (ou em window_id), como teclado de verdade. Se outra janela tiver passado para a frente, tenta trazer a janela alvo; se não der, não digita nada. ${AVISO_TELA}`,
+    description: `Escreve texto na janela que recebeu o último screen_click (ou em window_id). Por padrão cola pela área de transferência (guarda o conteúdo da pessoa, cola com Ctrl+V e devolve o conteúdo); method "keys" digita tecla a tecla. Se outra janela tiver passado para a frente, tenta trazer a janela alvo; se não der, não manda nada. ${AVISO_TELA}`,
     inputSchema: {
       type: 'object',
-      properties: { text: { type: 'string' }, window_id: { type: 'integer', description: 'Janela alvo. Padrão: a janela do último screen_click.' }, ...DEPOIS },
+      properties: {
+        text: { type: 'string' },
+        method: { type: 'string', enum: ['paste', 'keys'], description: 'paste (padrão): cola pela área de transferência, certo com acentos e pontuação. keys: digita caractere a caractere (KEYEVENTF_UNICODE); no Bloco de Notas do Windows 11 trocou caracteres.' },
+        window_id: { type: 'integer', description: 'Janela alvo. Padrão: a janela do último screen_click.' },
+        ...DEPOIS,
+      },
       required: ['text'], additionalProperties: false,
     },
   },
@@ -807,7 +812,7 @@ export class Servidor {
         if (janela == null) throw new ErroDaFerramenta(`${nome} precisa de uma janela alvo: clique no campo antes com screen_click ou passe window_id. Nada foi enviado.`);
         ref = this.ultimaCaptura ? this.capturas.get(this.ultimaCaptura) : null;
         pedido = nome === 'screen_type'
-          ? { tool: 'digitar', janela, texto: String(args.text ?? '') }
+          ? { tool: 'digitar', janela, texto: String(args.text ?? ''), modo: args.method === 'keys' ? 'teclas' : 'colar' }
           : { tool: 'teclas', janela, teclas: String(args.keys ?? ''), repetir: inteiro(args.repeat) ?? 1 };
         break;
       }
@@ -885,7 +890,9 @@ export function saidaDaCaptura(id, r) {
 function textoDaAcaoDeTela(nome, args, ref, r) {
   const onde = ref && args.x !== undefined ? ` em (${args.x},${args.y}) da captura ${ref.id} → tela (${r.x},${r.y})` : '';
   const ate = nome === 'screen_drag' ? ` até (${args.to_x},${args.to_y}) → tela (${r.x2},${r.y2})` : '';
-  const partes = [`${nome}${onde}${ate} · feito em ${r.ms} ms`];
+  const modo = r.modo ? ` · ${r.modo === 'colar' ? `colado pela área de transferência (conteúdo anterior: ${r.areaAnterior ?? '?'})` : 'digitado tecla a tecla'}` : '';
+  const partes = [`${nome}${onde}${ate}${modo} · feito em ${r.ms} ms`];
+  if (r.formatosNaoRestaurados?.length) partes.push(`Formatos da área de transferência que não voltaram: ${r.formatosNaoRestaurados.join(', ')}`);
   if (r.alvo) partes.push(`Janela atingida: ${descreverJanela(r.alvo)}`);
   if (r.subiu && r.subiu !== 'ja_estava') partes.push(`A janela foi trazida para a frente antes (${r.subiu}).`);
   if (r.frente) partes.push(`Janela da frente agora: ${descreverJanela(r.frente)}`);

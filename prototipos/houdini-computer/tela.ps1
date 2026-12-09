@@ -17,11 +17,13 @@ $OutputEncoding = $utf8NoBom
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web.Extensions
+Add-Type -AssemblyName System.Windows.Forms
 
 Add-Type -ReferencedAssemblies @(
     'System.dll',
     [System.Drawing.Bitmap].Assembly.Location,
-    [System.Web.Script.Serialization.JavaScriptSerializer].Assembly.Location
+    [System.Web.Script.Serialization.JavaScriptSerializer].Assembly.Location,
+    [System.Windows.Forms.Clipboard].Assembly.Location
 ) -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -540,6 +542,9 @@ public static class HoudiniTela {
         string subiu; var alvo = FocoNoAlvo(op, out subiu);
         var info = Janela(alvo);
         var texto = Texto(op, "texto") ?? "";
+        var modo = (Texto(op, "modo") ?? "colar").ToLowerInvariant();
+        if (modo == "colar") return Colar(alvo, info, subiu, texto, (int)Num(op, "esperaRestaurarMs", 400));
+        if (modo != "teclas") throw new Exception("modo desconhecido: " + modo + " (use colar ou teclas)");
         var intervalo = (int)Num(op, "intervaloMs", 12);
         // Why: num lote único de KEYEVENTF_UNICODE, o Bloco de Notas do Windows 11 repetiu o último caractere no lugar
         // dos outros (teste de 09/12/2026). Um caractere por SendInput, com pausa curta, chega certo.
@@ -560,6 +565,82 @@ public static class HoudiniTela {
         }
         var d = Resultado("digitar", null, info, subiu);
         d["caracteres"] = texto.Length;
+        d["modo"] = "teclas";
+        return d;
+    }
+
+    // ---- Colar pela área de transferência ---------------------------------------------------------------------------
+    // Why: a digitação por KEYEVENTF_UNICODE trocou caracteres no Bloco de Notas do Windows 11 (teste de 09/12/2026);
+    // colar entrega o texto inteiro de uma vez, com acentos e pontuação, em qualquer layout de teclado.
+
+    // A área de transferência do WinForms exige thread STA; cada operação roda numa thread própria com prazo.
+    static T EmSta<T>(Func<T> f) {
+        T r = default(T); Exception erro = null;
+        var t = new Thread(() => { try { r = f(); } catch (Exception e) { erro = e; } });
+        t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+        if (!t.Join(5000)) throw new Exception("a área de transferência não respondeu em 5 s; nada foi colado");
+        if (erro != null) throw erro;
+        return r;
+    }
+
+    // Cópia formato por formato: o IDataObject de GetDataObject é vivo e passaria a mostrar o conteúdo novo.
+    static System.Windows.Forms.DataObject CopiaDaArea(List<string> perdidos) {
+        var atual = System.Windows.Forms.Clipboard.GetDataObject();
+        if (atual == null) return null;
+        var formatos = atual.GetFormats(false);
+        if (formatos == null || formatos.Length == 0) return null;
+        var copia = new System.Windows.Forms.DataObject();
+        foreach (var f in formatos) {
+            try {
+                var dado = atual.GetData(f, false);
+                if (dado == null) { perdidos.Add(f); continue; }
+                var fluxo = dado as Stream;
+                if (fluxo != null) {
+                    var mem = new MemoryStream();
+                    if (fluxo.CanSeek) fluxo.Position = 0;
+                    fluxo.CopyTo(mem); mem.Position = 0; dado = mem;
+                }
+                copia.SetData(f, false, dado);
+            } catch { perdidos.Add(f); }
+        }
+        return copia;
+    }
+
+    static MemoryStream Dword(int v) { return new MemoryStream(BitConverter.GetBytes(v)); }
+
+    static Dictionary<string, object> Colar(IntPtr alvo, Dictionary<string, object> info, string subiu, string texto, int esperaRestaurar) {
+        if (texto.Length == 0) throw new Exception("texto vazio; nada foi colado");
+        var perdidos = new List<string>();
+        var anterior = EmSta(() => CopiaDaArea(perdidos));
+        EmSta(() => {
+            var novo = new System.Windows.Forms.DataObject();
+            novo.SetData(System.Windows.Forms.DataFormats.UnicodeText, false, texto);
+            // Fora do histórico (Win+V) e da sincronização na nuvem: o texto é do agente, não da pessoa.
+            novo.SetData("CanIncludeInClipboardHistory", false, Dword(0));
+            novo.SetData("CanUploadToCloudClipboard", false, Dword(0));
+            System.Windows.Forms.Clipboard.SetDataObject(novo, true, 10, 50);
+            return true;
+        });
+        string erroRestaurar = null;
+        try {
+            AindaNaFrente(alvo);
+            Enviar(new List<INPUT> { Tecla(0x11, false), Tecla(0x56, false), Tecla(0x56, true), Tecla(0x11, true) });
+            // Why: o app lê a área de transferência ao tratar o Ctrl+V, depois que o SendInput volta; restaurar cedo colaria o conteúdo antigo.
+            Thread.Sleep(Math.Max(100, esperaRestaurar));
+        } finally {
+            try {
+                EmSta(() => {
+                    if (anterior != null) System.Windows.Forms.Clipboard.SetDataObject(anterior, true, 10, 50);
+                    else System.Windows.Forms.Clipboard.Clear();
+                    return true;
+                });
+            } catch (Exception e) { erroRestaurar = e.Message; }
+        }
+        var d = Resultado("colar", null, info, subiu);
+        d["caracteres"] = texto.Length;
+        d["modo"] = "colar";
+        d["areaAnterior"] = anterior == null ? "vazia (limpa de novo)" : (erroRestaurar == null ? "restaurada" : "não restaurada: " + erroRestaurar);
+        if (perdidos.Count > 0) d["formatosNaoRestaurados"] = perdidos;
         return d;
     }
 

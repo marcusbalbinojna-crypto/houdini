@@ -349,6 +349,9 @@ test('screen_type e screen_key usam a janela do último screen_click; sem alvo, 
   assert.equal(digitar.tool, 'digitar');
   assert.equal(digitar.janela, 555);
   assert.equal(digitar.texto, 'olá\nmundo');
+  assert.equal(digitar.modo, 'colar', 'colar pela área de transferência é o padrão');
+  await s.chamar('screen_type', { text: 'abc', method: 'keys' });
+  assert.equal(s.recebidos().at(-1).modo, 'teclas');
   await s.chamar('screen_key', { keys: 'ctrl+a', repeat: 2, window_id: 777 });
   const teclas = s.recebidos().at(-1);
   assert.deepEqual([teclas.tool, teclas.janela, teclas.teclas, teclas.repetir], ['teclas', 777, 'ctrl+a', 2]);

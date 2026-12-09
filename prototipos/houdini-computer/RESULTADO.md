@@ -223,3 +223,31 @@ mesmo Bloco de Notas:
    resolveu a janela coberta. Os dois foram vistos funcionando de um terminal do Houdini.
 3. **Pendente:** digitação confiável (acima), e o `noObserve` do runtime (ações por elemento sem árvore), que só rodou
    com o runtime falso.
+
+## Retrabalho: `screen_type` cola pela área de transferência (09/12/2026, 15h46)
+
+O `screen_type` agora cola por padrão (guarda a área de transferência formato por formato, cola com Ctrl+V, espera
+400 ms e devolve o conteúdo anterior); a digitação tecla a tecla ficou como `method: "keys"`. Teste único, num Bloco de
+Notas novo, fechado sem salvar:
+
+| # | Passo | Ferramenta | ms | No tela.ps1 | Observação |
+|---:|---|---|---:|---:|---|
+| 1 | Abrir um Bloco de Notas novo sem tirar o foco | `launch_app` | 829 | — | Abriu atrás da Steam, que seguiu na frente |
+| 2 | Captura da janela | `screen_capture` | 726 | 158 | 0% à vista, `PrintWindow`; inclui abrir o `tela.ps1` |
+| 3 | Clique no meio do editor | `screen_click` | 478 | 475 | Janela trazida por `AttachThreadInput`, como no teste anterior |
+| 4 | Colar "Olá, ação: 1+1=2; teste!", com captura depois | `screen_type` | 1.024 | 659 + 61 | **Texto certo** (ver abaixo); "conteúdo anterior: restaurada" |
+| 5 | Ctrl+A | `screen_key` | 179 | 176 | |
+| 6 | Delete, com captura depois | `screen_key` | 520 | 159 + 56 | Editor vazio ("0 caractere"), título "Sem título" |
+| 7 | Fechar pelo X | `screen_click` | 203 | 201 | Fechou sem pergunta de salvar; nenhum processo `notepad` sobrou |
+
+- **Captura de conferência (passo 4):** a linha 1 do editor mostra exatamente `Olá, ação: 1+1=2; teste!`, com o acento
+  agudo, o til, a cedilha, a vírgula, os dois-pontos, o `+`, o `=`, o ponto e vírgula e a exclamação; a barra de status
+  diz "Ln 1, Col 25" e "24 caracteres", o tamanho certo do texto. (O título da aba mostra o texto sem os dois-pontos,
+  porque o Bloco de Notas tira de nomes de arquivo os caracteres que eles não aceitam.)
+- **Área de transferência da pessoa:** conferida fora do servidor, antes e depois, só pelos nomes dos formatos e por um
+  hash SHA-256 do texto, sem ler o conteúdo: antes `Locale, OEMText, Text, UnicodeText`, 121 caracteres, hash
+  `569A4FF6…`; depois, idênticos.
+- **Custo:** a colagem leva ~0,66 s no `tela.ps1`, quase tudo nos 400 ms de espera antes de restaurar; não depende do
+  tamanho do texto, ao contrário da digitação tecla a tecla (12 ms por caractere).
+- **Pendência resolvida:** a digitação confiável no Bloco de Notas do Windows 11, que ficou aberta na seção anterior.
+  Continua pendente só o `noObserve` no runtime de verdade.

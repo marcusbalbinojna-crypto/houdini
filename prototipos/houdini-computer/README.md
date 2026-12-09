@@ -75,7 +75,7 @@ Para atualizar, baixe o arquivo de um commit novo, troque o SHA aqui e no `THIRD
 | | `screen_move` | Leva o ponteiro a x,y, sem clicar |
 | | `screen_drag` | Arrasta de x,y até to_x,to_y |
 | | `screen_scroll` | Roda do mouse em x,y |
-| | `screen_type` | Digita na janela do último `screen_click` (ou em `window_id`) |
+| | `screen_type` | Escreve na janela do último `screen_click` (ou em `window_id`): cola por padrão, ou tecla a tecla |
 | | `screen_key` | Tecla ou atalho na janela do último `screen_click` (ou em `window_id`) |
 
 O grupo `real_*` manda `restoreWindow: true`, então o runtime traz a janela para a frente antes. Se o Windows recusar, o
@@ -100,6 +100,11 @@ captura (ou `screenshot: true` na própria ação). Nada de árvore de acessibil
   Numa captura de janela, o ponto vai relativo à moldura atual da janela, então ela pode ter se mexido.
 - **Zoom.** `screen_capture` com `region` (em pixels de uma captura anterior) copia aquele pedaço da tela na resolução
   real. Serve para conferir detalhe pequeno (uma chave liga/desliga, um texto miúdo).
+- **Texto.** `screen_type` cola por padrão (`method: "paste"`): copia a área de transferência da pessoa formato por
+  formato (o objeto de `GetDataObject` é vivo e passaria a mostrar o texto novo, por isso a cópia), põe o texto com as
+  marcas `CanIncludeInClipboardHistory = 0` e `CanUploadToCloudClipboard = 0` (fica fora do histórico Win+V e da nuvem),
+  manda Ctrl+V, espera 400 ms para o app ler e devolve o conteúdo anterior (ou limpa, se estava vazia). A resposta diz
+  se restaurou. `method: "keys"` digita caractere a caractere, como alternativa.
 - **Teclado.** `screen_type` e `screen_key` vão para a janela que recebeu o último `screen_click` (ou `window_id`). Antes
   de mandar, o `tela.ps1` confere que a janela da frente é desse processo (um diálogo do mesmo app vale); se não for,
   tenta trazê-la (escada abaixo) e, se não der, não manda nada. Confere de novo a cada 20 caracteres.
@@ -251,10 +256,12 @@ git), troque o caminho pelo da sua cópia e rode
 - **Chromium:** a primeira leitura vem quase vazia, porque a acessibilidade só liga depois do primeiro cliente UIA.
 - **Mouse real pelo `real_*`:** só funciona se o Windows deixar a janela vir para a frente. Com outro app em primeiro
   plano, a regra de foreground recusa. O modo captura (`screen_*`) resolve isso (ver acima).
-- **Digitação no Bloco de Notas do Windows 11:** o `screen_type` (e o `real_type_text` do Orca, que manda o mesmo lote
-  `KEYEVENTF_UNICODE`) trocou caracteres. Mandando um caractere por vez com 12 ms de pausa melhorou, mas ainda errou
-  depois do ":". Detalhes e próximos passos em `RESULTADO.md`. Até resolver, para texto use `type_text`/`set_value` por
-  elemento (funcionaram em segundo plano no Bloco de Notas) e confira por captura.
+- **Digitação tecla a tecla (`method: "keys"`):** no Bloco de Notas do Windows 11 trocou caracteres, tanto no lote
+  único de `KEYEVENTF_UNICODE` (o mesmo do `real_type_text` do Orca) quanto um caractere por vez com 12 ms de pausa. Por
+  isso o padrão do `screen_type` é colar. Detalhes em `RESULTADO.md`.
+- **Colar passa pela área de transferência da pessoa:** se ela copiar algo no meio da colagem (~0,4 s), a cópia dela
+  pode ser sobrescrita pela restauração. Formatos que não se deixam ler (alguns de apps específicos) não voltam; a
+  resposta lista quais.
 - **`noObserve` do runtime:** testado só com o runtime falso; no desktop, o teste real usou só o modo captura.
 - **Respostas com `return_tree: true`:** devolvem a árvore inteira, não só a diferença.
 - **Domínio:** ainda não foi testado (não estava aberto).

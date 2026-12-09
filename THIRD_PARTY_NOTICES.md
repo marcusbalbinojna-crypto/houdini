@@ -132,7 +132,8 @@ SOFTWARE.
 
 - Origem: <https://github.com/stablyai/orca>, arquivo `native/computer-use-windows/runtime.ps1` no commit
   `2ff1e9c70641d4929bcdc72a0ae8c77984618043` (09/12/2026).
-- Uso: copiado sem mudanças para `prototipos/houdini-computer/runtime.ps1`, o motor do protótipo de computer use.
+- Uso: copiado para `prototipos/houdini-computer/runtime.ps1`, o motor do protótipo de computer use, com uma mudança de
+  8 linhas (`noObserve`), listada no `README.md` do protótipo.
   Algumas listas de atalhos de sistema do servidor (`prototipos/houdini-computer/servidor.mjs`) seguem as do Orca.
 - Licença: MIT.
 
