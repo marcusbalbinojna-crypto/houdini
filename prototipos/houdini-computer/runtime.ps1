@@ -2806,6 +2806,14 @@ function Invoke-OrcaOperation($Operation) {
     # Why: an app can activate itself and hand the foreground back during the observe, so sample before it too.
     $patternTookForeground = $action.path -eq "accessibility" -and (Test-OrcaTargetTookForeground $foregroundBefore $process)
 
+    # houdini-computer: noObserve skips re-reading the tree after the action, which costs seconds on large windows.
+    if ([bool]$Operation.noObserve) {
+        Start-Sleep -Milliseconds 150
+        $delivery = if ($action.path -eq "accessibility" -and -not $patternTookForeground -and -not (Test-OrcaTargetTookForeground $foregroundBefore $process)) { "background" } else { "foreground" }
+        $action | Add-Member -NotePropertyName delivery -NotePropertyValue $delivery
+        return [pscustomobject]@{ ok = $true; action = $action }
+    }
+
     try {
         try {
             # Why: the observe reads the process and window the input went to, even if the action retitled it.

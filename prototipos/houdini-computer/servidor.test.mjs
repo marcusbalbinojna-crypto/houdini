@@ -22,6 +22,8 @@ function abrirServidor(t, envExtra = {}) {
       HOUDINI_COMPUTER_SYSTEM_SHORTCUTS: '',
       ...envExtra,
       HOUDINI_COMPUTER_RUNTIME_CMD: JSON.stringify([process.execPath, join(AQUI, 'runtime-falso.mjs')]),
+      // O tela.ps1 também é trocado pelo falso, gravando no mesmo registro: as recusas provam que nada chegou a nenhum dos dois.
+      HOUDINI_COMPUTER_TELA_CMD: JSON.stringify([process.execPath, join(AQUI, 'runtime-falso.mjs')]),
       HOUDINI_COMPUTER_LOG_DIR: join(pasta, 'log'),
       HOUDINI_COMPUTER_TIMEOUT_MS: '5000',
       RUNTIME_FALSO_REGISTRO: registro,
@@ -72,7 +74,8 @@ test('tools/list traz os dois grupos', async (t) => {
   const r = await s.pedir('tools/list');
   const nomes = r.result.tools.map((f) => f.name);
   for (const n of ['list_apps', 'list_windows', 'get_app_state', 'click', 'set_value', 'type_text', 'scroll',
-    'real_click', 'real_drag', 'real_press_key', 'real_hotkey', 'real_paste_text', 'real_type_text']) {
+    'real_click', 'real_drag', 'real_press_key', 'real_hotkey', 'real_paste_text', 'real_type_text',
+    'screen_capture', 'screen_click', 'screen_move', 'screen_drag', 'screen_scroll', 'screen_type', 'screen_key']) {
     assert.ok(nomes.includes(n), `falta ${n}`);
   }
   for (const f of r.result.tools) assert.equal(f.inputSchema.type, 'object');
@@ -118,6 +121,7 @@ test('resposta com requestId errado vira erro e derruba o canal', async (t) => {
 test('sem a liberação, o grupo de mouse real é recusado e nada chega ao runtime', async (t) => {
   const s = abrirServidor(t);
   await s.chamar('get_app_state', { app: 'notepad' }); // abre o runtime e guarda a árvore
+  await s.chamar('screen_capture', {}); // abre o tela falso e guarda a captura
   const antes = s.recebidos().length;
   const chamadas = [
     ['real_click', { app: 'notepad', x: 10, y: 10 }],
@@ -127,6 +131,13 @@ test('sem a liberação, o grupo de mouse real é recusado e nada chega ao runti
     ['real_hotkey', { app: 'notepad', keys: 'ctrl+a' }],
     ['real_paste_text', { app: 'notepad', text: 'oi' }],
     ['real_type_text', { app: 'notepad', text: 'oi' }],
+    ['screen_click', { x: 10, y: 10 }],
+    ['screen_click', { x: 10, y: 10, button: 'right', click_count: 2 }],
+    ['screen_move', { x: 10, y: 10 }],
+    ['screen_drag', { x: 1, y: 1, to_x: 5, to_y: 5 }],
+    ['screen_scroll', { x: 10, y: 10, direction: 'down' }],
+    ['screen_type', { text: 'oi', window_id: 555 }],
+    ['screen_key', { keys: 'enter', window_id: 555 }],
   ];
   for (const [nome, args] of chamadas) {
     const r = await s.chamar(nome, args);
@@ -167,6 +178,10 @@ test('atalho de sistema é recusado mesmo com o mouse liberado', async (t) => {
     ['real_press_key', { app: 'notepad', key: 'lwin' }],
     ['real_hotkey', { app: 'notepad', keys: 'alt+space' }],
     ['real_press_key', { app: 'notepad', key: 'Alt + Space' }],
+    ['screen_key', { keys: 'alt+f4', window_id: 555 }],
+    ['screen_key', { keys: 'win+r', window_id: 555 }],
+    ['screen_key', { keys: 'ctrl+shift+esc', window_id: 555 }],
+    ['screen_key', { keys: 'alt+tab', window_id: 555 }],
   ]) {
     const r = await s.chamar(nome, args);
     assert.equal(r.isError, true, JSON.stringify(args));
@@ -182,6 +197,10 @@ test('real_click com a tecla Windows nos modifiers é recusado mesmo com o mouse
     assert.equal(r.isError, true, modifiers);
     assert.match(textoDe(r), /atalho de sistema/);
     assert.match(textoDe(r), /Nada foi enviado/);
+    const t = await s.chamar('screen_click', { x: 10, y: 10, modifiers });
+    assert.equal(t.isError, true, `screen_click ${modifiers}`);
+    assert.match(textoDe(t), /atalho de sistema/);
+    assert.match(textoDe(t), /Nada foi enviado/);
   }
   assert.equal(s.recebidos().length, 0);
   // Modificadores comuns seguem passando.
@@ -248,4 +267,129 @@ test('modificadorDeSistema acha a tecla Windows em qualquer apelido', () => {
   for (const m of [undefined, '', 'ctrl', 'shift', 'alt', 'ctrl+shift+alt']) {
     assert.equal(modificadorDeSistema(m), null, String(m));
   }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Modo captura (tela.ps1)
+
+test('screen_capture devolve imagem, capture_id e escala, sem liberação de mouse', async (t) => {
+  const s = abrirServidor(t);
+  const r = await s.chamar('screen_capture', { monitor: 0 });
+  assert.equal(r.isError, false, textoDe(r));
+  assert.equal(r.content.find((c) => c.type === 'image')?.mimeType, 'image/jpeg');
+  assert.equal(r.structuredContent.capture_id, 'c1');
+  assert.match(textoDe(r), /Imagem 1000x500 · escala 0\.5 \(1 px da imagem = 2 px da tela\)/);
+  const op = s.recebidos().at(-1);
+  assert.equal(op.tool, 'capturar');
+  assert.equal(op.monitor, 0);
+});
+
+test('screen_click converte x,y da imagem para pixels de tela (captura de tela)', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  await s.chamar('screen_capture', {});
+  const r = await s.chamar('screen_click', { x: 200, y: 100, button: 'right', click_count: 2, modifiers: 'ctrl' });
+  assert.equal(r.isError, false, textoDe(r));
+  const op = s.recebidos().at(-1);
+  assert.equal(op.tool, 'clicar');
+  // origem (100,50) + (200,100) / 0,5
+  assert.equal(op.x, 500);
+  assert.equal(op.y, 250);
+  assert.equal(op.janela, undefined);
+  assert.equal(op.botao, 'right');
+  assert.equal(op.cliques, 2);
+  assert.equal(op.modificadores, 'ctrl');
+  assert.equal(r.structuredContent.action.alvo.hwnd, 555);
+  assert.ok(!r.content.some((c) => c.type === 'image'), 'sem screenshot pedido, a ação não devolve imagem');
+  const linha = s.log().find((l) => l.ferramenta === 'screen_click');
+  assert.equal(linha.resultado, 'ok');
+  assert.equal(linha.grupo, 'real');
+});
+
+test('captura de janela: o clique vai relativo à janela, e capture_id escolhe a captura', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  await s.chamar('screen_capture', { window_id: 321 }); // c1: janela
+  await s.chamar('screen_capture', {}); // c2: tela
+  await s.chamar('screen_click', { x: 40, y: 60, capture_id: 'c1' });
+  const op = s.recebidos().at(-1);
+  assert.equal(op.janela, 321);
+  assert.equal(op.rx, 40);
+  assert.equal(op.ry, 60);
+  assert.equal(op.x, undefined);
+  await s.chamar('screen_drag', { x: 10, y: 10, to_x: 30, to_y: 20 }); // última = c2 (tela)
+  const drag = s.recebidos().at(-1);
+  assert.equal(drag.tool, 'arrastar');
+  assert.deepEqual([drag.x, drag.y, drag.x2, drag.y2], [120, 70, 160, 90]);
+});
+
+test('screen_* sem captura, com ponto fora da imagem ou capture_id inexistente não manda nada', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  const sem = await s.chamar('screen_click', { x: 1, y: 1 });
+  assert.equal(sem.isError, true);
+  assert.match(textoDe(sem), /screen_capture antes/);
+  await s.chamar('screen_capture', {});
+  const antes = s.recebidos().length;
+  for (const args of [{ x: 1000, y: 10 }, { x: 10, y: 500 }, { x: -1, y: 3 }, { x: 5, y: 5, capture_id: 'c99' }]) {
+    const r = await s.chamar('screen_click', args);
+    assert.equal(r.isError, true, JSON.stringify(args));
+    assert.match(textoDe(r), /Nada foi enviado/);
+  }
+  assert.equal(s.recebidos().length, antes);
+});
+
+test('screen_type e screen_key usam a janela do último screen_click; sem alvo, não mandam nada', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  const sem = await s.chamar('screen_type', { text: 'oi' });
+  assert.equal(sem.isError, true);
+  assert.match(textoDe(sem), /janela alvo/);
+  assert.equal(s.recebidos().length, 0);
+  await s.chamar('screen_capture', {});
+  await s.chamar('screen_click', { x: 10, y: 10 }); // o falso devolve alvo hwnd 555
+  await s.chamar('screen_type', { text: 'olá\nmundo' });
+  const digitar = s.recebidos().at(-1);
+  assert.equal(digitar.tool, 'digitar');
+  assert.equal(digitar.janela, 555);
+  assert.equal(digitar.texto, 'olá\nmundo');
+  await s.chamar('screen_key', { keys: 'ctrl+a', repeat: 2, window_id: 777 });
+  const teclas = s.recebidos().at(-1);
+  assert.deepEqual([teclas.tool, teclas.janela, teclas.teclas, teclas.repetir], ['teclas', 777, 'ctrl+a', 2]);
+});
+
+test('screenshot: true numa ação de tela devolve a captura nova do mesmo alvo', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  await s.chamar('screen_capture', { monitor: 1 });
+  const r = await s.chamar('screen_click', { x: 10, y: 10, screenshot: true, wait_ms: 0 });
+  assert.equal(r.isError, false);
+  assert.ok(r.content.some((c) => c.type === 'image'));
+  assert.match(textoDe(r), /Captura c2/);
+  const ops = s.recebidos().map((o) => o.tool);
+  assert.deepEqual(ops, ['capturar', 'clicar', 'capturar']);
+  assert.equal(s.recebidos().at(-1).monitor, 1);
+});
+
+test('ações por elemento são leves: sem árvore por padrão, com árvore só quando pedida', async (t) => {
+  const s = abrirServidor(t);
+  await s.chamar('get_app_state', { app: 'notepad' });
+  const leve = await s.chamar('click', { app: 'notepad', element_index: 1 });
+  assert.equal(leve.isError, false);
+  assert.equal(s.recebidos().at(-1).noObserve, true);
+  assert.doesNotMatch(textoDe(leve), /botão OK/);
+  assert.match(textoDe(leve), /Árvore não relida/);
+  assert.equal(leve.structuredContent.action.delivery, 'background');
+  // Os índices continuam valendo depois da ação leve.
+  const outra = await s.chamar('set_value', { app: 'notepad', element_index: 2, value: 'x' });
+  assert.equal(outra.isError, false);
+  const cheia = await s.chamar('click', { app: 'notepad', element_index: 1, return_tree: true });
+  assert.equal(s.recebidos().at(-1).noObserve, undefined);
+  assert.match(textoDe(cheia), /botão OK/);
+});
+
+test('screenshot: true numa ação por elemento captura a janela pelo tela.ps1, sem árvore', async (t) => {
+  const s = abrirServidor(t);
+  await s.chamar('get_app_state', { app: 'notepad' });
+  const r = await s.chamar('click', { app: 'notepad', element_index: 1, screenshot: true });
+  assert.equal(r.isError, false);
+  assert.ok(r.content.some((c) => c.type === 'image'));
+  const op = s.recebidos().at(-1);
+  assert.equal(op.tool, 'capturar');
+  assert.equal(op.janela, 777);
 });

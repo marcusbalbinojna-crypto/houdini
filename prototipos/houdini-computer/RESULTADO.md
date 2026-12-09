@@ -145,3 +145,81 @@ do navegador foi medida à parte, só leitura (abaixo).
 4. **O mouse real depende do Windows deixar trazer a janela para a frente.** Num agente de verdade, o clique do Marcus em
    "Permitir" no Houdini pode dar esse direito (`AllowSetForegroundWindow` a partir do app em primeiro plano). Isso
    precisa de teste no protótipo do app, porque hoje o runtime só tenta `SetForegroundWindow` e o WindowPattern.
+
+## Modo captura + mouse (09/12/2026, 15h38–15h42)
+
+Teste real do modo captura (`screen_capture` + `screen_*`, script `tela.ps1`), autorizado pelo Marcus: Steam e um Bloco
+de Notas novo, nada mais. O servidor rodou como neto de um terminal do Houdini (`terminais.exe` → `claude.exe` →
+`node` → `servidor.mjs` → `tela.ps1`), com `HOUDINI_COMPUTER_MOUSE=1`, a mesma situação em que o `real_click` era recusado
+com `window_not_focused`. Eu (o agente) olhei cada captura salva em disco, fora do git, e decidi o ponto do clique pela
+imagem. Tempos medidos no cliente MCP, do pedido à resposta; "no tela.ps1" é o tempo dentro do script auxiliar.
+
+### Steam: ligar de volta a Nuvem do Oblivion Remastered (appid 2623190)
+
+Antes: a página do jogo aberta por `start steam://nav/games/details/2623190` (fora do servidor), com a Steam na frente no
+monitor principal (2560x1600 físicos, escala 150%). A Nuvem estava desligada.
+
+| # | Passo | Ferramenta | ms | No tela.ps1 | Observação |
+|---:|---|---|---:|---:|---|
+| 1 | Captura do monitor principal | `screen_capture` | 662 | 150 | Primeira chamada: inclui abrir o PowerShell e compilar o C# (~0,5 s). Imagem 1356x848, escala 0,5297 |
+| 2 | Clicar na engrenagem (Gerenciar), com captura depois | `screen_click` | 767 | 239 + 111 | Menu abriu: Adicionar aos favoritos, Adicionar a, Gerenciar, Propriedades... |
+| 3 | Clicar em "Propriedades...", com captura depois (espera 900 ms) | `screen_click` | 1286 | 249 + 115 | Janela "The Elder Scrolls IV: Oblivion Remastered" (Propriedades, aba Geral) abriu na frente |
+| 4 | Clicar na chave "Armazenar os arquivos ... na Nuvem Steam", com captura depois | `screen_click` | 940 | 213 + 108 | A chave passou de cinza para azul |
+| 5 | Zoom na seção Nuvem Steam (região da captura 4) | `screen_capture` | 16 | 13 | Região 906x255 na resolução real |
+| 6 | Fechar Propriedades pelo X, com captura depois | `screen_click` | 962 | 227 + 112 | Janela fechou; a Steam voltou à frente |
+| | **Total das chamadas** | | **4.633** | | Meta: menos de 30 s |
+
+- **Resultado:** a Nuvem ficou **ligada**. A captura de zoom (passo 5) mostra a seção "Nuvem Steam" com a linha
+  "Armazenar os arquivos de The Elder Scrolls IV: Oblivion Remastered na Nuvem Steam" e a chave azul com a bolinha à
+  direita (ligada), e abaixo "4.21 MB usado / 1,019.79 MB disponível". Depois de fechar a janela (passo 6), a página do
+  jogo passou a mostrar um campo novo, "ESTADO DA NUVEM: Atualizada", ao lado de "ÚLTIMA SESSÃO".
+- **Comparação com o teste da manhã (pela árvore):** leitura da janela 28 s, cada `click` por elemento 50 a 53 s, e o
+  `real_click` recusado pelo Windows. Agora o caminho inteiro levou 4,6 s de chamadas, com uma captura a cada passo.
+- **Nenhum degrau da escada foi preciso:** a Steam já estava na frente (o `steam://` a trouxe), e a janela de
+  Propriedades abriu na frente sozinha.
+- **Defeito visto e corrigido no meio:** no passo 6, o resultado disse "Janela atingida: Idle", porque os dados da janela
+  eram lidos depois do clique e ela já tinha fechado. Passei a ler antes da entrada (o Bloco de Notas abaixo já rodou com
+  a correção).
+
+### Bloco de Notas novo: clique por coordenada com a janela coberta
+
+| # | Passo | Ferramenta | ms | No tela.ps1 | Observação |
+|---:|---|---|---:|---:|---|
+| 1 | Abrir um Bloco de Notas novo sem tirar o foco | `launch_app` | 2.083 | — | Abriu no segundo monitor, atrás da Steam (a Steam continuou na frente) |
+| 2 | Captura da janela | `screen_capture` | 837 | 255 | "0% à vista": pintada por `PrintWindow` por trás das outras. Inclui abrir o `tela.ps1` |
+| 3 | Clique no meio do editor | `screen_click` | 476 | 472 | **Funcionou.** `SetForegroundWindow` simples foi recusado; o degrau `AttachThreadInput` trouxe a janela, e o clique entrou. Frente depois: Bloco de Notas |
+| 4 | Digitar "teste do houdini-computer: modo captura", com captura depois | `screen_type` | 560 | 181 + 60 | **Texto errado:** 39 caracteres (a quantidade certa), mas "teste " e depois só "a" |
+| 5 | Ctrl+A | `screen_key` | 180 | 178 | |
+| 6 | Delete, com captura depois | `screen_key` | 520 | 160 + 52 | Editor vazio, título voltou a "Sem título" |
+
+Corrigi a digitação (um caractere por `SendInput`, 12 ms de pausa) e fiz **uma** tentativa a mais, numa sessão nova, no
+mesmo Bloco de Notas:
+
+| # | Passo | Ferramenta | ms | No tela.ps1 | Observação |
+|---:|---|---|---:|---:|---|
+| 7 | Captura da janela | `screen_capture` | 567 | 86 | 100% à vista, `BitBlt` |
+| 8 | Clique no editor | `screen_click` | 238 | 236 | Janela já na frente |
+| 9 | Digitar o mesmo texto, com captura depois | `screen_type` | 1.123 | 765 + 50 | **Ainda errado, menos:** "teste do houdini-computerooodo aapt" (35 caracteres; certo até "computer", errado a partir do ":") |
+| 10 | Ctrl+A | `screen_key` | 181 | 178 | |
+| 11 | Delete, com captura depois | `screen_key` | 562 | 178 + 66 | Editor vazio ("0 caractere") |
+| 12 | Fechar pelo X | `screen_click` | 215 | 213 | Fechou sem pergunta de salvar; nenhum processo `notepad` sobrou |
+
+- **O clique por coordenada funcionou** exatamente no caso que falhava: servidor filho de um terminal do Houdini, outro
+  app (Steam) na frente, janela alvo coberta. `screen_key` (Ctrl+A, Delete) também foi entregue e conferido por captura.
+- **A digitação não ficou confiável no Bloco de Notas do Windows 11.** Parei depois da segunda tentativa, como o brief
+  pede. O que se sabe: o Orca manda o texto num lote único de `KEYEVENTF_UNICODE` (o `real_type_text` faz o mesmo), e o
+  editor novo do Bloco de Notas parece não acompanhar: no lote único, só os 6 primeiros caracteres vieram certos; um por
+  vez com 12 ms, 25. Hipóteses para o próximo passo, nesta ordem: (1) digitar por tecla virtual (`VkKeyScan`, com Shift e
+  AltGr) quando o caractere existir no layout, e Unicode só fora dele, tomando cuidado com as teclas mortas do ABNT2
+  (`~`, `´`, `` ` ``, `^`), que juntariam com a letra seguinte; (2) um `screen_paste` pela área de transferência, como o
+  `real_paste_text`, para texto longo; (3) medir com pausa maior para separar tempo de outro problema. Até lá, para
+  texto use `type_text`/`set_value` por elemento (funcionaram no Bloco de Notas pela manhã) e confira por captura.
+
+### O que muda no caminho A
+
+1. **Velocidade:** captura de 50 a 260 ms no `tela.ps1` (até 840 ms na primeira chamada da sessão, com a abertura do
+   PowerShell), clique em ~0,2 s, ação com captura depois em ~1 s. O caminho da Steam caiu de vários minutos para 4,6 s.
+2. **Foreground:** clicar por coordenada de tela sem pedir foco resolveu o caso comum; a escada com `AttachThreadInput`
+   resolveu a janela coberta. Os dois foram vistos funcionando de um terminal do Houdini.
+3. **Pendente:** digitação confiável (acima), e o `noObserve` do runtime (ações por elemento sem árvore), que só rodou
+   com o runtime falso.

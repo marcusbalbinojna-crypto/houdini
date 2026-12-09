@@ -42,8 +42,21 @@ linhas.on('line', (linha) => {
         return {
           ok: true,
           action: { path: op.restoreWindow ? 'synthetic' : 'accessibility', actionName: op.tool, delivery: op.restoreWindow ? 'foreground' : 'background', eco: op },
-          snapshot: snapshot(op.app),
+          ...(op.noObserve ? {} : { snapshot: snapshot(op.app) }),
         };
+      // --- tela.ps1 ---
+      case 'capturar': {
+        // Tela: origem (100,50), 2000x1000 reduzida para 1000x500. Janela (janela ou app): origem (300,200), 800x600 sem redução.
+        const deJanela = op.janela !== undefined || op.app !== undefined;
+        const base = deJanela
+          ? { origemX: 300, origemY: 200, larguraTela: 800, alturaTela: 600, largura: 800, altura: 600, escalaX: 1, escalaY: 1, janela: { hwnd: op.janela ?? 999, titulo: 'Janela falsa', processo: 'falso', pid: 4242 }, visivel: 1 }
+          : { origemX: 100, origemY: 50, larguraTela: 2000, alturaTela: 1000, largura: 1000, altura: 500, escalaX: 0.5, escalaY: 0.5 };
+        return { ok: true, imagem: 'aW1hZ2Vt', formato: 'jpeg', metodo: 'tela', monitores: [{ index: 0, x: 0, y: 0, width: 2000, height: 1000, primary: true }], frente: null, ...base };
+      }
+      case 'clicar': case 'mover': case 'arrastar': case 'rolar':
+        return { ok: true, acao: op.tool, x: Math.round(op.x ?? 300 + op.rx), y: Math.round(op.y ?? 200 + op.ry), x2: op.x2, y2: op.y2, alvo: { hwnd: 555, titulo: 'Alvo', processo: 'alvo', pid: 77 }, frente: { hwnd: 555, titulo: 'Alvo', processo: 'alvo', pid: 77 } };
+      case 'digitar': case 'teclas':
+        return { ok: true, acao: op.tool, alvo: { hwnd: op.janela, titulo: 'Alvo', processo: 'alvo', pid: 77 }, frente: null };
       default: return { ok: false, error: `unsupported tool: ${op.tool}` };
     }
   })();
