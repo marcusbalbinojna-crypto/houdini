@@ -82,8 +82,12 @@ com ela.
 | `HOUDINI_COMPUTER_TIMEOUT_MS` | Tempo máximo por chamada (padrão 90000) |
 | `HOUDINI_COMPUTER_RUNTIME_CMD` | Troca o runtime por outro comando (array JSON); usado nos testes |
 
-**Atalhos de sistema** ficam recusados mesmo com o mouse liberado: qualquer combinação com a tecla Windows, Alt+F4,
-Alt+Tab, Alt+Esc, Ctrl+Esc, Ctrl+Alt+Del e Ctrl+Shift+Esc, além das teclas de energia.
+**Atalhos de sistema** ficam recusados mesmo com o mouse liberado:
+
+- em `real_hotkey` e `real_press_key`: qualquer combinação com a tecla Windows, Alt+F4, Alt+Tab, Alt+Esc, Alt+Espaço,
+  Ctrl+Esc, Ctrl+Alt+Del e Ctrl+Shift+Esc, além das teclas de energia;
+- em `real_click`: `modifiers` com a tecla Windows (`win`, `meta`, `super`, `cmd`, `command`, `lwin`, `rwin`), porque o
+  runtime aperta cada modificador de verdade durante o clique.
 
 **O runtime recusa por conta própria:** gerenciadores de senha (1Password, Bitwarden, Dashlane, LastPass, NordPass,
 Proton Pass) e apps rodando como administrador. Ele também troca campos sensíveis por `[redacted]`.
@@ -158,3 +162,13 @@ git), troque o caminho pelo da sua cópia e rode
   foreground recusa.
 - **Respostas das ações:** cada ação devolve a árvore inteira, não só a diferença.
 - **Domínio:** ainda não foi testado (não estava aberto).
+
+## Riscos conhecidos
+
+- **`launch_app` abre qualquer executável sem liberação.** Ela está no grupo de segundo plano, então funciona sem
+  `HOUDINI_COMPUTER_MOUSE=1`. Ela aceita um nome (procurado no PATH e no App Paths) ou um caminho absoluto, sem
+  argumentos, e o runtime só recusa os gerenciadores de senha. Na prática, um agente com este MCP pode iniciar
+  qualquer programa da máquina, inclusive `powershell.exe`, `cmd.exe` ou um `.exe` que ele mesmo tenha gravado em disco.
+  Não conferi se as ferramentas de segundo plano (`type_text` e `set_value` por elemento) alcançam uma janela de
+  console. Antes de entrar no app, `launch_app` precisa de uma lista de apps permitidos ou ir para o grupo com
+  liberação.

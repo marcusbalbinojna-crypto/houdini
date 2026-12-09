@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atalhoDeSistema } from './servidor.mjs';
+import { atalhoDeSistema, modificadorDeSistema } from './servidor.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
@@ -165,12 +165,37 @@ test('atalho de sistema é recusado mesmo com o mouse liberado', async (t) => {
     ['real_hotkey', { app: 'notepad', keys: 'ctrl+alt+del' }],
     ['real_hotkey', { app: 'notepad', keys: 'Ctrl + Shift + Esc' }],
     ['real_press_key', { app: 'notepad', key: 'lwin' }],
+    ['real_hotkey', { app: 'notepad', keys: 'alt+space' }],
+    ['real_press_key', { app: 'notepad', key: 'Alt + Space' }],
   ]) {
     const r = await s.chamar(nome, args);
     assert.equal(r.isError, true, JSON.stringify(args));
     assert.match(textoDe(r), /atalho de sistema/);
   }
   assert.equal(s.recebidos().length, 0);
+});
+
+test('real_click com a tecla Windows nos modifiers é recusado mesmo com o mouse liberado', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1' });
+  for (const modifiers of ['win', 'ctrl+meta', 'Super', 'shift + cmd', 'command', 'lwin', 'RWin']) {
+    const r = await s.chamar('real_click', { app: 'notepad', x: 10, y: 10, modifiers });
+    assert.equal(r.isError, true, modifiers);
+    assert.match(textoDe(r), /atalho de sistema/);
+    assert.match(textoDe(r), /Nada foi enviado/);
+  }
+  assert.equal(s.recebidos().length, 0);
+  // Modificadores comuns seguem passando.
+  const ok = await s.chamar('real_click', { app: 'notepad', x: 10, y: 10, modifiers: 'ctrl+shift' });
+  assert.equal(ok.isError, false);
+  assert.equal(s.recebidos().length, 1);
+  assert.equal(s.recebidos()[0].modifiers, 'ctrl+shift');
+});
+
+test('a segunda liberação deixa passar a tecla Windows nos modifiers do clique', async (t) => {
+  const s = abrirServidor(t, { HOUDINI_COMPUTER_MOUSE: '1', HOUDINI_COMPUTER_SYSTEM_SHORTCUTS: '1' });
+  const r = await s.chamar('real_click', { app: 'notepad', x: 10, y: 10, modifiers: 'win' });
+  assert.equal(r.isError, false);
+  assert.equal(s.recebidos().length, 1);
 });
 
 test('a segunda liberação deixa passar o atalho de sistema', async (t) => {
@@ -208,10 +233,19 @@ test('ação por elemento sem get_app_state antes é recusada sem ir ao runtime'
 });
 
 test('atalhoDeSistema reconhece as combinações proibidas e deixa as comuns', () => {
-  for (const proibido of ['alt+f4', 'ALT + F4', 'win+l', 'meta+d', 'super', 'ctrl+alt+delete', 'ctrl+alt+del', 'ctrl+shift+escape', 'alt+tab', 'ctrl+esc', 'sleep']) {
+  for (const proibido of ['alt+f4', 'ALT + F4', 'win+l', 'meta+d', 'super', 'ctrl+alt+delete', 'ctrl+alt+del', 'ctrl+shift+escape', 'alt+tab', 'ctrl+esc', 'sleep', 'alt+space', 'Alt+Spacebar']) {
     assert.ok(atalhoDeSistema(proibido), proibido);
   }
-  for (const comum of ['ctrl+a', 'ctrl+c', 'ctrl+v', 'enter', 'f2', 'ctrl+shift+n', 'ctrl++', 'alt+f']) {
+  for (const comum of ['ctrl+a', 'ctrl+c', 'ctrl+v', 'enter', 'f2', 'ctrl+shift+n', 'ctrl++', 'alt+f', 'space', 'ctrl+space']) {
     assert.equal(atalhoDeSistema(comum), null, comum);
+  }
+});
+
+test('modificadorDeSistema acha a tecla Windows em qualquer apelido', () => {
+  for (const m of ['win', 'ctrl+meta', 'super', 'cmd', 'command', 'lwin', 'rwin', 'shift + Windows']) {
+    assert.ok(modificadorDeSistema(m), m);
+  }
+  for (const m of [undefined, '', 'ctrl', 'shift', 'alt', 'ctrl+shift+alt']) {
+    assert.equal(modificadorDeSistema(m), null, String(m));
   }
 });

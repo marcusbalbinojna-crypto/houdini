@@ -29,7 +29,7 @@ const MODIFICADORES = {
   shift: 'shift',
   win: 'win', windows: 'win', lwin: 'win', rwin: 'win', meta: 'win', super: 'win', cmd: 'win', command: 'win',
 };
-const APELIDOS_DE_TECLA = { del: 'delete', esc: 'escape', return: 'enter' };
+const APELIDOS_DE_TECLA = { del: 'delete', esc: 'escape', return: 'enter', spacebar: 'space' };
 const TECLAS_DE_ENERGIA = new Set(['sleep', 'poweroff', 'powerdown', 'logoff', 'suspend', 'hibernate', 'standby']);
 
 /** Devolve o motivo se a combinação for atalho de sistema; null se não for. */
@@ -52,9 +52,23 @@ export function atalhoDeSistema(spec) {
   if (TECLAS_DE_ENERGIA.has(tecla)) return 'desliga, suspende ou encerra a sessão';
   if (mods.has('alt') && tecla === 'f4') return 'fecha a janela ou o app';
   if (mods.has('alt') && (tecla === 'tab' || tecla === 'escape')) return 'troca a janela da frente';
+  if (mods.has('alt') && tecla === 'space') return 'abre o menu de sistema da janela (mover, minimizar, fechar)';
   if (mods.has('ctrl') && mods.has('alt') && tecla === 'delete') return 'abre a tela de segurança do Windows';
   if (mods.has('ctrl') && mods.has('shift') && tecla === 'escape') return 'abre o Gerenciador de Tarefas';
   if (mods.has('ctrl') && tecla === 'escape') return 'abre o menu Iniciar';
+  return null;
+}
+
+/**
+ * Modificadores de clique ("ctrl+shift"): devolve o motivo se algum for a tecla Windows; null se não for.
+ * O runtime separa os modificadores só por "+" e aperta cada um de verdade durante o clique.
+ */
+export function modificadorDeSistema(modificadores) {
+  if (modificadores == null) return null;
+  for (const parte of String(modificadores).split('+')) {
+    const p = parte.trim().toLowerCase().replace(/[\s_-]/g, '');
+    if (MODIFICADORES[p] === 'win') return `'${parte.trim()}' aperta a tecla Windows`;
+  }
   return null;
 }
 
@@ -141,7 +155,7 @@ const FERRAMENTAS = [
         x: { type: 'number' }, y: { type: 'number' },
         button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Padrão left.' },
         click_count: { type: 'integer', minimum: 1, maximum: 3, description: 'Padrão 1; 2 = duplo clique.' },
-        modifiers: { type: 'string', description: 'Ex.: "ctrl", "shift", "ctrl+shift".' },
+        modifiers: { type: 'string', description: 'Ex.: "ctrl", "shift", "ctrl+shift". A tecla Windows (win, meta, super, cmd) é recusada.' },
       },
       required: ['app'], additionalProperties: false,
     },
@@ -166,7 +180,7 @@ const FERRAMENTAS = [
   },
   {
     name: 'real_hotkey', grupo: 'real',
-    description: `Atalho de teclado na janela (ex.: "ctrl+a", "ctrl+shift+n"). Win+..., Alt+F4, Alt+Tab, Ctrl+Alt+Del, Ctrl+Shift+Esc e afins são recusados. ${AVISO_REAL}`,
+    description: `Atalho de teclado na janela (ex.: "ctrl+a", "ctrl+shift+n"). Win+..., Alt+F4, Alt+Tab, Alt+Espaço, Ctrl+Alt+Del, Ctrl+Shift+Esc e afins são recusados. ${AVISO_REAL}`,
     inputSchema: { type: 'object', properties: { app: APP, window_id: JANELA, keys: { type: 'string' } }, required: ['app', 'keys'], additionalProperties: false },
   },
   {
@@ -424,6 +438,13 @@ export class Servidor {
       const motivo = atalhoDeSistema(spec);
       if (motivo && !this.atalhosLiberados) {
         return `'${spec}' é atalho de sistema (${motivo}) e fica recusado mesmo com o mouse liberado, a menos que a sessão tenha também HOUDINI_COMPUTER_SYSTEM_SHORTCUTS=1. Nada foi enviado.`;
+      }
+    }
+    if (ferramenta.name === 'real_click' && !this.atalhosLiberados) {
+      // Why: o runtime segura cada modificador de verdade durante o clique, então "win" apertaria a tecla Windows.
+      const motivo = modificadorDeSistema(args.modifiers);
+      if (motivo) {
+        return `modifiers '${args.modifiers}' é atalho de sistema (${motivo}) e fica recusado mesmo com o mouse liberado, a menos que a sessão tenha também HOUDINI_COMPUTER_SYSTEM_SHORTCUTS=1. Nada foi enviado.`;
       }
     }
     for (const campo of ['app']) {
