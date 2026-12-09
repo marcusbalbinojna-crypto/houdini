@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Bateria houdini-computer</title>
+<style>
+  body { font: 20px system-ui, sans-serif; margin: 32px; background: #fafafa; color: #222; }
+  h1 { font-size: 26px; margin: 0 0 24px; }
+  .linha { display: flex; align-items: center; gap: 16px; margin: 0 0 24px; }
+  label { min-width: 120px; }
+  input[type=text] { font: inherit; width: 420px; padding: 8px; }
+  input[type=checkbox] { width: 28px; height: 28px; }
+  select, button { font: inherit; padding: 8px 16px; }
+  #saida { font-weight: 600; }
+  .zona { display: flex; gap: 80px; margin-top: 16px; }
+  #alvo { width: 300px; height: 200px; border: 3px dashed #888; display: flex; align-items: center;
+          justify-content: center; flex-direction: column; gap: 8px; }
+  #alvo.cheio { border-color: #2a7; background: #e6f6ee; }
+  #bloco { width: 140px; height: 90px; background: #36c; color: #fff; display: flex; align-items: center;
+           justify-content: center; cursor: grab; user-select: none; }
+  #estado { margin-top: 24px; font-family: Consolas, monospace; font-size: 18px; white-space: pre; }
+</style>
+</head>
+<body>
+<h1>Bateria houdini-computer</h1>
+<div class="linha"><label for="nome">Nome</label><input id="nome" type="text" placeholder="escreva aqui"></div>
+<div class="linha"><label for="aceito">Aceito</label><input id="aceito" type="checkbox"><span>marque a caixa</span></div>
+<div class="linha"><label for="cor">Cor</label>
+  <select id="cor">
+    <option value="">escolha…</option>
+    <option>Vermelho</option>
+    <option>Verde</option>
+    <option>Azul</option>
+  </select>
+</div>
+<div class="linha"><button id="botao" type="button">Clique aqui</button><span id="saida">Clicou 0 vezes</span></div>
+<div class="zona">
+  <div id="bloco">Bloco A</div>
+  <div id="alvo"><span>Alvo B</span></div>
+</div>
+<div id="estado"></div>
+<script>
+  // Tudo inline, sem rede: o estado fica escrito na página para conferir por captura.
+  let cliques = 0;
+  const $ = (id) => document.getElementById(id);
+  function mostrar() {
+    $('estado').textContent =
+      `nome   = ${$('nome').value}\n` +
+      `aceito = ${$('aceito').checked ? 'sim' : 'não'}\n` +
+      `cor    = ${$('cor').value || '-'}\n` +
+      `clique = ${cliques}\n` +
+      `bloco  = ${$('alvo').contains($('bloco')) ? 'dentro do alvo' : 'fora'}`;
+  }
+  $('botao').addEventListener('click', () => { cliques++; $('saida').textContent = `Clicou ${cliques} vezes`; mostrar(); });
+  ['input', 'change'].forEach((ev) => document.addEventListener(ev, mostrar));
+
+  // Arrasto com eventos de ponteiro (o arrasto HTML5 nativo não responde bem a SendInput em todos os navegadores).
+  const bloco = $('bloco');
+  let arrastando = null;
+  // Why: move com transform, sem tirar o bloco do fluxo; com position: fixed o alvo escorregava para a esquerda
+  // no meio do arrasto e o ponto de soltura caía fora dele.
+  bloco.addEventListener('pointerdown', (e) => {
+    arrastando = { x0: e.clientX, y0: e.clientY };
+    bloco.setPointerCapture(e.pointerId);
+  });
+  bloco.addEventListener('pointermove', (e) => {
+    if (!arrastando) return;
+    bloco.style.transform = `translate(${e.clientX - arrastando.x0}px, ${e.clientY - arrastando.y0}px)`;
+  });
+  bloco.addEventListener('pointerup', (e) => {
+    if (!arrastando) return;
+    arrastando = null;
+    const a = $('alvo').getBoundingClientRect();
+    bloco.style.transform = '';
+    if (e.clientX >= a.left && e.clientX <= a.right && e.clientY >= a.top && e.clientY <= a.bottom) {
+      $('alvo').appendChild(bloco); $('alvo').classList.add('cheio');
+    }
+    mostrar();
+  });
+  mostrar();
+</script>
+</body>
+</html>
