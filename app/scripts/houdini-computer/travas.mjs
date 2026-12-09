@@ -98,6 +98,8 @@ export function normalizarCaminho(caminho) {
 /**
  * Os caminhos protegidos (tabela "Caminhos protegidos" do DESIGN), montados pelo app a partir da pasta de dados, da
  * base do serviço e da pasta instalada (só no app empacotado).
+ * @param {{ dados: string, baseDoServico?: string | null, pastaInstalada?: string | null }} lugares
+ * @returns {{ caminho: string, tipo: 'pasta' | 'arquivo' }[]}
  */
 export function caminhosProtegidos({ dados, baseDoServico, pastaInstalada = null }) {
   const sep = dados.includes('\\') ? '\\' : '/';

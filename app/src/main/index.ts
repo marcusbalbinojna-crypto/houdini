@@ -4,10 +4,12 @@
 import { writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, safeStorage, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import type { EstadoDoEscritorio } from '@shared/escritorio'
+import { INSTALACAO_ALTERADA } from '@shared/computer'
+import { caminhosProtegidos } from '../../scripts/houdini-computer/travas.mjs'
 import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
 import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
 import { oQueFecha, perguntaAntesDeAtualizar } from './atualizacao/antes'
@@ -18,6 +20,11 @@ import { criarAtualizacao } from './atualizacao/servico'
 import { ARQUIVO_DO_DIARIO, criarDiario, criarUpdater } from './atualizacao/updater'
 import type { Aviso } from './avisos'
 import { criarBandeja } from './bandeja'
+import { criarAcoes } from './computer/acoes'
+import { type CentralDoComputer, criarCentral, listarAppsAbertosPeloWindows } from './computer/central'
+import { criarEstadoEmDisco } from './computer/estadoEmDisco'
+import { criarPastaDoServidor } from './computer/pasta'
+import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
 import { TIPOS_DO_LOGO } from './projetos/logo'
@@ -56,7 +63,7 @@ import { criarExportadorDoOpencode } from './terminais/opencode'
 import { registrarPonte } from './ipc'
 import { criarCli } from './orca/cli'
 import { criarCompletador } from './orca/transcricao'
-import { type OndeRodam, criarGuarda } from './preferencias'
+import { type Guarda, type OndeRodam, criarGuarda } from './preferencias'
 import { criarSaida } from './saida'
 import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
 import { criarThreadDeLeitura } from './uso/thread'
@@ -244,7 +251,65 @@ function escritorioNaLinha(guarda: ReturnType<typeof criarGuarda>): { pessoa: st
   return e.ligado && e.pessoa && e.pastaBase && e.pcPreparado ? { pessoa: e.pessoa, pastaBase: e.pastaBase } : null
 }
 
-async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () => Motor, catalogo: Catalogo, node: string | null, uso: ServicoDeUso, servico: ServicoParaAsSessoes, aoMudarSessoes: () => void = () => undefined) {
+/** Notificação do Windows sem sessão nem task (computer use): o clique abre a janela nas Conversas. */
+function notificarSimples(titulo: string, corpo: string): void {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: titulo, body: corpo, silent: true })
+  notificacoes.add(n)
+  n.on('click', () => {
+    notificacoes.delete(n)
+    navegar({ tela: 'conversas', sessao: null, task: null })
+  })
+  n.on('close', () => notificacoes.delete(n))
+  n.show()
+}
+
+/**
+ * Computer use (DESIGN_COMPUTER_USE_NO_APP, U1): a central com a cópia do servidor (conferida contra os hashes do
+ * build, Decisão 152), o `estado.json` com o vigia (Decisão 147), o selo pelo `safeStorage` (Decisão 151) e as ações.
+ */
+function criarComputerUse(o: { dados: string; base: string; node: string | null; guarda: Guarda; log: (mensagem: string) => void; aoMudar: () => void }): CentralDoComputer {
+  const pastaDoComputer = join(o.dados, 'computer')
+  const selo = criarSelo({ arquivo: join(pastaDoComputer, 'selo.bin'), cifra: safeStorage, log: o.log })
+  const estado = criarEstadoEmDisco({ pasta: pastaDoComputer, selo, log: o.log, notificar: notificarSimples })
+  const acoes = criarAcoes({ pasta: join(pastaDoComputer, 'acoes'), log: o.log, aoLinha: (sessao, linha) => janela?.webContents.send('computer.acao', { sessao, linha }) })
+  const pasta = criarPastaDoServidor({
+    fonte: join(pastaDosScripts, 'houdini-computer'),
+    gancho: join(pastaDosScripts, 'gancho.cjs'),
+    doBuild: typeof __COMPUTER_HASHES__ === 'undefined' ? null : { computer: __COMPUTER_HASHES__, gancho: __GANCHO_HASH__ },
+    empacotado: app.isPackaged,
+    base: join(o.base, 'computer'),
+    dados: pastaDoComputer,
+    node: o.node,
+    appExe: process.execPath,
+    log: o.log
+  })
+  return criarCentral({
+    pasta,
+    estado,
+    selo,
+    acoes,
+    guarda: o.guarda,
+    // A pasta instalada (com `resources`) só no app empacotado; no dev é a pasta do repositório.
+    protegidos: caminhosProtegidos({ dados: o.dados, baseDoServico: o.base, pastaInstalada: app.isPackaged ? dirname(process.execPath) : null }),
+    appExe: process.execPath,
+    listarAppsAbertos: listarAppsAbertosPeloWindows,
+    log: o.log,
+    notificar: notificarSimples,
+    aoMudar: o.aoMudar
+  })
+}
+
+async function criarTerminais(
+  guarda: ReturnType<typeof criarGuarda>,
+  motor: () => Motor,
+  catalogo: Catalogo,
+  node: string | null,
+  uso: ServicoDeUso,
+  servico: ServicoParaAsSessoes,
+  aoMudarSessoes: () => void = () => undefined,
+  computer: CentralDoComputer | null = null
+) {
   const dados = app.getPath('userData')
   const gancho = join(pastaDosScripts, 'gancho.cjs')
   const statusline = join(pastaDosScripts, 'statusline.cjs')
@@ -268,7 +333,14 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     // As skills desligadas no projeto da sessão (P-4): um arquivo por conteúdo, ao lado dos dois de cima. Sem conseguir
     // gravar, a sessão abre com o de sempre, sem a chave. Nunca impede a abertura. No PC preparado, o mesmo arquivo
     // leva a leitura das pastas das outras pessoas negada (U3, M15).
-    settingsComSkills: (worker, desligadas, negar) => {
+    settingsComSkills: (worker, desligadas, negar, comComputer) => {
+      // Computer use (Decisão 152): em `<userData>\computer\`, com o gancho conferido contra o build e o arquivo
+      // regravado se diferir. Lança com o motivo: a sessão abre sem o computer use.
+      if (comComputer) {
+        const esperado = computer?.esperadoDoGancho() ?? null
+        if (!esperado) throw new Error(INSTALACAO_ALTERADA)
+        return gravarSettingsComSkills(dados, worker, node, gancho, statusline, desligadas, negar, { esperado, log: (m) => console.log(`[orquestrador] ${m}`) })
+      }
       try {
         return gravarSettingsComSkills(dados, worker, node, gancho, statusline, desligadas, negar)
       } catch (erro) {
@@ -279,6 +351,8 @@ async function criarTerminais(guarda: ReturnType<typeof criarGuarda>, motor: () 
     },
     // Modo escritório no PC preparado (U3): a linha do claude muda só com isto não nulo.
     escritorioNaLinha: () => escritorioNaLinha(guarda),
+    // Computer use (U1): a central; sem ela, nenhuma sessão abre com computer use.
+    ...(computer ? { computer } : {}),
     servico: servico.servico,
     ondeRodam: servico.ondeRodam,
     conferencia: servico.conferencia,
@@ -778,13 +852,34 @@ app.whenReady().then(async () => {
     mudarServico({ situacao: 'inalcancavel', motivo: `não consegui conferir o serviço de terminais: ${(erro as Error).message}` })
     conferencia = { situacao: 'inalcancavel', lista: [] }
   }
+  // ---- computer use (DESIGN_COMPUTER_USE_NO_APP, U1): a central, antes dos terminais e do motor, que a recebem ----
+  let bandejaDoComputer: { atualizarMenu(): void } | null = null
+  const computer = criarComputerUse({
+    dados,
+    base,
+    node,
+    guarda,
+    log,
+    aoMudar: () => {
+      motorCriado?.marcarApp()
+      bandejaDoComputer?.atualizarMenu()
+    }
+  })
   const servicoDasSessoes: ServicoDasSessoes = {
     spawn: cliente.spawn,
     // O --settings da geração do serviço vivo; subindo, o da geração deste build (gravado antes do primeiro `abrir`).
     // Num serviço adotado, com as skills desligadas no projeto da sessão (P-4), num arquivo gravado na hora ao lado;
     // erro: log, e o da geração. Subindo, a pasta da geração ainda pode não existir: a sessão abre sem a chave. As
     // regras do modo escritório (U3, M15) seguem o mesmo caminho das skills; quando ficam de fora, o log diz.
-    settings: (desligadas = [], negar = []) => {
+    settings: (desligadas = [], negar = [], comComputer = false) => {
+      // Computer use (Decisão 152): só num serviço adotado desta família, com o gancho deste build conferido; subindo
+      // ou de outra versão, nulo, e a sessão abre sem o computer use.
+      if (comComputer) {
+        if (!pastaDoServico || servico.situacao === 'outra-versao') return null
+        const esperado = computer.esperadoDoGancho()
+        if (!esperado) throw new Error(INSTALACAO_ALTERADA)
+        return settingsComunsComSkills(pastaDoServico, node, desligadas, log, negar, { gancho: join(pastaDosScripts, 'gancho.cjs'), esperado })
+      }
       if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsComunsComSkills(pastaDoServico, node, desligadas, log, negar)
       if (negar.length) log('serviço de terminais: o serviço está subindo ou é de outra versão; a sessão abre sem negar a leitura das pastas das outras pessoas')
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
@@ -795,7 +890,13 @@ app.whenReady().then(async () => {
     // settings do worker apontando para ele, para a trava valer na hora (D-007). Erro: log, e o da geração; se nem
     // esse existe, nulo, e o worker abre com o comum. Subindo, o caminho sai antes do arquivo (a adoção o grava). As
     // skills desligadas no projeto (P-4) entram no mesmo arquivo, só no serviço adotado.
-    settingsDoWorker: (desligadas = [], negar = []) => {
+    settingsDoWorker: (desligadas = [], negar = [], comComputer = false) => {
+      if (comComputer) {
+        if (!pastaDoServico || servico.situacao === 'outra-versao') return null
+        const esperado = computer.esperadoDoGancho()
+        if (!esperado) throw new Error(INSTALACAO_ALTERADA)
+        return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log, desligadas, negar, { esperado })
+      }
       if (pastaDoServico && servico.situacao !== 'outra-versao') return settingsDoWorkerComEsteGancho(pastaDoServico, node, join(pastaDosScripts, 'gancho.cjs'), log, desligadas, negar)
       if (negar.length) log('serviço de terminais: o serviço está subindo ou é de outra versão; o worker abre sem negar a leitura das pastas das outras pessoas')
       const pasta = pastaDoServico ?? (geracaoDoApp ? pastaDaGeracao(base, geracaoDoApp) : null)
@@ -946,6 +1047,7 @@ app.whenReady().then(async () => {
     opencodeInstalado,
     escritorio: estadoDoEscritorio,
     guardaDoEscritorio: guarda,
+    computer: () => computer.retrato(),
     discoDoEscritorio,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
     // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
@@ -954,10 +1056,18 @@ app.whenReady().then(async () => {
   motorCriado = motor
   try {
     // A conferência com o serviço roda aqui dentro: reanexa o que está vivo antes do primeiro retrato (Decisão 94).
-    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, avaliarTroca)
+    terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, avaliarTroca, computer)
   } catch (erro) {
     console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
   }
+  // Computer use (Decisão 151): o estado da abertura vem do selo, com os terminais vivos já reanexados; antes dos
+  // comandos guardados e da retomada. O vigia do "Sempre permitir" liga em seguida (Decisão 147, barreira 4).
+  try {
+    await computer.abrir(terminais?.vivosAgora() ?? [])
+  } catch (erro) {
+    log(`computer use: a abertura falhou (${(erro as Error).message})`)
+  }
+  const pararVigiaDoSemprePermitir = guarda.vigiarSemprePermitidos({ log, notificar: notificarSimples })
   // Painel Ferramentas: o que falta no PC, o instalador oficial num terminal do app e o login de cada agente.
   const powershell = powershellDoWindows()
   const ferramentas = criarFerramentas({
@@ -1010,7 +1120,7 @@ app.whenReady().then(async () => {
     }
   }
   acompanharATrava()
-  registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava)
+  registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava, computer)
   janela = criarJanela(guarda)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
@@ -1031,6 +1141,9 @@ app.whenReady().then(async () => {
       motor.marcarApp()
     },
     escritorioLigado: () => guarda.escritorio().ligado,
+    // Computer use (C10): o "Parar o computer use" de todas as sessões.
+    computerParado: () => computer.retrato().pararTudo,
+    mudarPararTudo: (parado) => void computer.mudarPararTudo(parado).catch((erro: Error) => log(`computer use: ${erro.message}`)),
     trocarEscritorio: (ligado) => {
       // Desligar não apaga pessoa, pasta base nem pcPreparado, nem desfaz nada no disco (Decisão 131).
       if (!guarda.salvarEscritorio({ ligado })) log('modo escritório: a troca não foi gravada no disco')
@@ -1045,6 +1158,7 @@ app.whenReady().then(async () => {
     }
   })
   bandejaCriada = bandeja
+  bandejaDoComputer = bandeja
   // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" encerra; "Reiniciar o Houdini" mantém.
   janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
   // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura (D-003). O Windows leva o
@@ -1087,6 +1201,8 @@ app.whenReady().then(async () => {
     motor.parar()
     terminais?.encerrarOsDoApp()
     terminais?.fechar()
+    computer.fechar()
+    pararVigiaDoSemprePermitir()
     ferramentas.fechar()
     cliente.fechar()
     uso.fechar()

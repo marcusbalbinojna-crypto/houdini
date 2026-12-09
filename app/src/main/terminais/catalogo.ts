@@ -51,6 +51,19 @@ export type RegistroDeSessao = {
    * `C-xxxxxx.json`; este só vale para a retomada quando o arquivo sumiu. Ausente ou nulo: abriu sem modo.
    */
   gasto?: Gasto | null
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, C1): o processo atual abriu com o `--mcp-config` do houdini-computer
+   * (`emVigor`). Na sessão `conversa` (sem `C-xxxxxx.json`), também é a chave: o que vale na próxima retomada. No
+   * orquestrador, a chave é o `computerUse` do `C-xxxxxx.json`, e este só vale para a retomada quando o arquivo sumiu.
+   * Ausente: sem computer use (sessões de antes desta entrega, workers na U1, agentes que não são o Claude Code).
+   */
+  computerUse?: boolean
+  /**
+   * Atalhos de sistema (R4) pedidos na abertura, como o `atalhosDeSistema` de uma Tarefa (U4). Na U1 nada grava este
+   * campo: a chave da sessão mora no `atalhos` do `estado.json`, que a abertura do app zera (Decisão 151) e que sai
+   * quando a sessão encerra.
+   */
+  atalhosDeSistema?: boolean
   estado: EstadoSessao
   /**
    * D-003: a sessão está (ou estava, quando o app saiu) viva. Gravada ao abrir o processo e apagada quando ele encerra

@@ -4,7 +4,8 @@ Servidor MCP de computer use para o Windows, feito para os agentes do Houdini. E
 (`runtime.ps1`, UI Automation + Win32 em PowerShell com C# embutido) e o expõe como ferramentas MCP por stdio. É o
 caminho A da pesquisa `.claude/sdd/features/PESQUISA_COMPUTER_USE.md`.
 
-É um protótipo isolado: **não está ligado ao app** (`app/`) nem a nenhum agente.
+É um protótipo isolado: **não está ligado ao app** (`app/`) nem a nenhum agente. A versão que o app usa, com as travas
+do computer use, mora em `app/scripts/houdini-computer/` (veja o `README.md` de lá).
 
 | Arquivo | O que é |
 |---|---|

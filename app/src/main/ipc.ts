@@ -14,6 +14,7 @@ import type { Guarda } from './preferencias'
 import { registrarPonteDasFerramentas } from './ferramentas/ponte'
 import type { Ferramentas } from './ferramentas/servico'
 import type { Trava } from './escritorio/servicoDaTrava'
+import type { CentralDoComputer } from './computer/central'
 
 const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
 const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
@@ -69,7 +70,8 @@ export function registrarPonte(
   atualizacao: AcoesDaAtualizacao | null = null,
   trocarServico: (() => Promise<Resultado>) | null = null,
   ferramentas: Ferramentas | null = null,
-  trava: Trava | null = null
+  trava: Trava | null = null,
+  computer: CentralDoComputer | null = null
 ): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
@@ -170,7 +172,7 @@ export function registrarPonte(
 
   ipcMain.handle(
     'conversa.nova',
-    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown; opencode?: unknown; orquestradorOpencode?: unknown }) => {
+    tratar((dados: { projetoId?: unknown; pedido?: unknown; anexos?: unknown; gasto?: unknown; opencode?: unknown; orquestradorOpencode?: unknown; computerUse?: unknown }) => {
       exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
       exigir(dados.anexos === undefined || Array.isArray(dados.anexos), 'anexos inválidos')
       // Sem `gasto` (chamada antiga), o motor usa o Padrão; com, só um dos cinco valores de GASTOS (M4).
@@ -179,7 +181,17 @@ export function registrarPonte(
       exigir(dados.opencode === undefined || typeof dados.opencode === 'boolean', 'o Modo OpenCode aceita true ou false')
       // Orquestrador no OpenCode (ensaio): ausente é o Claude; com, só true ou false.
       exigir(dados.orquestradorOpencode === undefined || typeof dados.orquestradorOpencode === 'boolean', 'o orquestrador no OpenCode aceita true ou false')
-      return motor.novaConversa(dados.projetoId as string, texto(dados.pedido), (dados.anexos ?? []) as string[], dados.gasto, dados.opencode === true, dados.orquestradorOpencode === true)
+      // Computer use (C1): ausente é desligado; com, só true ou false.
+      exigir(dados.computerUse === undefined || typeof dados.computerUse === 'boolean', 'o computer use aceita true ou false')
+      return motor.novaConversa(
+        dados.projetoId as string,
+        texto(dados.pedido),
+        (dados.anexos ?? []) as string[],
+        dados.gasto,
+        dados.opencode === true,
+        dados.orquestradorOpencode === true,
+        dados.computerUse === true
+      )
     })
   )
 
@@ -351,7 +363,50 @@ export function registrarPonte(
       })
     )
   }
+
+  // ---- computer use (DESIGN_COMPUTER_USE_NO_APP, U1): só sessões do app; a lista passa pelo travas.mjs na central ----
+  if (computer) {
+    const sessaoDoApp = (valor: unknown): string => {
+      const sessao = sessaoValida(motor, valor)
+      exigir(ID_DO_TERMINAL.test(sessao), 'computer use só nas sessões do app')
+      return sessao
+    }
+    const ligado = (valor: unknown): boolean => {
+      exigir(typeof valor === 'boolean', 'a chave aceita true ou false')
+      return valor as boolean
+    }
+    const feito = { ok: true, motivo: null }
+    ipcMain.handle(
+      'conversa.computerUse',
+      tratar((dados: { sessao?: unknown; ligado?: unknown }) => motor.mudarComputerUse(sessaoDoApp(dados?.sessao), ligado(dados?.ligado)))
+    )
+    ipcMain.handle('computer.parar', tratar(async (sessao: unknown) => (await computer.parar(sessaoDoApp(sessao)), feito)))
+    ipcMain.handle('computer.retomar', tratar(async (sessao: unknown) => (await computer.retomar(sessaoDoApp(sessao)), feito)))
+    ipcMain.handle('computer.pararTudo', tratar(async (dados: { ligado?: unknown }) => (await computer.mudarPararTudo(ligado(dados?.ligado)), feito)))
+    ipcMain.handle(
+      'computer.atalhos',
+      tratar((dados: { sessao?: unknown; ligado?: unknown }) => (computer.mudarAtalhos(sessaoDoApp(dados?.sessao), ligado(dados?.ligado)), feito))
+    )
+    ipcMain.handle('computer.acoes', tratar((sessao: unknown) => computer.acoes(sessaoDoApp(sessao))))
+    ipcMain.handle(
+      'computer.semprePermitidos',
+      tratar((lista: unknown) => {
+        exigir(Array.isArray(lista) && lista.length <= 200, 'lista inválida')
+        return computer.salvarSemprePermitidos(lista)
+      })
+    )
+    ipcMain.handle(
+      'computer.pendente',
+      tratar((dados: { id?: unknown; permitir?: unknown }) => {
+        exigir(typeof dados?.id === 'string' && /^A-[0-9a-f]{8}$/.test(dados.id), 'pendência inválida')
+        return computer.responderPendente(dados.id as string, ligado(dados?.permitir))
+      })
+    )
+    ipcMain.handle('computer.appsAbertos', tratar(() => computer.appsAbertos()))
+  }
 }
+
+const ID_DO_TERMINAL = /^T-[0-9a-f]{8}$/
 
 const VIU_NO_STATUS: readonly ViuNoStatus[] = ['drop-ins', 'outra-fonte', 'nao-vi']
 

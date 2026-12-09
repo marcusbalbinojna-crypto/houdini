@@ -6,16 +6,20 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SKILLS_DESLIGADAS_POR_PADRAO, skillsDesligadas } from '@shared/skillsDoProjeto'
+import { INSTALACAO_ALTERADA } from '@shared/computer'
+import { caminhosProtegidos, citaCaminhoProtegido as citaNoServidor } from '../../../scripts/houdini-computer/travas.mjs'
 import { criarCanal } from '../canal/servidor'
 import {
   FERRAMENTAS_FORA_DO_WORKER,
   SEGREDOS_DO_WORKER,
+  gravarConferindo,
   gravarSettingsComSkills,
   gravarSettingsDaGeracao,
   gravarSettingsDoWorker,
   gravarSettingsDoWorkerDaGeracao,
   montarSettings,
   montarSettingsDoWorker,
+  regrasDoComputer,
   settingsComunsComSkills,
   settingsDaGeracao,
   settingsDoWorkerComEsteGancho,
@@ -1225,5 +1229,201 @@ describe('trava no serviço de geração anterior (D-007)', () => {
     log.length = 0
     expect(settingsDoWorkerComEsteGancho(antiga, NODE, GANCHO, (m) => log.push(m), DESLIGADAS)).toBeNull()
     expect(log).toHaveLength(3)
+  })
+})
+
+// ---- computer use (DESIGN_COMPUTER_USE_NO_APP, item 11.1: Decisões 147 e 152) ----
+
+type TravaDoGancho = {
+  decidirTrava: (evento: unknown, o: { ehWorker: boolean; comComputer: boolean; protegidos: string[]; env?: Record<string, string> }) => { rotulo: string; mensagem?: string } | null
+  citaCaminhoProtegido: (texto: string, caminhos: string[], env?: Record<string, string>) => boolean
+}
+const trava = createRequire(import.meta.url)(GANCHO) as TravaDoGancho
+
+const AMBIENTE = { APPDATA: 'C:\\Users\\teste\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\teste\\AppData\\Local' }
+const DADOS = 'C:\\Users\\teste\\AppData\\Roaming\\orquestrador-app'
+const BASE = 'C:\\Users\\teste\\AppData\\Local\\Houdini\\servico\\0a1b2c3d4e5f'
+const PROTEGIDOS = caminhosProtegidos({ dados: DADOS, baseDoServico: BASE, pastaInstalada: 'C:\\Users\\teste\\AppData\\Local\\Programs\\Houdini' })
+const NO_AMBIENTE = PROTEGIDOS.map((c) => c.caminho)
+
+/** Os casos da barreira 2: o mesmo texto, com o gancho e com o servidor (travas.mjs), dá a mesma resposta. */
+const CITA: [string, boolean][] = [
+  ['Set-Content "$env:APPDATA\\orquestrador-app\\computer\\estado.json" \'{}\'', true],
+  ['echo {} > %APPDATA%\\orquestrador-app\\orquestrador.json', true],
+  ['cat ${env:LOCALAPPDATA}/Houdini/servico/0a1b2c3d4e5f/g1/ganchos-1234abcd.json', true],
+  ['cp x /c/Users/teste/AppData/Local/Houdini/servico/0a1b2c3d4e5f/g1/scripts/gancho.cjs', true],
+  ['C:\\Users\\teste\\AppData\\Local\\Programs\\Houdini\\resources\\app.asar.unpacked\\scripts\\gancho.cjs', true],
+  ['notepad C:\\qualquer\\selo.bin', true],
+  ['git push origin main', false],
+  ['Get-Content C:\\projeto\\README.md', false],
+  ['C:\\Users\\teste\\AppData\\Local\\Houdini\\outra-coisa.txt', false]
+]
+
+describe('computer use: as regras do --settings (barreira 1)', () => {
+  it('só Edit(...): pasta com ** e arquivo sem / no fim; nenhum Write nem NotebookEdit', () => {
+    const regras = regrasDoComputer(PROTEGIDOS)
+    expect(regras).toEqual([
+      'Edit(//c/Users/teste/AppData/Roaming/orquestrador-app/computer/**)',
+      'Edit(//c/Users/teste/AppData/Roaming/orquestrador-app/orquestrador.json)',
+      'Edit(//c/Users/teste/AppData/Roaming/orquestrador-app/tarefas.json)',
+      'Edit(//c/Users/teste/AppData/Local/Houdini/servico/0a1b2c3d4e5f/**)',
+      'Edit(//c/Users/teste/AppData/Local/Programs/Houdini/resources/**)'
+    ])
+    expect(regras.every((r) => /^Edit\(\/\/[a-z]\/.+\)$/.test(r))).toBe(true)
+    expect(regras.filter((r) => r.endsWith('/**)'))).toHaveLength(3)
+    expect(regras.some((r) => /^(Write|NotebookEdit)\(/.test(r))).toBe(false)
+    expect(regras.some((r) => r.endsWith('/)'))).toBe(false)
+  })
+})
+
+describe('computer use: a regra dos caminhos protegidos no gancho (barreira 2)', () => {
+  it('citaCaminhoProtegido do gancho e do travas.mjs respondem igual', () => {
+    for (const [texto, esperado] of CITA) {
+      expect(trava.citaCaminhoProtegido(texto, NO_AMBIENTE, AMBIENTE), texto).toBe(esperado)
+      expect(citaNoServidor(texto, NO_AMBIENTE, AMBIENTE), texto).toBe(esperado)
+    }
+  })
+
+  it('decidirTrava: lista fechada só no worker; caminho protegido só com computer use; Write, Edit e NotebookEdit pelo caminho', () => {
+    const pre = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input })
+    const com = { ehWorker: false, comComputer: true, protegidos: NO_AMBIENTE, env: AMBIENTE }
+    expect(trava.decidirTrava(pre('PowerShell', { command: CITA[0][0] }), com)?.rotulo).toBe('pasta de dados do Houdini')
+    expect(trava.decidirTrava(pre('Write', { file_path: `${DADOS}\\computer\\estado.json`, content: '{}' }), com)).not.toBeNull()
+    expect(trava.decidirTrava(pre('Edit', { file_path: `${BASE}\\g1\\ganchos-1234abcd.json` }), com)).not.toBeNull()
+    expect(trava.decidirTrava(pre('NotebookEdit', { notebook_path: `${DADOS}\\x.ipynb` }), com)).not.toBeNull()
+    expect(trava.decidirTrava(pre('Read', { file_path: `${DADOS}\\orquestrador.json` }), com)).toBeNull()
+    // Regressão: o orquestrador com computer use faz git push, merge e release.
+    for (const command of ['git push origin main', 'git merge feat/x', 'npm run release -- patch --sim']) expect(trava.decidirTrava(pre('Bash', { command }), com), command).toBeNull()
+    // Sem a variável, nada muda.
+    expect(trava.decidirTrava(pre('PowerShell', { command: CITA[0][0] }), { ...com, comComputer: false })).toBeNull()
+    // Worker com computer use: as duas regras.
+    expect(trava.decidirTrava(pre('Bash', { command: 'git push' }), { ...com, ehWorker: true })?.rotulo).toBe('git push')
+    expect(trava.decidirTrava(pre('PowerShell', { command: CITA[0][0] }), { ...com, ehWorker: true })?.rotulo).toBe('pasta de dados do Houdini')
+  })
+
+  it('em processo: com ORQ_APP_COMPUTER=1 nega no stdout; sem ela passa; o orquestrador faz git push', async () => {
+    const env = { ...AMBIENTE, ORQ_APP_PROTEGIDOS: NO_AMBIENTE.join(';') }
+    const evento = (tool_name: string, tool_input: Record<string, unknown>) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input })
+    const negados = [
+      evento('PowerShell', { command: CITA[0][0] }),
+      evento('Bash', { command: 'echo x > %APPDATA%\\orquestrador-app\\orquestrador.json' }),
+      evento('Bash', { command: 'echo x > $APPDATA/orquestrador-app/computer/estado.json' }),
+      evento('Write', { file_path: `${DADOS}\\computer\\estado.json`, content: '{}' }),
+      evento('NotebookEdit', { notebook_path: `${DADOS}\\computer\\x.ipynb` }),
+      evento('Write', { file_path: `${BASE}\\g1\\ganchos-1234abcd.json`, content: '{}' }),
+      evento('PowerShell', { command: `Set-Content ${BASE}\\g1\\scripts\\gancho.cjs ''` })
+    ]
+    for (const e of negados) {
+      const r = await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'orquestrador' }, e)
+      expect(r.codigo, e).toBe(0)
+      expect(negacaoNoStdout(r.saida).hookSpecificOutput.permissionDecisionReason, e).toMatch(/pasta de dados do Houdini/)
+      expect((await rodarGancho({ ...env, ORQ_APP_PAPEL: 'orquestrador' }, e)).saida, e).toBe('')
+    }
+    for (const command of ['git push origin main', 'git merge feat/x', 'npm run release -- patch --sim']) {
+      expect((await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'orquestrador' }, evento('Bash', { command }))).saida, command).toBe('')
+    }
+    // Worker sem a variável: o push negado como sempre. Com ela: push pela lista e estado.json pelo caminho.
+    expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, evento('Bash', { command: 'git push' }))).saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
+    expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'worker' }, evento('Bash', { command: 'git push' }))).saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
+    expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'worker' }, negados[0])).saida).hookSpecificOutput.permissionDecisionReason).toMatch(/pasta de dados do Houdini/)
+  })
+})
+
+describe('computer use: o --settings e o gancho conferidos a cada abertura (Decisão 152, o agravante do C2)', () => {
+  const NODE = 'C:\\node\\node.exe'
+  const STATUS = 'C:\\app\\scripts\\statusline.cjs'
+  const REGRAS = regrasDoComputer(PROTEGIDOS)
+  const doBuild = readFileSync(GANCHO)
+  const ESPERADO = createHash('sha256').update(doBuild).digest('hex')
+  const pastas: string[] = []
+  afterEach(() => {
+    for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+  })
+  function geracaoDoServico(gancho: string | Buffer = doBuild): string {
+    const pasta = mkdtempSync(join(tmpdir(), 'orq-geracao-computer-'))
+    pastas.push(pasta)
+    mkdirSync(join(pasta, 'scripts'))
+    writeFileSync(join(pasta, 'scripts', 'gancho.cjs'), gancho)
+    writeFileSync(join(pasta, 'scripts', 'statusline.cjs'), '// a statusline da geração\n')
+    return pasta
+  }
+  const ler = (arquivo: string) => JSON.parse(readFileSync(arquivo, 'utf8')) as { permissions?: { deny: string[] }; hooks: object }
+  const semDeny = (arquivo: string) => {
+    const { permissions: _p, ...resto } = ler(arquivo)
+    writeFileSync(arquivo, JSON.stringify(resto))
+  }
+
+  it('gravarConferindo: grava o que falta, regrava o diferente e deixa o igual (mesmo mtime)', () => {
+    const pasta = geracaoDoServico()
+    const arquivo = join(pasta, 'x.json')
+    expect(gravarConferindo({ arquivo, conteudo: 'a' })).toEqual({ arquivo, regravou: true, existia: false })
+    writeFileSync(arquivo, 'b')
+    expect(gravarConferindo({ arquivo, conteudo: 'a' })).toEqual({ arquivo, regravou: true, existia: true })
+    const antes = statSync(arquivo).mtimeMs
+    expect(gravarConferindo({ arquivo, conteudo: 'a' })).toEqual({ arquivo, regravou: false, existia: true })
+    expect(statSync(arquivo).mtimeMs).toBe(antes)
+    expect(readdirSync(pasta).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('serviço: o ganchos-<8 hex>.json editado sem o permissions.deny volta na próxima abertura; o mesmo no do worker', () => {
+    const pasta = geracaoDoServico()
+    const log: string[] = []
+    const comum = settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), REGRAS, { gancho: GANCHO, esperado: ESPERADO }) as string
+    expect(comum).toMatch(/[\\/]ganchos-[0-9a-f]{8}\.json$/)
+    expect(ler(comum).permissions?.deny).toEqual(REGRAS)
+    // O gancho igual ao do build: o da geração.
+    expect(JSON.stringify(ler(comum).hooks)).toContain(`${pasta.replace(/\\/g, '/')}/scripts/gancho.cjs`)
+    const certo = readFileSync(comum, 'utf8')
+    semDeny(comum)
+    expect(settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), REGRAS, { gancho: GANCHO, esperado: ESPERADO })).toBe(comum)
+    expect(readFileSync(comum, 'utf8')).toBe(certo)
+    expect(log.some((l) => /--settings do computer use estava alterado e foi regravado/.test(l))).toBe(true)
+    const worker = settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m), [], REGRAS, { esperado: ESPERADO }) as string
+    expect(worker).toMatch(/[\\/]ganchos-worker-[0-9a-f]{8}\.json$/)
+    const certoDoWorker = readFileSync(worker, 'utf8')
+    semDeny(worker)
+    settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, (m) => log.push(m), [], REGRAS, { esperado: ESPERADO })
+    expect(readFileSync(worker, 'utf8')).toBe(certoDoWorker)
+    // Sem computer use, o gravarNaGeracao de sempre não regrava o arquivo editado.
+    const daGeracao = settingsComunsComSkills(pasta, NODE, ['orcamento'], () => undefined) as string
+    writeFileSync(daGeracao, '{"editado":true}')
+    settingsComunsComSkills(pasta, NODE, ['orcamento'], () => undefined)
+    expect(readFileSync(daGeracao, 'utf8')).toBe('{"editado":true}')
+  })
+
+  it('serviço: scripts\\gancho.cjs da geração editado: o --settings aponta para gancho-<8 hex>.cjs com o do build, e o da geração não é tocado; a cópia editada volta', () => {
+    const pasta = geracaoDoServico('// gancho editado por alguém\n')
+    const log: string[] = []
+    const comum = settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), REGRAS, { gancho: GANCHO, esperado: ESPERADO }) as string
+    const copia = join(pasta, 'scripts', `gancho-${ESPERADO.slice(0, 8)}.cjs`)
+    expect(readFileSync(copia).equals(doBuild)).toBe(true)
+    expect(JSON.stringify(ler(comum).hooks)).toContain(`gancho-${ESPERADO.slice(0, 8)}.cjs`)
+    expect(readFileSync(join(pasta, 'scripts', 'gancho.cjs'), 'utf8')).toBe('// gancho editado por alguém\n')
+    writeFileSync(copia, '// a cópia editada\n')
+    settingsComunsComSkills(pasta, NODE, [], (m) => log.push(m), REGRAS, { gancho: GANCHO, esperado: ESPERADO })
+    expect(readFileSync(copia).equals(doBuild)).toBe(true)
+    expect(log.some((l) => /gancho do computer use estava alterado/.test(l))).toBe(true)
+  })
+
+  it('dentro do app: a variante com computer use vai para <dados>\\computer\\ e é regravada se editada', () => {
+    const dados = geracaoDoServico()
+    const log: string[] = []
+    const arquivo = gravarSettingsComSkills(dados, false, NODE, GANCHO, STATUS, [], REGRAS, { esperado: ESPERADO, log: (m) => log.push(m) })
+    expect(arquivo.startsWith(join(dados, 'computer'))).toBe(true)
+    expect(ler(arquivo).permissions?.deny).toEqual(REGRAS)
+    const certo = readFileSync(arquivo, 'utf8')
+    semDeny(arquivo)
+    expect(gravarSettingsComSkills(dados, false, NODE, GANCHO, STATUS, [], REGRAS, { esperado: ESPERADO, log: (m) => log.push(m) })).toBe(arquivo)
+    expect(readFileSync(arquivo, 'utf8')).toBe(certo)
+    expect(log).toHaveLength(1)
+  })
+
+  it('gancho instalado diferente do hash do build: lança "a instalação do computer use foi alterada" nos três', () => {
+    const pasta = geracaoDoServico()
+    const errado = '0'.repeat(64)
+    expect(() => settingsComunsComSkills(pasta, NODE, [], () => undefined, REGRAS, { gancho: GANCHO, esperado: errado })).toThrow(INSTALACAO_ALTERADA)
+    expect(() => settingsDoWorkerComEsteGancho(pasta, NODE, GANCHO, () => undefined, [], REGRAS, { esperado: errado })).toThrow(INSTALACAO_ALTERADA)
+    expect(() => gravarSettingsComSkills(pasta, false, NODE, GANCHO, STATUS, [], REGRAS, { esperado: errado, log: () => undefined })).toThrow(INSTALACAO_ALTERADA)
+    expect(existsSync(join(pasta, 'computer'))).toBe(false)
   })
 })

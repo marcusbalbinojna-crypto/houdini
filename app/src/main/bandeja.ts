@@ -25,6 +25,12 @@ export type DepsDaBandeja = {
   /** Modo escritório (Decisão 131): desligado por padrão; ligado só por este menu. */
   escritorioLigado(): boolean
   trocarEscritorio(ligado: boolean): void
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, C10): o "Parar o computer use" de todas as sessões, inclusive as que
+   * abrirem depois, até o "Retomar". Ausente: o menu não mostra o item.
+   */
+  computerParado?(): boolean
+  mudarPararTudo?(parado: boolean): void
 }
 
 export function criarBandeja(deps: DepsDaBandeja) {
@@ -118,6 +124,19 @@ export function criarBandeja(deps: DepsDaBandeja) {
             montarMenu()
           }
         },
+        ...(deps.computerParado && deps.mudarPararTudo
+          ? [
+              {
+                label: deps.computerParado() ? 'Retomar o computer use' : 'Parar o computer use',
+                toolTip: 'Parar: nenhuma sessão controla apps até você retomar. Vale também para as sessões que abrirem depois.',
+                click: () => {
+                  deps.mudarPararTudo?.(!deps.computerParado?.())
+                  montarMenu()
+                }
+              },
+              { type: 'separator' as const }
+            ]
+          : []),
         { label: 'Conferir o serviço de terminais', click: () => deps.conferirServico() },
         { label: 'Reiniciar o Houdini', click: () => void reiniciar() },
         { type: 'separator' },

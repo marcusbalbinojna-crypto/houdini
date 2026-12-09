@@ -7,12 +7,16 @@
 // leva o gancho deste build, gravado ao lado dos scripts daquela geração (D-007). Toda sessão do app leva ainda as
 // skills desligadas no projeto dela (P-4, `@shared/skillsDoProjeto`): o conteúdo muda por projeto, e o hash no nome
 // separa os arquivos. No PC preparado do modo escritório, a leitura das pastas das outras pessoas negada (`negar`, M15,
-// Decisão 142) entra pelo mesmo caminho; sem ela, cada função devolve o mesmo conteúdo de antes.
+// Decisão 142) entra pelo mesmo caminho; sem ela, cada função devolve o mesmo conteúdo de antes. As sessões com
+// computer use levam as regras dos caminhos protegidos (`regrasDoComputer`, Decisão 147) num arquivo próprio, que é
+// conferido e regravado se diferir a cada abertura, com o gancho deste build conferido contra o hash do build (Decisão 152).
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { INSTALACAO_ALTERADA } from '@shared/computer'
 import { GANCHOS_DO_APP } from '@shared/estadoPorGancho'
+import { arquivoNaRegra, caminhoNaRegra } from '../escritorio/caminhoNaRegra'
 
 /** Caminhos com barra normal: o Claude Code roda o comando do gancho num shell que aceita os dois formatos. */
 const barra = (caminho: string) => caminho.replace(/\\/g, '/')
@@ -171,6 +175,73 @@ function gravarNaGeracao({ arquivo, conteudo }: { arquivo: string; conteudo: str
   return arquivo
 }
 
+/**
+ * Grava conferindo (Decisão 152): lê o arquivo que existe e compara byte a byte; faltando ou diferente, regrava por
+ * `tmp` + `rename`. Para os arquivos que são a própria trava do computer use (o `--mcp-config`, o `--settings` com as
+ * regras e o gancho), que uma sessão sem computer use alcança com um `Write`. `existia`: havia um arquivo diferente
+ * (quem chama escreve no log). Lança se não gravar.
+ */
+export function gravarConferindo({ arquivo, conteudo }: { arquivo: string; conteudo: string | Buffer }): { arquivo: string; regravou: boolean; existia: boolean } {
+  const esperado = typeof conteudo === 'string' ? Buffer.from(conteudo, 'utf8') : conteudo
+  let existia = false
+  try {
+    existia = existsSync(arquivo)
+    if (existia && readFileSync(arquivo).equals(esperado)) return { arquivo, regravou: false, existia }
+  } catch {
+    // ilegível: regrava
+  }
+  mkdirSync(dirname(arquivo), { recursive: true })
+  const temporario = `${arquivo}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`
+  writeFileSync(temporario, esperado)
+  try {
+    renameSync(temporario, arquivo)
+  } catch (erro) {
+    rmSync(temporario, { force: true })
+    throw erro
+  }
+  return { arquivo, regravou: true, existia }
+}
+
+/** Um caminho protegido do computer use (tabela "Caminhos protegidos" do DESIGN), como o `travas.mjs` monta. */
+export type CaminhoProtegido = { caminho: string; tipo: 'pasta' | 'arquivo' }
+
+/**
+ * A barreira 1 da Decisão 147: uma regra `Edit(...)` por caminho protegido, que vale para o Write, o Edit e o
+ * NotebookEdit. Pasta: `caminhoNaRegra(pasta) + '**'`; arquivo: `arquivoNaRegra(arquivo)`, sem `/` no fim.
+ */
+export function regrasDoComputer(caminhos: readonly CaminhoProtegido[]): string[] {
+  return caminhos.map((c) => `Edit(${c.tipo === 'pasta' ? `${caminhoNaRegra(c.caminho)}**` : arquivoNaRegra(c.caminho)})`)
+}
+
+/** O gancho deste build e o SHA-256 que o build espera dele (`__GANCHO_HASH__`, ou o recalculado no dev). */
+export type GanchoConferido = { gancho: string; esperado: string }
+
+/** O conteúdo do gancho instalado, se o hash bate com o do build; senão lança "a instalação ... foi alterada". */
+function conteudoDoGanchoConferido(c: GanchoConferido): Buffer {
+  const conteudo = readFileSync(c.gancho)
+  if (createHash('sha256').update(conteudo).digest('hex') !== c.esperado) throw new Error(INSTALACAO_ALTERADA)
+  return conteudo
+}
+
+/** Grava conferindo e escreve no log quando um arquivo diferente foi trocado. */
+function conferido(alvo: { arquivo: string; conteudo: string | Buffer }, log: (mensagem: string) => void, oQue: string): string {
+  const r = gravarConferindo(alvo)
+  if (r.existia && r.regravou) log(`computer use: ${oQue} estava alterado e foi regravado (${r.arquivo})`)
+  return r.arquivo
+}
+
+/**
+ * O gancho deste build na geração, conferido (Decisão 152): o `gancho.cjs` da geração se for igual; senão
+ * `scripts/gancho-<8 hex>.cjs`, regravado se diferir. O `gancho.cjs` da geração nunca é regravado: pode ser
+ * legitimamente o de outro build.
+ */
+function ganchoConferidoNaGeracao(pasta: string, c: GanchoConferido, log: (mensagem: string) => void): string {
+  const conteudo = conteudoDoGanchoConferido(c)
+  const daGeracao = ganchoDaGeracao(pasta)
+  if (existsSync(daGeracao) && readFileSync(daGeracao).equals(conteudo)) return daGeracao
+  return conferido({ arquivo: join(pasta, 'scripts', `gancho-${hash8(conteudo)}.cjs`), conteudo }, log, 'o gancho do computer use')
+}
+
 /** Grava o --settings da geração se ele ainda não existe e devolve o caminho. */
 export function gravarSettingsDaGeracao(pasta: string, node: string): string {
   return gravarNaGeracao(settingsDaGeracao(pasta, node))
@@ -195,10 +266,18 @@ export function gravarSettingsComSkills(
   gancho: string,
   statusline: string | null,
   skillsDesligadas: readonly string[],
-  negar: readonly string[] = []
+  negar: readonly string[] = [],
+  computer: { esperado: string; log: (mensagem: string) => void } | null = null
 ): string {
-  mkdirSync(pasta, { recursive: true })
   const settings = worker ? montarSettingsDoWorker(node, gancho, statusline, skillsDesligadas, negar) : montarSettings(node, gancho, statusline, skillsDesligadas, negar)
+  // Com computer use (Decisão 152): em `<userData>\computer\` (pasta protegida), com o gancho conferido contra o build
+  // e o arquivo conferido e regravado se diferir a cada abertura.
+  if (computer) {
+    if (!node) throw new Error('sem node para o gancho')
+    conteudoDoGanchoConferido({ gancho, esperado: computer.esperado })
+    return conferido(naGeracao(join(pasta, 'computer'), worker ? 'ganchos-worker' : 'ganchos', settings), computer.log, 'o --settings do computer use')
+  }
+  mkdirSync(pasta, { recursive: true })
   return gravarNaGeracao(naGeracao(pasta, worker ? 'ganchos-worker' : 'ganchos', settings))
 }
 
@@ -213,7 +292,21 @@ const semAsRegras = (negar: readonly string[]): string => (negar.length ? ' e se
  * Nunca impede a abertura: um erro ao gravar vai ao `log` e a sessão abre com o comum da geração, sem a chave. Sem
  * skill a desligar, é o comum da geração (nulo sem node, como antes).
  */
-export function settingsComunsComSkills(pasta: string, node: string | null, skillsDesligadas: readonly string[], log: (mensagem: string) => void, negar: readonly string[] = []): string | null {
+export function settingsComunsComSkills(
+  pasta: string,
+  node: string | null,
+  skillsDesligadas: readonly string[],
+  log: (mensagem: string) => void,
+  negar: readonly string[] = [],
+  computer: GanchoConferido | null = null
+): string | null {
+  // Com computer use (Decisão 152): o gancho deste build conferido e o arquivo conferido e regravado se diferir. Lança
+  // com o motivo: quem chama abre a sessão sem o computer use.
+  if (computer) {
+    if (!node) throw new Error('sem node para o gancho')
+    const gancho = ganchoConferidoNaGeracao(pasta, computer, log)
+    return conferido(naGeracao(pasta, 'ganchos', montarSettings(node, gancho, join(pasta, 'scripts', 'statusline.cjs'), skillsDesligadas, negar)), log, 'o --settings do computer use')
+  }
   if (skillsDesligadas.length || negar.length) {
     try {
       return gravarNaGeracao(settingsDaGeracao(pasta, node, skillsDesligadas, negar))
@@ -256,8 +349,15 @@ export function settingsDoWorkerComEsteGancho(
   gancho: string,
   log: (mensagem: string) => void,
   skillsDesligadas: readonly string[] = [],
-  negar: readonly string[] = []
+  negar: readonly string[] = [],
+  computer: { esperado: string } | null = null
 ): string | null {
+  // Com computer use (Decisão 152), como no `settingsComunsComSkills`: conferido, e lança com o motivo.
+  if (computer) {
+    if (!node) throw new Error('sem node para o gancho')
+    const desteBuild = ganchoConferidoNaGeracao(pasta, { gancho, esperado: computer.esperado }, log)
+    return conferido(settingsDoWorkerDaGeracao(pasta, node, desteBuild, skillsDesligadas, negar), log, 'o --settings do computer use')
+  }
   if (node) {
     try {
       const desteBuild = ganchoDestaVersaoNaGeracao(pasta, gancho)

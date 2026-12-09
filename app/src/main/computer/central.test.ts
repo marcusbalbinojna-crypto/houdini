@@ -1,0 +1,170 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AppPermitido } from '@shared/computer'
+import { caminhosProtegidos } from '../../../scripts/houdini-computer/travas.mjs'
+import { criarGuarda } from '../preferencias'
+import { criarAcoes } from './acoes'
+import { AVISO_PENDENTE, PedidoRecusado, criarCentral } from './central'
+import { criarEstadoEmDisco } from './estadoEmDisco'
+import type { PastaDoServidor } from './pasta'
+import { type CifraDoSelo, criarSelo, gravarSelo, lerSelo } from './selo'
+
+const cifra: CifraDoSelo = {
+  isAsyncEncryptionAvailable: async () => true,
+  encryptStringAsync: async (texto) => Buffer.from(`S:${Buffer.from(texto).toString('base64')}`),
+  decryptStringAsync: async (dados) => ({ result: Buffer.from(dados.toString().slice(2), 'base64').toString() })
+}
+
+const pastas: string[] = []
+afterEach(() => {
+  for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+})
+
+const pastaFalsa: PastaDoServidor = {
+  indisponivel: () => null,
+  conferir: () => ({ motivo: 'não usado' }),
+  preparar: () => ({ mcp: 'C:\\dados\\computer\\mcp-00000000.json', pasta: 'C:\\base\\computer\\000000000000' }),
+  limpar: () => 0
+}
+
+function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[] } = {}) {
+  const dados = mkdtempSync(join(tmpdir(), 'central-computer-'))
+  pastas.push(dados)
+  const pastaDoComputer = join(dados, 'computer')
+  mkdirSync(pastaDoComputer, { recursive: true })
+  if (o.semprePermitidosNoArquivo) {
+    const g = criarGuarda(dados)
+    g.salvarSemprePermitidos(o.semprePermitidosNoArquivo)
+  }
+  const log: string[] = []
+  const avisos: string[] = []
+  const selo = criarSelo({ arquivo: join(pastaDoComputer, 'selo.bin'), cifra, log: (m) => log.push(m) })
+  const estado = criarEstadoEmDisco({ pasta: pastaDoComputer, selo, log: (m) => log.push(m), notificar: (_t, c) => avisos.push(c), vigiar: () => () => undefined })
+  const guarda = criarGuarda(dados)
+  let mudancas = 0
+  const central = criarCentral({
+    pasta: pastaFalsa,
+    estado,
+    selo,
+    acoes: criarAcoes({ pasta: join(pastaDoComputer, 'acoes') }),
+    guarda,
+    protegidos: caminhosProtegidos({ dados, baseDoServico: 'C:\\Users\\x\\AppData\\Local\\Houdini\\servico\\abc' }),
+    appExe: 'C:\\Programas\\Houdini\\Houdini.exe',
+    listarAppsAbertos: async () => [
+      { executavel: 'calculatorapp', nome: 'Calculadora', titulo: 'Calculadora' },
+      { executavel: 'cmd', nome: 'Prompt de Comando', titulo: 'C:\\' },
+      { executavel: 'houdini', nome: 'Houdini', titulo: 'Houdini' },
+      { executavel: 'calculatorapp', nome: 'Calculadora', titulo: 'Outra' },
+      { executavel: 'mstsc', nome: 'Conexão de Área de Trabalho Remota', titulo: 'Domínio - Conexão de Área de Trabalho Remota' }
+    ],
+    log: (m) => log.push(m),
+    notificar: (_t, c) => avisos.push(c),
+    aoMudar: () => {
+      mudancas += 1
+    }
+  })
+  const seloAgora = () => lerSelo(join(pastaDoComputer, 'selo.bin'), cifra)
+  const estadoNoDisco = () => JSON.parse(readFileSync(join(pastaDoComputer, 'estado.json'), 'utf8'))
+  return { dados, pastaDoComputer, central, guarda, log, avisos, seloAgora, estadoNoDisco, mudancas: () => mudancas }
+}
+
+describe('central do computer use', () => {
+  it('atende estado com o hash do último gravado (nulo antes da abertura) e recusa pedido desconhecido', async () => {
+    const m = montar()
+    expect(await m.central.atender('T-0a1b2c3d', { pedido: 'estado' })).toEqual({ hash: null })
+    await m.central.abrir([])
+    const r = (await m.central.atender('T-0a1b2c3d', { pedido: 'estado' })) as { hash: string }
+    expect(r.hash).toMatch(/^[0-9a-f]{64}$/)
+    await expect(m.central.atender('T-0a1b2c3d', { pedido: 'vez' })).rejects.toBeInstanceOf(PedidoRecusado)
+  })
+
+  it('aprovar na U1: só a lista fixa; parado, negado-fixo e fora-da-lista', async () => {
+    const m = montar()
+    await m.central.abrir([])
+    expect((await m.central.salvarSemprePermitidos([{ executavel: 'CalculatorApp.exe', nome: 'Calculadora' }, { executavel: 'mstsc|Domínio - Conexão', nome: 'Domínio' }])).ok).toBe(true)
+    const aprovar = (executavel: string, janela = '') => m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel, nome: executavel, caminho: null }, janela, ferramenta: 'click' })
+    expect(await aprovar('calculatorapp')).toEqual({ decisao: 'permitido', aprovados: ['calculatorapp', 'mstsc|dominio'] })
+    expect(await aprovar('mstsc', 'Dominio - Conexão de Área de Trabalho Remota')).toMatchObject({ decisao: 'permitido' })
+    expect(await aprovar('mstsc', 'Outro servidor')).toMatchObject({ decisao: 'fora-da-lista' })
+    expect(await aprovar('notepad')).toMatchObject({ decisao: 'fora-da-lista' })
+    expect(await aprovar('cmd')).toMatchObject({ decisao: 'negado-fixo' })
+    expect(await aprovar('Houdini.exe')).toMatchObject({ decisao: 'negado-fixo' })
+    await m.central.parar('T-0a1b2c3d')
+    expect(await aprovar('calculatorapp')).toMatchObject({ decisao: 'parado' })
+  })
+
+  it('C6: Sempre permitir recusa app da lista negada e cliente remoto sem título; grava nos dois arquivos e no selo', async () => {
+    const m = montar()
+    await m.central.abrir([])
+    expect(await m.central.salvarSemprePermitidos([{ executavel: 'powershell', nome: 'PowerShell' }])).toMatchObject({ ok: false, motivo: expect.stringMatching(/lista negada/) })
+    expect(await m.central.salvarSemprePermitidos([{ executavel: 'mstsc', nome: 'Remota' }])).toMatchObject({ ok: false, motivo: expect.stringMatching(/título/) })
+    expect(await m.central.salvarSemprePermitidos([{ executavel: 'houdini', nome: 'Houdini' }])).toMatchObject({ ok: false })
+    const muitos = Array.from({ length: 51 }, (_, i) => ({ executavel: `app${i}`, nome: `App ${i}` }))
+    expect(await m.central.salvarSemprePermitidos(muitos)).toMatchObject({ ok: false, motivo: expect.stringMatching(/50/) })
+    await m.central.salvarSemprePermitidos([{ executavel: 'calc', nome: 'Calculadora' }])
+    expect(m.estadoNoDisco().semprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    expect(JSON.parse(readFileSync(join(m.dados, 'orquestrador.json'), 'utf8')).appsSemprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    expect((await m.seloAgora())?.semprePermitidos).toEqual(['calc'])
+    // Tirar também vai aos três.
+    await m.central.salvarSemprePermitidos([])
+    expect((await m.seloAgora())?.semprePermitidos).toEqual([])
+    expect(m.estadoNoDisco().semprePermitidos).toEqual([])
+  })
+
+  it('Decisão 151: app no orquestrador.json fora do selo vira pendência, notificada; Permitir sempre regrava o selo; Descartar some', async () => {
+    const m = montar({ semprePermitidosNoArquivo: [{ executavel: 'calc', nome: 'Calculadora' }, { executavel: 'excel', nome: 'Excel' }, { executavel: 'notepad', nome: 'Bloco de Notas' }] })
+    await gravarSelo(join(m.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: ['calc'], pararTudo: false, parados: [] })
+    await m.central.abrir([])
+    const r = m.central.retrato()
+    expect(r.semprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    expect(r.pendentes.map((p) => [p.tipo, p.app.executavel])).toEqual([
+      ['fora-do-houdini', 'excel'],
+      ['fora-do-houdini', 'notepad']
+    ])
+    expect(m.avisos).toEqual([AVISO_PENDENTE('Excel'), AVISO_PENDENTE('Bloco de Notas')])
+    // O arquivo fica com a lista adotada.
+    expect(JSON.parse(readFileSync(join(m.dados, 'orquestrador.json'), 'utf8')).appsSemprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    const [excel, notepad] = r.pendentes
+    expect(await m.central.responderPendente(excel.id, true)).toMatchObject({ ok: true })
+    expect((await m.seloAgora())?.semprePermitidos).toEqual(['calc', 'excel'])
+    expect(m.estadoNoDisco().semprePermitidos.map((a: AppPermitido) => a.executavel)).toEqual(['calc', 'excel'])
+    expect(await m.central.responderPendente(notepad.id, false)).toMatchObject({ ok: true })
+    expect(m.central.retrato().pendentes).toEqual([])
+    expect(m.central.retrato().semprePermitidos.map((a) => a.executavel)).toEqual(['calc', 'excel'])
+    expect((await m.central.responderPendente('A-naoexiste', true)).ok).toBe(false)
+  })
+
+  it('Parar, Retomar, Parar tudo, atalhos e a sessão no retrato', async () => {
+    const m = montar()
+    await m.central.abrir(['T-0a1b2c3d'])
+    await m.central.parar('T-0a1b2c3d')
+    m.central.mudarAtalhos('T-0a1b2c3d', true)
+    m.central.linha('T-0a1b2c3d', { n: 1, ts: '', sessao: 'T-0a1b2c3d', ferramenta: 'get_app_state', app: 'calc', janela: null, args: {}, resultado: 'recusado', trava: 'C10', delivery: null, ms: 1 })
+    expect(m.central.daSessao('T-0a1b2c3d', { ligado: true, emVigor: true, naoSubiu: null })).toMatchObject({ ligado: true, emVigor: true, parado: true, atalhos: true, contagem: 1, ultima: { trava: 'C10' } })
+    await m.central.retomar('T-0a1b2c3d')
+    await m.central.mudarPararTudo(true)
+    expect(m.central.retrato().pararTudo).toBe(true)
+    expect(m.central.daSessao('T-11112222', { ligado: true, emVigor: true, naoSubiu: null }).parado).toBe(true)
+    await m.central.encerrou('T-0a1b2c3d')
+    expect(m.estadoNoDisco().atalhos).toEqual([])
+    expect(m.mudancas()).toBeGreaterThan(3)
+  })
+
+  it('regras e protegidos: só Edit(...), e o ORQ_APP_PROTEGIDOS separado por ;', () => {
+    const m = montar()
+    expect(m.central.regras().every((r) => r.startsWith('Edit('))).toBe(true)
+    expect(m.central.regras().some((r) => r.endsWith('/computer/**)'))).toBe(true)
+    expect(m.central.protegidosNoAmbiente().split(';')).toHaveLength(4)
+  })
+
+  it('apps abertos: sem os da lista negada, sem os protegidos e sem repetir', async () => {
+    const m = montar()
+    expect(await m.central.appsAbertos()).toEqual([
+      { executavel: 'calculatorapp', nome: 'Calculadora', titulo: 'Calculadora' },
+      // O cliente remoto entra pela chave com o título (R1): é o que o "Sempre permitir" aceita.
+      { executavel: 'mstsc|dominio', nome: 'Conexão de Área de Trabalho Remota', titulo: 'Domínio - Conexão de Área de Trabalho Remota' }
+    ])
+  })
+})

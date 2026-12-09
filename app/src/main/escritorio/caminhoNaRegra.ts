@@ -14,5 +14,16 @@ export function caminhoNaRegra(caminhoWindows: string): string {
   return `//${m[1].toLowerCase()}/${resto ? `${resto}/` : ''}`
 }
 
+/**
+ * Arquivo do Windows na forma das regras: a pasta dele por `caminhoNaRegra` mais o nome, sem `/` no fim
+ * (`C:\Users\alice\AppData\Roaming\orquestrador-app\orquestrador.json` →
+ * `//c/Users/alice/AppData/Roaming/orquestrador-app/orquestrador.json`). Usada nas regras do computer use (Decisão 147).
+ */
+export function arquivoNaRegra(arquivoWindows: string): string {
+  const m = /^(.*)[\\/]([^\\/]+)$/.exec(arquivoWindows)
+  if (!m) throw new Error(`arquivo sem pasta: ${arquivoWindows}`)
+  return `${caminhoNaRegra(m[1].endsWith(':') ? `${m[1]}\\` : m[1])}${m[2]}`
+}
+
 /** `Z:\projetos` → `Z:\`. */
 export const raizDaUnidade = (caminho: string): string => `${caminho.slice(0, 2)}\\`
