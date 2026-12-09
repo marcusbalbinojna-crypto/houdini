@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
 import { ESCRITORIO_PADRAO } from '@shared/escritorio'
-import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarKanbanProjeto, validarPreferencias, validarTerminal } from './preferencias'
+import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarKanbanProjeto, validarPreferencias, validarSemprePermitidos, validarTerminal } from './preferencias'
+import { AVISO_DESFEITO } from './computer/estadoEmDisco'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -87,7 +88,7 @@ describe('lista lateral nas preferências', () => {
 })
 
 describe('seções do painel da task nas preferências', () => {
-  it('começa com Agora e Pedido abertas e o resto (Estratégia e Consumo inclusive) recolhido', () => {
+  it('começa com Agora, Pedido e Ações no computador abertas e o resto (Estratégia e Consumo inclusive) recolhido', () => {
     expect(validarPreferencias(undefined).painel).toEqual({
       agora: true,
       estrategia: false,
@@ -95,7 +96,8 @@ describe('seções do painel da task nas preferências', () => {
       consumo: false,
       workers: false,
       respondidas: false,
-      eventos: false
+      eventos: false,
+      computer: true
     })
   })
 
@@ -315,5 +317,77 @@ describe('abrir com o Windows nas preferências (T7, Decisão 140)', () => {
 
   it('a tela Tarefas é uma tela válida para lembrar', () => {
     expect(validarPreferencias({ tela: 'tarefas' }).tela).toBe('tarefas')
+  })
+})
+
+describe('computer use nas preferências (C6, Decisão 147)', () => {
+  it('a seção "Ações no computador" do painel vem ligada em arquivo de antes desta versão', () => {
+    expect(SECOES_DO_PAINEL).toContain('computer')
+    expect(validarPreferencias({ painel: { agora: true } }).painel.computer).toBe(true)
+  })
+
+  it('Sempre permitir validado com o travas.mjs: sem lista negada, sem protegidos, remoto só com título, sem repetir', () => {
+    expect(
+      validarSemprePermitidos([
+        { executavel: 'CalculatorApp.exe', nome: 'Calculadora' },
+        { executavel: 'calculatorapp', nome: 'De novo' },
+        { executavel: 'cmd', nome: 'Prompt' },
+        { executavel: 'Houdini', nome: 'Houdini' },
+        { executavel: 'mstsc', nome: 'Remota sem título' },
+        { executavel: 'mstsc|Domínio - Conexão', nome: 'Domínio' },
+        { executavel: 'notepad|x', nome: 'não é remoto' },
+        { executavel: 'excel', nome: 'x'.repeat(81) },
+        'lixo',
+        { nome: 'sem executável' }
+      ])
+    ).toEqual([
+      { executavel: 'calculatorapp', nome: 'Calculadora' },
+      { executavel: 'mstsc|dominio', nome: 'Domínio' },
+      { executavel: 'excel', nome: 'excel' }
+    ])
+    expect(validarSemprePermitidos('calc')).toEqual([])
+  })
+
+  it('a lista sobrevive a reabrir; arquivo de antes desta versão abre com a lista vazia', () => {
+    const dados = pasta()
+    expect(criarGuarda(dados).semprePermitidos()).toEqual([])
+    expect(criarGuarda(dados).salvarSemprePermitidos([{ executavel: 'calc', nome: 'Calculadora' }])).toBe(true)
+    expect(criarGuarda(dados).semprePermitidos()).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+  })
+
+  it('o vigia desfaz a mudança de fora só no appsSemprePermitidos, com log e aviso; a gravação do app não dispara', () => {
+    const dados = pasta()
+    const guarda = criarGuarda(dados)
+    guarda.salvarSemprePermitidos([{ executavel: 'calc', nome: 'Calculadora' }])
+    let conferir: () => void = () => undefined
+    const log: string[] = []
+    const avisos: string[] = []
+    const parar = guarda.vigiarSemprePermitidos({
+      log: (m) => log.push(m),
+      notificar: (_t, c) => avisos.push(c),
+      vigiar: (_pasta, nome, aoMudar) => {
+        expect(nome).toBe('orquestrador.json')
+        conferir = aoMudar
+        return () => undefined
+      }
+    })
+    guarda.salvarEscritorio({ ligado: false })
+    conferir()
+    expect(avisos).toEqual([])
+    const arquivo = join(dados, 'orquestrador.json')
+    const lido = JSON.parse(readFileSync(arquivo, 'utf8'))
+    writeFileSync(arquivo, JSON.stringify({ ...lido, appsSemprePermitidos: [...lido.appsSemprePermitidos, { executavel: 'excel', nome: 'Excel' }], janela: { width: 1000, height: 700, maximizada: true } }))
+    conferir()
+    const depois = JSON.parse(readFileSync(arquivo, 'utf8'))
+    expect(depois.appsSemprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    // O resto do arquivo fica como estava no disco.
+    expect(depois.janela).toEqual({ width: 1000, height: 700, maximizada: true })
+    expect(avisos).toEqual([AVISO_DESFEITO])
+    expect(log.some((l) => /mudou fora do Houdini/.test(l))).toBe(true)
+    // Arquivo estragado volta inteiro da memória.
+    writeFileSync(arquivo, '{ estragado')
+    conferir()
+    expect(JSON.parse(readFileSync(arquivo, 'utf8')).appsSemprePermitidos).toEqual([{ executavel: 'calc', nome: 'Calculadora' }])
+    parar()
   })
 })

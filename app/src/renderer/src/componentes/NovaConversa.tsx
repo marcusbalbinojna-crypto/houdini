@@ -3,8 +3,10 @@
 // Aberta pelo kanban (Decisão 122), começa com o projeto travado e o pedido do cartão; o resto é igual.
 import { FolderPlus, LoaderCircle, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { FRASE_DA_CHAVE } from '@shared/computer'
 import { GASTO_INICIAL, type Gasto } from '@shared/gasto'
 import { mensagemDeErro, useOrq } from '../estado'
+import { SwitchDoComputer } from './AcoesNoComputador'
 import { BotaoDeAnexar, ChipsDeAnexos, useAnexos } from './Anexos'
 import { ChipDeCota } from './Cota'
 import { ResumoDoPerfil, SeletorDeGasto } from './Gasto'
@@ -34,6 +36,14 @@ export function NovaConversa() {
   const comOpencode = comModo && estado?.opencodeInstalado === true
   // Orquestrador no OpenCode (ensaio fechado): interruptor separado do Modo OpenCode, nas mesmas condições.
   const [orquestradorOpencode, setOrquestradorOpencode] = useState(false)
+  // Computer use (C1): desligado a cada abertura; só nos terminais do app e com a central no ar. Desabilitado sem node
+  // ou com a instalação alterada (o motivo vem do processo principal) e no Modo OpenCode (R10: só no Claude Code).
+  const [computerUse, setComputerUse] = useState(false)
+  const comComputer = comModo && Boolean(estado?.computer)
+  const computerBloqueado = !comComputer
+    ? null
+    : (estado?.computer?.indisponivel ?? (comOpencode && (opencode || orquestradorOpencode) ? 'O computer use só abre no Claude Code; desligue o Modo OpenCode.' : null))
+  const computerLigado = comComputer && computerUse && !computerBloqueado
   // Um print sozinho já é pedido: o orquestrador lê a imagem.
   const temPedido = Boolean(pedido.trim()) || anexos.length > 0
   const campo = useRef<HTMLTextAreaElement>(null)
@@ -72,7 +82,8 @@ export function NovaConversa() {
         anexos,
         comModo ? gasto : undefined,
         comOpencode ? opencode : undefined,
-        comOpencode && orquestradorOpencode ? true : undefined
+        comOpencode && orquestradorOpencode ? true : undefined,
+        computerLigado ? true : undefined
       )
       const nome = projetos.find((p) => p.id === projeto)?.nome ?? 'o projeto'
       // A conversa já abriu: quem pediu (o cartão do kanban) guarda o id antes de a janela fechar e a tela mudar.
@@ -162,6 +173,12 @@ export function NovaConversa() {
               <span className="dica">Pelo Orca a conversa abre sem modo de gasto.</span>
             )}
           </div>
+          {comComputer && (
+            <div className="campo campo-computer">
+              <SwitchDoComputer ligado={computerLigado} mudar={setComputerUse} desativado={enviando || Boolean(computerBloqueado)} />
+              <span className="dica">{computerBloqueado ?? FRASE_DA_CHAVE}</span>
+            </div>
+          )}
           <div className="campo" {...soltura()}>
             <label className="rotulo" htmlFor="nova-pedido">
               Pedido

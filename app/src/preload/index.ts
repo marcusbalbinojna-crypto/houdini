@@ -1,5 +1,6 @@
 // As telas só enxergam estes métodos, em window.orq. Nada de fs, child_process ou ipcRenderer cru.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { LinhaDeAcao } from '@shared/computer'
 import type { RetratoDasFerramentas } from '@shared/ferramentas'
 import type { Conversa, DadosDoTerminal, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
 
@@ -29,7 +30,8 @@ const ponte: PonteOrq = {
   seguirFila: (projetoId, conversa) => ipcRenderer.invoke('fila.seguir', { projetoId, conversa }),
   lerKanban: (projetoId) => ipcRenderer.invoke('kanban.ler', { projetoId }),
   mudarKanban: (projetoId, operacao) => ipcRenderer.invoke('kanban.mudar', { projetoId, operacao }),
-  novaConversa: (projetoId, pedido, anexos, gasto, opencode, orquestradorOpencode) => ipcRenderer.invoke('conversa.nova', { projetoId, pedido, anexos, gasto, opencode, orquestradorOpencode }),
+  novaConversa: (projetoId, pedido, anexos, gasto, opencode, orquestradorOpencode, computerUse) =>
+    ipcRenderer.invoke('conversa.nova', { projetoId, pedido, anexos, gasto, opencode, orquestradorOpencode, computerUse }),
   trocarGasto: (projetoId, conversa, gasto) => ipcRenderer.invoke('conversa.gasto', { projetoId, conversa, gasto }),
   anexarImagem: (nome, tipo, bytes) => ipcRenderer.invoke('anexo.imagem', { nome, tipo, bytes }),
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
@@ -92,7 +94,18 @@ const ponte: PonteOrq = {
   pausarTarefa: (id, ativa) => ipcRenderer.invoke('tarefas.pausar', { id, ativa }),
   rodarTarefaAgora: (id) => ipcRenderer.invoke('tarefas.rodarAgora', { id }),
   apagarTarefa: (id) => ipcRenderer.invoke('tarefas.apagar', { id }),
-  verAvisoDasTarefas: () => ipcRenderer.invoke('tarefas.verAviso')
+  verAvisoDasTarefas: () => ipcRenderer.invoke('tarefas.verAviso'),
+  // Computer use (DESIGN_COMPUTER_USE_NO_APP, U1).
+  mudarComputerUse: (sessao, ligado) => ipcRenderer.invoke('conversa.computerUse', { sessao, ligado }),
+  pararComputer: (sessao) => ipcRenderer.invoke('computer.parar', sessao),
+  retomarComputer: (sessao) => ipcRenderer.invoke('computer.retomar', sessao),
+  pararTodoComputer: (ligado) => ipcRenderer.invoke('computer.pararTudo', { ligado }),
+  atalhosDoComputer: (sessao, ligado) => ipcRenderer.invoke('computer.atalhos', { sessao, ligado }),
+  acoesDoComputer: (sessao) => ipcRenderer.invoke('computer.acoes', sessao),
+  aoAcaoDoComputer: (ouvinte) => ouvir<{ sessao: string; linha: LinhaDeAcao }>('computer.acao', (d) => ouvinte(d.sessao, d.linha)),
+  salvarSemprePermitidos: (lista) => ipcRenderer.invoke('computer.semprePermitidos', lista),
+  responderPendenteDoComputer: (id, permitir) => ipcRenderer.invoke('computer.pendente', { id, permitir }),
+  appsAbertos: () => ipcRenderer.invoke('computer.appsAbertos')
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

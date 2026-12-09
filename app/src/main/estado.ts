@@ -13,6 +13,7 @@ import { mensagemDeAgenteAusente } from '@shared/ferramentas'
 import { menuAberto } from '@shared/menu'
 import type { ResultadoDoRecarregar } from '@shared/uso'
 import { type Escritorio, type EstadoDoEscritorio, type ResultadoDaPessoa, VARREDURA_NO_ESCRITORIO_MS } from '@shared/escritorio'
+import type { EstadoDoComputer } from '@shared/computer'
 import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
 import type {
   AlvoDeDecisao,
@@ -164,6 +165,8 @@ export type DepsDoMotor = {
   opencodeInstalado?: () => boolean
   /** Tarefas programadas (U3): a lista, o próximo horário e o "Abrir com o Windows". Sem ela, o retrato não leva `tarefas`. */
   tarefas?: () => RetratoDasTarefas | null
+  /** Computer use (DESIGN_COMPUTER_USE_NO_APP): o retrato da central. Sem ela, o retrato não leva `computer`. */
+  computer?: () => EstadoDoComputer | null
   agora?: () => number
   log?: (mensagem: string) => void
   /** Diário em disco das esperas dos avisos ao orquestrador (`avisos-recusados.jsonl` em userData). */
@@ -519,7 +522,8 @@ export function criarMotor(deps: DepsDoMotor) {
       ...(deps.servico ? { servico: deps.servico() } : {}),
       ...(deps.atualizacao ? { atualizacao: deps.atualizacao() } : {}),
       ...(deps.escritorio ? { escritorio: deps.escritorio() } : {}),
-      ...(deps.tarefas ? { tarefas: deps.tarefas() } : {})
+      ...(deps.tarefas ? { tarefas: deps.tarefas() } : {}),
+      ...(deps.computer ? { computer: deps.computer() } : {})
     }
     const { agora: _agora, ...semRelogio } = estadoAtual
     const texto = JSON.stringify(semRelogio)
@@ -1030,6 +1034,7 @@ export function criarMotor(deps: DepsDoMotor) {
      * `gasto`: o modo escolhido na janela (ausente = Padrão). Só vale nos terminais do app; pelo Orca a conversa abre
      * sem modo e nada é gravado (Decisão 82). `orquestradorOpencode`: o interruptor experimental (ensaio fechado), só
      * nos terminais do app; o modelo é conferido no catálogo do `opencode models` antes de gravar qualquer coisa.
+     * `computerUse`: a chave "Computer use" da janela (C1), só nos terminais do app.
      */
     async novaConversa(
       projetoId: string,
@@ -1037,7 +1042,8 @@ export function criarMotor(deps: DepsDoMotor) {
       anexos: string[] = [],
       gasto: unknown = GASTO_INICIAL,
       opencode = false,
-      orquestradorOpencode = false
+      orquestradorOpencode = false,
+      computerUse = false
     ): Promise<{ conversa: string; sessao?: string }> {
       if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
@@ -1047,9 +1053,10 @@ export function criarMotor(deps: DepsDoMotor) {
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
       if (orquestradorOpencode && !app) throw new envio.Recusa('o orquestrador no OpenCode só abre nos terminais do app')
+      if (computerUse && !app) throw new envio.Recusa('o computer use só abre nos terminais do app')
       if (app) {
         const orquestrador = orquestradorOpencode ? { modelo: await app.modeloDoOrquestradorNoOpencode() } : null
-        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador)
+        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador, computerUse)
         registroSujo = true
         recalcular()
         return aberta
@@ -1370,6 +1377,13 @@ export function criarMotor(deps: DepsDoMotor) {
     async encerrarTerminal(id: string): Promise<{ ok: boolean; motivo: string | null }> {
       await exigirSessaoDoApp(id).encerrar(id)
       return { ok: true, motivo: null }
+    },
+    /** A chave "Computer use" do cabeçalho (Decisão 143): grava e nunca reabre o processo. */
+    mudarComputerUse(id: string, ligado: boolean): { ok: boolean; motivo: string | null } {
+      const r = exigirSessaoDoApp(id).mudarComputerUse(id, ligado)
+      registroSujo = true
+      recalcular()
+      return r
     },
     /** Retomar do terminal: confere antes se a conversa roda em segundo plano no Claude Code (D-002). */
     async retomarSessao(id: string): Promise<{ ok: boolean; motivo: string | null }> {

@@ -1,4 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
+import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, ResultadoDoSemprePermitir } from './computer'
 import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoStatus } from './escritorio'
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
@@ -179,6 +180,11 @@ export type Sessao = {
    * memória). Nulo ou ausente: sem dado (sessão do Orca, Codex, Antigravity, ou a statusline ainda não chegou).
    */
   contexto?: ContextoDaSessao | null
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, C1, C9, C10): a chave, se está no ar, o Parar, os atalhos e as ações.
+   * Ausente nas sessões que não podem ter computer use (Orca, workers na U1, agentes que não são o Claude Code).
+   */
+  computer?: ComputerDaSessao
 }
 
 /**
@@ -440,6 +446,8 @@ export type Estado = {
   escritorio?: EstadoDoEscritorio | null
   /** Tarefas programadas (U3). Opcional: retrato antigo, ou motor sem elas (testes). */
   tarefas?: RetratoDasTarefas | null
+  /** Computer use (DESIGN_COMPUTER_USE_NO_APP): Parar tudo, "Sempre permitir" e pendências. Opcional: motor sem ele (testes). */
+  computer?: EstadoDoComputer | null
 }
 
 /**
@@ -522,7 +530,7 @@ export const LISTA_PADRAO: PreferenciasDaLista = { inativasAbertas: false, proje
  * Seções do painel da task que abrem e recolhem pelo título. "Esperando você" (decisões pendentes) fica de fora de
  * propósito: decisão pendente nunca some atrás de uma seção fechada.
  */
-export const SECOES_DO_PAINEL = ['agora', 'estrategia', 'pedido', 'consumo', 'workers', 'respondidas', 'eventos'] as const
+export const SECOES_DO_PAINEL = ['agora', 'estrategia', 'pedido', 'consumo', 'workers', 'respondidas', 'eventos', 'computer'] as const
 export type SecaoDoPainel = (typeof SECOES_DO_PAINEL)[number]
 
 /** Aberta (true) ou recolhida, por seção e não por task: vale para todas as tasks. */
@@ -536,7 +544,9 @@ export const PAINEL_PADRAO: PreferenciasDoPainel = {
   consumo: false,
   workers: false,
   respondidas: false,
-  eventos: false
+  eventos: false,
+  /** "Ações no computador" (C9): aberta, para o Marcus ver o que o agente fez nos apps. */
+  computer: true
 }
 
 /** Vista do centro numa sessão do app: o chat ou o terminal. */
@@ -607,7 +617,16 @@ export type PonteOrq = {
   /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
   /** `opencode`: o Modo OpenCode ligado na janela; como o gasto, só nos terminais do app. */
   /** `orquestradorOpencode`: o interruptor experimental (ensaio fechado); o orquestrador abre no OpenCode, só no app. */
-  novaConversa(projetoId: string, pedido: string, anexos: string[], gasto?: Gasto, opencode?: boolean, orquestradorOpencode?: boolean): Promise<{ conversa: string; sessao?: string }>
+  /** `computerUse`: a chave "Computer use" da janela (C1); só nos terminais do app e só no Claude Code. */
+  novaConversa(
+    projetoId: string,
+    pedido: string,
+    anexos: string[],
+    gasto?: Gasto,
+    opencode?: boolean,
+    orquestradorOpencode?: boolean,
+    computerUse?: boolean
+  ): Promise<{ conversa: string; sessao?: string }>
   /** Troca o modo de gasto da conversa (U4): grava e avisa o orquestrador, agora ou quando ele parar. */
   trocarGasto(projetoId: string, conversa: string, gasto: Gasto): Promise<Entrega>
   /** Grava uma imagem colada como arquivo temporário e devolve o caminho. */
@@ -700,4 +719,23 @@ export type PonteOrq = {
   apagarTarefa(id: string): Promise<Resultado>
   /** O Marcus viu o aviso do tarefas.json estragado: o relógio volta a rodar. */
   verAvisoDasTarefas(): Promise<void>
+  // ---- computer use (DESIGN_COMPUTER_USE_NO_APP, U1) ----
+  /** A chave da conversa da sessão (`conversa.computerUse`, Decisão 143): grava e nunca reabre o processo. */
+  mudarComputerUse(sessao: string, ligado: boolean): Promise<Resultado>
+  /** Parar e Retomar o computer use de uma sessão (C10). */
+  pararComputer(sessao: string): Promise<Resultado>
+  retomarComputer(sessao: string): Promise<Resultado>
+  /** "Parar o computer use" e "Retomar" de todas as sessões (bandeja e Ajustes). */
+  pararTodoComputer(ligado: boolean): Promise<Resultado>
+  /** A chave "Atalhos de sistema" da sessão (R4). */
+  atalhosDoComputer(sessao: string, ligado: boolean): Promise<Resultado>
+  /** As ações da sessão, as mais novas em cima (C9). */
+  acoesDoComputer(sessao: string): Promise<LinhaDeAcao[]>
+  aoAcaoDoComputer(ouvinte: (sessao: string, linha: LinhaDeAcao) => void): () => void
+  /** Troca a lista "Sempre permitir" (C6). Recusa inteira, com o motivo, se um app não pode entrar. */
+  salvarSemprePermitidos(lista: AppPermitido[]): Promise<ResultadoDoSemprePermitir>
+  /** "Permitir sempre" ou "Descartar" de um app que entrou na lista fora do Houdini (Decisão 151). */
+  responderPendenteDoComputer(id: string, permitir: boolean): Promise<ResultadoDoSemprePermitir>
+  /** Os apps com janela aberta agora, para escolher nos Ajustes. */
+  appsAbertos(): Promise<AppAberto[]>
 }

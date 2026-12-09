@@ -21,6 +21,7 @@ import {
   textoDoWorker,
   totalDeTokens
 } from '@shared/uso'
+import { AcoesNoComputador } from '../componentes/AcoesNoComputador'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { FilaDaConversa, linhaDoModo } from '../componentes/FilaDaConversa'
 import { SecaoDoPainel } from '../componentes/SecaoDoPainel'
@@ -493,6 +494,9 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </div>
       </SecaoDoPainel>
 
+      {/* Computer use (C9): as ações do orquestrador e dos workers desta task, com a coluna "sessão". */}
+      <AcoesNoComputador sessoes={(estado?.sessoes ?? []).filter((s) => s.id === task.orquestrador || task.workers.some((w) => w.sessao === s.id))} />
+
       {recentes.length > 0 && (
         <SecaoDoPainel secao="respondidas" titulo="Decisões respondidas" resumo={respondidas.length}>
           {recentes.map((d) => (
@@ -626,6 +630,8 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
               <span className="rotulo">O que foi pedido · {conversaSemTask.id}</span>
               <p>{conversaSemTask.pedido}</p>
             </div>
+            {/* Computer use (C9): sem task, só a sessão aberta. */}
+            <AcoesNoComputador sessoes={[sessao]} />
           </div>
         )}
         {sessao && !atual && !conversaSemTask && (
@@ -646,6 +652,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
                 <p>{sessao.ultimaMensagem.slice(0, 600)}</p>
               </div>
             )}
+            <AcoesNoComputador sessoes={[sessao]} />
           </div>
         )}
       </div>

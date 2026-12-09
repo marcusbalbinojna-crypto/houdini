@@ -8,6 +8,10 @@
 // consultar o app. Qualquer erro do próprio gancho deixa a ação passar (D-003). A trava segura acidente, não quem quer contornar: o comando de dentro de `bash -c`,
 // `sh -c` (D-006), `cmd /c` e `powershell -c` é lido, mas o montado num interpretador de linguagem (`node -e`,
 // `python -c`), script próprio e alias passam.
+//
+// Nas sessões com computer use (ORQ_APP_COMPUTER=1, qualquer papel), nega também o Bash, o PowerShell, o Write, o Edit
+// e o NotebookEdit que citem um caminho protegido do Houdini (ORQ_APP_PROTEGIDOS e os nomes fixos): é a barreira 2 da
+// Decisão 147 do DESIGN_COMPUTER_USE_NO_APP. A lista fechada continua só no worker (`decidirTrava`).
 'use strict'
 const net = require('node:net')
 
@@ -703,9 +707,80 @@ function decidirGate(evento) {
   return rotulo ? { rotulo } : null
 }
 
+// ---- caminhos protegidos do computer use (Decisão 147, barreira 2) ----
+// Cópia de `normalizarTexto` e `citaCaminhoProtegido` do `houdini-computer/travas.mjs`: o gancho é CommonJS e roda sem
+// o servidor. Mudar uma é mudar a outra; o ganchos.test.ts passa os mesmos casos pelas duas.
+
+const NOMES_PROTEGIDOS = ['orquestrador-app', 'estado.json', 'selo.bin', 'orquestrador.json', 'tarefas.json']
+
+const normalizarCaminho = (caminho) =>
+  String(caminho == null ? '' : caminho)
+    .toLowerCase()
+    .replace(/\\/g, '/')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '')
+
+function normalizarTexto(texto, env) {
+  let t = String(texto == null ? '' : texto).toLowerCase().replace(/\\/g, '/')
+  const local = normalizarCaminho(env.LOCALAPPDATA || '')
+  const roaming = normalizarCaminho(env.APPDATA || '')
+  if (local) t = t.replace(/%localappdata%|\$\{env:localappdata\}|\$env:localappdata|\$localappdata\b|~\/appdata\/local\b/g, local)
+  if (roaming) t = t.replace(/%appdata%|\$\{env:appdata\}|\$env:appdata|\$appdata\b|~\/appdata\/roaming\b/g, roaming)
+  return t.replace(/\/{2,}/g, '/')
+}
+
+function formasDoCaminho(caminho) {
+  const c = normalizarCaminho(caminho)
+  if (!c) return []
+  const unidade = /^([a-z]):\//.exec(c)
+  return unidade ? [c, `/${unidade[1]}/${c.slice(3)}`] : [c]
+}
+
+/** O texto cita um caminho protegido ou um dos nomes protegidos? */
+function citaCaminhoProtegido(texto, caminhos, env) {
+  if (texto === undefined || texto === null || texto === '') return false
+  const t = normalizarTexto(texto, env || process.env)
+  if (NOMES_PROTEGIDOS.some((n) => t.includes(n))) return true
+  return (caminhos || []).some((c) => formasDoCaminho(c).some((f) => t.includes(f)))
+}
+
+/** A mensagem da negação pelo caminho: a sessão não é necessariamente worker, então não manda subir ao orquestrador. */
+const MENSAGEM_DO_CAMINHO =
+  'Ação negada pelo Houdini nas sessões com computer use: o comando ou o arquivo cita a pasta de dados do Houdini (o estado do computer use, as preferências, as Tarefas, o serviço de terminais ou a instalação). Essa pasta só muda pelo próprio Houdini; peça à pessoa se precisar mudar algo nela.'
+
+/**
+ * A regra dos caminhos protegidos para um evento: `{ rotulo, mensagem }` ou `null`. Só `PreToolUse` de Bash e
+ * PowerShell (o comando), Write e Edit (`file_path`) e NotebookEdit (`notebook_path`).
+ */
+function regraDoCaminhoProtegido(evento, protegidos, env) {
+  if (!evento || typeof evento !== 'object' || evento.hook_event_name !== 'PreToolUse') return null
+  const entrada = evento.tool_input && typeof evento.tool_input === 'object' ? evento.tool_input : {}
+  const ferramenta = evento.tool_name
+  const texto =
+    ferramenta === 'Bash' || ferramenta === 'PowerShell'
+      ? entrada.command
+      : ferramenta === 'Write' || ferramenta === 'Edit'
+        ? entrada.file_path
+        : ferramenta === 'NotebookEdit'
+          ? entrada.notebook_path
+          : null
+  if (typeof texto !== 'string') return null
+  return citaCaminhoProtegido(texto, protegidos, env) ? { rotulo: 'pasta de dados do Houdini', mensagem: MENSAGEM_DO_CAMINHO } : null
+}
+
+/**
+ * As duas regras, separadas: a lista fechada (`decidirGate`) só no worker; os caminhos protegidos em toda sessão com
+ * computer use. O orquestrador com computer use segue fazendo push, merge e release.
+ */
+function decidirTrava(evento, { ehWorker, comComputer, protegidos, env }) {
+  const daLista = ehWorker ? decidirGate(evento) : null
+  if (daLista) return daLista
+  return comComputer ? regraDoCaminhoProtegido(evento, protegidos, env) : null
+}
+
 /** O JSON que o gancho escreve no stdout para negar (saída 0, Decisão 4). */
-const respostaDeNegacao = (rotulo) => ({
-  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mensagemDeNegacao(rotulo) }
+const respostaDeNegacao = (rotulo, mensagem = mensagemDeNegacao(rotulo)) => ({
+  hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mensagem }
 })
 
 // ---- o gancho ----
@@ -714,7 +789,13 @@ function rodarComoGancho() {
   const { ORQ_APP_CANAL: canal, ORQ_APP_TERMINAL: terminal, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: papel } = process.env
   const comCanal = Boolean(canal && terminal && ficha)
   // A trava não depende do canal: com o app fora do ar, a negação vale igual.
-  const comTrava = papel === 'worker'
+  const ehWorker = papel === 'worker'
+  const comComputer = process.env.ORQ_APP_COMPUTER === '1'
+  const comTrava = ehWorker || comComputer
+  const protegidos = String(process.env.ORQ_APP_PROTEGIDOS || '')
+    .split(';')
+    .map((c) => c.trim())
+    .filter(Boolean)
   if (!comCanal && !comTrava) return process.exit(0)
 
   // Sem a trava, o timer de 300 ms corta a qualquer hora, como antes. Com ela, só depois de decidir e de a negação
@@ -748,14 +829,14 @@ function rodarComoGancho() {
     if (comTrava) {
       let negacao = null
       try {
-        negacao = decidirGate(evento)
+        negacao = decidirTrava(evento, { ehWorker, comComputer, protegidos, env: process.env })
       } catch {
         negacao = null
       }
       decidido = true
       if (negacao) {
         escrevendo = true
-        process.stdout.write(`${JSON.stringify(respostaDeNegacao(negacao.rotulo))}\n`, () => {
+        process.stdout.write(`${JSON.stringify(respostaDeNegacao(negacao.rotulo, negacao.mensagem))}\n`, () => {
           escrevendo = false
           if (pediuSaida || !comCanal) process.exit(0)
         })
@@ -769,6 +850,6 @@ function rodarComoGancho() {
   })
 }
 
-module.exports = { decidirGate, segmentos, mensagemDeNegacao, respostaDeNegacao, ROTULOS }
+module.exports = { decidirGate, decidirTrava, regraDoCaminhoProtegido, citaCaminhoProtegido, segmentos, mensagemDeNegacao, respostaDeNegacao, ROTULOS }
 
 if (require.main === module) rodarComoGancho()

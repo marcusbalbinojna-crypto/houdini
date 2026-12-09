@@ -9,6 +9,10 @@ files:
   - resources/**
   - scripts/gancho.cjs
   - scripts/statusline.cjs
+  # Computer use (DESIGN_COMPUTER_USE_NO_APP): o servidor houdini-computer, sem os testes nem o runtime falso deles.
+  - scripts/houdini-computer/**
+  - "!scripts/houdini-computer/*.test.mjs"
+  - "!scripts/houdini-computer/runtime-falso.mjs"
   - package.json
   # Só os binários do Windows x64 do node-pty; fontes e símbolos ficam de fora.
   - "!node_modules/node-pty/{src,deps,third_party,scripts,binding.gyp}"

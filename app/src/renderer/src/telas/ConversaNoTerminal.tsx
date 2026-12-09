@@ -3,11 +3,13 @@
 // digita no terminal da sessão, ou o terminal de verdade. Pedido de permissão ou pergunta do Claude Code só se responde no terminal: o chat avisa e leva até lá.
 // Nas duas vistas ficam as decisões do orquestrador (faixa recolhível) e a situação da retomada. O cabeçalho mostra só
 // título, papel e modelo; projeto, código, estado, gasto e encerrar ficam no menu ⋯ (MenuDaConversa).
-import { BellRing, ChevronDown, ChevronUp, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
+import { BellRing, ChevronDown, ChevronUp, Hand, MessageSquare, Play, Power, TerminalSquare } from 'lucide-react'
 import { useState } from 'react'
+import { VALE_AO_RETOMAR } from '@shared/computer'
 import { type Agente, ROTULO_DO_AGENTE, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
 import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
+import { SwitchDoComputer } from '../componentes/AcoesNoComputador'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { useEncerrarRetomar } from '../componentes/encerrarRetomar'
 import { TrocarGasto } from '../componentes/Gasto'
@@ -18,10 +20,97 @@ import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { MensagensDaConversa } from '../componentes/MensagensDaConversa'
 import { Lampada } from '../componentes/basicos'
 import { RETOMAR_EXPLICA } from '../componentes/lista/acoesDaSessao'
-import { useAgora, useOrq } from '../estado'
+import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ESTADO, estadoVisivel, tasksDaSessao, temChat, tempoDesde, vistaDaSessao } from '../util'
 import { Compositor } from './Compositor'
 import { TerminalDaSessao } from './TerminalDaSessao'
+
+/**
+ * Computer use (DESIGN_COMPUTER_USE_NO_APP, C1, C10, R4), no cabeçalho: com o servidor no ar, o "Parar o computer use"
+ * desta sessão à vista; sem subir com a chave ligada, o motivo. A chave e os "Atalhos de sistema" ficam no menu ⋯.
+ */
+function ComputerNaCabeca({ sessao }: { sessao: Sessao }) {
+  const { estado, avisar } = useOrq()
+  const [ocupado, setOcupado] = useState(false)
+  const c = sessao.computer
+  if (!c || sessao.encerrada) return null
+  if (c.naoSubiu && !c.emVigor) {
+    return (
+      <span className="etiqueta atencao" title={`O computer use não subiu nesta sessão: ${c.naoSubiu}`}>
+        computer use não subiu
+      </span>
+    )
+  }
+  if (!c.emVigor) return null
+  const tudoParado = estado?.computer?.pararTudo === true
+  async function alternar(): Promise<void> {
+    setOcupado(true)
+    try {
+      const r = c?.parado ? await window.orq.retomarComputer(sessao.id) : await window.orq.pararComputer(sessao.id)
+      if (!r.ok) avisar(r.motivo ?? 'Não deu para mudar o computer use desta sessão.', 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <>
+      {tudoParado && (
+        <span className="etiqueta atencao" title="O computer use está parado em todas as sessões, pelo ícone perto do relógio. Retome por lá.">
+          computer use parado
+        </span>
+      )}
+      <button
+        type="button"
+        className={`botao pequeno${c.parado ? '' : ' atencao'}`}
+        onClick={() => void alternar()}
+        disabled={ocupado}
+        title={c.parado ? 'O agente desta sessão volta a poder controlar os apps aprovados' : 'O agente desta sessão para de controlar apps até você retomar; a ação em curso termina'}
+      >
+        {c.parado ? <Play size={13} aria-hidden /> : <Hand size={13} aria-hidden />}
+        {c.parado ? 'Retomar o computer use' : 'Parar o computer use'}
+      </button>
+    </>
+  )
+}
+
+/** A chave "Computer use" da conversa (Decisão 143: grava e nunca reabre o processo) e os "Atalhos de sistema" (R4). */
+function ComputerNoMenu({ sessao }: { sessao: Sessao }) {
+  const { estado, avisar } = useOrq()
+  const [ocupado, setOcupado] = useState(false)
+  const c = sessao.computer
+  if (!c) return null
+  const indisponivel = estado?.computer?.indisponivel ?? null
+  async function rodar(acao: () => Promise<{ ok: boolean; motivo: string | null }>): Promise<void> {
+    setOcupado(true)
+    try {
+      const r = await acao()
+      if (!r.ok) avisar(r.motivo ?? 'Não deu para mudar o computer use.', 'erro')
+    } catch (erro) {
+      avisar(mensagemDeErro(erro), 'erro')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  const mudou = !sessao.encerrada && c.ligado !== c.emVigor
+  return (
+    <div className="menu-conversa-secao menu-conversa-computer">
+      <SwitchDoComputer ligado={c.ligado} mudar={(v) => void rodar(() => window.orq.mudarComputerUse(sessao.id, v))} desativado={ocupado || (!c.ligado && Boolean(indisponivel))} />
+      {mudou && <span className="dica">{VALE_AO_RETOMAR}</span>}
+      {!c.ligado && indisponivel && <span className="dica">{indisponivel}</span>}
+      {c.emVigor && !sessao.encerrada && (
+        <SwitchDoComputer
+          rotulo="Atalhos de sistema"
+          dica="Ligado: o agente pode usar Alt+F4, Win+R e outros atalhos do Windows nesta sessão. Volta a desligar quando a sessão encerra."
+          ligado={c.atalhos}
+          mudar={(v) => void rodar(() => window.orq.atalhosDoComputer(sessao.id, v))}
+          desativado={ocupado}
+        />
+      )}
+    </div>
+  )
+}
 
 export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
   const { estado, conversa, vistas, mudarVista, vistaPadrao } = useOrq()
@@ -71,6 +160,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
             </span>
           )}
         </div>
+        <ComputerNaCabeca sessao={sessao} />
         {comChat && (
           <div className="alternar-vista" role="group" aria-label="Vista da sessão">
             <button type="button" aria-pressed={vista === 'chat'} onClick={() => mudarVista(sessao.id, 'chat')} title="As mensagens da conversa, com o campo para escrever">
@@ -134,6 +224,7 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
               <EtiquetaDoOpencode ligado={sessao.vinculo.opencode} />
             </div>
           )}
+          <ComputerNoMenu sessao={sessao} />
           {!sessao.encerrada && (
             <button type="button" className={`botao pequeno menu-conversa-encerrar${confirmarEncerrar ? ' atencao' : ''}`} onClick={() => void encerrar()} title="Encerra o processo do agente neste terminal">
               <Power size={13} aria-hidden />

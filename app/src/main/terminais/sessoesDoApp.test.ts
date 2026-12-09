@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { INSTALACAO_ALTERADA, SO_NO_CLAUDE } from '@shared/computer'
 import { type AvisoDeFormato, avisosDoConsumo } from '@shared/formatos'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import { SKILLS_DESLIGADAS_POR_PADRAO } from '@shared/skillsDoProjeto'
@@ -39,7 +40,7 @@ import {
   lerJobDe,
   mesmaPasta
 } from './segundoPlano'
-import { type CanalDoServicoNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp, impedimentoDaMensagem, telaSemRascunho } from './sessoesDoApp'
+import { type CanalDoServicoNasSessoes, type ComputerNasSessoes, type DepsDasSessoesDoApp, FERRAMENTAS_FORA_DO_ORQUESTRADOR, LIMPAR_CAMPO, type ServicoDasSessoes, type SessoesDoApp, TEXTO_SEM_LIGACAO, criarSessoesDoApp, impedimentoDaMensagem, telaSemRascunho } from './sessoesDoApp'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []
@@ -3861,5 +3862,189 @@ describe('sessão de uma Tarefa programada (U3, Decisão 137)', () => {
     m.app.fechar()
     abertos.splice(abertos.indexOf(m.app), 1)
     expect(gravados(m.projeto.caminho).find((r) => r.id === id)?.viviaAoSair).toBe(false)
+  })
+})
+
+describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', () => {
+  const MCP = 'C:\\dados\\computer\\mcp-0a1b2c3d.json'
+  const SETTINGS_COM_REGRAS = 'C:\\dados\\computer\\ganchos-c0ffee00.json'
+  const REGRA = 'Edit(//c/dados/computer/**)'
+
+  function centralFalsa(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null } = {}) {
+    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], encerrados: [] as string[] }
+    const computer: ComputerNasSessoes = {
+      indisponivel: () => o.indisponivel ?? null,
+      regras: () => [REGRA],
+      protegidosNoAmbiente: () => 'C:\\dados\\computer;C:\\dados\\orquestrador.json',
+      preparar: () => {
+        chamadas.preparar += 1
+        return o.preparo ? o.preparo() : { mcp: MCP }
+      },
+      atender: async (t, m) => {
+        chamadas.atendidos.push([t, m])
+        return { hash: 'abc' }
+      },
+      linha: (t, l) => void chamadas.linhas.push([t, l]),
+      daSessao: (_t, p) => ({ ...p, parado: false, atalhos: false, contagem: 0, ultima: null }),
+      naoSubiu: (t, m) => void chamadas.naoSubiu.push([t, m]),
+      encerrou: async (t) => void chamadas.encerrados.push(t)
+    }
+    return { computer, chamadas }
+  }
+
+  /** O app com a central falsa e o --settings com computer use gravado (ou não) pelo `settingsComSkills`. */
+  async function comComputer(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null; semSettings?: boolean; extras?: string[] } = {}) {
+    const central = centralFalsa(o)
+    const pedidos: { worker: boolean; negar: readonly string[]; comComputer: boolean }[] = []
+    const m = await montar(undefined, undefined, undefined, {
+      extras: o.extras,
+      deps: {
+        computer: central.computer,
+        settingsComSkills: (worker, _desligadas, negar, comComputer) => {
+          pedidos.push({ worker, negar, comComputer: comComputer === true })
+          return comComputer && !o.semSettings ? SETTINGS_COM_REGRAS : null
+        }
+      }
+    })
+    return { ...m, ...central, pedidos }
+  }
+  const settingsDe = (args: string[]) => args[args.indexOf('--settings') + 1]
+  const gravadas = (caminho: string) => JSON.parse(readFileSync(join(caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]
+
+  it('C2: nova conversa com computer use: --mcp-config= com "=", depois do --disallowedTools e antes dos extras, sem --strict-mcp-config; o --settings com as regras; as variáveis do gancho', async () => {
+    const m = await comComputer({ extras: ['--verbose'] })
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Somar na calculadora', [], undefined, false, null, true)
+    const args = m.processos[0].args
+    const negadas = args.findIndex((a) => a.startsWith('--disallowedTools='))
+    expect(args[negadas + 1]).toBe(`--mcp-config=${MCP}`)
+    expect(args[negadas + 2]).toBe('--verbose')
+    expect(args).not.toContain('--strict-mcp-config')
+    expect(args).not.toContain('--mcp-config')
+    expect(settingsDe(args)).toBe(SETTINGS_COM_REGRAS)
+    expect(m.pedidos).toEqual([{ worker: false, negar: [REGRA], comComputer: true }])
+    expect(m.chamadas.preparar).toBe(1)
+    expect(m.processos[0].env).toMatchObject({ ORQ_APP_COMPUTER: '1', ORQ_APP_PROTEGIDOS: 'C:\\dados\\computer;C:\\dados\\orquestrador.json', ORQ_APP_PAPEL: 'orquestrador' })
+    // C1: grava nos dois lugares; o retrato mostra a chave e o servidor no ar.
+    expect(lerConversa(m.projeto.caminho, conversa)).toMatchObject({ computerUse: true })
+    expect(gravadas(m.projeto.caminho).find((r) => r.id === sessao)).toMatchObject({ computerUse: true })
+    expect(m.app.sessoes()[0].computer).toMatchObject({ ligado: true, emVigor: true, naoSubiu: null })
+  })
+
+  it('SC3: sem computer use a linha, o --settings e o ambiente são os de sempre, e a central nem é chamada', async () => {
+    const m = await comComputer()
+    const { conversa } = m.app.novaConversa(m.projeto, 'Sem computer use')
+    const args = m.processos[0].args
+    expect(args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(settingsDe(args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+    expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
+    expect(m.processos[0].env.ORQ_APP_PROTEGIDOS).toBeUndefined()
+    expect(m.chamadas.preparar).toBe(0)
+    expect(lerConversa(m.projeto.caminho, conversa)).not.toHaveProperty('computerUse')
+    expect(gravadas(m.projeto.caminho)[0]).not.toHaveProperty('computerUse')
+    expect(m.app.sessoes()[0].computer).toMatchObject({ ligado: false, emVigor: false })
+  })
+
+  it('C1/C2: a retomada repete o --mcp-config e confere de novo; a troca da chave não reabre o processo e vale ao retomar', async () => {
+    const m = await comComputer()
+    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    m.processos[0].sair(0)
+    m.app.retomar(sessao)
+    expect(m.processos[1].args[0]).toBe('--resume')
+    expect(m.processos[1].args).toContain(`--mcp-config=${MCP}`)
+    expect(m.chamadas.preparar).toBe(2)
+    expect(m.pedidos).toHaveLength(2)
+    // Desliga com a sessão viva: grava, não abre processo, e o retrato diz que vale ao retomar (ligado ≠ emVigor).
+    expect(m.app.mudarComputerUse(sessao, false)).toEqual({ ok: true, motivo: null })
+    expect(m.processos).toHaveLength(2)
+    expect(lerConversa(m.projeto.caminho, conversa)).toMatchObject({ computerUse: false })
+    expect(m.app.sessoes()[0].computer).toMatchObject({ ligado: false, emVigor: true })
+    m.processos[1].sair(0)
+    expect(m.chamadas.encerrados).toEqual([sessao, sessao])
+    m.app.retomar(sessao)
+    expect(m.processos[2].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(m.processos[2].env.ORQ_APP_COMPUTER).toBeUndefined()
+    expect(gravadas(m.projeto.caminho)[0]).toMatchObject({ computerUse: false })
+    expect(m.chamadas.preparar).toBe(2)
+    // Liga de novo, ainda viva: só na próxima retomada.
+    m.app.mudarComputerUse(sessao, true)
+    expect(m.app.sessoes()[0].computer).toMatchObject({ ligado: true, emVigor: false })
+  })
+
+  it('C2: a cópia ou o --mcp-config falham ("instalação alterada"): abre sem --mcp-config, com o --settings de sempre, e o motivo vai ao retrato e à central', async () => {
+    const m = await comComputer({ preparo: () => ({ motivo: INSTALACAO_ALTERADA }) })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const args = m.processos[0].args
+    expect(args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(settingsDe(args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
+    expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
+    expect(m.chamadas.naoSubiu).toEqual([[sessao, INSTALACAO_ALTERADA]])
+    expect(m.app.sessoes()[0].computer).toMatchObject({ ligado: true, emVigor: false, naoSubiu: INSTALACAO_ALTERADA })
+  })
+
+  it('C2: o --settings com as regras não foi gravado: abre sem --mcp-config, com o motivo', async () => {
+    const m = await comComputer({ semSettings: true })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    expect(m.processos[0].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(m.chamadas.naoSubiu).toEqual([[sessao, 'o --settings com as travas do computer use não foi gravado']])
+  })
+
+  it('C2: no serviço sem a variante com as regras (geração subindo): abre sem --mcp-config', async () => {
+    const abertos: { args: string[]; env: Record<string, string> }[] = []
+    const pedidos: (boolean | undefined)[] = []
+    const servico: ServicoDasSessoes = {
+      spawn: (_arquivo, args, o) => {
+        abertos.push({ args, env: o.env })
+        return { remoto: true, canal: null, onData: () => undefined, onExit: () => undefined, onResize: () => undefined, onSpawn: () => undefined, write: () => undefined, resize: () => undefined, kill: () => undefined } as unknown as ProcessoDoServico
+      },
+      settings: (_d, _n, comComputer) => {
+        pedidos.push(comComputer)
+        return comComputer ? null : 'C:/Houdini/servico/abc/g1/ganchos-abcd1234.json'
+      },
+      reanexar: async () => {
+        throw new Error('não usado')
+      },
+      esquecer: async () => undefined
+    }
+    const central = centralFalsa()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico, computer: central.computer } })
+    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    expect(pedidos).toEqual([true, undefined])
+    expect(abertos[0].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(abertos[0].args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
+    expect(central.chamadas.naoSubiu.map(([t]) => t)).toEqual([sessao])
+  })
+
+  it('R10 e recusas: Modo OpenCode e indisponível recusam antes de gravar; worker e agente que não é o Claude Code não mudam a chave', async () => {
+    const m = await comComputer({ indisponivel: 'precisa do Node.js instalado, como os ganchos' })
+    expect(() => m.app.novaConversa(m.projeto, 'x', [], undefined, true, null, true)).toThrow(SO_NO_CLAUDE)
+    expect(() => m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)).toThrow(/Node\.js/)
+    expect(m.processos).toHaveLength(0)
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    expect(() => m.app.mudarComputerUse(sessao, true)).toThrow(/Node\.js/)
+    // Desligar sempre pode.
+    expect(m.app.mudarComputerUse(sessao, false).ok).toBe(true)
+  })
+
+  it('o worker da U1 não abre com computer use nem muda a chave', async () => {
+    const central = centralFalsa()
+    const m = await comWorker(undefined, { computer: central.computer, settingsComSkills: () => null })
+    expect(m.processos[1].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(m.processos[1].env.ORQ_APP_COMPUTER).toBeUndefined()
+    expect(() => m.app.mudarComputerUse(m.w, true)).toThrow(/worker/)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.computer).toBeUndefined()
+  })
+
+  it('Decisão 128: o comando "computer" e a linha HoudiniComputer vão à central, antes dos workers e dos ganchos', async () => {
+    const m = await comComputer()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const env = m.app.ambienteDoTerminal(sessao)!
+    const r = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: sessao, ficha: env.ORQ_APP_FICHA, comando: 'computer', pedido: 'estado' })
+    expect(r).toEqual({ ok: true, resultado: { hash: 'abc' } })
+    expect(m.chamadas.atendidos).toEqual([[sessao, expect.objectContaining({ comando: 'computer', pedido: 'estado' })]])
+    const antes = m.app.sessoes()[0].estado
+    const linha = { n: 1, ferramenta: 'get_app_state', resultado: 'ok' }
+    await gancho(m.app, sessao, { hook_event_name: 'HoudiniComputer', linha })
+    expect(m.chamadas.linhas).toEqual([[sessao, linha]])
+    expect(m.app.sessoes()[0].estado).toBe(antes)
   })
 })

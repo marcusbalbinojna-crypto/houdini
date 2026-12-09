@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { type ComputerDaSessao, SO_NO_CLAUDE } from '@shared/computer'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { type EscolhaDoOrquestrador, GASTO_INICIAL, type Gasto, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { mensagemDeAgenteAusente } from '@shared/ferramentas'
@@ -18,7 +19,7 @@ import { skillsDesligadas } from '@shared/skillsDoProjeto'
 import { type Disparo, type Programada, pedidoDaSessao } from '@shared/tarefas'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { type ContextoDaSessao, type UsoNoRetrato, consumoNaConclusao, contextoDaStatusline } from '@shared/uso'
-import { criarCanal } from '../canal/servidor'
+import { type MensagemDoCanal, criarCanal } from '../canal/servidor'
 import { RecusaDeWorker, type VinculoDoOrquestrador, type WorkerDoApp, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado, criarWorkers } from '../canal/workers'
 import { criarWorktree, removerWorktree } from '../canal/worktrees'
 import { addDirDaSessao, filtrarExtras, listarSubpastas, regrasDasOutrasPessoas } from '../escritorio/linha'
@@ -81,8 +82,10 @@ export type ServicoDasSessoes = {
    * --settings na pasta da geração do serviço (Decisão 97), com as skills desligadas no projeto da sessão (P-4), que
    * dão um arquivo por conteúdo, gravado na hora. Não lança: sem conseguir gravar, o da geração, sem a chave. Nulo: sem
    * node para rodar o gancho e sem skill a desligar. `negar`: as regras do modo escritório (M15), no mesmo arquivo.
+   * `comComputer` (Decisão 152): o gancho deste build conferido e o arquivo conferido e regravado se diferir; nulo
+   * quando não deu (a sessão abre sem o computer use).
    */
-  settings(skillsDesligadas?: readonly string[], negar?: readonly string[]): string | null
+  settings(skillsDesligadas?: readonly string[], negar?: readonly string[], comComputer?: boolean): string | null
   /**
    * --settings dos workers do Claude na pasta da geração: o da geração mais a leitura de segredos negada (U1 de
    * AJUSTES_ORQUESTRACAO) e as skills desligadas no projeto (P-4). Ausente ou nulo: o worker abre com o `settings()`.
@@ -90,7 +93,7 @@ export type ServicoDasSessoes = {
    * gravado na hora (D-007). Não lança; nulo também quando o arquivo do worker não existe no serviço adotado (o worker
    * cai no `settings()`). `negar`: as regras do modo escritório (M15), no mesmo arquivo.
    */
-  settingsDoWorker?(skillsDesligadas?: readonly string[], negar?: readonly string[]): string | null
+  settingsDoWorker?(skillsDesligadas?: readonly string[], negar?: readonly string[], comComputer?: boolean): string | null
   reanexar(id: string): Promise<Reanexo & { processo: ProcessoDoServico; vivo: boolean; codigo: number | null }>
   esquecer(id: string): Promise<void>
   /** O canal do serviço (onda 2). Ausente: o app não usa o canal do serviço (os terminais ficam com o do app). */
@@ -111,6 +114,27 @@ export type CanalDoServicoNasSessoes = {
   responder(seq: number, resposta: RespostaDeComando, servico: string): void
   /** As variáveis do canal de um terminal reanexado; nulo sem o canal do serviço. */
   ambiente(id: string): Promise<AmbienteDoCanal | null>
+}
+
+/** A central do computer use como as sessões a usam (`computer/central.ts`). */
+export type ComputerNasSessoes = {
+  /** Por que a chave fica desabilitada agora (sem `node`, instalação alterada); nulo, pode ligar. */
+  indisponivel(): string | null
+  /** As regras `Edit(...)` dos caminhos protegidos (Decisão 147, barreira 1), somadas ao `negar` do `--settings`. */
+  regras(): string[]
+  /** O `ORQ_APP_PROTEGIDOS` (Decisão 147, barreira 2). */
+  protegidosNoAmbiente(): string
+  /** A cópia conferida e o `--mcp-config` conferido (Decisão 152), a cada abertura e retomada com computer use. */
+  preparar(): { mcp: string } | { motivo: string }
+  /** `comando: "computer"` do servidor pelo canal (Decisão 128). */
+  atender(terminal: string, mensagem: Record<string, unknown>): Promise<unknown>
+  /** A linha `HoudiniComputer` (Decisão 135). */
+  linha(terminal: string, linha: unknown): unknown
+  daSessao(terminal: string, p: { ligado: boolean; emVigor: boolean; naoSubiu: string | null }): ComputerDaSessao
+  /** A chave estava ligada e o computer use não subiu: log e notificação (Decisão 152). */
+  naoSubiu(terminal: string, motivo: string): void
+  /** Sessão encerrada: sai de `parados` e de `atalhos` (R4). */
+  encerrou(terminal: string): Promise<void>
 }
 
 /** O que o serviço tinha ao abrir o app (ou ao reconectar), para a conferência com o catálogo. */
@@ -136,7 +160,12 @@ export type DepsDasSessoesDoApp = {
    * `settingsDoWorker` ou o `settings`, sem a chave. No serviço valem o `settings()` e o `settingsDoWorker()` dele.
    * `negar`: a leitura das pastas das outras pessoas negada (modo escritório, M15, Decisão 142), no mesmo arquivo.
    */
-  settingsComSkills?(worker: boolean, skillsDesligadas: readonly string[], negar: readonly string[]): string | null
+  settingsComSkills?(worker: boolean, skillsDesligadas: readonly string[], negar: readonly string[], comComputer?: boolean): string | null
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, U1): a central no processo principal. Ausente: nenhuma sessão abre com
+   * computer use, e o retrato não leva `computer`.
+   */
+  computer?: ComputerNasSessoes
   /**
    * Modo escritório no PC preparado (U3, Decisões 142 e 143): a pessoa e a pasta base. Nulo com o modo desligado, sem
    * pessoa ou sem `pcPreparado`, e então a linha do `claude` é a de sempre. Ausente: como nulo.
@@ -480,6 +509,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const usaServico = (): boolean => Boolean(deps.servico) && (deps.ondeRodam?.() ?? 'servico') === 'servico'
   /** O processo da sessão está vivo, no app ou fora dele (no serviço, sem ligação com o app). */
   const vivoEmAlgumLugar = (id: string): boolean => gerente.vivo(id) || vivosFora.has(id)
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, U1): o processo vivo abriu com o `--mcp-config` (`emVigor`); a chave estava
+   * ligada e o computer use não subiu, com o motivo (`naoSubiu`, Decisão 152); a chave das conversas do orquestrador,
+   * lida do `C-xxxxxx.json` uma vez e mantida pelas gravações do app (`chavesDasConversas`).
+   */
+  const emVigor = new Map<string, boolean>()
+  const naoSubiu = new Map<string, string>()
+  const chavesDasConversas = new Map<string, boolean>()
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -521,10 +558,25 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return c.sessao && r.claudeSessionId && c.sessao !== r.claudeSessionId ? null : c.contexto
   }
 
+  // Computer use (Decisão 128): a linha de ação e os pedidos do servidor vão à central antes do resto.
+  const aoGanchoDoCanal = (terminal: string, evento: Record<string, unknown>): void => {
+    if (evento.hook_event_name === 'HoudiniComputer') {
+      deps.computer?.linha(terminal, evento.linha)
+      return
+    }
+    aplicarGancho(terminal, evento as EventoDeGancho)
+  }
+  const aoComandoDoCanal = (terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown> => {
+    if (mensagem.comando === 'computer') {
+      if (!deps.computer) return Promise.reject(new Error('o computer use não está ligado neste Houdini'))
+      return deps.computer.atender(terminal, mensagem)
+    }
+    return workers.executar(terminal, mensagem, sinal)
+  }
   const canal = criarCanal(
     {
-      aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
-      aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
+      aoGancho: aoGanchoDoCanal,
+      aoComando: aoComandoDoCanal,
       aoStatusline: aoStatuslineDoTerminal,
       log
     },
@@ -537,9 +589,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const canalDoServico = deps.servico?.canal ?? null
   const ponte: PonteDoCanal | null = canalDoServico
     ? criarPonteDoCanal({
-        aoGancho: (terminal, evento) => aplicarGancho(terminal, evento as EventoDeGancho),
+        aoGancho: aoGanchoDoCanal,
         aoStatusline: aoStatuslineDoTerminal,
-        aoComando: (terminal, mensagem, sinal) => workers.executar(terminal, mensagem, sinal),
+        aoComando: aoComandoDoCanal,
         aoPerder: (terminal) => relerDepoisDaPerda(terminal),
         // Um Stop mudou a última mensagem (e o estado): vai ao disco antes de o serviço descartar o gancho.
         antesDeConfirmar: () => catalogo.gravarAgora(),
@@ -635,6 +687,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     conferidoEm.delete(id)
     esperasDeSubagente.delete(id)
     ultimasDoOpencode.delete(id)
+    // Computer use: o processo acabou; o Parar e os atalhos da sessão saem (R4). Com o app saindo, a abertura seguinte
+    // refaz o estado pelo selo (Decisão 151).
+    emVigor.delete(id)
+    naoSubiu.delete(id)
+    if (!saindo && !naTroca && deps.computer) void deps.computer.encerrou(id).catch((erro: Error) => log(`computer use: ${erro.message}`))
     canal.esquecer(id)
     fichas.delete(id)
     remotos.delete(id)
@@ -930,6 +987,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * fora delas: o `--settings` nega a leitura das pastas das outras pessoas (M15, Decisão 142), a sessão numa worktree
    * ganha `--add-dir=<raiz>` depois do `--disallowedTools` (M12) e os extras perdem o bypass, o `--permission-mode`, o
    * `--add-dir` e o `--settings` (M13, Decisão 143). Com ele nulo (o padrão), a linha é a de sempre (AT-ESC-01).
+   *
+   * `computer` (DESIGN_COMPUTER_USE_NO_APP, C2): a sessão `id` abre com computer use. A cada abertura e retomada, a
+   * central confere a cópia do servidor e o `--mcp-config`, e o `--settings` sai conferido, com as regras dos caminhos
+   * protegidos no `negar` (Decisões 147 e 152); com tudo certo, `--mcp-config=<arquivo>` vai depois do
+   * `--disallowedTools` e antes dos extras, sem `--strict-mcp-config`. Se algo falhar, a sessão abre sem o
+   * `--mcp-config`, com o `--settings` de sempre, e o motivo vai ao cabeçalho, ao log e à notificação.
    */
   function argumentosDoClaude(
     papel: PapelNoApp,
@@ -937,7 +1000,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     sessao: { nova?: string; retomar?: string },
     pedido: string | null,
     escolha: EscolhaDaLinha,
-    worktree: WorktreeDoWorker | null
+    worktree: WorktreeDoWorker | null,
+    computer: { id: string } | null = null
   ): string[] {
     const args = sessao.retomar ? ['--resume', sessao.retomar] : ['--session-id', sessao.nova as string]
     const esc = deps.escritorioNaLinha?.() ?? null
@@ -954,13 +1018,18 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const worker = papel === 'worker'
     const servico = usaServico() ? (deps.servico as ServicoDasSessoes) : null
     const desligadas = skillsDesligadas(deps.projeto(projetoId)?.skillsLiberadas)
-    const settings = servico
-      ? ((worker ? servico.settingsDoWorker?.(desligadas, negar) : null) ?? servico.settings(desligadas, negar))
-      : ((desligadas.length || negar.length ? deps.settingsComSkills?.(worker, desligadas, negar) : null) ?? (worker ? deps.settingsDoWorker : null) ?? deps.settings)
+    const comComputer = computer ? computerDaAbertura(computer.id, worker, servico, desligadas, negar) : null
+    const settings =
+      comComputer?.settings ??
+      (servico
+        ? ((worker ? servico.settingsDoWorker?.(desligadas, negar) : null) ?? servico.settings(desligadas, negar))
+        : ((desligadas.length || negar.length ? deps.settingsComSkills?.(worker, desligadas, negar) : null) ?? (worker ? deps.settingsDoWorker : null) ?? deps.settings))
     if (settings) args.push('--settings', settings)
     // O orquestrador sem as ferramentas embutidas que não usa (P-1): o settings comum serve também às conversas do
     // Marcus, então o corte vai na linha. Com `=`: a flag aceita vários valores e, separada, engoliria o pedido.
     if (papel === 'orquestrador') args.push(`--disallowedTools=${FERRAMENTAS_FORA_DO_ORQUESTRADOR.join(',')}`)
+    // Computer use (C2): com `=`, como o `--disallowedTools`; repetido em toda retomada, porque o `--resume` não o guarda.
+    if (comComputer) args.push(`--mcp-config=${comComputer.mcp}`)
     const extras = deps.argumentosExtras()
     if (esc) {
       args.push(...addDirDaSessao(worktree, esc.pastaBase))
@@ -976,6 +1045,44 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   }
 
   /**
+   * Computer use na abertura (Decisão 152): a central confere a cópia e o `--mcp-config`; o `--settings` sai com as
+   * regras dos caminhos protegidos, o gancho deste build conferido e o arquivo regravado se diferir. Nulo quando algo
+   * falhou: o motivo fica para o cabeçalho (`naoSubiu`) e vai ao log e à notificação.
+   */
+  function computerDaAbertura(
+    id: string,
+    worker: boolean,
+    servico: ServicoDasSessoes | null,
+    desligadas: readonly string[],
+    negar: readonly string[]
+  ): { settings: string; mcp: string } | null {
+    const c = deps.computer
+    const falhou = (motivo: string): null => {
+      naoSubiu.set(id, motivo)
+      if (c) c.naoSubiu(id, motivo)
+      else log(`sessão ${id}: abriu sem o computer use (${motivo})`)
+      return null
+    }
+    if (!c) return falhou('o computer use não está disponível neste Houdini')
+    const indisponivel = c.indisponivel()
+    if (indisponivel) return falhou(indisponivel)
+    const preparo = c.preparar()
+    if ('motivo' in preparo) return falhou(preparo.motivo)
+    const comRegras = [...negar, ...c.regras()]
+    let settings: string | null = null
+    try {
+      settings = servico
+        ? ((worker ? servico.settingsDoWorker?.(desligadas, comRegras, true) : null) ?? servico.settings(desligadas, comRegras, true))
+        : (deps.settingsComSkills?.(worker, desligadas, comRegras, true) ?? null)
+    } catch (erro) {
+      return falhou((erro as Error).message)
+    }
+    if (!settings) return falhou('o --settings com as travas do computer use não foi gravado')
+    naoSubiu.delete(id)
+    return { settings, mcp: preparo.mcp }
+  }
+
+  /**
    * comPedido: o agente abre já com um pedido (trabalhando); sem ele, numa retomada, abre parado esperando o Marcus.
    * retomada: abre com --resume (a saída logo depois, com erro, ganha explicação).
    */
@@ -987,6 +1094,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
     fichas.set(registro.id, ficha)
+    // Computer use (C7, Decisão 147): a sessão abriu com o `--mcp-config`; o gancho passa a negar os caminhos protegidos.
+    const comComputer = registro.agente === 'claude' && argumentos.some((a) => a.startsWith('--mcp-config='))
+    const doComputer: Record<string, string> = comComputer && deps.computer ? { ORQ_APP_COMPUTER: '1', ORQ_APP_PROTEGIDOS: deps.computer.protegidosNoAmbiente() } : {}
     const doServico = usaServico() ? (deps.servico as ServicoDasSessoes).spawn : null
     try {
       gerente.abrir({
@@ -1000,7 +1110,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         // passa à ligação `servico` quando abre (`aoAbrir`); um serviço da onda 1 o deixa como está (M22). O papel diz
         // ao gancho se a trava dos workers vale nesta sessão (U1 de AJUSTES_ORQUESTRACAO, Decisão 1); o serviço o
         // mantém, porque só põe as variáveis do canal por cima.
-        variaveis: { ...doAgente, ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: registro.papel },
+        variaveis: { ...doAgente, ...doComputer, ORQ_APP_CANAL: canal.caminho, ORQ_APP_TERMINAL: registro.id, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: registro.papel },
         // O modo em vigor (Decisão 93): no serviço, o processo sobrevive ao app; falha de abertura chega como saída -1.
         ...(doServico
           ? {
@@ -1018,6 +1128,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       throw erro
     }
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
+    emVigor.set(registro.id, comComputer)
+    // Orquestrador: o catálogo guarda como o processo abriu (a chave é a do `C-xxxxxx.json`). Sessão `conversa`: o
+    // catálogo é a chave, e fica como o Marcus deixou.
+    if (registro.papel === 'orquestrador' && registro.agente === 'claude' && (registro.computerUse === true) !== comComputer) catalogo.mudar(registro.id, { computerUse: comComputer })
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
     // No serviço o processo só existe quando o `abrir` responde (`aoAbrir`); dentro do app, já existe.
@@ -1730,12 +1844,16 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const atual = catalogo.obter(id) as RegistroDeSessao
     if (r.papel === 'orquestrador' && r.conversa) {
       const escolha = escolhaDoOrquestrador(caminho, r.conversa, r)
+      // Computer use (C1): a chave atual da conversa, como o modo de gasto.
+      const computer = computerNaAbertura(atual, computerUseDaConversa(caminho, r.conversa, r))
       // O catálogo só passa ao perfil novo depois que o processo abriu: guarda aquele com que o atual abriu (M7).
-      iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, escolha, atual.worktree), false, true)
+      iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, escolha, atual.worktree, computer), false, true)
       catalogo.mudar(id, comoAbriu(escolha), true)
       return
     }
-    iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }, atual.worktree), false, true)
+    // Sessão `conversa`: a chave é a do catálogo. Worker: sem computer use na U1.
+    const computer = computerNaAbertura(atual, atual.computerUse === true)
+    iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }, atual.worktree, computer), false, true)
   }
 
   /**
@@ -1752,10 +1870,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const bloqueio = dono ? bloqueioDoServico(dono) : null
     if (bloqueio) throw new RecusaDoApp(bloqueio)
     const escolha = escolhaDoOrquestrador(projeto.caminho, conversa, dono ?? null)
+    // Computer use (C1): a chave atual da conversa.
+    const ligado = computerUseDaConversa(projeto.caminho, conversa, dono ?? null)
     if (dono && !gerente.vivo(dono.id)) {
       catalogo.mudar(dono.id, { claudeSessionId, ...mudancaParaReabrir(dono, projeto.caminho, log) }, true)
       const atual = catalogo.obter(dono.id) as RegistroDeSessao
-      iniciarProcesso(atual, argumentosDoClaude(dono.papel, dono.projetoId, { retomar: claudeSessionId }, null, escolha, atual.worktree), false, true)
+      iniciarProcesso(atual, argumentosDoClaude(dono.papel, dono.projetoId, { retomar: claudeSessionId }, null, escolha, atual.worktree, computerNaAbertura(atual, ligado)), false, true)
       // Só depois que o processo abriu (M7), como em `retomarDireto`.
       catalogo.mudar(dono.id, comoAbriu(escolha), true)
       return dono.id
@@ -1777,7 +1897,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: destino.worktree,
       ...comoAbriu(escolha)
     })
-    iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: claudeSessionId }, null, escolha, registro.worktree), false, true)
+    iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: claudeSessionId }, null, escolha, registro.worktree, computerNaAbertura(registro, ligado)), false, true)
     void titulos?.daConversa(id)
     return id
   }
@@ -1965,6 +2085,50 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return { viva: Boolean(vivo) || vivoEmAlgumLugar(id), estado: vivo?.estado ?? 'done', ultimaMensagem: r.ultimaMensagem, digitou: digitadoNaTarefa.has(id) }
   }
 
+  // ---- computer use (DESIGN_COMPUTER_USE_NO_APP, U1) ----
+
+  /**
+   * A chave da conversa do orquestrador (Decisão 143): o `computerUse` do `C-xxxxxx.json` atual, como o `gasto`
+   * (Decisão 75); o do catálogo (como o processo abriu) só quando o arquivo sumiu ou está ilegível.
+   */
+  function computerUseDaConversa(projetoCaminho: string | undefined, conversa: string | null, r: RegistroDeSessao | null): boolean {
+    let doArquivo: { computerUse?: unknown } | null = null
+    if (projetoCaminho && conversa) {
+      try {
+        doArquivo = lerConversa(projetoCaminho, conversa) as { computerUse?: unknown } | null
+      } catch (erro) {
+        log(`conversa ${conversa}: não consegui ler a chave do computer use (${(erro as Error).message}); vale a do catálogo`)
+      }
+    }
+    const ligado = doArquivo ? doArquivo.computerUse === true : r?.computerUse === true
+    if (projetoCaminho && conversa) chavesDasConversas.set(`${projetoCaminho}\n${conversa}`, ligado)
+    return ligado
+  }
+
+  /** A chave como o retrato mostra: da memória, lida do disco só na primeira vez. */
+  function chaveDoComputer(r: RegistroDeSessao): boolean {
+    if (r.papel !== 'orquestrador' || !r.conversa) return r.computerUse === true
+    const caminho = deps.projeto(r.projetoId)?.caminho
+    if (!caminho) return r.computerUse === true
+    return chavesDasConversas.get(`${caminho}\n${r.conversa}`) ?? computerUseDaConversa(caminho, r.conversa, r)
+  }
+
+  /** A sessão abre com computer use? Só o Claude Code (R10), só orquestrador e conversa na U1, e só com a central. */
+  function computerNaAbertura(r: RegistroDeSessao, ligado: boolean): { id: string } | null {
+    if (!ligado || r.agente !== 'claude' || r.papel === 'worker') return null
+    return { id: r.id }
+  }
+
+  /** O `Sessao.computer`: orquestrador e conversa do Claude Code. Ausente nas outras e sem a central. */
+  function computerDaSessao(r: RegistroDeSessao, vivo: boolean): ComputerDaSessao | null {
+    if (!deps.computer || r.agente !== 'claude' || r.papel === 'worker') return null
+    return deps.computer.daSessao(r.id, {
+      ligado: chaveDoComputer(r),
+      emVigor: vivo && (emVigor.get(r.id) ?? r.computerUse === true),
+      naoSubiu: vivo ? (naoSubiu.get(r.id) ?? null) : null
+    })
+  }
+
   // ---- sessões para o retrato ----
 
   function paraSessao(r: RegistroDeSessao): Sessao {
@@ -1973,6 +2137,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const abertura = r.papel === 'orquestrador' ? { gasto: ehGasto(r.gasto) ? r.gasto : null, modelo: r.modelo ?? null, effort: r.effort ?? null } : null
     const estado: EstadoSessao = vivo?.estado ?? 'done'
     const contexto = vivo ? contextoDe(r) : null
+    const computer = computerDaSessao(r, Boolean(vivo))
     return {
       id: r.id,
       origem: 'app',
@@ -2005,7 +2170,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       abertura,
       retomada: situacoes.get(r.id) ?? null,
       ...(r.papel === 'worker' && vivo ? { fazendoAgora: fazendoAgoraDe(r.id) } : {}),
-      ...(contexto ? { contexto } : {})
+      ...(contexto ? { contexto } : {}),
+      ...(computer ? { computer } : {})
     }
   }
 
@@ -2255,12 +2421,20 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       anexos: string[] = [],
       gasto: unknown = GASTO_INICIAL,
       opencode = false,
-      orquestrador: { modelo: string } | null = null
+      orquestrador: { modelo: string } | null = null,
+      computerUse = false
     ): { conversa: string; sessao: string } {
       // Pedido, anexos e modo conferidos antes de tudo: com qualquer recusa, nada é gravado (M4).
       const validado = validarPedido(pedido, anexos)
       if (!ehGasto(gasto)) throw new RecusaDoApp(MENSAGEM_DO_GASTO)
       if (typeof opencode !== 'boolean') throw new RecusaDoApp('o Modo OpenCode aceita true ou false')
+      // Computer use (C1, R10): só no Claude Code, fora do Modo OpenCode, e com a central disponível.
+      if (typeof computerUse !== 'boolean') throw new RecusaDoApp('o computer use aceita true ou false')
+      if (computerUse && (orquestrador || opencode)) throw new RecusaDoApp(SO_NO_CLAUDE)
+      if (computerUse) {
+        const motivo = deps.computer ? deps.computer.indisponivel() : 'o computer use não está disponível neste Houdini'
+        if (motivo) throw new RecusaDoApp(motivo)
+      }
       if (orquestrador) return novaConversaNoOpencode(projeto, validado, gasto, opencode, orquestrador.modelo)
       const { texto } = validado
       // Sem o claude.exe, nada é gravado: nem conversa, nem catálogo.
@@ -2271,7 +2445,19 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       const claudeSessionId = randomUUID()
       const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
       // O modo entra já avisado: a linha de abertura diz qual é (Decisão 81).
-      registrarConversa(projeto.caminho, conversa, { agente: 'claude', origem: 'app', sessionId: null, claudeSessionId, terminalApp: id, gasto, gastoAvisado: gasto, ...(opencode ? { opencode: true } : {}), ...camposDoRegistro(naBranch) })
+      registrarConversa(projeto.caminho, conversa, {
+        agente: 'claude',
+        origem: 'app',
+        sessionId: null,
+        claudeSessionId,
+        terminalApp: id,
+        gasto,
+        gastoAvisado: gasto,
+        ...(opencode ? { opencode: true } : {}),
+        ...(computerUse ? { computerUse: true } : {}),
+        ...camposDoRegistro(naBranch)
+      })
+      chavesDasConversas.set(`${projeto.caminho}\n${conversa}`, computerUse)
       const escolha = escolhaDoGasto(gasto)
       const registro = catalogo.criar({
         id,
@@ -2290,7 +2476,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       })
       const abertura = pedidoDeAbertura(conversa, projeto, camposDoRegistro(naBranch), gasto, opencode)
       digitados.lembrar(registro.id, abertura, 'abertura')
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha, registro.worktree), true)
+      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { nova: claudeSessionId }, abertura, escolha, registro.worktree, computerNaAbertura(registro, computerUse)), true)
       // O terminal já abriu com o nome provisório; o título curto chega depois.
       // Pedido só com anexo: não há texto para o título; fica o nome provisório.
       if (texto) void titulos?.gerar(id, texto)
@@ -2308,6 +2494,32 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (catalogo.obter(id)?.papel !== 'tarefa') throw new RecusaDoApp('esta sessão não é de uma Tarefa')
       gerente.encerrar(id)
     },
+    /**
+     * A chave "Computer use" do cabeçalho (Decisão 143): grava no `C-xxxxxx.json` (orquestrador) ou no catálogo (sessão
+     * `conversa`) e nunca reabre o processo; vale na próxima abertura ou retomada ("vale ao retomar").
+     */
+    mudarComputerUse(id: string, ligado: boolean): { ok: boolean; motivo: string | null } {
+      const r = exigirRegistro(id)
+      if (typeof ligado !== 'boolean') throw new RecusaDoApp('o computer use aceita true ou false')
+      if (r.agente !== 'claude') throw new RecusaDoApp(SO_NO_CLAUDE)
+      if (r.papel === 'worker') throw new RecusaDoApp('o worker segue a chave da conversa do orquestrador')
+      if (ligado) {
+        const motivo = deps.computer ? deps.computer.indisponivel() : 'o computer use não está disponível neste Houdini'
+        if (motivo) throw new RecusaDoApp(motivo)
+      }
+      if (r.papel === 'orquestrador' && r.conversa) {
+        const caminho = deps.projeto(r.projetoId)?.caminho
+        if (!caminho) throw new RecusaDoApp('o projeto desta conversa saiu da lista do app')
+        registrarConversa(caminho, r.conversa, { computerUse: ligado })
+        chavesDasConversas.set(`${caminho}\n${r.conversa}`, ligado)
+        deps.aoGravarRegistro?.()
+      } else catalogo.mudar(id, { computerUse: ligado }, true)
+      log(`sessão ${id}: computer use ${ligado ? 'ligado' : 'desligado'}${vivoEmAlgumLugar(id) ? ' (vale ao retomar)' : ''}`)
+      deps.aoMudar()
+      return { ok: true, motivo: null }
+    },
+    /** Os terminais vivos (no app ou no serviço), para a abertura do computer use pelo selo (Decisão 151). */
+    vivosAgora: (): string[] => catalogo.lista().filter((r) => vivoEmAlgumLugar(r.id)).map((r) => r.id),
 
     /** Sessão encerrada: novo processo no mesmo terminal do app, retomando a sessão do Claude Code (M5). Sem conferir o daemon. */
     retomar(id: string): void {

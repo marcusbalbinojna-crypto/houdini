@@ -354,8 +354,9 @@ export async function subir(deps: DepsDaSubida): Promise<Garantido> {
   if (antes.situacao !== 'ausente') return antes
   const geracao = geracaoDe(deps.fontes)
   const pasta = await (deps.materializar ?? materializar)({ base: deps.base, geracao, fontes: deps.fontes, pastaInstalada: deps.pastaInstalada, dados: deps.dados })
-  // Em segundo plano: o serviço sobe sem esperar a poda.
-  void podar(deps.base, [geracao])
+  // Em segundo plano: o serviço sobe sem esperar a poda. A pasta `computer` da base é a cópia do servidor do computer
+  // use (DESIGN_COMPUTER_USE_NO_APP, Decisão 126), que uma sessão dentro do app pode estar usando: fica.
+  void podar(deps.base, [geracao, 'computer'])
   let saiuCom: number | null = null
   const filho = (deps.lancar ?? lancar)(pasta, deps.dados, geracao)
   filho?.on('exit', (codigo) => {

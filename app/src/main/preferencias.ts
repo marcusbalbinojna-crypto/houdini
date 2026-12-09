@@ -17,6 +17,9 @@ import {
 } from '@shared/protocolo'
 import { ESCRITORIO_PADRAO, type Escritorio } from '@shared/escritorio'
 import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
+import type { AppPermitido } from '@shared/computer'
+import { CLIENTES_REMOTOS, chaveDoApp, conferirExecutavel, nomeDoExecutavel } from '../../scripts/houdini-computer/travas.mjs'
+import { AVISO_DESFEITO, type Vigiar, vigiarPelaPasta } from './computer/estadoEmDisco'
 import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
@@ -50,6 +53,11 @@ export type Guardado = {
    * desmarcou na bandeja e fica desmarcado mesmo com Tarefas novas. Nulo em arquivo de antes desta versão.
    */
   abrirComOWindows: null | false
+  /**
+   * Computer use (DESIGN_COMPUTER_USE_NO_APP, C6): os apps em "Sempre permitir". O que vale é a memória do app: na
+   * abertura, a lista lida aqui passa pelo selo (Decisão 151), e o vigia desfaz a mudança feita por fora (Decisão 147).
+   */
+  appsSemprePermitidos: AppPermitido[]
 }
 
 export const TERMINAL_PADRAO: DoTerminal = { aparencia: { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }, argumentosDoAgente: [], limiteDeWorkers: 8, ondeRodam: 'servico' }
@@ -92,7 +100,8 @@ const PADRAO: Guardado = {
   trazidasDoOrca: [],
   terminal: TERMINAL_PADRAO,
   escritorio: ESCRITORIO_PADRAO,
-  abrirComOWindows: null
+  abrirComOWindows: null,
+  appsSemprePermitidos: []
 }
 
 const TELAS: Tela[] = ['conversas', 'quadro', 'fluxo', 'kanban', 'tarefas']
@@ -169,6 +178,45 @@ export function validarKanbanProjeto(valor: unknown): string | null {
   return typeof valor === 'string' && valor.length >= 1 && valor.length <= 1000 && !/[\r\n\t]/.test(valor) ? valor : null
 }
 
+export const LIMITE_DE_SEMPRE_PERMITIDOS = 50
+
+/**
+ * Por que um app não entra no "Sempre permitir" (C6), com as regras do `travas.mjs`: executável na lista negada ou
+ * protegido, nome estranho, cliente remoto sem o título (a aprovação dele é por executável e título, Decisão 148).
+ * Nulo: pode entrar. `chave` é a forma guardada (minúscula; `mstsc|titulo cortado` nos clientes remotos).
+ */
+export function conferirSemprePermitido(executavel: unknown, appExe = ''): { chave: string; motivo: null } | { chave: null; motivo: string } {
+  const texto = typeof executavel === 'string' ? executavel.trim() : ''
+  const [baseBruta, ...resto] = texto.split('|')
+  const base = nomeDoExecutavel(baseBruta)
+  if (!base || !/^[\w.+\- ]{1,80}$/.test(base)) return { chave: null, motivo: 'falta o nome do executável' }
+  const recusa = conferirExecutavel({ executavel: base }, { appExe })
+  if (recusa) return { chave: null, motivo: recusa.motivo }
+  const remoto = (CLIENTES_REMOTOS as string[]).includes(base)
+  const titulo = resto.join('|').trim()
+  if (remoto && !titulo) return { chave: null, motivo: `${base} é a área de trabalho remota: diga também o título da janela (o computador remoto)` }
+  if (!remoto && resto.length) return { chave: null, motivo: `${base} não é cliente remoto: a chave é só o executável` }
+  const chave = chaveDoApp(base, titulo)
+  if (chave.length > 160 || chave.endsWith('|')) return { chave: null, motivo: 'o título da janela remota não serve' }
+  return { chave, motivo: null }
+}
+
+/** Lista "Sempre permitir" só com o que pode entrar, sem repetir a chave, até 50. Nome estranho vira o executável. */
+export function validarSemprePermitidos(valor: unknown, appExe = ''): AppPermitido[] {
+  if (!Array.isArray(valor)) return []
+  const vistos = new Set<string>()
+  const lista: AppPermitido[] = []
+  for (const item of valor) {
+    if (!item || typeof item !== 'object') continue
+    const { chave } = conferirSemprePermitido((item as Record<string, unknown>).executavel, appExe)
+    if (!chave || vistos.has(chave)) continue
+    vistos.add(chave)
+    const nome = (item as Record<string, unknown>).nome
+    lista.push({ executavel: chave, nome: typeof nome === 'string' && nome.trim() && nome.length <= 80 && !/[\r\n\t]/.test(nome) ? nome.trim() : chave })
+  }
+  return lista.slice(0, LIMITE_DE_SEMPRE_PERMITIDOS)
+}
+
 export function validarTrazidas(valor: unknown): Trazida[] {
   if (!Array.isArray(valor)) return []
   const texto = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
@@ -193,7 +241,8 @@ export function criarGuarda(pasta: string) {
         trazidasDoOrca: validarTrazidas(lido.trazidasDoOrca),
         terminal: validarTerminal(lido.terminal),
         escritorio: validarEscritorio(lido.escritorio),
-        abrirComOWindows: lido.abrirComOWindows === false ? false : null
+        abrirComOWindows: lido.abrirComOWindows === false ? false : null,
+        appsSemprePermitidos: validarSemprePermitidos(lido.appsSemprePermitidos)
       }
     }
   } catch {
@@ -232,7 +281,41 @@ export function criarGuarda(pasta: string) {
     salvarEscritorio: (m: Partial<Escritorio>): boolean => salvar({ escritorio: validarEscritorio({ ...atual.escritorio, ...m }) }),
     abrirComOWindows: (): null | false => atual.abrirComOWindows,
     /** Desmarcar na bandeja grava `false`; marcar de novo volta ao automático (nulo). Falso quando não gravou. */
-    salvarAbrirComOWindows: (marcado: boolean): boolean => salvar({ abrirComOWindows: marcado ? null : false })
+    salvarAbrirComOWindows: (marcado: boolean): boolean => salvar({ abrirComOWindows: marcado ? null : false }),
+    /** Computer use (C6): a lista "Sempre permitir" da memória. Na abertura, a lida do arquivo, antes do selo. */
+    semprePermitidos: (): AppPermitido[] => atual.appsSemprePermitidos,
+    /** Grava a lista revalidada. A ordem com o selo fica com a central do computer use. Falso quando não gravou. */
+    salvarSemprePermitidos: (lista: AppPermitido[]): boolean => salvar({ appsSemprePermitidos: validarSemprePermitidos(lista) }),
+    /**
+     * Barreira 4 da Decisão 147: o `appsSemprePermitidos` do `orquestrador.json` mudado por fora volta ao da memória
+     * na hora, com log e aviso. Só esse campo é regravado; os outros ficam como estão no arquivo. Devolve o "parar".
+     */
+    vigiarSemprePermitidos(o: { log(mensagem: string): void; notificar(titulo: string, corpo: string): void; vigiar?: Vigiar }): () => void {
+      const conferir = (): void => {
+        let lido: Record<string, unknown> | null = null
+        try {
+          const valor = existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, 'utf8')) : null
+          lido = valor && typeof valor === 'object' && !Array.isArray(valor) ? (valor as Record<string, unknown>) : null
+        } catch {
+          lido = null
+        }
+        const noArquivo = lido ? (lido.appsSemprePermitidos ?? []) : null
+        if (noArquivo !== null && JSON.stringify(noArquivo) === JSON.stringify(atual.appsSemprePermitidos)) return
+        try {
+          gravarJson(arquivo, lido ? { ...lido, appsSemprePermitidos: atual.appsSemprePermitidos } : atual)
+        } catch (erro) {
+          o.log(`computer use: não regravei o orquestrador.json (${(erro as Error).message})`)
+        }
+        o.log('computer use: o "Sempre permitir" do orquestrador.json mudou fora do Houdini e voltou ao que o app tem na memória')
+        o.notificar('Houdini', AVISO_DESFEITO)
+      }
+      try {
+        return (o.vigiar ?? vigiarPelaPasta)(pasta, 'orquestrador.json', conferir)
+      } catch (erro) {
+        o.log(`computer use: o vigia do orquestrador.json não ligou (${(erro as Error).message})`)
+        return () => undefined
+      }
+    }
   }
 }
 
