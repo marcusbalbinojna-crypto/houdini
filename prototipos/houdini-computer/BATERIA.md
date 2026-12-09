@@ -21,6 +21,7 @@ Monitores: 0 = 2560x1600 a 150% (principal), 1 = 1920x1080 a 100%. Antes da bate
 | 5 | Steam (só leitura) | Rodado. Estado da Nuvem do Oblivion Remastered: **Atualizada** |
 | 6 | Domínio (só leitura) | **Pulado: não aberto** (nem processo nem janela com "Domínio") |
 | 7 | Acessibilidade vs captura | Rodado na Calculadora. Clique: empate (~205 vs ~218 ms). Leitura: captura 40 ms, árvore 357–735 ms |
+| 8 | Apps desconhecidos (pedido do Marcus no meio da bateria) | Rodado. Paint (a pedido, logo do Houdini no lugar da casa, com formas e depois com o pincel), Explorador (36 pastas, certo), Mapa de Caracteres (ç = U+00E7). Achou e corrigiu um defeito do `tela.ps1` no arrasto |
 
 ## 1. Página de teste local
 
@@ -140,6 +141,52 @@ Na Calculadora, que tem árvore pequena (60 nós), clicar custa o mesmo nos dois
 a captura é 10 a 20 vezes mais rápida, mas a árvore dá o número como texto, sem depender de ler pixels. Em app com
 árvore grande (Excel, 1.200+ nós e 7 a 9 s por leitura, ver `RESULTADO.md`) a conta vira a favor da captura.
 
+## 8. Apps desconhecidos
+
+Pedido do Marcus durante a bateria: o agente recebe só o objetivo, sem roteiro de onde clicar, e descobre a interface
+pelas capturas. Em sessões novas do `rodar.mjs` (a do meio só para carregar o `tela.ps1` corrigido). Antes: duas
+janelas do Explorador do Marcus (Início e Downloads) e as Configurações dele abertas, por isso o terceiro app foi o
+Mapa de Caracteres e não as Configurações.
+
+### 8a. Paint
+
+O objetivo era uma casa; no meio, o Marcus trocou por **"desenhe a logo do Houdini"** e depois **"faça com o
+pincel"**. A logo foi lida de `app/resources/logo/houdini-icone.png` (coelho saindo da cartola, piscando, com varinha).
+
+| Etapa | Capturas | Cliques | Arrastos | Teclas | Tempo das chamadas | Erros e recuperação |
+|---|---|---|---|---|---|---|
+| Abrir, achar as ferramentas, fechar sem salvar | 3 | 4 | 1 | — | 7,4 s | O 1º arrasto (retângulo da casa) **não desenhou nada**: defeito do `tela.ps1`, corrigido (abaixo) |
+| Logo com formas (elipses, linhas, triângulo, balde) | 4 | 32 | 17 | — | 20,7 s | O balde do fundo vazou para dentro da varinha (pontas abertas) e ela sumiu; refeita em branco com 5 linhas encostadas. A ponta verde ficou só no contorno; pintada depois |
+| Logo com o pincel, à mão livre | 3 | 3 | 144 | 2 (limpar a tela) | 107,5 s | Nenhum. Curvas em polilinha de 8 a 24 segmentos; 110 s só nos traços |
+
+O `screen_drag` faz uma reta por chamada (~0,75 s cada). Desenho livre vira dezenas de chamadas; um arrasto com
+vários pontos numa chamada só tiraria isso, mas não fiz (não era defeito).
+
+Fechar: X → "Deseja salvar seu trabalho?" → **Não salvar** (captura conferiu o diálogo antes).
+
+### 8b. Explorador de Arquivos: quantas pastas há em `Documentos\Projetos`
+
+Janela nova aberta com `Start-Process explorer.exe` (o `launch_app explorer` devolveria o processo do shell, que já
+existe). A janela nova foi achada pelo `HWND` que não estava na lista anterior.
+
+| Passo | Método | Resultado |
+|---|---|---|
+| Captura (31% à vista, `PrintWindow`) | `screen_capture window_id` | tela Início |
+| "Documentos" no painel esquerdo | `screen_click` (subiu a janela) | Documentos, 47 itens |
+| Duplo clique em "Projetos" | `screen_click click_count: 2` | Projetos, "39 itens" |
+| Rola até o fim | `screen_scroll` + `screenshot` | os 3 últimos são arquivos (`.zip`, `.bat`, `.ps1`) |
+| Fecha pelo X | `screen_click` | sobraram só as 2 janelas do Marcus |
+
+3 capturas, 3 cliques, 1 rolagem, 2,3 s. Resposta do agente: **36 pastas** (39 itens − 3 arquivos). Conferido por
+`Get-ChildItem -Force`: 36 pastas, 3 arquivos, nenhum oculto. Sem erro. A armadilha era o "39 itens" da barra de
+status, que conta arquivos junto.
+
+### 8c. Mapa de Caracteres: código Unicode do "ç"
+
+`launch_app charmap` (1,2 s) → captura → clique no "ç" da grade (só seleciona) → captura. 2 capturas, 2 cliques
+(um deles para fechar), 1,7 s. Resposta: **U+00E7, "Letra Latina Minúscula cê-cedilha", Alt+0231** (dica e barra de
+status). O campo "Caracteres a serem copiados" ficou vazio; nada foi copiado nem alterado. Sem erro.
+
 ## O que falhou e o que corrigi
 
 | Falha | Causa | O que fiz |
@@ -148,9 +195,17 @@ a captura é 10 a 20 vezes mais rápida, mas a árvore dá o número como texto,
 | `launch_app calc` | `calc.exe` entrega para o app UWP e sai; o runtime espera 10 s e responde erro | Registrado. É do `runtime.ps1` do Orca; fora do servidor e do `tela.ps1` |
 | Conta 3.2 deu 88.963 | Dois "1" a mais, de fora do clique; provável teclado do Marcus durante a troca de foco | Repeti, ok. Nada a corrigir no protótipo |
 | Clique 4.5 sem efeito | Não identificada | Repeti, ok |
+| Arrasto no Paint não desenhava (8a) | **Defeito do `tela.ps1`**: o ponteiro andava por `SetCursorPos` + um evento de movimento relativo de 0,0. O Chromium aceita; o Paint novo (entrada por ponteiro) descarta o 0,0 e via apertar e soltar no mesmo ponto | Corrigi (abaixo); repeti, ok |
 
-**Nenhuma correção no servidor nem no `tela.ps1`.** Nenhuma ferramenta falhou por defeito deles.
-`node --test prototipos/houdini-computer/servidor.test.mjs`: 23 de 23.
+**Correção no `tela.ps1`:** função nova `MoverPara`, que manda o movimento como evento **absoluto** na área de
+trabalho virtual (`MOUSEEVENTF_MOVE | ABSOLUTE | VIRTUALDESK`, coordenada normalizada em 0–65535) e depois
+`SetCursorPos` no ponto exato, para corrigir o arredondamento. Vale para levar o ponteiro antes de todo clique,
+movimento, arrasto e rolagem, e para cada passo do arrasto. Depois dela: 161 arrastos no Paint e todos os cliques do
+cenário 8 deram certo. O arrasto no Chromium (cenário 1) não foi repetido depois da correção.
+
+Sem teste automático para isso: os testes do servidor usam o `runtime-falso.mjs` no lugar dos dois PowerShell, então
+o C# do `tela.ps1` só roda no desktop. A conferência foi ao vivo, acima.
+`node --test prototipos/houdini-computer/servidor.test.mjs`: 23 de 23, antes e depois da correção.
 
 Observações que não chegaram a ser falha:
 
@@ -167,7 +222,9 @@ Observações que não chegaram a ser falha:
 **O que um agente já faz com o modo captura:** preencher formulário web (texto com acentos, caixa, select, botão,
 arrasto), editar texto no Bloco de Notas (colar, selecionar com duplo clique, trocar, desfazer, limpar), operar a
 Calculadora e uma planilha nova do Excel (valores, fórmula, seleção por arrasto, negrito por atalho, fechar sem
-salvar respondendo o diálogo), ler o estado de um app sem tocar nele (Steam, por `PrintWindow`, mesmo coberto). Cada
+salvar respondendo o diálogo), ler o estado de um app sem tocar nele (Steam, por `PrintWindow`, mesmo coberto). Em apps que não conhecia, só com o
+objetivo, achou a interface pelas capturas: desenhou a logo do Houdini no Paint (com formas e à mão livre), contou as
+pastas de uma pasta pelo Explorador sem cair no "39 itens", leu um código no Mapa de Caracteres. Cada
 clique custa ~200 ms, cada captura de 15 a 170 ms, e a escada de subida trouxe janelas cobertas (Bloco de Notas,
 Calculadora, Excel) sem falhar. Todas as conferências por captura bateram com a acessibilidade quando havia as duas.
 
@@ -181,3 +238,6 @@ Calculadora, Excel) sem falhar. Todas as conferências por captura bateram com a
   sob o `ApplicationFrameHost`.
 - **Domínio:** continua sem teste (não estava aberto).
 - **Cliques que somem** (4.5): raros, mas existem; só a conferência por captura os pega.
+- **Desenho livre é lento:** cada reta é uma chamada de ~0,75 s; a logo à mão livre levou 144 arrastos e ~110 s.
+- **Ferramentas que mudam de estado sozinhas** (Paint: forma selecionada até trocar de ferramenta, balde que vaza):
+  o agente só percebe na captura seguinte. Conferir depois de cada etapa, não só no fim.

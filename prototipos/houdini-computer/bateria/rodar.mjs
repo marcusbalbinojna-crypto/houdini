@@ -5,7 +5,7 @@
 //   node bateria/rodar.mjs <ferramenta> '<json>'  chama a ferramenta na sessão aberta e imprime o resultado
 //   node bateria/rodar.mjs fim                    fecha a sessão
 //
-// Imagens e o registro de tempos vão para log/bateria/ (fora do git). Cada chamada vira uma linha em
+// Imagens vão para log/bateria/<sessão>/ e o registro de tempos para log/bateria/ (fora do git). Cada chamada vira uma linha em
 // log/bateria/passos.jsonl com a ferramenta, os argumentos, ok e o tempo medido no cliente.
 import { createServer, connect } from 'node:net';
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -18,7 +18,9 @@ const SAIDA = join(AQUI, '..', 'log', 'bateria');
 const PIPE = '\\\\.\\pipe\\houdini-computer-bateria';
 
 async function servir() {
-  mkdirSync(SAIDA, { recursive: true });
+  // Imagens numa subpasta por sessão: a numeração recomeça a cada sessão e não pode sobrescrever a anterior.
+  const pasta = join(SAIDA, new Date().toISOString().replace(/[-:]/g, '').slice(0, 15));
+  mkdirSync(pasta, { recursive: true });
   const c = await abrirCliente({ HOUDINI_COMPUTER_MOUSE: '1', HOUDINI_COMPUTER_SESSION: 'bateria-ao-vivo' });
   let n = 0;
   let fila = Promise.resolve();
@@ -40,7 +42,7 @@ async function servir() {
         const imagens = [];
         for (const [k, item] of r.resultado.content.entries()) {
           if (item.type !== 'image') continue;
-          const arq = join(SAIDA, `${String(i).padStart(3, '0')}-${pedido.tool}-${k}.jpg`);
+          const arq = join(pasta, `${String(i).padStart(3, '0')}-${pedido.tool}-${k}.jpg`);
           writeFileSync(arq, Buffer.from(item.data, 'base64'));
           imagens.push(arq);
         }

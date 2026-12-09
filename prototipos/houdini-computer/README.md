@@ -16,7 +16,7 @@ caminho A da pesquisa `.claude/sdd/features/PESQUISA_COMPUTER_USE.md`.
 | `cliente-mcp.mjs` | Cliente MCP mínimo, usado pelo roteiro |
 | `roteiro.mjs` | Roteiro contra o Windows de verdade; grava `RESULTADO.md` |
 | `RESULTADO.md` | Números e conclusões da rodada de 09/12/2026 |
-| `BATERIA.md` | Bateria ao vivo de 09/12/2026: 7 cenários rodados por um agente, com tempo e conferência de cada passo |
+| `BATERIA.md` | Bateria ao vivo de 09/12/2026: 8 cenários rodados por um agente, com tempo e conferência de cada passo |
 | `bateria/rodar.mjs` | Cliente da bateria: uma sessão MCP só, comandada por pipe local (`servir`, `<ferramenta> '<json>'`, `fim`) |
 | `bateria/pagina.html` | Página de teste local (campo, caixa, select, botão, arrasto), sem rede |
 | `log/` | Uma linha JSON por chamada de ferramenta, mais o bruto do roteiro. Fica fora do git |
