@@ -221,12 +221,24 @@ export function criarExecucao(deps: DepsDaExecucao) {
     sessaoEmCurso: (programada: string): string | null => [...emCurso.values()].find((e) => e.programada === programada)?.sessao ?? null,
     /**
      * Disparos que ficaram abertos de uma execução anterior do app (saiu sem passar por `aoSair`, ou caiu): `rodando`
-     * vira `falhou` com "o Houdini saiu"; o resto ganha o fim. Chamado uma vez, antes do relógio.
+     * vira `falhou` com "o Houdini saiu"; o resto ganha o fim. Chamado uma vez, antes do relógio e depois da reanexação
+     * dos terminais. M4: a sessão de um desses disparos que seguiu viva no serviço volta reanexada sem a execução, e
+     * portanto sem o tempo máximo (R5): é encerrada, como na saída (Decisão 137).
      */
     recuperar(): void {
+      const sessoes = deps.sessoes()
       for (const p of armazem.lista()) {
         for (const d of p.disparos) {
           if (d.fim || d.estado === 'pulado' || emCurso.has(d.id)) continue
+          const sit = d.sessao && sessoes ? sessoes.situacao(d.sessao) : null
+          if (d.sessao && sessoes && sit?.viva && !sit.digitou) {
+            log(`tarefa ${p.id}: a sessão ${d.sessao} do disparo ${d.id} seguiu viva depois da saída do app e foi encerrada`)
+            try {
+              sessoes.encerrar(d.sessao)
+            } catch (erro) {
+              log(`tarefa ${p.id}: não consegui encerrar ${d.sessao} (${(erro as Error).message})`)
+            }
+          }
           if (d.estado === 'rodando') armazem.mudarDisparo(p.id, d.id, { estado: 'falhou', motivo: MOTIVO_DO_SAIR, fim: agoraIso() })
           else armazem.mudarDisparo(p.id, d.id, { fim: agoraIso() })
         }

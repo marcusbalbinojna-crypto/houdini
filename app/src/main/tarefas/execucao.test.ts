@@ -234,6 +234,24 @@ describe('execução de um disparo (T9, T10, T12, R5)', () => {
     expect(disparoAtual(q)).toMatchObject({ estado: 'falhou', motivo: MOTIVO_DO_SAIR })
   })
 
+  it('M4: o app caiu com a Tarefa rodando e a sessão seguiu viva no serviço: na volta, recuperar a encerra (sem tempo máximo, não fica)', () => {
+    const p = armazem.criar(dados({ computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }] }))
+    disparoRodando(p, { sessao: 'T-0a1b2c3d' })
+    const q = armazem.criar(dados({ nome: 'Pediu você' }))
+    disparoRodando(q, { estado: 'precisa-de-voce', sessao: 'T-0000000e' })
+    const r = armazem.criar(dados({ nome: 'Já morta' }))
+    disparoRodando(r, { sessao: 'T-0000000f' })
+    const { ex, encerradas, situacoes } = montar()
+    // Reanexadas antes do recuperar (index.ts): duas vivas; a terceira não voltou.
+    situacoes.set('T-0a1b2c3d', { viva: true, digitou: false, estado: 'working', ultimaMensagem: '' })
+    situacoes.set('T-0000000e', { viva: true, digitou: false, estado: 'waiting', ultimaMensagem: '' })
+    situacoes.set('T-0000000f', { viva: false, digitou: false, estado: 'done', ultimaMensagem: '' })
+    ex.recuperar()
+    expect(encerradas).toEqual(['T-0a1b2c3d', 'T-0000000e'])
+    expect(disparoAtual(p)).toMatchObject({ estado: 'falhou', motivo: MOTIVO_DO_SAIR })
+    expect(disparoAtual(q).fim).not.toBeNull()
+  })
+
   it('R6: uma ação real recusada pela tela bloqueada no meio vira "precisa de você (tela bloqueada)", com um aviso só; a sessão fica até o tempo máximo', () => {
     const p = armazem.criar(dados({ computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }] }))
     const { ex, avisos, encerradas, sessao, passar } = montar()

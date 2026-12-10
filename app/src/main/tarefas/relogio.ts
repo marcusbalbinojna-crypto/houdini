@@ -138,7 +138,8 @@ export function criarRelogio(deps: DepsDoRelogio) {
       do {
         deNovo = false
         for (const p of armazem.lista()) {
-          if (!p.ativa) continue
+          // A2: a que espera reconfirmação (Decisão 151) não dispara, nem marcada como ativa.
+          if (!p.ativa || p.aReconfirmar) continue
           try {
             conferirUma(p)
           } catch (erro) {

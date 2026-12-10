@@ -3,7 +3,7 @@ import { BellRing, CalendarClock, Check, LoaderCircle, Pencil, Send, X } from 'l
 import { useMemo, useState } from 'react'
 import { OPCAO_CONFIRMAR_TAREFA, OPCAO_RECUSAR_TAREFA, type PropostaDeTarefa } from '@shared/propostaDeTarefa'
 import type { DecisaoCartao, TaskCartao } from '@shared/protocolo'
-import { proximos } from '@shared/tarefas'
+import { proximos, textoDosApps } from '@shared/tarefas'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
 import { tempoDeIso } from '../util'
 import { textoDoHorario } from './FormularioDaTarefa'
@@ -188,7 +188,7 @@ function CartaoDaTarefaProposta({ task, decisao }: { task: TaskDoCartao; decisao
             )}
           </dd>
           <dt>Computer use</dt>
-          <dd>{atual.computerUse ? `sim · ${atual.apps.length ? atual.apps.map((a) => a.nome).join(', ') : 'sem apps na lista'}` : 'não'}</dd>
+          <dd>{atual.computerUse ? `sim · ${atual.apps.length ? textoDosApps(atual.apps) : 'sem apps na lista'}` : 'não'}</dd>
         </dl>
       )}
       {atual && <p className="dica">Confirmada, a Tarefa já fica ativa. Gasto, tempo máximo e atalhos ficam no padrão; mude depois na tela Tarefas.</p>}

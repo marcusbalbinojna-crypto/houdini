@@ -5,7 +5,7 @@
 /** O `app` do Electron, só no que o login item usa (injetado nos testes). */
 export type ApiDoLogin = {
   setLoginItemSettings(s: { openAtLogin: boolean; path: string; args: string[]; name: string }): void
-  getLoginItemSettings(o: { path: string; args: string[] }): { openAtLogin: boolean }
+  getLoginItemSettings(o: { path: string; args: string[] }): { openAtLogin: boolean; launchItems?: { name: string; scope: string }[] }
 }
 
 export const ARGUMENTO_DA_BANDEJA = '--na-bandeja'
@@ -42,9 +42,16 @@ export function criarLoginItem(deps: DepsDoLogin) {
   const alvo = { path: deps.caminho, args: [ARGUMENTO_DA_BANDEJA] }
   let ligado = false
 
+  /**
+   * M7: no Windows, o `openAtLogin` do Electron lê só o valor com o nome do AppUserModelId (`browser_win.cc`), e não o
+   * "Houdini" que o `set` grava e apaga; com ele, desmarcar nunca tirava a entrada. Vale o `launchItems` (os valores do
+   * Run com este executável), pelo mesmo nome e no usuário.
+   */
   function lerAtual(): boolean {
     try {
-      return deps.api.getLoginItemSettings(alvo).openAtLogin
+      const r = deps.api.getLoginItemSettings(alvo)
+      if (Array.isArray(r.launchItems)) return r.launchItems.some((i) => i.name === NOME_NO_REGISTRO && i.scope === 'user')
+      return r.openAtLogin
     } catch {
       return false
     }

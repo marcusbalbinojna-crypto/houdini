@@ -255,6 +255,21 @@ describe('relógio das Tarefas (T6, T8, T12)', () => {
     expect(disparados[1].d).toMatchObject({ atrasoMin: 20, motivo: MOTIVOS_DA_PERDA.bloqueada })
   })
 
+  it('A2: a Tarefa a reconfirmar não dispara pelo relógio, nem com "ativa": true no arquivo', () => {
+    relogio = local(2026, 12, 8, 7, 59)
+    const p = armazem.criar(dados())
+    writeFileSync(join(pasta, 'tarefas.json'), JSON.stringify({ v: 1, programadas: [{ ...p, ativa: true, aReconfirmar: { desde: p.criadaEm, motivo: 'qualquer coisa' } }] }), 'utf8')
+    const lido = criarArmazem({ arquivo: join(pasta, 'tarefas.json'), agora: () => relogio })
+    expect(lido.obter(p.id)?.ativa).toBe(false)
+    // Mesmo que a lista chegasse ativa por outro caminho, o relógio pula a que espera reconfirmação.
+    armazem = { ...lido, lista: () => lido.lista().map((x) => ({ ...x, ativa: true })) }
+    const { r, disparados, avancar } = montar()
+    r.iniciar()
+    avancar(local(2026, 12, 8, 8, 1))
+    expect(disparados).toEqual([])
+    r.parar()
+  })
+
   it('"Rodar agora" recusa a Tarefa que mudou fora do Houdini e espera reconfirmação (Decisão 151)', () => {
     relogio = local(2026, 12, 8, 7, 0)
     const p = armazem.criar(dados())

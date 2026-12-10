@@ -103,6 +103,7 @@ function lerProgramada(valor: unknown): Programada | null {
   const p = (valor ?? {}) as Record<string, unknown>
   if (!ehTexto(p.id) || !/^P-[0-9a-f]{6}$/.test(p.id) || !ehTexto(p.nome) || !ehTexto(p.pedido) || !ehTexto(p.projetoId) || !ehTexto(p.horario) || !ehTexto(p.criadaEm)) return null
   const origem = ehTexto(p.origem) && (p.origem === 'marcus' || p.origem.startsWith('conversa:')) ? (p.origem as OrigemDaProgramada) : 'marcus'
+  const aReconfirmar = lerAReconfirmar(p.aReconfirmar)
   return {
     id: p.id,
     nome: p.nome,
@@ -110,7 +111,8 @@ function lerProgramada(valor: unknown): Programada | null {
     projetoId: p.projetoId,
     horario: p.horario,
     gasto: ehGasto(p.gasto) ? p.gasto : 'padrao',
-    ativa: p.ativa === true,
+    // A2: a Tarefa a reconfirmar nunca é ativa, nem se o arquivo disser que é (escrito por fora).
+    ativa: p.ativa === true && !aReconfirmar.aReconfirmar,
     computerUse: p.computerUse === true,
     apps: Array.isArray(p.apps) ? p.apps.filter((a): a is { executavel: string; nome: string } => Boolean(a) && ehTexto(a.executavel) && ehTexto(a.nome)).map((a) => ({ executavel: a.executavel, nome: a.nome })) : [],
     atalhosDeSistema: p.atalhosDeSistema === true,
@@ -119,7 +121,7 @@ function lerProgramada(valor: unknown): Programada | null {
     origem,
     conferidoAte: ehTexto(p.conferidoAte) ? p.conferidoAte : p.criadaEm,
     disparos: Array.isArray(p.disparos) ? p.disparos.map(lerDisparo).filter((d): d is Disparo => d !== null).slice(0, LIMITE_DE_DISPAROS) : [],
-    ...lerAReconfirmar(p.aReconfirmar)
+    ...aReconfirmar
   }
 }
 

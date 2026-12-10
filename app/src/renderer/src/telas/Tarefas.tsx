@@ -6,7 +6,7 @@
 import { CalendarClock, MousePointerClick, Pause, Pencil, Play, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Resultado } from '@shared/protocolo'
-import { type Disparo, type EstadoDoDisparo, type ProgramadaNaTela, ROTULO_DO_ESTADO, motivoNoHistorico } from '@shared/tarefas'
+import { type Disparo, type EstadoDoDisparo, type ProgramadaNaTela, ROTULO_DO_ESTADO, motivoNoHistorico, textoDosApps } from '@shared/tarefas'
 import { AcoesNoComputador } from '../componentes/AcoesNoComputador'
 import { EtiquetaDoGasto } from '../componentes/Gasto'
 import { FormularioDaTarefa, textoDoHorario } from '../componentes/FormularioDaTarefa'
@@ -31,7 +31,7 @@ function AppsDaTarefa({ programada }: { programada: ProgramadaNaTela }) {
   return (
     <p className="dica apps-da-tarefa">
       <MousePointerClick size={13} aria-hidden /> Computer use{programada.atalhosDeSistema ? ', com atalhos de sistema' : ''}:{' '}
-      {programada.apps.length ? programada.apps.map((a) => (a.nome !== a.executavel ? `${a.nome} (${a.executavel})` : a.nome)).join(', ') : 'nenhum app'}
+      {programada.apps.length ? textoDosApps(programada.apps) : 'nenhum app'}
     </p>
   )
 }

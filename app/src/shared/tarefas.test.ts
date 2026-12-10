@@ -284,6 +284,10 @@ describe('lerResultado (T9)', () => {
     expect(lerResultado('**RESULTADO: FALHOU** — pasta não existe')).toEqual({ estado: 'falhou', resumo: 'pasta não existe' })
     expect(lerResultado('RESULTADO: FEITO')).toEqual({ estado: 'feito', resumo: '' })
     expect(lerResultado('RESULTADO: FEITO — ok\n\nqualquer coisa\nmais\numa\nlinha')).toEqual({ estado: 'feito', resumo: 'ok' })
+    // Achado baixo da revisão: ponto ou dois-pontos no lugar do travessão não viram "sem resultado".
+    expect(lerResultado('RESULTADO: FEITO. 3 arquivos listados')).toEqual({ estado: 'feito', resumo: '3 arquivos listados' })
+    expect(lerResultado('RESULTADO: FALHOU: a pasta não existe')).toEqual({ estado: 'falhou', resumo: 'a pasta não existe' })
+    expect(lerResultado('RESULTADO: FEITO.')).toEqual({ estado: 'feito', resumo: '' })
   })
 
   it('sem a linha nas últimas 5, ou com outra palavra: nulo', () => {

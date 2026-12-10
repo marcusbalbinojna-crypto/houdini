@@ -251,6 +251,13 @@ export type ValidacaoDaProgramada = { ok: true; valor: DadosDaProgramada } | { o
 export const MENSAGEM_SEM_COMPUTER_USE = 'o computer use não está disponível neste Houdini'
 export const MENSAGEM_SEM_APPS = 'escolha pelo menos um app: a lista é o que a Tarefa pode usar, e fora dela tudo é recusado'
 
+/**
+ * Os apps da lista como a tela Tarefas e o cartão "Confirmar a Tarefa" mostram (M3): o executável, que é o que a Tarefa
+ * aprova, vai junto quando o nome é outro ("Calculadora (outlook)").
+ */
+export const textoDosApps = (apps: readonly { executavel: string; nome: string }[]): string =>
+  apps.map((a) => (a.nome !== a.executavel ? `${a.nome} (${a.executavel})` : a.nome)).join(', ')
+
 /** A conferência de um app da lista (R2, R8), que mora no processo principal (`conferirSemprePermitido`). */
 export type ConferenciaDoApp = { chave: string; motivo: null } | { chave: null; motivo: string }
 
@@ -451,11 +458,11 @@ export const INSTRUCAO_DO_RESULTADO = [
 
 export type ResultadoDaTarefa = { estado: 'feito' | 'precisa-de-voce' | 'falhou'; resumo: string }
 
-const LINHA_DO_RESULTADO = /^RESULTADO\s*:\s*(FEITO|PRECISA\s+DE\s+VOC[EÊ]|FALHOU)[*_`]*\s*(?:[—–-]+\s*([\s\S]*))?$/iu
+const LINHA_DO_RESULTADO = /^RESULTADO\s*:\s*(FEITO|PRECISA\s+DE\s+VOC[EÊ]|FALHOU)[*_`]*\s*(?:[—–:.-]+\s*([\s\S]*))?$/iu
 
 /**
  * A linha `RESULTADO:` em qualquer das últimas 5 linhas da mensagem, sem diferença de maiúsculas, com ou sem acento em
- * "VOCÊ", com travessão ou hífen, e com o negrito do markdown em volta. O resumo é cortado em 300. Nulo sem a linha.
+ * "VOCÊ", com travessão, hífen, dois-pontos ou ponto, e com o negrito do markdown em volta. O resumo é cortado em 300. Nulo sem a linha.
  */
 export function lerResultado(texto: unknown): ResultadoDaTarefa | null {
   if (typeof texto !== 'string') return null
