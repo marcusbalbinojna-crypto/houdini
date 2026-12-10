@@ -1,19 +1,43 @@
-// A central do computer use no processo principal (DESIGN_COMPUTER_USE_NO_APP, item 9): junta a cópia do servidor, o
-// `estado.json`, o selo e as ações; atende o canal (`comando: "computer"` e a linha `HoudiniComputer`) e as telas
-// (Parar, atalhos, "Sempre permitir"). Na U1 o `aprovar` responde com a lista fixa; a U2 (cartão) e a U4 (Tarefas)
-// estendem este ponto.
+// A central do computer use no processo principal (DESIGN_COMPUTER_USE_NO_APP, itens 9 e 34): junta a cópia do
+// servidor, o `estado.json`, o selo e as ações; atende o canal (`comando: "computer"` e a linha `HoudiniComputer`) e as
+// telas (Parar, atalhos, "Sempre permitir"). A U2 acrescentou o cartão da conversa (`aprovar`, C5-C7) e a vez do mouse
+// (`vez`, `soltar`, C11, C12); a U4 liga a política da Tarefa (`appsDaProgramada`).
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, PedidoDeAprovacao, ResultadoDoSemprePermitir } from '@shared/computer'
-import { chaveDoApp, conferirExecutavel, nomeDoExecutavel } from '../../../scripts/houdini-computer/travas.mjs'
+import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, PedidoDeAprovacao, RespostaDoCartao, ResultadoDoSemprePermitir } from '@shared/computer'
+import { CLIENTES_REMOTOS, chaveDoApp, conferirExecutavel, nomeDoExecutavel } from '../../../scripts/houdini-computer/travas.mjs'
 import { LIMITE_DE_SEMPRE_PERMITIDOS, conferirSemprePermitido, validarSemprePermitidos } from '../preferencias'
 import { type CaminhoProtegido, regrasDoComputer } from '../terminais/ganchos'
 import type { Acoes } from './acoes'
+import { type QuemPede, criarAprovacoes } from './aprovacoes'
 import type { EstadoEmDisco } from './estadoEmDisco'
 import type { PastaDoServidor } from './pasta'
 import type { SeloDoApp } from './selo'
+import { criarVezDoMouse } from './vezDoMouse'
 
 export const AVISO_PENDENTE = (nome: string): string => `Sempre permitir: ${nome} entrou fora do Houdini e espera sua confirmação`
+
+/** A notificação do cartão da conversa (C5). */
+export const AVISO_DO_CARTAO = (nome: string, quem: string): string => `Permitir ${nome} nesta conversa? Pedido por ${quem}.`
+
+/**
+ * Como o cartão mostra o app: o nome que o servidor mandou (a descrição do executável) ou o executável; no cliente
+ * remoto, o título da janela até o primeiro " - " ou "[", com "(área remota)" (Decisão 148).
+ */
+export function nomeDoAppNoCartao(executavel: string, nome: unknown, janela: string): string {
+  if ((CLIENTES_REMOTOS as string[]).includes(executavel)) {
+    let t = janela
+    const traco = t.indexOf(' - ')
+    if (traco >= 0) t = t.slice(0, traco)
+    const colchete = t.indexOf('[')
+    if (colchete >= 0) t = t.slice(0, colchete)
+    return `${t.trim().slice(0, 80) || executavel} (área remota)`
+  }
+  return typeof nome === 'string' && nome.trim() ? nome.trim().slice(0, 80) : executavel
+}
+
+/** Sem a descrição das sessões (testes, comando de terminal desconhecido): a própria sessão é a chave. */
+const quemPadrao = (terminal: string): QuemPede => ({ chave: terminal, sessao: terminal, quem: terminal, dona: terminal, programada: null })
 
 export type DepsDaCentral = {
   pasta: PastaDoServidor
@@ -30,7 +54,13 @@ export type DepsDaCentral = {
   listarAppsAbertos?: () => Promise<AppAberto[]>
   log(mensagem: string): void
   notificar(titulo: string, corpo: string): void
-  /** Algo do retrato mudou (Parar, lista, pendentes): o motor recalcula. */
+  /** A notificação do cartão da conversa, com clique que abre a sessão dona da chave (C5). Ausente: `notificar`. */
+  notificarCartao?(titulo: string, corpo: string, sessao: string): void
+  /** O ícone do executável para o cartão (S2), como data URL; nulo sem ícone. Ausente: o cartão sai sem ícone. */
+  iconeDoApp?(caminho: string): Promise<string | null>
+  /** A lista de apps de uma Tarefa (T11; a U4 liga ao armazém). Ausente: a Tarefa fica sem app aprovado. */
+  appsDaProgramada?(programada: string): string[]
+  /** Algo do retrato mudou (Parar, lista, pendentes, a vez do mouse): o motor recalcula e a bandeja troca o ícone. */
   aoMudar?(): void
   agora?: () => number
 }
@@ -73,6 +103,41 @@ export function criarCentral(deps: DepsDaCentral) {
     mudou()
     return gravou
   }
+
+  /** "Sempre permitir este app" no cartão da conversa (C6): o motivo da recusa, ou nulo quando gravou. */
+  async function semprePermitir(app: { executavel: string; nome: string }): Promise<string | null> {
+    const recusa = conferirSemprePermitido(app.executavel, deps.appExe).motivo
+    if (recusa) return recusa
+    const atual = deps.guarda.semprePermitidos()
+    if (atual.some((a) => a.executavel === app.executavel)) return null
+    if (atual.length >= LIMITE_DE_SEMPRE_PERMITIDOS) return `a lista passa de ${LIMITE_DE_SEMPRE_PERMITIDOS} apps`
+    const gravou = await gravarLista([...atual, { executavel: app.executavel, nome: app.nome }])
+    if (!gravou) return 'não consegui gravar o orquestrador.json'
+    deps.log(`computer use: ${app.executavel} entrou no "Sempre permitir" pelo cartão`)
+    return null
+  }
+
+  const aprovacoes = criarAprovacoes({
+    agora,
+    appsDaProgramada: (p) => deps.appsDaProgramada?.(p) ?? [],
+    semprePermitir,
+    aoAbrir(pedido) {
+      const quem = pedido.quem ?? pedido.sessao ?? ''
+      deps.log(`computer use: ${quem} pediu ${pedido.app.executavel} (${pedido.id})`)
+      const corpo = AVISO_DO_CARTAO(pedido.app.nome, quem)
+      if (deps.notificarCartao && pedido.dona) deps.notificarCartao('Houdini', corpo, pedido.dona)
+      else deps.notificar('Houdini', corpo)
+      const caminho = pedido.app.caminho
+      if (caminho && deps.iconeDoApp) {
+        deps
+          .iconeDoApp(caminho)
+          .then((icone) => aprovacoes.mudarIcone(pedido.id, icone))
+          .catch(() => undefined)
+      }
+    },
+    aoMudar: mudou
+  })
+  const vez = criarVezDoMouse({ aoMudar: mudou })
 
   return {
     /**
@@ -121,22 +186,47 @@ export function criarCentral(deps: DepsDaCentral) {
     },
 
     /**
-     * `comando: "computer"` vindo do servidor pelo canal (Decisão 128). `estado`: o hash do último `estado.json`
-     * gravado pelo app (nulo antes da abertura: o servidor não afrouxa). `aprovar`: na U1, só a lista fixa.
+     * `comando: "computer"` vindo do servidor pelo canal (Decisão 128). `quem`: a chave de aprovação e como o cartão
+     * mostra a sessão, descritos pelas sessões (item 38). `sinal`: a conexão do pedido fechou.
+     * - `estado`: o hash do último `estado.json` gravado pelo app (nulo antes da abertura: o servidor não afrouxa);
+     * - `aprovar` (C5-C7): o app já aprovado na chave ou no "Sempre permitir" responde na hora; senão, o cartão. A
+     *   resposta leva só os aprovados da chave (o "Sempre permitir" vem do `estado.json`, e tirar da lista volta a pedir);
+     * - `vez` e `soltar` (C11): a fila do mouse.
      */
-    async atender(terminal: string, mensagem: Record<string, unknown>): Promise<unknown> {
+    async atender(terminal: string, mensagem: Record<string, unknown>, sinal?: AbortSignal, quem?: QuemPede): Promise<unknown> {
       const pedido = mensagem.pedido
+      const q = quem ?? quemPadrao(terminal)
       if (pedido === 'estado') return { hash: aberta ? deps.estado.hash() : null }
       if (pedido === 'aprovar') {
-        const aprovados = deps.guarda.semprePermitidos().map((a) => a.executavel)
-        if (deps.estado.parado(terminal)) return { decisao: 'parado', aprovados }
+        const daChave = (): string[] => (q.programada !== null ? [...(deps.appsDaProgramada?.(q.programada) ?? [])] : aprovacoes.aprovados(q.chave))
+        if (deps.estado.parado(terminal)) return { decisao: 'parado', aprovados: daChave() }
         const app = (mensagem.app ?? {}) as Record<string, unknown>
         const executavel = nomeDoExecutavel(app.executavel)
-        if (conferirExecutavel({ executavel }, { appExe: deps.appExe })) return { decisao: 'negado-fixo', aprovados }
-        const chave = chaveDoApp(executavel, typeof mensagem.janela === 'string' ? mensagem.janela : '')
-        return { decisao: aprovados.includes(chave) ? 'permitido' : 'fora-da-lista', aprovados }
+        if (!executavel || conferirExecutavel({ executavel }, { appExe: deps.appExe })) return { decisao: 'negado-fixo', aprovados: daChave() }
+        const janela = typeof mensagem.janela === 'string' ? mensagem.janela.slice(0, 300) : ''
+        const chave = chaveDoApp(executavel, janela)
+        if (q.programada === null && deps.guarda.semprePermitidos().some((a) => a.executavel === chave)) return { decisao: 'permitido', aprovados: daChave() }
+        const caminho = typeof app.caminho === 'string' && app.caminho ? app.caminho.slice(0, 500) : null
+        const ferramenta = typeof mensagem.ferramenta === 'string' ? mensagem.ferramenta.slice(0, 80) : null
+        return aprovacoes.pedir(q, { executavel: chave, nome: nomeDoAppNoCartao(executavel, app.nome, janela), caminho }, { janela: janela || null, ferramenta }, sinal)
+      }
+      if (pedido === 'vez') {
+        if (deps.estado.parado(terminal)) return { vez: 'parado' }
+        return vez.pedir(terminal, q.quem, { ferramenta: mensagem.ferramenta, sinal })
+      }
+      if (pedido === 'soltar') {
+        vez.soltar(terminal)
+        return { ok: true }
       }
       throw new PedidoRecusado(`pedido do computer use que este Houdini não conhece: ${String(pedido)}`)
+    },
+
+    /** A resposta do Marcus no cartão "Permitir *X* nesta conversa?" (C5, C6). */
+    async responder(id: string, resposta: RespostaDoCartao): Promise<{ ok: boolean; motivo: string | null }> {
+      const pedido = aprovacoes.pendentes().find((p) => p.id === id)
+      const r = await aprovacoes.responder(id, resposta)
+      if (r.ok && pedido) deps.log(`computer use: ${pedido.app.executavel} ${resposta === 'negar' ? 'negado' : resposta === 'sempre' ? 'sempre permitido' : 'permitido'} na chave ${pedido.chave}`)
+      return r
     },
 
     /** A linha `HoudiniComputer` (Decisão 135): entra uma vez por `n` e vai à tela pelo evento `computer.acao`. */
@@ -153,13 +243,17 @@ export function criarCentral(deps: DepsDaCentral) {
       indisponivel: deps.pasta.indisponivel(),
       pararTudo: deps.estado.pararTudo(),
       semprePermitidos: deps.guarda.semprePermitidos(),
-      pendentes
+      pendentes: [...pendentes, ...aprovacoes.pendentes()],
+      mouse: vez.dono()
     }),
 
     acoes: (terminal: string): LinhaDeAcao[] => deps.acoes.lista(terminal),
 
+    /** Parar (C10): grava, tira a vez do mouse da sessão e responde "parado" ao que ela esperava (cartão e fila). */
     async parar(terminal: string): Promise<void> {
       await deps.estado.parar(terminal)
+      vez.parar(terminal)
+      aprovacoes.parar(terminal)
       deps.log(`computer use: ${terminal} parado`)
       mudou()
     },
@@ -171,6 +265,10 @@ export function criarCentral(deps: DepsDaCentral) {
     /** "Parar o computer use" da bandeja: todas as sessões, inclusive as que abrirem depois, até retomar. */
     async mudarPararTudo(ligado: boolean): Promise<void> {
       await deps.estado.mudarPararTudo(ligado)
+      if (ligado) {
+        vez.pararTudo()
+        aprovacoes.parar(null)
+      }
       deps.log(`computer use: ${ligado ? 'parado em todas as sessões' : 'retomado em todas as sessões'}`)
       mudou()
     },
@@ -178,8 +276,10 @@ export function criarCentral(deps: DepsDaCentral) {
       deps.estado.mudarAtalhos(terminal, ligado)
       mudou()
     },
-    /** Sessão encerrada: sai de `parados` e de `atalhos` (R4). */
+    /** Sessão encerrada: sai de `parados` e de `atalhos` (R4), larga a vez do mouse e sai da fila e dos cartões. */
     async encerrou(terminal: string): Promise<void> {
+      vez.encerrou(terminal)
+      aprovacoes.parar(terminal)
       await deps.estado.encerrou(terminal)
     },
 

@@ -7,7 +7,7 @@ export type ResultadoDaAcao = 'ok' | 'erro' | 'recusado'
 
 /**
  * Uma chamada de ferramenta do computer use, como o servidor grava em `computer\acoes\<T-xxxxxxxx>.jsonl` e manda pelo
- * canal (`HoudiniComputer`, Decisão 135). `trava`: R1..R9, C4, C10, C11 quando recusado. Nunca leva captura.
+ * canal (`HoudiniComputer`, Decisão 135). `trava`: R1..R9, C4, C10, C11, C13 quando recusado. Nunca leva captura.
  */
 export type LinhaDeAcao = {
   /** Sequência da sessão (segue na retomada). */
@@ -30,9 +30,9 @@ export type LinhaDeAcao = {
 export type AppPermitido = { executavel: string; nome: string }
 
 /**
- * Pedido de aprovação de um app. Na U1 só existe a variante `fora-do-houdini`: um app que entrou no
- * `appsSemprePermitidos` com o Houdini fechado e espera a confirmação (Decisão 151). A U2 acrescenta o cartão da
- * conversa (`tipo: 'conversa'`).
+ * Pedido de aprovação de um app. A variante `fora-do-houdini` é um app que entrou no `appsSemprePermitidos` com o
+ * Houdini fechado e espera a confirmação (Decisão 151). A `conversa` é o cartão "Permitir *X* nesta conversa?" (C5),
+ * aberto quando o servidor pede um app que a chave de aprovação ainda não tem.
  */
 export type PedidoDeAprovacao = {
   id: string
@@ -45,7 +45,19 @@ export type PedidoDeAprovacao = {
   janela: string | null
   ferramenta: string | null
   desde: number
+  /** Cartão da conversa: a sessão que pediu, como o cartão a mostra ("Worker *X* da conversa C-1a2b3c", C7). */
+  quem?: string | null
+  /** Cartão da conversa: a sessão dona da chave (o orquestrador da conversa), que a notificação abre. */
+  dona?: string | null
+  /** Cartão da conversa: o ícone do executável (data URL), quando o Windows o deu (S2). */
+  icone?: string | null
 }
+
+/** As respostas do cartão da conversa (C5, C6). */
+export type RespostaDoCartao = 'permitir' | 'sempre' | 'negar'
+
+/** A sessão com a vez da entrada real (C11, C12): o terminal e como a faixa o mostra. */
+export type DonoDoMouse = { sessao: string; quem: string }
 
 /**
  * O computer use de uma sessão do app, no retrato (`Sessao.computer`). Ausente nas sessões que não podem ter computer
@@ -71,13 +83,17 @@ export type ComputerDaSessao = {
  * - `indisponivel`: por que a chave fica desabilitada (sem `node`, instalação alterada); nulo, pode ligar;
  * - `pararTudo`: o "Parar o computer use" da bandeja;
  * - `semprePermitidos`: a lista dos Ajustes;
- * - `pendentes`: os apps que entraram na lista fora do Houdini e esperam "Permitir sempre" ou "Descartar".
+ * - `pendentes`: os apps que entraram na lista fora do Houdini e esperam "Permitir sempre" ou "Descartar", e os
+ *   cartões "Permitir *X* nesta conversa?" abertos (C5);
+ * - `mouse`: quem tem a vez da entrada real (C11, C12).
  */
 export type EstadoDoComputer = {
   indisponivel: string | null
   pararTudo: boolean
   semprePermitidos: AppPermitido[]
   pendentes: PedidoDeAprovacao[]
+  /** A sessão que tem a vez do mouse e do teclado agora (C12); nula com a vez livre. */
+  mouse: DonoDoMouse | null
 }
 
 /** Um app com janela aberta agora, para escolher nos Ajustes. */

@@ -6,7 +6,7 @@ import type { AppPermitido } from '@shared/computer'
 import { caminhosProtegidos } from '../../../scripts/houdini-computer/travas.mjs'
 import { criarGuarda } from '../preferencias'
 import { criarAcoes } from './acoes'
-import { AVISO_PENDENTE, PedidoRecusado, criarCentral } from './central'
+import { AVISO_DO_CARTAO, AVISO_PENDENTE, PedidoRecusado, criarCentral } from './central'
 import { criarEstadoEmDisco } from './estadoEmDisco'
 import type { PastaDoServidor } from './pasta'
 import { type CifraDoSelo, criarSelo, gravarSelo, lerSelo } from './selo'
@@ -29,7 +29,7 @@ const pastaFalsa: PastaDoServidor = {
   limpar: () => 0
 }
 
-function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[] } = {}) {
+function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[]; notificarCartao?: (titulo: string, corpo: string, sessao: string) => void; iconeDoApp?: (caminho: string) => Promise<string | null> } = {}) {
   const dados = mkdtempSync(join(tmpdir(), 'central-computer-'))
   pastas.push(dados)
   const pastaDoComputer = join(dados, 'computer')
@@ -61,6 +61,8 @@ function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[]
     ],
     log: (m) => log.push(m),
     notificar: (_t, c) => avisos.push(c),
+    ...(o.notificarCartao ? { notificarCartao: o.notificarCartao } : {}),
+    ...(o.iconeDoApp ? { iconeDoApp: o.iconeDoApp } : {}),
     aoMudar: () => {
       mudancas += 1
     }
@@ -77,22 +79,72 @@ describe('central do computer use', () => {
     await m.central.abrir([])
     const r = (await m.central.atender('T-0a1b2c3d', { pedido: 'estado' })) as { hash: string }
     expect(r.hash).toMatch(/^[0-9a-f]{64}$/)
-    await expect(m.central.atender('T-0a1b2c3d', { pedido: 'vez' })).rejects.toBeInstanceOf(PedidoRecusado)
+    await expect(m.central.atender('T-0a1b2c3d', { pedido: 'outro' })).rejects.toBeInstanceOf(PedidoRecusado)
   })
 
-  it('aprovar na U1: só a lista fixa; parado, negado-fixo e fora-da-lista', async () => {
+  it('aprovar: "Sempre permitir" na hora, sem entrar nos aprovados da chave; parado e negado-fixo sem cartão', async () => {
     const m = montar()
     await m.central.abrir([])
     expect((await m.central.salvarSemprePermitidos([{ executavel: 'CalculatorApp.exe', nome: 'Calculadora' }, { executavel: 'mstsc|Domínio - Conexão', nome: 'Domínio' }])).ok).toBe(true)
     const aprovar = (executavel: string, janela = '') => m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel, nome: executavel, caminho: null }, janela, ferramenta: 'click' })
-    expect(await aprovar('calculatorapp')).toEqual({ decisao: 'permitido', aprovados: ['calculatorapp', 'mstsc|dominio'] })
+    expect(await aprovar('calculatorapp')).toEqual({ decisao: 'permitido', aprovados: [] })
     expect(await aprovar('mstsc', 'Dominio - Conexão de Área de Trabalho Remota')).toMatchObject({ decisao: 'permitido' })
-    expect(await aprovar('mstsc', 'Outro servidor')).toMatchObject({ decisao: 'fora-da-lista' })
-    expect(await aprovar('notepad')).toMatchObject({ decisao: 'fora-da-lista' })
     expect(await aprovar('cmd')).toMatchObject({ decisao: 'negado-fixo' })
     expect(await aprovar('Houdini.exe')).toMatchObject({ decisao: 'negado-fixo' })
+    expect(m.central.retrato().pendentes).toEqual([])
     await m.central.parar('T-0a1b2c3d')
     expect(await aprovar('calculatorapp')).toMatchObject({ decisao: 'parado' })
+  })
+
+  it('C5: app novo abre o cartão da conversa, notificado com a sessão dona; Permitir vale para a chave inteira (C7)', async () => {
+    const notificados: [string, string][] = []
+    const m = montar({ notificarCartao: (_t, corpo, sessao) => notificados.push([corpo, sessao]), iconeDoApp: async () => 'data:image/png;base64,AAAA' })
+    await m.central.abrir([])
+    const worker = { chave: 'r1/C-1a2b3c', sessao: 'T-0000000b', quem: 'Worker Planilha da conversa C-1a2b3c', dona: 'T-0000000a', programada: null }
+    const orquestrador = { ...worker, sessao: 'T-0000000a', quem: 'Orquestrador da conversa C-1a2b3c' }
+    const pedido = m.central.atender(worker.sessao, { pedido: 'aprovar', app: { executavel: 'EXCEL.EXE', nome: 'Microsoft Excel', caminho: 'C:\\Office\\EXCEL.EXE' }, janela: 'Pasta1 - Excel', ferramenta: 'get_app_state' }, undefined, worker)
+    const [cartao] = m.central.retrato().pendentes
+    expect(cartao).toMatchObject({ tipo: 'conversa', chave: 'r1/C-1a2b3c', sessao: 'T-0000000b', dona: 'T-0000000a', quem: worker.quem, app: { executavel: 'excel', nome: 'Microsoft Excel' }, janela: 'Pasta1 - Excel' })
+    expect(notificados).toEqual([[AVISO_DO_CARTAO('Microsoft Excel', worker.quem), 'T-0000000a']])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(m.central.retrato().pendentes[0].icone).toBe('data:image/png;base64,AAAA')
+    expect(await m.central.responder(cartao.id, 'permitir')).toEqual({ ok: true, motivo: null })
+    expect(await pedido).toEqual({ decisao: 'permitido', aprovados: ['excel'] })
+    // O orquestrador da mesma conversa usa sem cartão.
+    expect(await m.central.atender(orquestrador.sessao, { pedido: 'aprovar', app: { executavel: 'excel' }, janela: '', ferramenta: 'click' }, undefined, orquestrador)).toEqual({ decisao: 'permitido', aprovados: ['excel'] })
+    expect(m.central.retrato().pendentes).toEqual([])
+  })
+
+  it('C6: "Sempre permitir este app" no cartão grava nos três (preferências, estado.json, selo) e responde permitido', async () => {
+    const m = montar()
+    await m.central.abrir([])
+    const pedido = m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'excel', nome: 'Excel' }, janela: '', ferramenta: 'click' })
+    const [cartao] = m.central.retrato().pendentes
+    expect(await m.central.responder(cartao.id, 'sempre')).toEqual({ ok: true, motivo: null })
+    expect(await pedido).toEqual({ decisao: 'permitido', aprovados: [] })
+    expect(m.central.retrato().semprePermitidos).toEqual([{ executavel: 'excel', nome: 'Excel' }])
+    expect(m.estadoNoDisco().semprePermitidos).toEqual([{ executavel: 'excel', nome: 'Excel' }])
+    expect((await m.seloAgora())?.semprePermitidos).toEqual(['excel'])
+    // Tirar da lista volta a pedir cartão (AT-C08).
+    await m.central.salvarSemprePermitidos([])
+    void m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'excel', nome: 'Excel' }, janela: '', ferramenta: 'click' })
+    expect(m.central.retrato().pendentes.map((p) => p.app.executavel)).toEqual(['excel'])
+  })
+
+  it('C11, C12 e C10: a vez do mouse no retrato; o Parar tira a vez; parado responde "parado"', async () => {
+    const m = montar()
+    await m.central.abrir([])
+    const a = { chave: 'T-0000000a', sessao: 'T-0000000a', quem: 'Conversa A', dona: 'T-0000000a', programada: null }
+    const b = { chave: 'T-0000000b', sessao: 'T-0000000b', quem: 'Conversa B', dona: 'T-0000000b', programada: null }
+    expect(await m.central.atender(a.sessao, { pedido: 'vez', ferramenta: 'screen_click' }, undefined, a)).toEqual({ vez: 'concedida' })
+    expect(m.central.retrato().mouse).toEqual({ sessao: 'T-0000000a', quem: 'Conversa A' })
+    const deB = m.central.atender(b.sessao, { pedido: 'vez', ferramenta: 'screen_click' }, undefined, b)
+    await m.central.parar(a.sessao)
+    expect(await deB).toEqual({ vez: 'concedida' })
+    expect(m.central.retrato().mouse?.sessao).toBe('T-0000000b')
+    expect(await m.central.atender(a.sessao, { pedido: 'vez', ferramenta: 'screen_click' }, undefined, a)).toEqual({ vez: 'parado' })
+    expect(await m.central.atender(b.sessao, { pedido: 'soltar' }, undefined, b)).toEqual({ ok: true })
+    expect(m.central.retrato().mouse).toBeNull()
   })
 
   it('C6: Sempre permitir recusa app da lista negada e cliente remoto sem título; grava nos dois arquivos e no selo', async () => {

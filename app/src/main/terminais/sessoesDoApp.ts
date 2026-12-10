@@ -7,6 +7,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { criarAviso, lerConversa, lerEventos, pastaTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { type ComputerDaSessao, SO_NO_CLAUDE } from '@shared/computer'
+import type { QuemPede } from '../computer/aprovacoes'
 import { type EsperaDeSubagente, type EventoDeGancho, doSubagente, efeitoDoGancho, esperaDoSubagente } from '@shared/estadoPorGancho'
 import { type EscolhaDoOrquestrador, GASTO_INICIAL, type Gasto, MENSAGEM_DO_GASTO, ehGasto, escolhaDoGasto } from '@shared/gasto'
 import { mensagemDeAgenteAusente } from '@shared/ferramentas'
@@ -126,8 +127,11 @@ export type ComputerNasSessoes = {
   protegidosNoAmbiente(): string
   /** A cópia conferida e o `--mcp-config` conferido (Decisão 152), a cada abertura e retomada com computer use. */
   preparar(): { mcp: string } | { motivo: string }
-  /** `comando: "computer"` do servidor pelo canal (Decisão 128). */
-  atender(terminal: string, mensagem: Record<string, unknown>): Promise<unknown>
+  /**
+   * `comando: "computer"` do servidor pelo canal (Decisão 128). `sinal`: a conexão do pedido fechou. `quem`: a chave
+   * de aprovação da sessão e como o cartão a mostra (Decisão 130, C7).
+   */
+  atender(terminal: string, mensagem: Record<string, unknown>, sinal?: AbortSignal, quem?: QuemPede): Promise<unknown>
   /** A linha `HoudiniComputer` (Decisão 135). */
   linha(terminal: string, linha: unknown): unknown
   daSessao(terminal: string, p: { ligado: boolean; emVigor: boolean; naoSubiu: string | null }): ComputerDaSessao
@@ -569,7 +573,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const aoComandoDoCanal = (terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown> => {
     if (mensagem.comando === 'computer') {
       if (!deps.computer) return Promise.reject(new Error('o computer use não está ligado neste Houdini'))
-      return deps.computer.atender(terminal, mensagem)
+      return deps.computer.atender(terminal, mensagem, sinal, quemPede(terminal))
     }
     return workers.executar(terminal, mensagem, sinal)
   }
@@ -1129,9 +1133,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
     emVigor.set(registro.id, comComputer)
-    // Orquestrador: o catálogo guarda como o processo abriu (a chave é a do `C-xxxxxx.json`). Sessão `conversa`: o
-    // catálogo é a chave, e fica como o Marcus deixou.
-    if (registro.papel === 'orquestrador' && registro.agente === 'claude' && (registro.computerUse === true) !== comComputer) catalogo.mudar(registro.id, { computerUse: comComputer })
+    // Orquestrador e worker: o catálogo guarda como o processo abriu (a chave é a do `C-xxxxxx.json` da conversa; o
+    // worker cai nela só quando a conversa sumiu, C7). Sessão `conversa`: o catálogo é a chave, e fica como o Marcus deixou.
+    if ((registro.papel === 'orquestrador' || registro.papel === 'worker') && registro.agente === 'claude' && (registro.computerUse === true) !== comComputer) {
+      catalogo.mudar(registro.id, { computerUse: comComputer })
+    }
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
     // No serviço o processo só existe quando o `abrir` responde (`aoAbrir`); dentro do app, já existe.
@@ -1228,8 +1234,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       ...(sessaoDoAgente ? { sessaoDoAgente } : {})
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
+    // Computer use (C7): o worker do Claude Code herda a chave da conversa do orquestrador que o abre.
+    const computer = novo.agente === 'claude' && novo.papel === 'worker' ? computerNaAbertura(registro, computerDoWorker(registro)) : null
     const argumentos =
-      novo.agente === 'claude' ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha, novo.worktree) : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro), sessaoDoAgente)
+      novo.agente === 'claude'
+        ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha, novo.worktree, computer)
+        : argumentosDoAgenteExterno(novo.agente, novo.pedido, escolha, logDoAgyDe(registro), sessaoDoAgente)
     if (novo.pedido) digitados.lembrar(id, novo.pedido, 'abertura')
     iniciarProcesso(registro, argumentos, true)
     if (novo.agente === 'opencode' && novo.pedido && novo.modelo) {
@@ -1851,8 +1861,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       catalogo.mudar(id, comoAbriu(escolha), true)
       return
     }
-    // Sessão `conversa`: a chave é a do catálogo. Worker: sem computer use na U1.
-    const computer = computerNaAbertura(atual, atual.computerUse === true)
+    // Sessão `conversa`: a chave é a do catálogo. Worker (C7): a da conversa do orquestrador, relida agora; sem ela, a
+    // do catálogo (como abriu da última vez).
+    const computer = computerNaAbertura(atual, r.papel === 'worker' ? computerDoWorker(atual) : atual.computerUse === true)
     iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }, atual.worktree, computer), false, true)
   }
 
@@ -2105,23 +2116,63 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return ligado
   }
 
-  /** A chave como o retrato mostra: da memória, lida do disco só na primeira vez. */
+  /** A chave como o retrato mostra: da memória, lida do disco só na primeira vez. O worker mostra a da conversa (C7). */
   function chaveDoComputer(r: RegistroDeSessao): boolean {
+    if (r.papel === 'worker') {
+      const orq = r.orquestrador ? catalogo.obter(r.orquestrador) : undefined
+      const caminho = orq?.conversa ? deps.projeto(orq.projetoId)?.caminho : undefined
+      if (!orq?.conversa || !caminho) return r.computerUse === true
+      return chavesDasConversas.get(`${caminho}\n${orq.conversa}`) ?? computerDoWorker(r)
+    }
     if (r.papel !== 'orquestrador' || !r.conversa) return r.computerUse === true
     const caminho = deps.projeto(r.projetoId)?.caminho
     if (!caminho) return r.computerUse === true
     return chavesDasConversas.get(`${caminho}\n${r.conversa}`) ?? computerUseDaConversa(caminho, r.conversa, r)
   }
 
-  /** A sessão abre com computer use? Só o Claude Code (R10), só orquestrador e conversa na U1, e só com a central. */
+  /**
+   * A chave do worker (C7, item 38): a da conversa do orquestrador que o abriu, lida do `C-xxxxxx.json` na hora, na
+   * abertura e na retomada. Sem o orquestrador, a conversa ou o projeto: o do catálogo (como o worker abriu).
+   */
+  function computerDoWorker(r: RegistroDeSessao): boolean {
+    const orq = r.orquestrador ? catalogo.obter(r.orquestrador) : undefined
+    if (!orq || orq.papel !== 'orquestrador' || !orq.conversa) return r.computerUse === true
+    const caminho = deps.projeto(orq.projetoId)?.caminho
+    if (!caminho) return r.computerUse === true
+    return computerUseDaConversa(caminho, orq.conversa, r)
+  }
+
+  /**
+   * A chave de aprovação da sessão (Decisão 130) e como o cartão a mostra (C7): o orquestrador e os workers dele
+   * aprovam pela conversa (`<projeto>/C-xxxxxx`), e o cartão abre na sessão do orquestrador; a sessão `conversa`, pelo
+   * terminal; a de Tarefa, pela programada (a lista dela, sem cartão, T11).
+   */
+  function quemPede(terminal: string): QuemPede {
+    const sozinha = (quem: string): QuemPede => ({ chave: terminal, sessao: terminal, quem, dona: terminal, programada: null })
+    const r = catalogo.obter(terminal)
+    if (!r) return sozinha(terminal)
+    if (r.papel === 'tarefa') return { chave: `programada:${r.programada ?? ''}`, sessao: terminal, quem: r.titulo || terminal, dona: terminal, programada: r.programada ?? '' }
+    if (r.papel === 'worker') {
+      const orq = r.orquestrador ? catalogo.obter(r.orquestrador) : undefined
+      if (orq?.conversa) return { chave: `${orq.projetoId}/${orq.conversa}`, sessao: terminal, quem: `Worker ${r.titulo} da conversa ${orq.conversa}`, dona: orq.id, programada: null }
+      return r.orquestrador ? { chave: r.orquestrador, sessao: terminal, quem: `Worker ${r.titulo}`, dona: r.orquestrador, programada: null } : sozinha(`Worker ${r.titulo}`)
+    }
+    if (r.papel === 'orquestrador' && r.conversa) return { chave: `${r.projetoId}/${r.conversa}`, sessao: terminal, quem: r.titulo || `Conversa ${r.conversa}`, dona: terminal, programada: null }
+    return sozinha(r.titulo || terminal)
+  }
+
+  /**
+   * A sessão abre com computer use? Só o Claude Code (R10), e só com a chave ligada: a da conversa no orquestrador e
+   * nos workers dela (C7), a do catálogo na sessão `conversa`.
+   */
   function computerNaAbertura(r: RegistroDeSessao, ligado: boolean): { id: string } | null {
-    if (!ligado || r.agente !== 'claude' || r.papel === 'worker') return null
+    if (!ligado || r.agente !== 'claude') return null
     return { id: r.id }
   }
 
-  /** O `Sessao.computer`: orquestrador e conversa do Claude Code. Ausente nas outras e sem a central. */
+  /** O `Sessao.computer`: sessões do Claude Code (o worker com a chave herdada). Ausente nas outras e sem a central. */
   function computerDaSessao(r: RegistroDeSessao, vivo: boolean): ComputerDaSessao | null {
-    if (!deps.computer || r.agente !== 'claude' || r.papel === 'worker') return null
+    if (!deps.computer || r.agente !== 'claude') return null
     return deps.computer.daSessao(r.id, {
       ligado: chaveDoComputer(r),
       emVigor: vivo && (emVigor.get(r.id) ?? r.computerUse === true),

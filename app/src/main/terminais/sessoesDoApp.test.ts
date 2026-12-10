@@ -3871,7 +3871,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
   const REGRA = 'Edit(//c/dados/computer/**)'
 
   function centralFalsa(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null } = {}) {
-    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], encerrados: [] as string[] }
+    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], quem: [] as unknown[], encerrados: [] as string[] }
     const computer: ComputerNasSessoes = {
       indisponivel: () => o.indisponivel ?? null,
       regras: () => [REGRA],
@@ -3880,8 +3880,9 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
         chamadas.preparar += 1
         return o.preparo ? o.preparo() : { mcp: MCP }
       },
-      atender: async (t, m) => {
+      atender: async (t, m, _sinal, quem) => {
         chamadas.atendidos.push([t, m])
+        chamadas.quem.push(quem)
         return { hash: 'abc' }
       },
       linha: (t, l) => void chamadas.linhas.push([t, l]),
@@ -4025,13 +4026,91 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
     expect(m.app.mudarComputerUse(sessao, false).ok).toBe(true)
   })
 
-  it('o worker da U1 não abre com computer use nem muda a chave', async () => {
+  /** Conversa com (ou sem) computer use e um worker aberto pelo orquestrador dela pelo canal (C7, item 38). */
+  async function workerDaConversa(ligado: boolean, extra: Record<string, unknown> = {}) {
     const central = centralFalsa()
-    const m = await comWorker(undefined, { computer: central.computer, settingsComSkills: () => null })
+    const pedidos: { worker: boolean; comComputer: boolean }[] = []
+    let orq = ''
+    let vinculo: VinculoDoOrquestrador | null = null
+    const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq, {
+      deps: {
+        computer: central.computer,
+        settingsComSkills: (worker, _desligadas, _negar, comComputer) => {
+          pedidos.push({ worker, comComputer: comComputer === true })
+          return comComputer ? SETTINGS_COM_REGRAS : null
+        }
+      }
+    })
+    const aberta = m.app.novaConversa(m.projeto, 'Preencher a planilha', [], undefined, false, null, ligado)
+    orq = aberta.sessao
+    vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+    proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
+    mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
+    writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
+    const envOrq = m.app.ambienteDoTerminal(orq)!
+    const r = await enviar(envOrq.ORQ_APP_CANAL, { tipo: 'worker', terminal: orq, ficha: envOrq.ORQ_APP_FICHA, comando: 'abrir', task: 'importar', papel: 'Planilha', brief: 'briefs/b.md', ...extra })
+    expect(r.ok, r.motivo).toBe(true)
+    const w = (r.resultado as { id: string }).id
+    return { ...m, ...central, pedidos, orq, w, conversa: aberta.conversa }
+  }
+
+  it('C7: o worker da conversa com computer use abre com o --mcp-config, as travas e as variáveis; a chave é a da conversa', async () => {
+    const m = await workerDaConversa(true)
+    const linha = m.processos[1].args
+    expect(linha).toContain(`--mcp-config=${MCP}`)
+    expect(settingsDe(linha)).toBe(SETTINGS_COM_REGRAS)
+    expect(m.pedidos.at(-1)).toEqual({ worker: true, comComputer: true })
+    expect(m.processos[1].env).toMatchObject({ ORQ_APP_COMPUTER: '1', ORQ_APP_PROTEGIDOS: 'C:\\dados\\computer;C:\\dados\\orquestrador.json', ORQ_APP_PAPEL: 'worker' })
+    expect(m.chamadas.preparar).toBe(2)
+    expect(gravadas(m.projeto.caminho).find((r) => r.id === m.w)).toMatchObject({ computerUse: true })
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.computer).toMatchObject({ ligado: true, emVigor: true })
+    // A chave é da conversa: o worker não muda a dele.
+    expect(() => m.app.mudarComputerUse(m.w, false)).toThrow(/worker/)
+  })
+
+  it('C7: o worker da conversa sem computer use abre sem o --mcp-config e sem as variáveis', async () => {
+    const m = await workerDaConversa(false)
     expect(m.processos[1].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
     expect(m.processos[1].env.ORQ_APP_COMPUTER).toBeUndefined()
-    expect(() => m.app.mudarComputerUse(m.w, true)).toThrow(/worker/)
+    expect(m.chamadas.preparar).toBe(0)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.computer).toMatchObject({ ligado: false, emVigor: false })
+  })
+
+  it('C7: a retomada do worker relê a chave da conversa (desligada no orquestrador, o worker volta sem)', async () => {
+    const m = await workerDaConversa(true)
+    expect(m.app.mudarComputerUse(m.orq, false).ok).toBe(true)
+    expect(m.app.sessoes().find((s) => s.id === m.w)?.computer).toMatchObject({ ligado: false, emVigor: true })
+    m.processos[1].sair(0)
+    m.app.retomar(m.w)
+    const retomado = m.processos[m.processos.length - 1]
+    expect(retomado.args[0]).toBe('--resume')
+    expect(retomado.args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
+    expect(retomado.env.ORQ_APP_COMPUTER).toBeUndefined()
+    // Ligada de novo: a próxima retomada volta com.
+    m.app.mudarComputerUse(m.orq, true)
+    retomado.sair(0)
+    m.app.retomar(m.w)
+    expect(m.processos[m.processos.length - 1].args).toContain(`--mcp-config=${MCP}`)
+  })
+
+  it('R10: o worker Codex da conversa com computer use abre sem o --mcp-config', async () => {
+    const m = await workerDaConversa(true, { agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'ultra', motivoModelo: 'mecânico' })
+    const codex = m.processos[m.processos.length - 1]
+    expect(codex.args.some((a) => a.includes('mcp-config'))).toBe(false)
+    expect(codex.env.ORQ_APP_COMPUTER).toBeUndefined()
+    expect(m.chamadas.preparar).toBe(1)
     expect(m.app.sessoes().find((s) => s.id === m.w)?.computer).toBeUndefined()
+  })
+
+  it('Decisão 130: o pedido do worker vai à central com a chave da conversa, e o cartão abre no orquestrador', async () => {
+    const m = await workerDaConversa(true)
+    const env = m.app.ambienteDoTerminal(m.w)!
+    const r = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: m.w, ficha: env.ORQ_APP_FICHA, comando: 'computer', pedido: 'aprovar', app: { executavel: 'excel' } })
+    expect(r.ok, r.motivo).toBe(true)
+    const envOrq = m.app.ambienteDoTerminal(m.orq)!
+    await enviar(envOrq.ORQ_APP_CANAL, { tipo: 'worker', terminal: m.orq, ficha: envOrq.ORQ_APP_FICHA, comando: 'computer', pedido: 'estado' })
+    expect(m.chamadas.quem[0]).toEqual({ chave: `r1/${m.conversa}`, sessao: m.w, quem: `Worker Planilha da conversa ${m.conversa}`, dona: m.orq, programada: null })
+    expect(m.chamadas.quem[1]).toMatchObject({ chave: `r1/${m.conversa}`, sessao: m.orq, dona: m.orq, programada: null })
   })
 
   it('Decisão 128: o comando "computer" e a linha HoudiniComputer vão à central, antes dos workers e dos ganchos', async () => {
