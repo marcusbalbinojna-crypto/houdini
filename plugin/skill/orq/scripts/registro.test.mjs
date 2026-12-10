@@ -137,6 +137,17 @@ test('decisões são numeradas em sequência e validam a categoria', () => {
   assert.throws(() => criarDecisao(projeto, task.id, { categoria: 'gosto', pergunta: 'x' }), /categoria desconhecida/)
 })
 
+test('confirmar-tarefa guarda a Tarefa proposta e exige que ela venha (T14); as outras decisões não levam o campo', () => {
+  const { task } = novaTask()
+  const tarefa = { nome: 'Conferir X', pedido: 'confira X', projetoId: 'r1', horario: '0 9 * * *', computerUse: false, apps: [] }
+  const d = criarDecisao(projeto, task.id, { tipo: 'confirmar-tarefa', categoria: 'escopo', pergunta: 'Criar a Tarefa "Conferir X"?', tarefa })
+  assert.equal(d.tipo, 'confirmar-tarefa')
+  assert.deepEqual(listarDecisoes(pastaTask(projeto, task.id)).find((x) => x.id === d.id).tarefa, tarefa)
+  assert.throws(() => criarDecisao(projeto, task.id, { tipo: 'confirmar-tarefa', categoria: 'escopo', pergunta: 'x' }), /exige a Tarefa proposta/)
+  const comum = criarDecisao(projeto, task.id, { categoria: 'escopo', pergunta: 'y', tarefa })
+  assert.equal('tarefa' in comum, false)
+})
+
 test('fase: a fixada vence; senão vem dos documentos SDD', () => {
   const { task } = novaTask({ sdd: 'IMPORTAR_NOTAS' })
   const features = join(projeto, '.claude', 'sdd', 'features')

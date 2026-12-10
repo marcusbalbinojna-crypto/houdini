@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { ESTRATEGIAS, acrescentarEvento, criarAviso, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
-import type { RetratoDasTarefas } from '@shared/tarefas'
+import type { OrigemDaProgramada, RetratoDasTarefas, SalvamentoDaTarefa } from '@shared/tarefas'
 import type { ServicoDeUso } from './uso/servico'
 import { precisaDoMarcus } from '@shared/andamento'
 import { GASTO_INICIAL, MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
@@ -165,6 +165,8 @@ export type DepsDoMotor = {
   opencodeInstalado?: () => boolean
   /** Tarefas programadas (U3): a lista, o próximo horário e o "Abrir com o Windows". Sem ela, o retrato não leva `tarefas`. */
   tarefas?: () => RetratoDasTarefas | null
+  /** Cria a Tarefa confirmada no cartão "Confirmar a Tarefa" (T14). Sem ela, o "Confirmar" é recusado sem gravar. */
+  criarTarefa?: (dados: Record<string, unknown>, origem: OrigemDaProgramada) => SalvamentoDaTarefa
   /** Computer use (DESIGN_COMPUTER_USE_NO_APP): o retrato da central. Sem ela, o retrato não leva `computer`. */
   computer?: () => EstadoDoComputer | null
   agora?: () => number
@@ -772,6 +774,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   const decisoes = criarDecisoes({
     projeto: (id) => projetos.find((p) => p.id === id),
+    ...(deps.criarTarefa ? { criarTarefa: deps.criarTarefa } : {}),
     orquestrador: async (projetoId, task) => {
       const id = retrato?.tasks.find((t) => t.projetoId === projetoId && t.id === task)?.orquestrador
       if (!id) return null
@@ -963,9 +966,9 @@ export function criarMotor(deps: DepsDoMotor) {
       return pedido
     },
 
-    async responderDecisao(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega> {
+    async responderDecisao(alvo: AlvoDeDecisao, resposta: string, tarefa?: Record<string, unknown>): Promise<Entrega> {
       projetoPorId(alvo.projetoId)
-      const entrega = await decisoes.responder(alvo, resposta)
+      const entrega = await decisoes.responder(alvo, resposta, tarefa)
       registroSujo = true
       apressar()
       return entrega

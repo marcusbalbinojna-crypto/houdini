@@ -112,11 +112,18 @@ Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestra
   worker mover    --worker W --de TASK --para TASK
                   (mesmo terminal, modelo, effort e worktree; as duas tasks são suas, confirmadas e iniciadas)
 
+Tarefas programadas do Houdini (só num terminal do app):
+  tarefa propor   --task ID --nome N --pedido P --horario "<cron de 5 campos: minuto hora dia-do-mês mês dia-da-semana>"
+                  [--computer-use] [--app <executável>[=<nome>]]...
+                  (pedido recorrente do Marcus, como "todo dia às 9h faça X": abre o cartão "Confirmar a Tarefa" na task;
+                   nada é criado até ele confirmar. A Tarefa fica no projeto da task, ativa, com gasto, tempo máximo e
+                   atalhos no padrão. A resposta chega como a de uma decisão: só "Confirmada: ... (P-xxxxxx)" criou a Tarefa)
+
 Toda chamada aceita --projeto <caminho da raiz do projeto>; sem ela, usa a pasta atual.
 Tipos de evento: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`
 
-const REPETIVEIS = new Set(['criterio', 'opcao'])
-const SEM_VALOR = new Set(['remover-worktree', 'rapida', 'json', 'remover'])
+const REPETIVEIS = new Set(['criterio', 'opcao', 'app'])
+const SEM_VALOR = new Set(['remover-worktree', 'rapida', 'json', 'remover', 'computer-use'])
 const ACOES_DE_WORKER = new Set(['abrir', 'esperar', 'ler', 'enviar', 'encerrar', 'listar', 'mover'])
 
 /** Comando de worker: vai ao app pelo canal local. O esperar segura a conexão até o limite. */
@@ -146,6 +153,24 @@ function worker(acao, opcoes) {
   if (dados.brief) dados.brief = resolve(opcoes.projeto ?? process.cwd(), dados.brief)
   const limite = acao === 'esperar' ? (Number(dados.limite) || 540) * 1000 + 30_000 : 60_000
   return pedir(acao, dados, limite).catch((erro) => {
+    throw new ErroRegistro(erro.message)
+  })
+}
+
+const OPCOES_DE_TAREFA_PROPOR = new Set(['projeto', 'task', 'nome', 'pedido', 'horario', 'computer-use', 'app'])
+
+/**
+ * Proposta de Tarefa (T14): vai ao app pelo canal, que confere e abre o cartão "Confirmar a Tarefa". Não há comando
+ * que crie a Tarefa: só o Marcus, no cartão. Fora do app, recusa sem tentar (as Tarefas só existem no Houdini).
+ */
+function tarefa(acao, opcoes) {
+  if (acao !== 'propor') throw new ErroRegistro(`tarefa ${acao ?? ''}: use tarefa propor`)
+  recusarOpcoesDesconhecidas(opcoes, OPCOES_DE_TAREFA_PROPOR, 'tarefa propor')
+  exigir(opcoes, 'task', 'nome', 'pedido', 'horario')
+  if (!noApp()) throw new ErroRegistro('tarefa propor só num terminal do app Houdini: as Tarefas programadas existem só nele')
+  const dados = { task: opcoes.task, nome: opcoes.nome, pedido: opcoes.pedido, horario: opcoes.horario, computerUse: opcoes['computer-use'] === true }
+  if (opcoes.app) dados.apps = opcoes.app
+  return pedir('tarefa-propor', dados, 60_000).catch((erro) => {
     throw new ErroRegistro(erro.message)
   })
 }
@@ -480,6 +505,7 @@ const OPCOES_DE_WORKTREES = new Set(['projeto', 'json', 'remover'])
 async function executar(posicionais, opcoes) {
   const [comando, acao] = posicionais
   if (comando === 'worker') return worker(acao, opcoes)
+  if (comando === 'tarefa') return tarefa(acao, opcoes)
   const projeto = resolve(opcoes.projeto ?? process.cwd())
   if (!existsSync(projeto)) throw new ErroRegistro(`projeto não encontrado: ${projeto}`)
 

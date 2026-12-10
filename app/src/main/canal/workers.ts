@@ -15,8 +15,10 @@ import {
   ehNivelDeEffort
 } from '@shared/modelos'
 import { recusaDoModoOpencode } from '@shared/modoOpencode'
+import { OPCOES_DA_PROPOSTA, type PropostaDeTarefa, perguntaDaProposta, validarProposta } from '@shared/propostaDeTarefa'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { ConsumoNaConclusao } from '@shared/uso'
+import { criarDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { MensagemDoCanal } from './servidor'
 
@@ -112,6 +114,10 @@ export type DepsDosWorkers = {
    * marcado entregue sem ser digitado (P-5 da revisão de tokens). Ausente: o aviso sai como sempre.
    */
   avisoLido?: (projetoCaminho: string, task: string, worker: string) => void
+  /**
+   * Grava a decisão `confirmar-tarefa` na task (T14). Ausente: o `criarDecisao` do registro. O teste troca por um falso.
+   */
+  gravarProposta?: (projetoCaminho: string, task: string, proposta: PropostaDeTarefa) => { id: string }
 }
 
 export const ESPERA_PADRAO_S = 540
@@ -174,6 +180,33 @@ export function escolhaDoPedido(m: MensagemDoCanal, agente: Agente, catalogo: Ca
     throw new RecusaDeWorker(`o motivo da escolha vai numa linha só, com até ${LIMITE_DO_MOTIVO} caracteres`)
   }
   return { modelo, effort, motivo }
+}
+
+/** A decisão `confirmar-tarefa`: o cartão "Confirmar a Tarefa" que só o clique do Marcus transforma em Tarefa. */
+const gravarPropostaNoRegistro = (projetoCaminho: string, task: string, proposta: PropostaDeTarefa): { id: string } =>
+  criarDecisao(projetoCaminho, task, {
+    tipo: 'confirmar-tarefa',
+    categoria: 'escopo',
+    pergunta: perguntaDaProposta(proposta.nome),
+    opcoes: [...OPCOES_DA_PROPOSTA],
+    origem: 'orquestrador',
+    tarefa: proposta
+  }) as { id: string }
+
+/**
+ * Os apps de `--app` como o `orq.mjs` manda: `executavel` ou `executavel=Nome`. Sem o nome, vale o executável.
+ * Qualquer outra forma volta como está, para a validação da Tarefa recusar.
+ */
+function appsDoPedido(valor: unknown): unknown {
+  if (valor === undefined) return []
+  if (!Array.isArray(valor)) return valor
+  return valor.map((a) => {
+    if (typeof a !== 'string') return a
+    const [executavel, ...nome] = a.split('=')
+    const exe = executavel.trim()
+    if (!exe) return null
+    return { executavel: exe, nome: nome.join('=').trim() || exe }
+  })
 }
 
 const dentro = (pasta: string, raiz: string): boolean => {
@@ -448,6 +481,30 @@ export function criarWorkers(deps: DepsDosWorkers) {
     return { movido: true, id: worker.id, de: origem.task, para: destino.task, aviso }
   }
 
+  /**
+   * `orq.mjs tarefa propor` (T14, D-009): o orquestrador de uma task confirmada e iniciada propõe uma Tarefa. Nada é
+   * criado aqui: a proposta, conferida como o formulário confere, vira a decisão `confirmar-tarefa` da task, e só o
+   * "Confirmar a Tarefa" do Marcus no cartão cria a programada. Os workers não propõem (o vínculo é do orquestrador).
+   */
+  function proporTarefa(terminal: string, m: MensagemDoCanal) {
+    const vinculo = exigirOrquestrador(terminal, m.task, true)
+    const computerUse = m.computerUse === undefined ? false : m.computerUse
+    const v = validarProposta({ nome: m.nome, pedido: m.pedido, horario: m.horario, computerUse, apps: appsDoPedido(m.apps) }, vinculo.projetoId)
+    if (!v.ok) throw new RecusaDeWorker(`proposta de Tarefa recusada: ${v.motivo}`)
+    const gravar = deps.gravarProposta ?? gravarPropostaNoRegistro
+    let decisao: { id: string }
+    try {
+      decisao = gravar(vinculo.projetoCaminho, vinculo.task, v.proposta)
+    } catch (erro) {
+      throw new RecusaDeWorker(`não consegui gravar a proposta na task: ${(erro as Error).message}`)
+    }
+    return {
+      decisao: decisao.id,
+      tarefa: v.proposta,
+      situacao: `cartão "Confirmar a Tarefa" aberto para o Marcus; nada foi criado. A resposta chega como a de uma decisão (${decisao.id})`
+    }
+  }
+
   return {
     async executar(terminal: string, m: MensagemDoCanal, sinal?: AbortSignal): Promise<unknown> {
       switch (m.comando) {
@@ -476,6 +533,8 @@ export function criarWorkers(deps: DepsDosWorkers) {
           if (!deps.consumoDaTask) throw new RecusaDeWorker('o app não tem o tracker de uso ligado ao canal')
           return deps.consumoDaTask(vinculo.projetoId, vinculo.task)
         }
+        case 'tarefa-propor':
+          return proporTarefa(terminal, m)
         default:
           throw new RecusaDeWorker(`comando desconhecido: ${String(m.comando)}`)
       }

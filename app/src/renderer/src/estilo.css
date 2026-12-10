@@ -46,6 +46,10 @@
   --worker-borda: rgba(185, 171, 247, 0.4);
   --worker-ramos: rgba(185, 171, 247, 0.05);
 
+  /* Cartão "Confirmar a Tarefa" (T14): rosa, para não se confundir com o âmbar do "Confirmar a task". */
+  --tarefa: #f29ac4;
+  --tarefa-borda: rgba(242, 154, 196, 0.42);
+
   --f-texto: 'IBM Plex Sans', 'Segoe UI', sans-serif;
   --f-rotulo: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
   --f-mono: 'JetBrains Mono', Consolas, monospace;
@@ -2269,6 +2273,47 @@ button:disabled {
   color: var(--texto-3);
 }
 
+.cartao.tarefa-proposta {
+  border-color: var(--tarefa-borda);
+  background: linear-gradient(180deg, rgba(242, 154, 196, 0.07), rgba(242, 154, 196, 0.02)), var(--elevado);
+  box-shadow: 0 0 0 1px rgba(242, 154, 196, 0.06), 0 8px 24px -16px rgba(242, 154, 196, 0.5);
+}
+.cartao.tarefa-proposta .cartao-cabeca .rotulo {
+  color: var(--tarefa);
+}
+.proposta-tarefa {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.proposta-tarefa dt {
+  color: var(--texto-3);
+}
+.proposta-tarefa dd {
+  margin: 0;
+  min-width: 0;
+}
+.proposta-tarefa .pedido {
+  margin: 0;
+  color: var(--texto-2);
+  white-space: pre-wrap;
+  max-height: 8em;
+  overflow: auto;
+}
+.proposta-tarefa input,
+.proposta-tarefa textarea {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha-forte);
+  background: var(--fundo);
+  font: inherit;
+}
+.proposta-tarefa input.mono {
+  font-family: var(--f-mono);
+}
 .resposta-livre {
   display: flex;
   gap: 8px;

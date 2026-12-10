@@ -1,7 +1,7 @@
 // As Tarefas montadas para o app: o armazém, o relógio, a execução e o "Abrir com o Windows" ligados entre si, o
 // retrato para a tela e as ações que a ponte (ponte.ts) atende. Sem Electron aqui: o `index.ts` injeta o
 // `powerMonitor`, o `app` do login item, as sessões e a notificação.
-import { type RetratoDasTarefas, type SalvamentoDaTarefa, proximos, validarProgramada } from '@shared/tarefas'
+import { type OrigemDaProgramada, type RetratoDasTarefas, type SalvamentoDaTarefa, proximos, validarProgramada } from '@shared/tarefas'
 import { type Armazem, RecusaDaTarefa, criarArmazem } from './armazem'
 import { type Execucao, type SessoesDaTarefa, criarExecucao } from './execucao'
 import { type ApiDoLogin, type LoginItem, type PreferenciaDoLogin, criarLoginItem } from './loginItem'
@@ -87,11 +87,12 @@ export function criarTarefas(deps: DepsDasTarefas) {
         abrirComOWindows: login.situacao()
       }
     },
-    salvar(id: string | null, dados: unknown): SalvamentoDaTarefa {
+    /** `origem`: quem pediu a Tarefa nova; o cartão "Confirmar a Tarefa" (T14) passa a conversa da task. */
+    salvar(id: string | null, dados: unknown, origem: OrigemDaProgramada = 'marcus'): SalvamentoDaTarefa {
       const v = validarProgramada(dados, deps.projetos())
       if (!v.ok) return { ok: false, motivo: Object.values(v.erros)[0] ?? 'Tarefa inválida', erros: v.erros }
       try {
-        const p = id ? armazem.editar(id, v.valor) : armazem.criar(v.valor)
+        const p = id ? armazem.editar(id, v.valor) : armazem.criar(v.valor, origem)
         login.atualizar()
         relogioCriado.conferir()
         return { ok: true, motivo: null, programada: p.id }
