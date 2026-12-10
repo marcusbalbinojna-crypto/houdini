@@ -419,10 +419,13 @@ test('C5: app novo pede aprovação ao app com executável, nome, caminho, janel
   assert.equal(r.isError, false, textoDe(r));
   const pedidos = () => s.canal.mensagens.filter((m) => m.pedido === 'aprovar');
   assert.deepEqual(pedidos().map((m) => [m.app, m.janela, m.ferramenta]), [[{ executavel: 'excel', nome: 'Microsoft Excel', caminho: 'C:\\Office\\EXCEL.EXE' }, 'Pasta1 - Excel', 'get_app_state']]);
-  // O segundo uso e o outro app que veio na lista da conversa não perguntam de novo.
+  // O segundo uso e o outro app que veio na lista da conversa não perguntam de novo; a recusa leva o nome do app.
+  s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao: 'negado', aprovados: [] } : { vez: 'concedida' });
+  s.mudarMundo({ apps: { excel: { hwnd: 500, titulo: 'Pasta1 - Excel', executavel: 'excel', nome: 'Microsoft Excel', caminho: 'C:\\Office\\EXCEL.EXE', pid: 50 }, word: { hwnd: 600, titulo: 'Doc', executavel: 'winword', nome: 'Microsoft Word', caminho: 'C:\\Office\\WINWORD.EXE', pid: 60 } } });
+  assert.match(textoDe(await s.chamar('get_app_state', { app: 'word' })), /o Marcus negou Microsoft Word \(winword\) nesta conversa/);
   assert.equal((await s.chamar('get_app_state', { app: 'excel' })).isError, false);
   assert.equal((await s.chamar('get_app_state', { app: 'calc' })).isError, false);
-  assert.equal(pedidos().length, 1);
+  assert.equal(pedidos().length, 2);
 });
 
 test('C5: negado, sem resposta e parado: nada chega ao runtime falso, com a trava na linha', async (t) => {

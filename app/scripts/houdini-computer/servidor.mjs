@@ -708,22 +708,24 @@ export class Servidor {
    */
   async conferirAprovacao(a, ferramenta) {
     if (this.aprovados.has(a.chave) || this.vista.sempre.has(a.chave)) return;
+    // Como o agente lê o app na recusa: o nome que o Windows dá (o do cartão) e a chave.
+    const app = a.nome && a.nome.toLowerCase() !== a.chave ? `${a.nome} (${a.chave})` : a.chave;
     let r;
     try {
       r = await this.canal.pedir({ pedido: 'aprovar', app: { executavel: a.executavel, nome: a.nome || a.executavel, caminho: a.caminho ?? null }, janela: a.titulo ?? '', ferramenta }, LIMITE_DO_CARTAO_MS);
     } catch (e) {
-      if (e instanceof HoudiniFechado) throw new Recusa('C13', MSG.fechado(a.chave));
+      if (e instanceof HoudiniFechado) throw new Recusa('C13', MSG.fechado(app));
       throw e;
     }
     for (const x of Array.isArray(r?.aprovados) ? r.aprovados : []) if (typeof x === 'string' && x) this.aprovados.add(x.toLowerCase());
     switch (r?.decisao) {
       case 'permitido': return;
       case 'parado': throw new Recusa('C10', MSG.parado);
-      case 'negado': throw new Recusa('R1', MSG.negado(a.chave));
-      case 'sem-resposta': throw new Recusa('R1', MSG.semResposta(a.chave));
-      case 'fora-da-lista': throw new Recusa('R1', MSG.foraDaLista(a.chave));
-      case 'negado-fixo': throw new Recusa('R2', `${a.chave} está na lista negada do computer use. Nada foi enviado.`);
-      default: throw new Recusa('R1', `${a.chave} não foi aprovado (resposta do Houdini sem decisão). Nada foi enviado.`);
+      case 'negado': throw new Recusa('R1', MSG.negado(app));
+      case 'sem-resposta': throw new Recusa('R1', MSG.semResposta(app));
+      case 'fora-da-lista': throw new Recusa('R1', MSG.foraDaLista(app));
+      case 'negado-fixo': throw new Recusa('R2', `${app} está na lista negada do computer use. Nada foi enviado.`);
+      default: throw new Recusa('R1', `${app} não foi aprovado (resposta do Houdini sem decisão). Nada foi enviado.`);
     }
   }
 
