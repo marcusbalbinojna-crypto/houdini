@@ -77,6 +77,11 @@ export type ComputerDoProcesso = { ligado: boolean; emVigor: boolean; naoSubiu: 
 /** Erro que volta ao servidor pelo canal como `{ ok: false, motivo }`. */
 export class PedidoRecusado extends Error {}
 
+/** M1: o terminal não abriu com o `--mcp-config` do app (um servidor posto à mão, ou uma chave ligada por fora). */
+export const SEM_COMPUTER_EM_VIGOR = 'este terminal não abriu com o computer use ligado pelo Houdini; nada foi enviado'
+/** M1: o papel ou a programada da sessão no `sessoes.json` não batem com os da abertura. */
+export const PAPEL_MUDADO = 'o papel desta sessão mudou fora do Houdini desde que ela abriu com o computer use; nada foi enviado'
+
 export function criarCentral(deps: DepsDaCentral) {
   const agora = deps.agora ?? Date.now
   let pendentes: PedidoDeAprovacao[] = []
@@ -84,6 +89,18 @@ export function criarCentral(deps: DepsDaCentral) {
   // A abertura não achou selo legível (Decisão 151): as Tarefas também ficam a reconfirmar.
   let semSelo = false
   const mudou = (): void => deps.aoMudar?.()
+  // M1: a chave só vale pelo que o app gravou e selou, e só o terminal que o app abriu com o `--mcp-config` é atendido.
+  // Os dois vêm do selo na abertura; o que mudou antes dela fica na memória e é refeito por cima (gravar o selo antes
+  // de lê-lo apagaria o resto dele).
+  let ligadas = new Set<string>()
+  let emVigor = new Map<string, string | null>()
+  const antesDaAbertura: (() => void)[] = []
+  const gravarComputer = (): Promise<boolean> => deps.selo.gravar({ computerLigado: [...ligadas], computerEmVigor: Object.fromEntries(emVigor) })
+  const mudarComputer = (fazer: () => void): void => {
+    fazer()
+    if (!aberta) antesDaAbertura.push(fazer)
+    else void gravarComputer()
+  }
 
   const pedidoPendente = (app: AppPermitido): PedidoDeAprovacao => ({
     id: `A-${randomBytes(4).toString('hex')}`,
@@ -170,6 +187,13 @@ export function criarCentral(deps: DepsDaCentral) {
         deps.log(`computer use: a limpeza da abertura falhou (${(erro as Error).message})`)
       }
       deps.acoes.carregar(vivos)
+      // M1: as chaves e os terminais em vigor do selo (só os vivos), com o que mudou antes da abertura por cima.
+      const doSelo = r.semSelo ? null : deps.selo.atual()
+      const vivosAgora = new Set(vivos)
+      ligadas = new Set(doSelo?.computerLigado ?? [])
+      emVigor = new Map(Object.entries(doSelo?.computerEmVigor ?? {}).filter(([t]) => vivosAgora.has(t)))
+      for (const fazer of antesDaAbertura.splice(0)) fazer()
+      await gravarComputer()
       aberta = true
       mudou()
     },
@@ -195,16 +219,47 @@ export function criarCentral(deps: DepsDaCentral) {
     },
 
     /**
+     * M1: a chave foi ligada pelo app e está no selo. As sessões só abrem com o computer use quando a do arquivo
+     * (`C-xxxxxx.json`, `sessoes.json`) e a selada estão ligadas: escrever no arquivo não liga nada.
+     */
+    chaveSelada: (chave: string): boolean => ligadas.has(chave),
+    /** M1: o app ligou ou desligou uma chave (nova conversa, cabeçalho, a abertura de cada sessão). */
+    selarChave(chave: string, ligada: boolean): void {
+      if (aberta && ligadas.has(chave) === ligada) return
+      mudarComputer(() => {
+        if (ligada) ligadas.add(chave)
+        else ligadas.delete(chave)
+      })
+    },
+    /**
+     * M1: o processo do terminal abriu com o `--mcp-config` do app (`programada`: a da Tarefa, nula nas outras) ou sem
+     * ele. Só os em vigor são atendidos pelo canal, e a marca sobrevive à reabertura do app (o terminal segue no serviço).
+     */
+    abriu(terminal: string, comComputer: { programada: string | null } | null): void {
+      if (aberta && (comComputer ? emVigor.get(terminal) === comComputer.programada : !emVigor.has(terminal))) return
+      mudarComputer(() => {
+        if (comComputer) emVigor.set(terminal, comComputer.programada)
+        else emVigor.delete(terminal)
+      })
+    },
+    /** M1: o terminal abriu com o computer use do app. */
+    emVigor: (terminal: string): boolean => emVigor.has(terminal),
+
+    /**
      * `comando: "computer"` vindo do servidor pelo canal (Decisão 128). `quem`: a chave de aprovação e como o cartão
      * mostra a sessão, descritos pelas sessões (item 38). `sinal`: a conexão do pedido fechou.
      * - `estado`: o hash do último `estado.json` gravado pelo app (nulo antes da abertura: o servidor não afrouxa);
      * - `aprovar` (C5-C7): o app já aprovado na chave ou no "Sempre permitir" responde na hora; senão, o cartão. A
      *   resposta leva só os aprovados da chave (o "Sempre permitir" vem do `estado.json`, e tirar da lista volta a pedir);
-     * - `vez` e `soltar` (C11): a fila do mouse.
+     * - `vez` e `soltar` (C11): a fila do mouse; `renovar` segura a vez numa ação longa, sem entrar na fila (A3).
+     * Terminal que não abriu com o `--mcp-config` do app, ou cuja programada mudou desde então, é recusado (M1).
      */
     async atender(terminal: string, mensagem: Record<string, unknown>, sinal?: AbortSignal, quem?: QuemPede): Promise<unknown> {
       const pedido = mensagem.pedido
       const q = quem ?? quemPadrao(terminal)
+      const programadaDaAbertura = emVigor.get(terminal)
+      if (programadaDaAbertura === undefined) throw new PedidoRecusado(SEM_COMPUTER_EM_VIGOR)
+      if (q.programada !== programadaDaAbertura) throw new PedidoRecusado(PAPEL_MUDADO)
       if (pedido === 'estado') return { hash: aberta ? deps.estado.hash() : null }
       if (pedido === 'aprovar') {
         const daChave = (): string[] => (q.programada !== null ? [...(deps.appsDaProgramada?.(q.programada) ?? [])] : aprovacoes.aprovados(q.chave))
@@ -221,7 +276,7 @@ export function criarCentral(deps: DepsDaCentral) {
       }
       if (pedido === 'vez') {
         if (deps.estado.parado(terminal)) return { vez: 'parado' }
-        return vez.pedir(terminal, q.quem, { ferramenta: mensagem.ferramenta, sinal })
+        return vez.pedir(terminal, q.quem, { ferramenta: mensagem.ferramenta, sinal, renovar: mensagem.renovar === true })
       }
       if (pedido === 'soltar') {
         vez.soltar(terminal)
@@ -243,6 +298,8 @@ export function criarCentral(deps: DepsDaCentral) {
      * ao `aoLinha` (a execução da Tarefa).
      */
     linha(terminal: string, linha: unknown): LinhaDeAcao | null {
+      // M1: a linha de um servidor posto à mão não entra no painel nem na execução da Tarefa.
+      if (!emVigor.has(terminal)) return null
       const nova = deps.acoes.receber(terminal, linha)
       if (nova) {
         try {
@@ -316,10 +373,14 @@ export function criarCentral(deps: DepsDaCentral) {
       deps.estado.mudarAtalhos(terminal, ligado)
       mudou()
     },
-    /** Sessão encerrada: sai de `parados` e de `atalhos` (R4), larga a vez do mouse e sai da fila e dos cartões. */
+    /**
+     * Sessão encerrada: sai de `parados` e de `atalhos` (R4), larga a vez do mouse, sai da fila e dos cartões e deixa
+     * de estar em vigor (M1).
+     */
     async encerrou(terminal: string): Promise<void> {
       vez.encerrou(terminal)
       aprovacoes.parar(terminal)
+      if (!aberta || emVigor.has(terminal)) mudarComputer(() => emVigor.delete(terminal))
       await deps.estado.encerrou(terminal)
     },
 

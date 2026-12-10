@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -6,7 +6,7 @@ import type { AppPermitido, LinhaDeAcao } from '@shared/computer'
 import { caminhosProtegidos } from '../../../scripts/houdini-computer/travas.mjs'
 import { criarGuarda } from '../preferencias'
 import { criarAcoes } from './acoes'
-import { AVISO_DO_CARTAO, AVISO_PENDENTE, PedidoRecusado, criarCentral } from './central'
+import { AVISO_DO_CARTAO, AVISO_PENDENTE, PAPEL_MUDADO, PedidoRecusado, SEM_COMPUTER_EM_VIGOR, criarCentral } from './central'
 import { criarEstadoEmDisco } from './estadoEmDisco'
 import type { PastaDoServidor } from './pasta'
 import { type CifraDoSelo, criarSelo, gravarSelo, lerSelo } from './selo'
@@ -37,10 +37,14 @@ function montar(
     iconeDoApp?: (caminho: string) => Promise<string | null>
     appsDaProgramada?: (programada: string) => string[]
     aoLinha?: (terminal: string, linha: LinhaDeAcao) => void
+    /** Os terminais que abriram com o computer use do app (M1), com a programada na Tarefa. Padrão: os dos testes. */
+    emVigor?: Record<string, string | null>
+    /** A pasta de dados de outra central (a reabertura do app). */
+    dados?: string
   } = {}
 ) {
-  const dados = mkdtempSync(join(tmpdir(), 'central-computer-'))
-  pastas.push(dados)
+  const dados = o.dados ?? mkdtempSync(join(tmpdir(), 'central-computer-'))
+  if (!o.dados) pastas.push(dados)
   const pastaDoComputer = join(dados, 'computer')
   mkdirSync(pastaDoComputer, { recursive: true })
   if (o.semprePermitidosNoArquivo) {
@@ -78,6 +82,8 @@ function montar(
       mudancas += 1
     }
   })
+  const emVigor = o.emVigor ?? { 'T-0a1b2c3d': null, 'T-0000000a': null, 'T-0000000b': null, 'T-0000000c': null }
+  for (const [terminal, programada] of Object.entries(emVigor)) central.abriu(terminal, { programada })
   const seloAgora = () => lerSelo(join(pastaDoComputer, 'selo.bin'), cifra)
   const estadoNoDisco = () => JSON.parse(readFileSync(join(pastaDoComputer, 'estado.json'), 'utf8'))
   return { dados, pastaDoComputer, central, guarda, log, avisos, seloAgora, estadoNoDisco, mudancas: () => mudancas }
@@ -236,7 +242,7 @@ describe('central do computer use', () => {
 
     it('a lista da programada é a aprovação, sem cartão; fora dela, fora-da-lista; o "Sempre permitir" não conta', async () => {
       const cartoes: string[] = []
-      const m = montar({ semprePermitidosNoArquivo: [{ executavel: 'excel', nome: 'Excel' }], appsDaProgramada: (p) => (p === 'P-0a1b2c' ? ['calc'] : []), notificarCartao: (_t, c) => cartoes.push(c) })
+      const m = montar({ semprePermitidosNoArquivo: [{ executavel: 'excel', nome: 'Excel' }], appsDaProgramada: (p) => (p === 'P-0a1b2c' ? ['calc'] : []), notificarCartao: (_t, c) => cartoes.push(c), emVigor: { 'T-0a1b2c3d': 'P-0a1b2c' } })
       await gravarSelo(join(m.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: ['excel'], pararTudo: false, parados: [] })
       await m.central.abrir([])
       expect(m.central.retrato().semprePermitidos.map((a) => a.executavel)).toEqual(['excel'])
@@ -281,5 +287,72 @@ describe('central do computer use', () => {
       const noDisco = await antigo.seloAgora()
       expect(noDisco).toMatchObject({ semprePermitidos: [], pararTudo: false, tarefas: { 'P-0a1b2c': { hash: 'abc' } } })
     })
+  })
+})
+
+describe('M1: o computer use só vale pelo que o app gravou e selou', () => {
+  const tarefa = { chave: 'programada:P-0a1b2c', sessao: 'T-0a1b2c3d', quem: 'Tarefa: Somar', dona: 'T-0a1b2c3d', programada: 'P-0a1b2c' }
+
+  it('terminal que não abriu com o --mcp-config do app (servidor posto à mão) é recusado em todo pedido, e a linha dele não entra', async () => {
+    const vistas: string[] = []
+    const m = montar({ semprePermitidosNoArquivo: [{ executavel: 'calc', nome: 'Calculadora' }], emVigor: { 'T-0a1b2c3d': null }, aoLinha: (t) => vistas.push(t) })
+    await gravarSelo(join(m.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: ['calc'], pararTudo: false, parados: [] })
+    await m.central.abrir(['T-0a1b2c3d', 'T-99999999'])
+    const sem = 'T-99999999'
+    for (const pedido of [{ pedido: 'estado' }, { pedido: 'aprovar', app: { executavel: 'calc' } }, { pedido: 'vez', ferramenta: 'screen_click' }, { pedido: 'soltar' }]) {
+      await expect(m.central.atender(sem, pedido), pedido.pedido).rejects.toThrow(SEM_COMPUTER_EM_VIGOR)
+    }
+    expect(m.central.retrato().mouse).toBeNull()
+    expect(m.central.linha(sem, { n: 1, ts: '', sessao: sem, ferramenta: 'screen_click', app: 'calc', janela: null, args: {}, resultado: 'recusado', trava: 'R6', delivery: null, ms: 1 })).toBeNull()
+    expect(m.central.acoes(sem)).toEqual([])
+    expect(vistas).toEqual([])
+    // O terminal que o app abriu com o computer use segue atendido ("Sempre permitir" sem cartão).
+    expect(await m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'calc' } })).toEqual({ decisao: 'permitido', aprovados: [] })
+    // Encerrado, deixa de estar em vigor.
+    await m.central.encerrou('T-0a1b2c3d')
+    await expect(m.central.atender('T-0a1b2c3d', { pedido: 'estado' })).rejects.toThrow(SEM_COMPUTER_EM_VIGOR)
+  })
+
+  it('a programada da abertura vale: a sessão que vira Tarefa no sessoes.json, ou troca de programada, é recusada', async () => {
+    const m = montar({ appsDaProgramada: () => ['calc'], emVigor: { 'T-0a1b2c3d': null, 'T-0000000a': 'P-0a1b2c' } })
+    await m.central.abrir([])
+    await expect(m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'calc' } }, undefined, tarefa)).rejects.toThrow(PAPEL_MUDADO)
+    const outra = { ...tarefa, sessao: 'T-0000000a', programada: 'P-ffffff', chave: 'programada:P-ffffff' }
+    await expect(m.central.atender('T-0000000a', { pedido: 'aprovar', app: { executavel: 'calc' } }, undefined, outra)).rejects.toThrow(PAPEL_MUDADO)
+    expect(await m.central.atender('T-0000000a', { pedido: 'aprovar', app: { executavel: 'calc' } }, undefined, { ...tarefa, sessao: 'T-0000000a' })).toEqual({ decisao: 'permitido', aprovados: ['calc'] })
+  })
+
+  it('as chaves e os terminais em vigor vão ao selo e voltam na reabertura do app (só os vivos); sem selo legível, nada', async () => {
+    const chave = 'conversa:C:\\projetos\\r1\nC-1a2b3c'
+    const a = montar({ emVigor: {}, semprePermitidosNoArquivo: [{ executavel: 'excel', nome: 'Excel' }] })
+    await gravarSelo(join(a.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: ['excel'], pararTudo: false, parados: [] })
+    // Antes da abertura, nada vai ao disco (gravar o selo antes de lê-lo apagaria o resto); vale por cima do lido.
+    a.central.selarChave('sessao:T-0000000c', true)
+    a.central.abriu('T-0000000a', { programada: null })
+    await a.central.abrir(['T-0000000a'])
+    a.central.selarChave(chave, true)
+    a.central.abriu('T-0000000b', { programada: 'P-0a1b2c' })
+    a.central.selarChave('sessao:T-0000000c', false)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(await a.seloAgora()).toMatchObject({ semprePermitidos: ['excel'], computerLigado: [chave], computerEmVigor: { 'T-0000000a': null, 'T-0000000b': 'P-0a1b2c' } })
+    expect(a.central.chaveSelada(chave)).toBe(true)
+    expect(a.central.chaveSelada('sessao:T-0000000c')).toBe(false)
+
+    // Reabertura: o T-0000000b morreu com o app; o T-0000000a segue vivo no serviço.
+    const b = montar({ dados: a.dados, emVigor: {} })
+    expect(b.central.chaveSelada(chave)).toBe(false)
+    await b.central.abrir(['T-0000000a'])
+    expect(b.central.chaveSelada(chave)).toBe(true)
+    expect(b.central.emVigor('T-0000000a')).toBe(true)
+    expect(b.central.emVigor('T-0000000b')).toBe(false)
+    expect(await b.central.atender('T-0000000a', { pedido: 'estado' })).toMatchObject({ hash: expect.any(String) })
+    expect(b.central.retrato().semprePermitidos.map((x) => x.executavel)).toEqual(['excel'])
+
+    // O selo escrito por fora (ilegível): nenhuma chave e nenhum terminal em vigor.
+    writeFileSync(join(a.pastaDoComputer, 'selo.bin'), '{"v":1,"computerLigado":["x"]}')
+    const c = montar({ dados: a.dados, emVigor: {} })
+    await c.central.abrir(['T-0000000a'])
+    expect(c.central.chaveSelada(chave)).toBe(false)
+    expect(c.central.emVigor('T-0000000a')).toBe(false)
   })
 })

@@ -1,8 +1,8 @@
 // A vez do mouse e do teclado reais (DESIGN_COMPUTER_USE_NO_APP, C11, C12, Decisão 134): uma por app. Só uma sessão
 // por vez manda clique, tecla, arrasto ou rolagem reais; as outras esperam na fila, por ordem de pedido, até 2 min,
 // e então recebem "ocupado" com quem tem a vez. A vez vale até `soltar` ou até 5 s sem novo pedido do mesmo terminal
-// (o servidor pede a cada ação real, e renova enquanto uma ação demora). Leitura e ações por elemento em segundo plano
-// não entram na fila.
+// (o servidor pede a cada ação real e, enquanto uma ação demora, renova a cada 2 s com `renovar`, que nunca entra na
+// fila). Leitura e ações por elemento em segundo plano não entram na fila.
 import type { DonoDoMouse } from '@shared/computer'
 
 /** Quanto um pedido espera na fila (C11). */
@@ -77,13 +77,16 @@ export function criarVezDoMouse(deps: DepsDaVez = {}) {
     /**
      * Pedido da vez pelo servidor. Livre ou já do mesmo terminal: concede (e renova a folga). Ocupada: entra na fila e
      * responde quando chegar a vez, ou "ocupado" em 2 min. Ferramenta que não é entrada real: concede sem entrar.
+     * `renovar` (A3): o servidor segura a vez durante uma ação real longa; ocupada por outro, responde "ocupado" na
+     * hora, sem entrar na fila (a ação em curso já está no ar).
      */
-    pedir(sessao: string, quem: string, o: { ferramenta?: unknown; sinal?: AbortSignal } = {}): Promise<RespostaDaVez> {
+    pedir(sessao: string, quem: string, o: { ferramenta?: unknown; sinal?: AbortSignal; renovar?: boolean } = {}): Promise<RespostaDaVez> {
       if (o.ferramenta !== undefined && !ehEntradaReal(o.ferramenta)) return Promise.resolve({ vez: 'concedida' })
       if (!dono || dono.sessao === sessao) {
         conceder(sessao, quem)
         return Promise.resolve({ vez: 'concedida' })
       }
+      if (o.renovar) return Promise.resolve({ vez: 'ocupado', quem: dono.quem })
       if (o.sinal?.aborted) return Promise.resolve({ vez: 'ocupado', quem: dono.quem })
       return new Promise<RespostaDaVez>((resolve) => {
         const n: NaFila = { sessao, quem, responder: resolve, cancelar: () => undefined }

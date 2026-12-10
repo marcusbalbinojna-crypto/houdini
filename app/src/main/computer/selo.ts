@@ -21,6 +21,13 @@ export type Selo = {
   semprePermitidos: string[]
   /** Ausente num selo gravado antes da U4: a primeira abertura dela adota as Tarefas do arquivo uma vez. */
   tarefas?: Record<string, TarefaNoSelo>
+  /**
+   * As chaves do computer use que o app ligou (M1): `conversa:<pasta do projeto>\n<C-xxxxxx>` e `sessao:<terminal>`. O
+   * `C-xxxxxx.json` e o `sessoes.json` ficam ao alcance do agente e sozinhos não ligam nada. Ausente: nenhuma.
+   */
+  computerLigado?: string[]
+  /** Os terminais que o app abriu com o `--mcp-config` dele (M1), com a programada na Tarefa (nulo nas outras). */
+  computerEmVigor?: Record<string, string | null>
   pararTudo: boolean
   parados: string[]
 }
@@ -46,6 +53,16 @@ export function validarSelo(valor: unknown): Selo | null {
       tarefas[id] = { hash: tarefa.hash, conferidoAte: typeof tarefa.conferidoAte === 'string' ? tarefa.conferidoAte : null }
     }
     selo.tarefas = tarefas
+  }
+  if (s.computerLigado !== undefined) {
+    const ligado = listaDeTextos(s.computerLigado)
+    if (!ligado) return null
+    selo.computerLigado = ligado
+  }
+  if (s.computerEmVigor !== undefined) {
+    const v = s.computerEmVigor
+    if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.values(v).every((p) => p === null || typeof p === 'string')) return null
+    selo.computerEmVigor = { ...(v as Record<string, string | null>) }
   }
   return selo
 }

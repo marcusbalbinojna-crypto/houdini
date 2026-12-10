@@ -52,6 +52,15 @@ describe('a cópia do servidor (Decisão 152)', () => {
     expect(readFileSync(r.mcp, 'utf8')).not.toMatch(/ficha-|\\\\.\\\\pipe/)
   })
 
+  it('M2: o --mcp-config zera as trocas de script dos testes (um setx do agente não troca o runtime) e leva os protegidos', () => {
+    const m = montar()
+    const r = preparado(m.pasta.preparar())
+    const env = JSON.parse(readFileSync(r.mcp, 'utf8')).mcpServers['houdini-computer'].env
+    expect(env).toMatchObject({ HOUDINI_COMPUTER_RUNTIME_CMD: '', HOUDINI_COMPUTER_TELA_CMD: '', ORQ_APP_PROTEGIDOS: '${ORQ_APP_PROTEGIDOS}' })
+    // A cópia não leva o runtime falso, sem o qual o servidor ignora a troca.
+    expect(readdirSync(m.copia).sort()).toEqual([...ARQUIVOS_DO_SERVIDOR, 'materializado.json'].sort())
+  })
+
   it('travas.mjs da cópia editado: a próxima abertura recopia; editado junto com o materializado.json, também', () => {
     const m = montar()
     preparado(m.pasta.preparar())

@@ -65,6 +65,25 @@ describe('vez do mouse (C11, C12)', () => {
     expect(m.vez.dono()).toBeNull()
   })
 
+  it('A3: a renovação segura a vez numa ação mais longa que a folga; a de quem não tem a vez responde na hora, fora da fila', async () => {
+    const m = montar()
+    await m.vez.pedir(A, 'Conversa A', { ferramenta: 'real_click' })
+    const deB = m.vez.pedir(B, 'Worker B', { ferramenta: 'screen_click' })
+    // Uma ação real de 12 s, com o servidor renovando a cada 2 s: a vez não passa a B no meio.
+    for (let t = 0; t < 12_000; t += 2_000) {
+      vi.advanceTimersByTime(2_000)
+      expect(await m.vez.pedir(A, 'Conversa A', { ferramenta: 'real_click', renovar: true })).toEqual({ vez: 'concedida' })
+    }
+    expect(m.vez.dono()?.sessao).toBe(A)
+    expect(m.vez.naFila()).toEqual([B])
+    // A renovação de quem não tem a vez (perdeu no Parar, ou a vez já é de outro) não espera na fila.
+    const deC = m.vez.pedir(C, 'Conversa C', { ferramenta: 'real_click', renovar: true })
+    expect(await Promise.race([deC, Promise.resolve('na fila')])).toEqual({ vez: 'ocupado', quem: 'Conversa A' })
+    expect(m.vez.naFila()).toEqual([B])
+    m.vez.soltar(A)
+    expect(await deB).toEqual({ vez: 'concedida' })
+  })
+
   it('encerrar libera a vez e tira da fila; a conexão que fecha sai da fila', async () => {
     const m = montar()
     await m.vez.pedir(A, 'Conversa A', { ferramenta: 'screen_click' })

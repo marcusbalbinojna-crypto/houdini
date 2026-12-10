@@ -140,7 +140,8 @@ const barra = (caminho: string): string => caminho.replace(/\\/g, '/')
 
 /**
  * O `--mcp-config` (Decisão 127), função pura: o `node`, o `servidor.mjs` da cópia conferida, a pasta de dados e o exe
- * do app; as variáveis do canal por `${}` (a ficha nunca vai ao disco). O nome é o hash do conteúdo.
+ * do app; as variáveis do canal e os caminhos protegidos por `${}` (a ficha nunca vai ao disco). As duas trocas de
+ * script dos testes vão vazias (M2): um `setx` do agente não troca o runtime. O nome é o hash do conteúdo.
  */
 export function montarMcpConfig(o: { node: string; pasta: string; dados: string; appExe: string }): { arquivo: string; conteudo: string } {
   const config = {
@@ -153,8 +154,11 @@ export function montarMcpConfig(o: { node: string; pasta: string; dados: string;
           ORQ_APP_TERMINAL: '${ORQ_APP_TERMINAL}',
           ORQ_APP_FICHA: '${ORQ_APP_FICHA}',
           ORQ_APP_PAPEL: '${ORQ_APP_PAPEL}',
+          ORQ_APP_PROTEGIDOS: '${ORQ_APP_PROTEGIDOS}',
           HOUDINI_COMPUTER_DADOS: barra(o.dados),
-          HOUDINI_COMPUTER_APP_EXE: barra(o.appExe)
+          HOUDINI_COMPUTER_APP_EXE: barra(o.appExe),
+          HOUDINI_COMPUTER_RUNTIME_CMD: '',
+          HOUDINI_COMPUTER_TELA_CMD: ''
         },
         timeout: 600000
       }

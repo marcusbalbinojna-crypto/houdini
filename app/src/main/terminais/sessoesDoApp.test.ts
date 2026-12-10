@@ -3557,6 +3557,21 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     expect(await m.app.enviarMensagem('T-0000abcd', 'continue', [])).toEqual({ situacao: 'entregue', motivo: null })
     expect(c.linhas).toEqual([['continue', undefined]])
   })
+  it('M4: sessão de Tarefa viva no serviço depois de o app cair; reanexada na volta, continua sem a marca de "voltar sozinha" (a execução a encerra)', async () => {
+    const antes = servicoFalso()
+    const m = await montar(undefined, undefined, undefined, { deps: { servico: antes.servico } })
+    const programada = { id: 'P-0a1b2c', nome: 'Somar', pedido: 'Some 2 e 3', projetoId: 'r1', horario: '0 8 * * *', gasto: 'economico', ativa: true, computerUse: false, apps: [], atalhosDeSistema: false, tempoMaximoMin: 30, criadaEm: '2026-12-09T10:00:00.000Z', origem: 'marcus', conferidoAte: '2026-12-09T10:00:00.000Z', disparos: [] } as unknown as Parameters<SessoesDoApp['abrirTarefa']>[0]
+    const disparo = { id: 'E-0a1b2c3d', previstoPara: '2026-12-09T11:00:00.000Z', inicio: '2026-12-09T11:00:00.000Z', fim: null, estado: 'rodando', atrasoMin: 0, motivo: null, resumo: null, sessao: null } as Parameters<SessoesDoApp['abrirTarefa']>[1]
+    const id = m.app.abrirTarefa(programada, disparo)
+    const depois = servicoFalso()
+    const reaberto = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho, deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(id)] } } })
+    expect(depois.reanexados).toEqual([id])
+    expect(reaberto.app.situacaoDaTarefa(id)).toMatchObject({ viva: true, digitou: false })
+    expect(gravadas(reaberto).find((r) => r.id === id)).toMatchObject({ papel: 'tarefa', viviaAoSair: false, encerradaEm: null })
+    // Uma segunda saída do app também não a marca.
+    reaberto.app.prepararSaida()
+    expect(gravadas(reaberto).find((r) => r.id === id)?.viviaAoSair).toBe(false)
+  })
 })
 
 describe('mensagem do chat no terminal da sessão do app', () => {
@@ -3864,6 +3879,7 @@ describe('sessão de uma Tarefa programada (U3, Decisão 137)', () => {
     abertos.splice(abertos.indexOf(m.app), 1)
     expect(gravados(m.projeto.caminho).find((r) => r.id === id)?.viviaAoSair).toBe(false)
   })
+
 })
 
 describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', () => {
@@ -3872,8 +3888,13 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
   const REGRA = 'Edit(//c/dados/computer/**)'
 
   function centralFalsa(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null } = {}) {
-    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], quem: [] as unknown[], encerrados: [] as string[], atalhos: [] as [string, boolean][] }
+    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], quem: [] as unknown[], encerrados: [] as string[], atalhos: [] as [string, boolean][], abertos: [] as [string, { programada: string | null } | null][] }
+    // M1: as chaves seladas pelo app, como a central as guarda no selo.
+    const seladas = new Set<string>()
     const computer: ComputerNasSessoes = {
+      chaveSelada: (chave) => seladas.has(chave),
+      selarChave: (chave, ligada) => void (ligada ? seladas.add(chave) : seladas.delete(chave)),
+      abriu: (t, c) => void chamadas.abertos.push([t, c]),
       indisponivel: () => o.indisponivel ?? null,
       regras: () => [REGRA],
       protegidosNoAmbiente: () => 'C:\\dados\\computer;C:\\dados\\orquestrador.json',
@@ -3893,15 +3914,16 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       mudarAtalhos: (t, ligado) => void chamadas.atalhos.push([t, ligado]),
       conferirAppDaTarefa: (e) => conferirSemprePermitido(e, 'C:\\Houdini\\Houdini.exe')
     }
-    return { computer, chamadas }
+    return { computer, chamadas, seladas }
   }
 
   /** O app com a central falsa e o --settings com computer use gravado (ou não) pelo `settingsComSkills`. */
-  async function comComputer(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null; semSettings?: boolean; extras?: string[] } = {}) {
+  async function comComputer(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null; semSettings?: boolean; extras?: string[]; sessoesGravadas?: (caminho: string) => unknown[] } = {}) {
     const central = centralFalsa(o)
     const pedidos: { worker: boolean; negar: readonly string[]; comComputer: boolean }[] = []
     const m = await montar(undefined, undefined, undefined, {
       extras: o.extras,
+      ...(o.sessoesGravadas ? { sessoesGravadas: o.sessoesGravadas } : {}),
       deps: {
         computer: central.computer,
         settingsComSkills: (worker, _desligadas, negar, comComputer) => {
@@ -4130,6 +4152,99 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
     expect(m.app.sessoes()[0].estado).toBe(antes)
   })
 
+  describe('M1: a chave só vale pelo que o app gravou e selou', () => {
+    const gravada = (caminho: string, id: string, n: number, mudanca: Record<string, unknown>) => ({
+      id,
+      agente: 'claude',
+      papel: 'conversa',
+      projetoId: 'r1',
+      projeto: 'projeto',
+      pasta: caminho,
+      claudeSessionId: `11111111-2222-4333-8444-00000000000${n}`,
+      sessoesAnteriores: [],
+      transcricao: null,
+      titulo: id,
+      task: null,
+      conversa: null,
+      orquestrador: null,
+      worktree: null,
+      estado: 'done',
+      ultimaMensagem: null,
+      criadaEm: '2026-12-01T10:00:00.000Z',
+      atualizadaEm: '2026-12-01T10:05:00.000Z',
+      encerradaEm: '2026-12-01T10:05:00.000Z',
+      codigoSaida: 0,
+      ...mudanca
+    })
+    const ultimo = (m: { processos: { args: string[] }[] }) => m.processos[m.processos.length - 1]
+    const comMcp = (args: string[]) => args.some((a) => a.startsWith('--mcp-config'))
+
+    it('"computerUse": true escrito por fora no C-xxxxxx.json não liga o computer use, nem na retomada nem no worker; o cabeçalho do app liga', async () => {
+      const m = await workerDaConversa(false)
+      registrarConversa(m.projeto.caminho, m.conversa, { computerUse: true })
+      expect(lerConversa(m.projeto.caminho, m.conversa)).toMatchObject({ computerUse: true })
+      m.processos[1].sair(0)
+      m.app.retomar(m.w)
+      expect(comMcp(ultimo(m).args)).toBe(false)
+      m.processos[0].sair(0)
+      m.app.retomar(m.orq)
+      expect(comMcp(ultimo(m).args)).toBe(false)
+      expect(m.chamadas.preparar).toBe(0)
+      expect(m.app.sessoes().find((s) => s.id === m.orq)?.computer).toMatchObject({ ligado: false, emVigor: false })
+      // Ligada pelo app, vale na próxima retomada.
+      expect(m.app.mudarComputerUse(m.orq, true).ok).toBe(true)
+      m.processos[m.processos.length - 1].sair(0)
+      m.app.retomar(m.orq)
+      expect(ultimo(m).args).toContain(`--mcp-config=${MCP}`)
+    })
+
+    it('"computerUse": true escrito por fora no sessoes.json não liga a sessão conversa nem uma "Tarefa" forjada; o cabeçalho do app liga', async () => {
+      const m = await comComputer({
+        sessoesGravadas: (caminho) => [gravada(caminho, 'T-0000000d', 4, { computerUse: true }), gravada(caminho, 'T-0000000e', 5, { papel: 'tarefa', programada: 'P-0a1b2c', computerUse: true })]
+      })
+      m.app.retomar('T-0000000d')
+      expect(comMcp(ultimo(m).args)).toBe(false)
+      expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
+      expect(m.app.sessoes().find((s) => s.id === 'T-0000000d')?.computer).toMatchObject({ ligado: false })
+      let tarefa: string | null = null
+      try {
+        m.app.retomar('T-0000000e')
+        tarefa = 'T-0000000e'
+      } catch {
+        // O app pode recusar retomar uma sessão de Tarefa: também não liga nada.
+      }
+      if (tarefa) {
+        expect(comMcp(ultimo(m).args)).toBe(false)
+        expect(ultimo(m).args.some((a) => a.startsWith('--allowedTools'))).toBe(false)
+      }
+      expect(m.chamadas.preparar).toBe(0)
+      expect(m.chamadas.abertos.every(([, c]) => c === null)).toBe(true)
+      // O cabeçalho do app sela a chave da sessão: a próxima retomada abre com o computer use.
+      m.processos[0].sair(0)
+      expect(m.app.mudarComputerUse('T-0000000d', true).ok).toBe(true)
+      m.app.retomar('T-0000000d')
+      expect(ultimo(m).args).toContain(`--mcp-config=${MCP}`)
+      expect(m.chamadas.abertos.at(-1)).toEqual(['T-0000000d', { programada: null }])
+    })
+
+    it('um --mcp-config= nos argumentos extras não liga o ORQ_APP_COMPUTER nem o computer use em vigor na central', async () => {
+      const m = await comComputer({ extras: ['--mcp-config=C:\\agente\\mcp.json'] })
+      const { sessao } = m.app.novaConversa(m.projeto, 'x')
+      expect(m.processos[0].args).toContain('--mcp-config=C:\\agente\\mcp.json')
+      expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
+      expect(m.processos[0].env.ORQ_APP_PROTEGIDOS).toBeUndefined()
+      expect(m.chamadas.abertos).toEqual([[sessao, null]])
+      expect(m.app.sessoes()[0].computer).toMatchObject({ emVigor: false })
+    })
+
+    it('a central recebe o terminal da conversa em vigor sem programada (a da Tarefa, no teste T11 abaixo)', async () => {
+      const m = await comComputer()
+      const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+      expect(m.chamadas.abertos).toEqual([[sessao, { programada: null }]])
+      expect(m.seladas.has(`sessao:${sessao}`)).toBe(true)
+    })
+  })
+
   describe('Tarefa com computer use (U4, T11, R4)', () => {
     const programada = (extra: Record<string, unknown> = {}) =>
       ({
@@ -4168,6 +4283,8 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       expect(m.processos[0].env).toMatchObject({ ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'tarefa' })
       expect(gravadas(m.projeto.caminho).find((r) => r.id === id)).toMatchObject({ papel: 'tarefa', programada: 'P-0a1b2c', computerUse: true })
       expect(m.app.sessoes().find((s) => s.id === id)?.computer).toMatchObject({ ligado: true, emVigor: true })
+      // M1: a central recebe o terminal em vigor com a programada da abertura.
+      expect(m.chamadas.abertos).toEqual([[id, { programada: 'P-0a1b2c' }]])
       // Sem o campo "Atalhos de sistema", os atalhos ficam desligados.
       expect(m.chamadas.atalhos).toEqual([])
     })

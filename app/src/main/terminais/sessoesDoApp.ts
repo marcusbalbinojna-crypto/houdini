@@ -140,6 +140,17 @@ export type ComputerNasSessoes = {
   daSessao(terminal: string, p: { ligado: boolean; emVigor: boolean; naoSubiu: string | null }): ComputerDaSessao
   /** A chave estava ligada e o computer use não subiu: log e notificação (Decisão 152). */
   naoSubiu(terminal: string, motivo: string): void
+  /**
+   * M1: a chave ligada pelo app e selada (`conversa:<pasta>\n<C-xxxxxx>`, `sessao:<terminal>`). O `C-xxxxxx.json` e o
+   * `sessoes.json` ficam ao alcance do agente: sozinhos não ligam nada.
+   */
+  chaveSelada(chave: string): boolean
+  /** M1: o app ligou ou desligou uma chave. */
+  selarChave(chave: string, ligada: boolean): void
+  /** M1: o processo abriu com o `--mcp-config` do app (na Tarefa, com a programada) ou sem ele; só os em vigor são atendidos. */
+  abriu(terminal: string, comComputer: { programada: string | null } | null): void
+  /** M1: o terminal abriu com o computer use do app (para a sessão reanexada, que abriu noutra execução). */
+  emVigor?(terminal: string): boolean
   /** Sessão encerrada: sai de `parados` e de `atalhos` (R4). */
   encerrou(terminal: string): Promise<void>
   /** A chave "Atalhos de sistema" da sessão (R4); na Tarefa, o campo dela liga ao abrir (U4). Ausente: sem atalhos. */
@@ -531,6 +542,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const emVigor = new Map<string, boolean>()
   const naoSubiu = new Map<string, string>()
   const chavesDasConversas = new Map<string, boolean>()
+  /** O `--mcp-config=` que o app pôs na linha de cada sessão (um igual nos argumentos extras não conta). */
+  const mcpDaAbertura = new Map<string, string>()
+  // M1: a chave do arquivo só vale com a selada pelo app; a do catálogo (`sessoes.json`), com a da sessão.
+  const chaveDaConversa = (caminho: string, conversa: string): string => `conversa:${caminho}\n${conversa}`
+  const chaveDaSessao = (id: string): string => `sessao:${id}`
+  const selada = (chave: string): boolean => deps.computer?.chaveSelada(chave) === true
+  const doCatalogo = (r: RegistroDeSessao | null | undefined): boolean => r?.computerUse === true && selada(chaveDaSessao(r.id))
 
   function agendarEnvio(): void {
     envio ??= setTimeout(() => {
@@ -1033,6 +1051,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const servico = usaServico() ? (deps.servico as ServicoDasSessoes) : null
     const desligadas = skillsDesligadas(deps.projeto(projetoId)?.skillsLiberadas)
     const comComputer = computer ? computerDaAbertura(computer.id, worker, servico, desligadas, negar) : null
+    if (computer) {
+      if (comComputer) mcpDaAbertura.set(computer.id, `--mcp-config=${comComputer.mcp}`)
+      else mcpDaAbertura.delete(computer.id)
+    }
     const settings =
       comComputer?.settings ??
       (servico
@@ -1111,8 +1133,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     saidasSemAviso.delete(registro.id)
     const ficha = canal.novaFicha(registro.id)
     fichas.set(registro.id, ficha)
-    // Computer use (C7, Decisão 147): a sessão abriu com o `--mcp-config`; o gancho passa a negar os caminhos protegidos.
-    const comComputer = registro.agente === 'claude' && argumentos.some((a) => a.startsWith('--mcp-config='))
+    // Computer use (C7, Decisão 147): a sessão abriu com o `--mcp-config` do app; o gancho passa a negar os caminhos
+    // protegidos. Um `--mcp-config=` nos argumentos extras não conta (M1).
+    const doApp = mcpDaAbertura.get(registro.id)
+    mcpDaAbertura.delete(registro.id)
+    const comComputer = registro.agente === 'claude' && doApp !== undefined && argumentos.includes(doApp)
     const doComputer: Record<string, string> = comComputer && deps.computer ? { ORQ_APP_COMPUTER: '1', ORQ_APP_PROTEGIDOS: deps.computer.protegidosNoAmbiente() } : {}
     const doServico = usaServico() ? (deps.servico as ServicoDasSessoes).spawn : null
     try {
@@ -1146,11 +1171,15 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     }
     if (!subagentes.has(registro.id)) subagentes.set(registro.id, vazioDeSubagentes())
     emVigor.set(registro.id, comComputer)
+    // M1: a central só atende o terminal que abriu com o `--mcp-config` do app, com a programada na Tarefa.
+    deps.computer?.abriu(registro.id, comComputer ? { programada: registro.papel === 'tarefa' ? (registro.programada ?? '') : null } : null)
     // Orquestrador e worker: o catálogo guarda como o processo abriu (a chave é a do `C-xxxxxx.json` da conversa; o
     // worker cai nela só quando a conversa sumiu, C7). Sessão `conversa`: o catálogo é a chave, e fica como o Marcus deixou.
     if ((registro.papel === 'orquestrador' || registro.papel === 'worker') && registro.agente === 'claude' && (registro.computerUse === true) !== comComputer) {
       catalogo.mudar(registro.id, { computerUse: comComputer })
     }
+    // M1: o selo guarda o mesmo "como abriu" (orquestrador, worker e Tarefa); na sessão `conversa`, a chave é do Marcus.
+    if (registro.agente === 'claude' && registro.papel !== 'conversa') deps.computer?.selarChave(chaveDaSessao(registro.id), comComputer)
     const tempo = agora()
     const estado: EstadoSessao = comPedido ? 'working' : 'done'
     // No serviço o processo só existe quando o `abrir` responde (`aoAbrir`); dentro do app, já existe.
@@ -1887,8 +1916,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       return
     }
     // Sessão `conversa`: a chave é a do catálogo. Worker (C7): a da conversa do orquestrador, relida agora; sem ela, a
-    // do catálogo (como abriu da última vez).
-    const computer = computerNaAbertura(atual, r.papel === 'worker' ? computerDoWorker(atual) : atual.computerUse === true)
+    // do catálogo (como abriu da última vez). A do catálogo só com a selada (M1).
+    const computer = computerNaAbertura(atual, r.papel === 'worker' ? computerDoWorker(atual) : doCatalogo(atual))
     iniciarProcesso(atual, argumentosDoClaude(r.papel, r.projetoId, { retomar: r.claudeSessionId }, null, { modelo: r.modelo ?? null, effort: r.effort ?? null }, atual.worktree, computer), false, true)
   }
 
@@ -1956,8 +1985,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const tempo = agora()
     vivos.set(r.id, { estado: registro.estado ?? 'done', desde: tempo, ganchos: comCanal, ligacao: comCanal ? 'servico' : 'perdida', abriu: true, abertoEm: tempo, ultimaSaida: 0, divergenteDesde: null, divergente: null })
     subagentes.set(r.id, { ...vazioDeSubagentes(), lista: daTranscricao(lerTodosOsMetas(pastaDe(registro)), true) })
-    // Vale o serviço para "está vivo": a marca de encerrada sai; viviaAoSair segue, estadoAoSair volta a nulo.
-    catalogo.mudar(r.id, { encerradaEm: null, codigoSaida: null, viviaAoSair: true, estadoAoSair: null }, true)
+    // Vale o serviço para "está vivo": a marca de encerrada sai; viviaAoSair segue, estadoAoSair volta a nulo. A sessão
+    // de uma Tarefa nunca fica marcada para voltar (Decisão 137, M4): a execução, ao abrir, a encerra.
+    catalogo.mudar(r.id, { encerradaEm: null, codigoSaida: null, viviaAoSair: registro.papel !== 'tarefa', estadoAoSair: null }, true)
     if (!comCanal) {
       situacoes.set(r.id, { tipo: 'sem-ligacao', texto: TEXTO_SEM_LIGACAO, saida: null, desde: tempo })
       return
@@ -2133,7 +2163,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /**
    * A chave da conversa do orquestrador (Decisão 143): o `computerUse` do `C-xxxxxx.json` atual, como o `gasto`
-   * (Decisão 75); o do catálogo (como o processo abriu) só quando o arquivo sumiu ou está ilegível.
+   * (Decisão 75); o do catálogo (como o processo abriu) só quando o arquivo sumiu ou está ilegível. M1: só vale com a
+   * chave da conversa selada pelo app (o arquivo fica na pasta do projeto, ao alcance do agente).
    */
   function computerUseDaConversa(projetoCaminho: string | undefined, conversa: string | null, r: RegistroDeSessao | null): boolean {
     let doArquivo: { computerUse?: unknown } | null = null
@@ -2144,7 +2175,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         log(`conversa ${conversa}: não consegui ler a chave do computer use (${(erro as Error).message}); vale a do catálogo`)
       }
     }
-    const ligado = doArquivo ? doArquivo.computerUse === true : r?.computerUse === true
+    const doDisco = doArquivo ? doArquivo.computerUse === true : doCatalogo(r)
+    const ligado = projetoCaminho && conversa ? doDisco && selada(chaveDaConversa(projetoCaminho, conversa)) : doDisco
     if (projetoCaminho && conversa) chavesDasConversas.set(`${projetoCaminho}\n${conversa}`, ligado)
     return ligado
   }
@@ -2154,24 +2186,24 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (r.papel === 'worker') {
       const orq = r.orquestrador ? catalogo.obter(r.orquestrador) : undefined
       const caminho = orq?.conversa ? deps.projeto(orq.projetoId)?.caminho : undefined
-      if (!orq?.conversa || !caminho) return r.computerUse === true
+      if (!orq?.conversa || !caminho) return doCatalogo(r)
       return chavesDasConversas.get(`${caminho}\n${orq.conversa}`) ?? computerDoWorker(r)
     }
-    if (r.papel !== 'orquestrador' || !r.conversa) return r.computerUse === true
+    if (r.papel !== 'orquestrador' || !r.conversa) return doCatalogo(r)
     const caminho = deps.projeto(r.projetoId)?.caminho
-    if (!caminho) return r.computerUse === true
+    if (!caminho) return doCatalogo(r)
     return chavesDasConversas.get(`${caminho}\n${r.conversa}`) ?? computerUseDaConversa(caminho, r.conversa, r)
   }
 
   /**
    * A chave do worker (C7, item 38): a da conversa do orquestrador que o abriu, lida do `C-xxxxxx.json` na hora, na
-   * abertura e na retomada. Sem o orquestrador, a conversa ou o projeto: o do catálogo (como o worker abriu).
+   * abertura e na retomada. Sem o orquestrador, a conversa ou o projeto: o do catálogo (como o worker abriu), selado.
    */
   function computerDoWorker(r: RegistroDeSessao): boolean {
     const orq = r.orquestrador ? catalogo.obter(r.orquestrador) : undefined
-    if (!orq || orq.papel !== 'orquestrador' || !orq.conversa) return r.computerUse === true
+    if (!orq || orq.papel !== 'orquestrador' || !orq.conversa) return doCatalogo(r)
     const caminho = deps.projeto(orq.projetoId)?.caminho
-    if (!caminho) return r.computerUse === true
+    if (!caminho) return doCatalogo(r)
     return computerUseDaConversa(caminho, orq.conversa, r)
   }
 
@@ -2208,7 +2240,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     if (!deps.computer || r.agente !== 'claude') return null
     return deps.computer.daSessao(r.id, {
       ligado: chaveDoComputer(r),
-      emVigor: vivo && (emVigor.get(r.id) ?? r.computerUse === true),
+      // Reanexada (abriu noutra execução do app): o que o selo guardou da abertura, não o `sessoes.json` (M1).
+      emVigor: vivo && (emVigor.get(r.id) ?? deps.computer.emVigor?.(r.id) ?? false),
       naoSubiu: vivo ? (naoSubiu.get(r.id) ?? null) : null
     })
   }
@@ -2541,6 +2574,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         ...(computerUse ? { computerUse: true } : {}),
         ...camposDoRegistro(naBranch)
       })
+      deps.computer?.selarChave(chaveDaConversa(projeto.caminho, conversa), computerUse)
       chavesDasConversas.set(`${projeto.caminho}\n${conversa}`, computerUse)
       const escolha = escolhaDoGasto(gasto)
       const registro = catalogo.criar({
@@ -2595,9 +2629,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
         const caminho = deps.projeto(r.projetoId)?.caminho
         if (!caminho) throw new RecusaDoApp('o projeto desta conversa saiu da lista do app')
         registrarConversa(caminho, r.conversa, { computerUse: ligado })
+        deps.computer?.selarChave(chaveDaConversa(caminho, r.conversa), ligado)
         chavesDasConversas.set(`${caminho}\n${r.conversa}`, ligado)
         deps.aoGravarRegistro?.()
-      } else catalogo.mudar(id, { computerUse: ligado }, true)
+      } else {
+        catalogo.mudar(id, { computerUse: ligado }, true)
+        deps.computer?.selarChave(chaveDaSessao(id), ligado)
+      }
       log(`sessão ${id}: computer use ${ligado ? 'ligado' : 'desligado'}${vivoEmAlgumLugar(id) ? ' (vale ao retomar)' : ''}`)
       deps.aoMudar()
       return { ok: true, motivo: null }
