@@ -993,10 +993,18 @@ button:disabled {
   min-height: 52px;
 }
 
-/* Cabeçalho da lista de sessões: busca e botão Projetos numa linha. Sem o antigo
-   select de filtro, a busca fica com uns 170px na coluna mais estreita (250px). */
+/* Cabeçalho da lista de sessões: a busca numa linha e, embaixo, os botões Projetos e Histórico. Os três numa linha
+   só deixavam a busca com uns 60px na coluna mais estreita (250px). */
 .cabeca-lista {
-  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: stretch;
+}
+.cabeca-lista .busca {
+  flex: none;
+}
+.acoes-lista {
+  display: flex;
+  gap: var(--s-2);
 }
 
 .busca {
@@ -1126,22 +1134,10 @@ button:disabled {
   transform: rotate(90deg);
 }
 
-.grupo[data-tom='inativas'] {
-  background: rgba(12, 13, 16, 0.45);
-}
-.grupo[data-tom='inativas'] .grupo-alternar {
-  min-height: 40px;
-}
-/* Inativa e adormecida recuam pelo título em cinza e pela lâmpada vazada, não por transparência: o texto continua
-   com contraste AA sobre o fundo escuro. */
-.grupo[data-tom='inativas'] .grupo-corpo .sessao .sessao-titulo,
+/* Adormecida recua pelo título em cinza e pela lâmpada vazada, não por transparência: o texto continua com
+   contraste AA sobre o fundo escuro. */
 .sessao[data-adormecida] .sessao-titulo {
   color: var(--texto-2);
-}
-.grupo[data-tom='inativas'] .grupo-corpo .sessao:hover .sessao-titulo,
-.grupo[data-tom='inativas'] .grupo-corpo .sessao:focus-visible .sessao-titulo,
-.grupo[data-tom='inativas'] .grupo-corpo .sessao[aria-current='true'] .sessao-titulo {
-  color: var(--texto);
 }
 .subgrupo + .subgrupo {
   margin-top: var(--s-1);
@@ -4102,6 +4098,159 @@ button:disabled {
   margin: 0;
   line-height: 1.5;
 }
+/* ---------- Histórico: sessões encerradas, fechadas e adormecidas ---------- */
+
+/* Altura fixa: filtrar não faz o diálogo pular de tamanho. Só a lista rola; cabeça e filtros ficam. */
+.dialogo.historico {
+  display: flex;
+  flex-direction: column;
+  height: min(680px, calc(100vh - 48px));
+}
+.dialogo.historico h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dialogo.historico h2 .contador {
+  margin-left: 2px;
+}
+.filtros-historico {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) 18px;
+  border-bottom: 1px solid var(--linha);
+}
+.filtros-historico .busca {
+  flex: 1 1 220px;
+}
+.filtros-historico select {
+  height: 32px;
+  max-width: 200px;
+  padding: 0 8px;
+  border-radius: var(--r-2);
+  border: 1px solid var(--linha);
+  background: var(--fundo);
+  color: var(--texto-2);
+  font-size: 13px;
+}
+.seletor-periodo {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--linha);
+  border-radius: var(--r-2);
+  background: var(--fundo);
+}
+.seletor-periodo label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-1);
+  color: var(--texto-2);
+  font: 500 12.5px/1 var(--f-texto);
+  cursor: pointer;
+  transition:
+    background var(--rapido) var(--curva),
+    color var(--rapido) var(--curva);
+}
+.seletor-periodo label:hover {
+  color: var(--texto);
+  background: var(--sobre);
+}
+.seletor-periodo label[data-marcado] {
+  color: var(--texto);
+  background: color-mix(in srgb, var(--texto) 10%, var(--sobre));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--texto) 35%, transparent);
+}
+/* O rádio fica no lugar (setas, leitor de tela), mas invisível: o rótulo inteiro é o alvo. */
+.seletor-periodo input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seletor-periodo label:has(input:focus-visible) {
+  outline: 2px solid var(--texto);
+  outline-offset: 1px;
+}
+.dialogo.historico .corpo {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-1) 0;
+  gap: 0;
+}
+.lista-historico {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.linha-historico {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 18px 0 10px;
+  transition: background var(--rapido) var(--curva);
+}
+.linha-historico:hover {
+  background: var(--elevado);
+}
+/* Logo do projeto à esquerda, nas duas linhas; em cima o título e o tempo, embaixo o projeto e o estado. */
+.historico-sessao {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 3px;
+  align-items: center;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--texto-2);
+  text-align: left;
+}
+.historico-sessao:hover,
+.historico-sessao:focus-visible,
+.historico-sessao[aria-current='true'] {
+  color: var(--texto);
+}
+.historico-sessao .logo-projeto {
+  grid-row: 1 / span 2;
+}
+.historico-sessao .logo-projeto.iniciais {
+  color: var(--texto-2);
+}
+.historico-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: 500 13px/1.35 var(--f-texto);
+  white-space: nowrap;
+}
+.historico-tempo {
+  color: var(--texto-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.historico-meta {
+  grid-column: 2 / -1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  color: var(--texto-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .lista-projetos {
   list-style: none;
   margin: 0;

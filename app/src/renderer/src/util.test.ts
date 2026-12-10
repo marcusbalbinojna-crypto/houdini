@@ -17,6 +17,10 @@ import {
   estadoDoGrupo,
   estadoMaisUrgente,
   exibicaoDaSessao,
+  filtrarHistorico,
+  horaNoHistorico,
+  inicioDoPeriodo,
+  sessoesDoHistorico,
   iniciaisDoProjeto,
   indiceAoNavegar,
   papelDaSessao,
@@ -28,7 +32,8 @@ import {
   separarAtivas,
   separarFixadas,
   vaiParaInativas,
-  vistaDaSessao
+  vistaDaSessao,
+  type FiltroDoHistorico
 } from './util'
 
 describe('ROTULO_DO_NODE (revisão do Fluxo, P7)', () => {
@@ -539,5 +544,67 @@ describe('projeto do grupo da lista lateral', () => {
     expect(projetoDoGrupo('domínio contábil', projetos)?.id).toBe('p3')
     expect(projetoDoGrupo('orquestrador', projetos)).toBeUndefined()
     expect(projetoDoGrupo('axion-flow', undefined)).toBeUndefined()
+  })
+})
+
+describe('tela Histórico', () => {
+  // Datas locais: "hoje" começa à meia-noite do fuso de quem roda o teste.
+  const agora = new Date(2026, 11, 10, 15, 0).getTime()
+  const hora = (dia: number, h: number, min = 0) => new Date(2026, 11, dia, h, min).getTime()
+  const DIA = 24 * 60 * 60_000
+  const historico = [
+    sessao('hoje-cedo', { encerrada: true, atualizadaEm: hora(10, 0, 0), titulo: 'Corrigir login' }),
+    sessao('ontem', { fechada: true, atualizadaEm: hora(9, 23, 59), titulo: 'Corrigir build' }),
+    sessao('flow-hoje', { adormecida: true, projeto: 'axion-flow', atualizadaEm: hora(10, 9), titulo: 'Corrigir login no Flow' }),
+    sessao('semana', { encerrada: true, atualizadaEm: agora - 7 * DIA, titulo: 'Corrigir login antigo' }),
+    sessao('mes', { encerrada: true, atualizadaEm: agora - 7 * DIA - 1, titulo: 'Tela nova' }),
+    sessao('so-desde', { encerrada: true, atualizadaEm: 0, desde: agora - 40 * DIA, titulo: 'Corrigir relatório' }),
+    sessao('sem-hora', { encerrada: true, atualizadaEm: 0, desde: 0, titulo: 'Corrigir sem hora' })
+  ]
+  const filtrar = (filtro: Partial<FiltroDoHistorico>) => ids(filtrarHistorico(historico, { busca: '', projeto: null, periodo: 'tudo', ...filtro }, agora))
+
+  it('lista as que iam para "Inativas", menos as fixadas; a com marca entra, a parada não', () => {
+    const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('fixada', { fechada: true }), sessao('marcada', { adormecida: true, marca: 'decisao' })]
+    expect(ids(sessoesDoHistorico(todas, ['fixada']))).toEqual(['enc', 'marcada'])
+  })
+
+  it('a hora é a última atividade, senão o começo do estado', () => {
+    expect(horaNoHistorico({ atualizadaEm: 5, desde: 3 })).toBe(5)
+    expect(horaNoHistorico({ atualizadaEm: 0, desde: 3 })).toBe(3)
+  })
+
+  it('sem filtro, todas da mais recente para a mais antiga; sem hora conhecida no fim', () => {
+    expect(filtrar({})).toEqual(['flow-hoje', 'hoje-cedo', 'ontem', 'semana', 'mes', 'so-desde', 'sem-hora'])
+  })
+
+  it('"Hoje" começa à meia-noite local: a de 00:00 entra, a de 23:59 de ontem não', () => {
+    expect(inicioDoPeriodo('hoje', agora)).toBe(hora(10, 0, 0))
+    expect(filtrar({ periodo: 'hoje' })).toEqual(['flow-hoje', 'hoje-cedo'])
+  })
+
+  it('7 e 30 dias contam de agora, com o limite dentro; hora desconhecida só em "tudo"', () => {
+    expect(filtrar({ periodo: '7d' })).toEqual(['flow-hoje', 'hoje-cedo', 'ontem', 'semana'])
+    expect(filtrar({ periodo: '30d' })).toEqual(['flow-hoje', 'hoje-cedo', 'ontem', 'semana', 'mes'])
+    expect(inicioDoPeriodo('tudo', agora)).toBeNull()
+  })
+
+  it('busca, projeto e período combinam', () => {
+    expect(filtrar({ busca: 'login' })).toEqual(['flow-hoje', 'hoje-cedo', 'semana'])
+    expect(filtrar({ busca: 'login', projeto: 'orquestrador' })).toEqual(['hoje-cedo', 'semana'])
+    expect(filtrar({ busca: 'login', projeto: 'orquestrador', periodo: 'hoje' })).toEqual(['hoje-cedo'])
+    expect(filtrar({ busca: 'corrigir', periodo: '7d' })).toEqual(['flow-hoje', 'hoje-cedo', 'ontem', 'semana'])
+    expect(filtrar({ projeto: 'axion-flow', periodo: '7d' })).toEqual(['flow-hoje'])
+    expect(filtrar({ busca: 'login', projeto: 'axion-flow', periodo: 'tudo' })).toEqual(['flow-hoje'])
+    expect(filtrar({ busca: 'nada disso' })).toEqual([])
+  })
+
+  it('a busca pega também o nome do projeto, como na lateral', () => {
+    expect(filtrar({ busca: 'axion' })).toEqual(['flow-hoje'])
+  })
+
+  it('não mexe na ordem da lista recebida', () => {
+    const copia = [...historico]
+    filtrarHistorico(historico, { busca: '', projeto: null, periodo: 'tudo' }, agora)
+    expect(historico).toEqual(copia)
   })
 })

@@ -19,6 +19,7 @@ import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
+import { Historico } from './telas/Historico'
 import { Kanban } from './telas/Kanban'
 import { Tarefas } from './telas/Tarefas'
 import { Quadro } from './telas/Quadro'
@@ -380,7 +381,7 @@ function useAvisoDeAtualizado(): void {
 }
 
 export function App() {
-  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, ferramentasAbertas, ajustesAbertos } = useOrq()
+  const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, historicoAberto, ferramentasAbertas, ajustesAbertos } = useOrq()
   useAvisoDeAtualizado()
 
   useEffect(() => {
@@ -432,6 +433,7 @@ export function App() {
       <Rodape />
       {novaConversaAberta && <NovaConversa />}
       {projetosAbertos && <Projetos />}
+      {estado && historicoAberto && <Historico />}
       {ferramentasAbertas && <Ferramentas />}
       {ajustesAbertos && <Ajustes />}
       {estado?.escritorio?.pessoa.primeiroUso && <PrimeiroUso pessoa={estado.escritorio.pessoa} />}

@@ -288,6 +288,52 @@ export function filtrarSessoes(sessoes: Sessao[], busca: string): Sessao[] {
   return sessoes.filter((s) => `${s.titulo} ${s.projeto} ${s.agente} ${s.vinculo?.tasks.map((t) => t.titulo).join(' ') ?? ''}`.toLowerCase().includes(termo))
 }
 
+// ---- tela Histórico ----
+
+/**
+ * As sessões da tela Histórico: as que antes iam para a seção "Inativas" da lateral, pelo mesmo critério
+ * (`vaiParaInativas`), menos as fixadas, que seguem no grupo Fixadas. As com marca "Precisa de você" também entram,
+ * como entravam nas Inativas.
+ */
+export const sessoesDoHistorico = (todas: Sessao[], fixadas: string[]): Sessao[] => separarAtivas(separarFixadas(todas, fixadas).resto, todas).inativas
+
+export type PeriodoDoHistorico = 'hoje' | '7d' | '30d' | 'tudo'
+
+export const PERIODOS_DO_HISTORICO: { periodo: PeriodoDoHistorico; rotulo: string }[] = [
+  { periodo: 'hoje', rotulo: 'Hoje' },
+  { periodo: '7d', rotulo: '7 dias' },
+  { periodo: '30d', rotulo: '30 dias' },
+  { periodo: 'tudo', rotulo: 'Tudo' }
+]
+
+/**
+ * A hora da sessão no Histórico: a última atividade (`atualizadaEm`), senão quando ela entrou no estado (`desde`).
+ * É o mesmo "há 3 h" que a linha da lateral mostra. Zero: hora desconhecida.
+ */
+export const horaNoHistorico = (s: Pick<Sessao, 'atualizadaEm' | 'desde'>): number => s.atualizadaEm || s.desde
+
+const DIA_MS = 24 * 60 * 60_000
+
+/** De quando o período começa, em ms; nulo em "tudo". "Hoje" começa à meia-noite local; 7 e 30 dias contam de agora. */
+export function inicioDoPeriodo(periodo: PeriodoDoHistorico, agora: number): number | null {
+  if (periodo === 'tudo') return null
+  if (periodo === 'hoje') return new Date(agora).setHours(0, 0, 0, 0)
+  return agora - (periodo === '7d' ? 7 : 30) * DIA_MS
+}
+
+export type FiltroDoHistorico = { busca: string; projeto: string | null; periodo: PeriodoDoHistorico }
+
+/**
+ * Busca (a mesma da lateral), projeto (`Sessao.projeto`; nulo, todos) e período juntos, da mais recente para a mais
+ * antiga. O começo do período entra; sessão de hora desconhecida só aparece em "tudo".
+ */
+export function filtrarHistorico(sessoes: Sessao[], filtro: FiltroDoHistorico, agora: number): Sessao[] {
+  const inicio = inicioDoPeriodo(filtro.periodo, agora)
+  return filtrarSessoes(sessoes, filtro.busca)
+    .filter((s) => (filtro.projeto === null || s.projeto === filtro.projeto) && (inicio === null || (horaNoHistorico(s) > 0 && horaNoHistorico(s) >= inicio)))
+    .sort((a, b) => horaNoHistorico(b) - horaNoHistorico(a) || ordemDeCriacao(a, b))
+}
+
 /** Tasks em que a sessão trabalha: as do vínculo, com o cartão completo. */
 export function tasksDaSessao(sessao: Sessao | null, tasks: TaskCartao[]): TaskCartao[] {
   if (!sessao?.vinculo) return []

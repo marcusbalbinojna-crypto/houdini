@@ -45,11 +45,14 @@ type Contexto = {
   abrirNovaConversa(aberta: boolean, inicio?: InicioDaNovaConversa): void
   /** Com o que a janela aberta começou; nulo com ela fechada. */
   novaConversaInicio: InicioDaNovaConversa | null
-  /** Lista lateral: seção das inativas e projetos recolhidos. Guardado nas preferências. */
+  /** Lista lateral: projetos e orquestradores recolhidos e sessões fixadas. Guardado nas preferências. */
   lista: PreferenciasDaLista
   mudarLista(mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista): void
   projetosAbertos: boolean
   abrirProjetos(abertos: boolean): void
+  /** Tela Histórico (botão no topo da lista lateral): as sessões encerradas, fechadas e adormecidas. */
+  historicoAberto: boolean
+  abrirHistorico(aberto: boolean): void
   /** Painel da task: seções abertas ou recolhidas, iguais para todas as tasks. Guardado nas preferências. */
   painel: PreferenciasDoPainel
   alternarSecao(secao: SecaoDoPainel): void
@@ -94,6 +97,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [lista, setLista] = useState<PreferenciasDaLista>(LISTA_PADRAO)
   const mudarLista = useCallback((mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista) => setLista(mudanca), [])
   const [projetosAbertos, abrirProjetos] = useState(false)
+  const [historicoAberto, abrirHistorico] = useState(false)
   const [ferramentas, setFerramentas] = useState<RetratoDasFerramentas | null>(null)
   const [ferramentasAbertas, abrirFerramentas] = useState(false)
   const [painel, setPainel] = useState<PreferenciasDoPainel>(PAINEL_PADRAO)
@@ -210,6 +214,8 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       mudarLista,
       projetosAbertos,
       abrirProjetos,
+      historicoAberto,
+      abrirHistorico,
       painel,
       alternarSecao,
       vistas,
@@ -226,7 +232,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       kanbanProjeto,
       escolherProjetoDoKanban
     }),
-    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, novaConversaInicio, lista, mudarLista, projetosAbertos, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas, kanbanProjeto]
+    [estado, conversa, nav, irPara, avisar, toasts, fecharToast, novaConversaAberta, abrirNovaConversa, novaConversaInicio, lista, mudarLista, projetosAbertos, historicoAberto, painel, alternarSecao, vistas, mudarVista, vistaPadrao, painelAberto, ajustesAbertos, ferramentas, ferramentasAbertas, kanbanProjeto]
   )
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

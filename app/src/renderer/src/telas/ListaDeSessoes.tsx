@@ -1,7 +1,7 @@
-// Lista de todas as sessões (M1): no topo o que espera o Marcus (nunca some) e as sessões fixadas; depois cada
-// projeto, recolhível, com os orquestradores e os workers aninhados embaixo; por último a seção "Inativas"
-// (encerradas, fechadas e adormecidas), recolhida por padrão. O que fica aberto, recolhido ou fixado é guardado
-// nas preferências.
+// Lista das sessões (M1): no topo o que espera o Marcus (nunca some) e as sessões fixadas; depois cada projeto,
+// recolhível, com os orquestradores e os workers aninhados embaixo. As encerradas, fechadas e adormecidas não ficam
+// aqui: estão na tela Histórico, aberta pelo botão do topo (a antiga seção "Inativas" saiu da lateral). O que fica
+// recolhido ou fixado é guardado nas preferências.
 //
 // Teclado: a lista é uma parada só no Tab (foco itinerante). Dentro dela, setas andam linha a linha, Home e End
 // vão às pontas, Enter abre a sessão, seta para a direita e para a esquerda abrem e recolhem um grupo, e F fixa
@@ -9,7 +9,7 @@
 //
 // Botão direito numa linha de sessão (ou, com ela focada, a tecla de menu ou Shift+F10) abre o menu dela
 // (MenuDaSessao): abrir, retomar, fixar, copiar o código e encerrar, sem precisar selecioná-la antes.
-import { Archive, Folders, Pin, Search } from 'lucide-react'
+import { Folders, History, Pin, Search } from 'lucide-react'
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { type ApresentacaoDoWorker, apresentarWorker, workerDaSessao } from '@shared/resumoDoWorker'
@@ -49,17 +49,17 @@ const linhaDoAlvo = (alvo: EventTarget | null): HTMLElement | null =>
 type MenuAberto = { sessao: string; ancora: Ancora; linha: HTMLElement; porTeclado: boolean; em: number }
 
 export function ListaDeSessoes() {
-  const { estado, nav, irPara, lista, mudarLista, abrirProjetos } = useOrq()
+  const { estado, nav, irPara, lista, mudarLista, abrirProjetos, abrirHistorico } = useOrq()
   const agora = useAgora()
   const [busca, setBusca] = useState('')
   const todas = useMemo(() => estado?.sessoes ?? [], [estado?.sessoes])
   const sessoes = useMemo(() => filtrarSessoes(todas, busca), [todas, busca])
   const precisam = useMemo(() => sessoes.filter((s) => s.marca), [sessoes])
   const fixadas = useMemo(() => separarFixadas(sessoes, lista.fixadas), [sessoes, lista.fixadas])
-  const { ativas, inativas } = useMemo(() => separarAtivas(fixadas.resto, todas), [fixadas.resto, todas])
+  // As inativas ficam para a tela Histórico (sessoesDoHistorico, pelo mesmo critério).
+  const { ativas } = useMemo(() => separarAtivas(fixadas.resto, todas), [fixadas.resto, todas])
   const ordemDosProjetos = useMemo(() => (estado?.projetos ?? []).map((p) => p.nome), [estado?.projetos])
   const gruposAtivos = useMemo(() => agruparPorProjeto(ativas, ordemDosProjetos), [ativas, ordemDosProjetos])
-  const gruposInativos = useMemo(() => agruparPorProjeto(inativas, ordemDosProjetos), [inativas, ordemDosProjetos])
   const recolhidos = useMemo(() => new Set(lista.projetosRecolhidos), [lista.projetosRecolhidos])
   const totalFixadas = fixadas.nos.reduce((n, no) => n + 1 + no.workers.length, 0)
 
@@ -85,7 +85,6 @@ export function ListaDeSessoes() {
     (projeto: string) => mudarLista((l) => ({ ...l, projetosRecolhidos: alternarRecolhido(l.projetosRecolhidos, projeto) })),
     [mudarLista]
   )
-  const alternarInativas = useCallback(() => mudarLista((l) => ({ ...l, inativasAbertas: !l.inativasAbertas })), [mudarLista])
   const alternarWorkers = useCallback(
     (id: string) => mudarLista((l) => ({ ...l, orquestradoresRecolhidos: alternarRecolhido(l.orquestradoresRecolhidos, id) })),
     [mudarLista]
@@ -216,7 +215,8 @@ export function ListaDeSessoes() {
     if (menu && !menuDaSessao) setMenu(null)
   }, [menu, menuDaSessao])
 
-  const semResultado = Boolean(busca.trim()) && todas.length > 0 && sessoes.length === 0
+  // Nada à vista com sessões no app: todas no Histórico, ou a busca só acha as de lá.
+  const nadaAVista = todas.length > 0 && precisam.length + fixadas.nos.length + ativas.length === 0
 
   return (
     <aside className="coluna lateral" aria-label="Sessões">
@@ -232,10 +232,16 @@ export function ListaDeSessoes() {
             placeholder="Buscar título, projeto ou task"
           />
         </label>
-        <button type="button" className="botao pequeno" onClick={() => abrirProjetos(true)} title="Projetos do app: adicionar pasta, renomear, remover">
-          <Folders size={13} aria-hidden />
-          Projetos
-        </button>
+        <div className="acoes-lista">
+          <button type="button" className="botao pequeno" onClick={() => abrirProjetos(true)} title="Projetos do app: adicionar pasta, renomear, remover">
+            <Folders size={13} aria-hidden />
+            Projetos
+          </button>
+          <button type="button" className="botao pequeno" onClick={() => abrirHistorico(true)} title="Sessões encerradas, fechadas e adormecidas">
+            <History size={13} aria-hidden />
+            Histórico
+          </button>
+        </div>
       </div>
       {/* Os itens (botões) é que recebem o foco; aqui só se ouvem as teclas e o foco que sobe deles. */}
       <div className="rolagem" ref={rolagem} onKeyDown={aoTeclar} onFocus={aoFocar} onContextMenu={aoMenuDeContexto}>
@@ -246,7 +252,7 @@ export function ListaDeSessoes() {
             <p>{estado.projetos.length ? 'Abra uma conversa nova num dos projetos.' : 'Adicione a pasta de um projeto em Projetos e abra uma conversa nova.'}</p>
           </div>
         )}
-        {semResultado && <p className="lista-sem-resultado">Nenhuma sessão com “{busca.trim()}”.</p>}
+        {nadaAVista && <p className="lista-sem-resultado">{busca.trim() ? `Nenhuma sessão ativa com “${busca.trim()}”.` : 'Nenhuma sessão ativa.'}</p>}
 
         {precisam.length > 0 && (
           <section className="grupo" data-tom="precisa" aria-labelledby="titulo-precisa">
@@ -289,31 +295,6 @@ export function ListaDeSessoes() {
             </SecaoRecolhivel>
           )
         })}
-
-        {inativas.length > 0 && (
-          <SecaoRecolhivel
-            tom="inativas"
-            titulo="Inativas"
-            contador={inativas.length}
-            aberta={lista.inativasAbertas}
-            aoAlternar={alternarInativas}
-            icone={<Archive size={12} aria-hidden />}
-            dica="Encerradas, fechadas e adormecidas"
-          >
-            {gruposInativos.map((grupo) => (
-              <div key={grupo.projeto} className="subgrupo">
-                <h3 className="subgrupo-titulo">
-                  <span className="subgrupo-nome">
-                    <LogoDoProjeto projeto={projetoDoGrupo(grupo.projeto, estado?.projetos)} nome={grupo.projeto} />
-                    <span className="etiqueta-texto">{grupo.projeto}</span>
-                  </span>
-                  <span className="contador">{grupo.total}</span>
-                </h3>
-                <ArvoreDeSessoes nos={grupo.nos} linhas={linhas} />
-              </div>
-            ))}
-          </SecaoRecolhivel>
-        )}
       </div>
       {menuDaSessao && menu && (
         <MenuDaSessao
