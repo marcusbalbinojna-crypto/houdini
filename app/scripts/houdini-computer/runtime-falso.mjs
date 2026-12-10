@@ -2,7 +2,8 @@
 // Grava cada linha recebida em RUNTIME_FALSO_REGISTRO (um JSON por linha) para os testes provarem o que chegou.
 // O "mundo" (o que o Windows responderia) vem de RUNTIME_FALSO_MUNDO, um JSON relido a cada pedido, para o teste
 // mudar a tela entre duas chamadas: sessao, area (área de transferência), foco, apps, janelas, ponto, pontos, resolver,
-// snapshot e pausou_ms (a espera da quietude, S1). Sem o arquivo, valem os padrões abaixo.
+// snapshot, pausou_ms (a espera da quietude, S1) e demora ({ "<tool>": ms }, a resposta daquele pedido atrasa, como
+// uma ação real longa). Sem o arquivo, valem os padrões abaixo.
 // Comportamentos especiais pelo app que chega ao runtime ("pid:<nome>": o processoDoApp falso devolve o nome como pid
 // para estes quatro):
 //   "morrer"           encerra o processo sem responder
@@ -24,11 +25,12 @@ function mundo() {
 const ESPECIAIS = ['morrer', 'requestid-errado', 'devagar', 'bloqueado'];
 const nomeDe = (app) => String(app ?? '').trim().toLowerCase().replace(/\.exe$/, '').replace(/^pid:/, 'pid');
 
-const snapshot = (app, m) => ({
+// A janela pedida (windowId) volta na árvore, como no runtime real; sem ela, a 777.
+const snapshot = (app, m, windowId) => ({
   snapshotId: 'falso',
   app: { name: app, bundleId: app, pid: 4242 },
   windowTitle: m.snapshot?.windowTitle ?? `Janela de ${app}`,
-  windowId: 777,
+  windowId: windowId ?? 777,
   windowBounds: { x: 10, y: 20, width: 800, height: 600 },
   coordinateSpace: 'window',
   truncation: null,
@@ -83,7 +85,7 @@ linhas.on('line', (linha) => {
       case 'list_apps': return { ok: true, apps: [{ name: 'notepad', bundleId: 'notepad', pid: 4242 }] };
       case 'list_windows': return { ok: true, app: { name: op.app, pid: 4242 }, windows: [{ id: 777, title: `Janela de ${op.app}`, x: 0, y: 0, width: 800, height: 600 }] };
       case 'launch_app': return { ok: true, app: { name: op.app, pid: 4242 }, launched: true, delivery: 'background' };
-      case 'get_app_state': return { ok: true, snapshot: snapshot(op.app, m) };
+      case 'get_app_state': return { ok: true, snapshot: snapshot(op.app, m, op.windowId) };
       case 'click': case 'set_value': case 'type_text': case 'hotkey': case 'press_key': case 'scroll': case 'paste_text': case 'drag': case 'perform_secondary_action':
         return {
           ok: true,
@@ -128,6 +130,7 @@ linhas.on('line', (linha) => {
       default: return { ok: false, error: `unsupported tool: ${op.tool}` };
     }
   })();
-  if (especial === 'devagar') setTimeout(() => responder(resposta), 300);
+  const demora = especial === 'devagar' ? 300 : Number(m.demora?.[op.tool]) || 0;
+  if (demora > 0) setTimeout(() => responder(resposta), demora);
   else responder(resposta);
 });

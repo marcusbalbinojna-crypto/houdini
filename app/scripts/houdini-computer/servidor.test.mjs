@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { vistaDoEstado, vistaMaisRestrita } from './servidor.mjs';
+import { comandoPadrao, comandoTela, vistaDoEstado, vistaMaisRestrita } from './servidor.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const TERMINAL = 'T-0a1b2c3d';
@@ -75,6 +75,7 @@ async function abrirServidor(t, opcoes = {}) {
         if (fim < 0) return;
         tratada = true;
         const msg = JSON.parse(resto.slice(0, fim));
+        msg.recebidaEm = Date.now();
         canal.mensagens.push(msg);
         if (msg.tipo === 'gancho') {
           canal.linhas.push(msg.evento?.linha);
@@ -317,7 +318,8 @@ test('C10: estado.json ilegível fica parado (falha fechada)', async (t) => {
 test('C10 e C2: tela.ps1 mudado depois da subida, a próxima ação é recusada e nada vai ao runtime falso', async (t) => {
   // Cópia da pasta, como a materializada: o teste pode editar o tela.ps1 dela.
   const pasta = mkdtempSync(join(tmpdir(), 'houdini-computer-copia-'));
-  for (const f of ['servidor.mjs', 'travas.mjs', 'canalDoApp.mjs', 'runtime.ps1', 'tela.ps1']) copyFileSync(join(AQUI, f), join(pasta, f));
+  // O runtime-falso.mjs vai junto: sem ele ao lado, o servidor ignora a troca do runtime (M2).
+  for (const f of ['servidor.mjs', 'travas.mjs', 'canalDoApp.mjs', 'runtime.ps1', 'tela.ps1', 'runtime-falso.mjs']) copyFileSync(join(AQUI, f), join(pasta, f));
   const s = await abrirServidor(t, { pastaDoServidor: pasta });
   t.after(async () => {
     await s.encerrar();
@@ -331,6 +333,25 @@ test('C10 e C2: tela.ps1 mudado depois da subida, a próxima ação é recusada 
   assert.match(textoDe(r), /a cópia do computer use foi alterada; reabra a sessão/);
   assert.equal(ultimaLinha(s).trava, 'C10');
   assert.equal(s.recebidos().length, antes);
+});
+
+test('M2: a troca do runtime e do tela.ps1 pelo ambiente só vale com o runtime-falso.mjs ao lado; a cópia do app não o leva', () => {
+  const env = { HOUDINI_COMPUTER_RUNTIME_CMD: JSON.stringify(['node', 'do-agente.mjs']), HOUDINI_COMPUTER_TELA_CMD: JSON.stringify(['node', 'do-agente.mjs']) };
+  // A cópia do app: só os cinco arquivos (um `setx` do agente não troca a identidade do alvo nem o foco de senha).
+  const copia = mkdtempSync(join(tmpdir(), 'houdini-computer-copia-'));
+  try {
+    for (const f of ['servidor.mjs', 'travas.mjs', 'canalDoApp.mjs', 'runtime.ps1', 'tela.ps1']) copyFileSync(join(AQUI, f), join(copia, f));
+    for (const [cmd, script] of [[comandoPadrao(env, copia), 'runtime.ps1'], [comandoTela(env, copia), 'tela.ps1']]) {
+      assert.equal(cmd[0], 'powershell.exe');
+      assert.equal(cmd.at(-2), join(copia, script));
+      assert.ok(!cmd.includes('do-agente.mjs'));
+    }
+  } finally {
+    rmSync(copia, { recursive: true, force: true });
+  }
+  // Na pasta dos testes, com o falso ao lado, a troca vale.
+  assert.deepEqual(comandoPadrao(env), ['node', 'do-agente.mjs']);
+  assert.deepEqual(comandoTela(env), ['node', 'do-agente.mjs']);
 });
 
 test('vistaDoEstado e vistaMaisRestrita: a catraca junta o lado mais restrito', () => {
@@ -516,6 +537,27 @@ test('C11: ao sair, a vez volta ao app antes de o processo terminar', async (t) 
   assert.ok(s.canal.mensagens.some((m) => m.pedido === 'soltar'));
 });
 
+test('C11 (A3): ação real mais longa que a folga de 5 s: o servidor renova a vez até terminar; perdida, para e não solta', async (t) => {
+  const s = await abrirServidor(t, { mundo: { demora: { click: 4500 } } });
+  const doMouse = () => s.canal.mensagens.filter((m) => m.pedido === 'vez' || m.pedido === 'soltar');
+  assert.equal((await s.chamar('real_click', { app: 'notepad', x: 1, y: 1 })).isError, false);
+  await pausa(100);
+  const pedidos = doMouse();
+  assert.equal(pedidos[0].pedido, 'vez');
+  assert.notEqual(pedidos[0].renovar, true);
+  assert.ok(pedidos.filter((m) => m.renovar === true).length >= 2, JSON.stringify(pedidos.map((m) => [m.pedido, m.renovar])));
+  assert.equal(pedidos.at(-1).pedido, 'soltar');
+  // O app nunca fica 5 s sem pedido do dono enquanto a ação corre.
+  for (let i = 1; i < pedidos.length; i++) assert.ok(pedidos[i].recebidaEm - pedidos[i - 1].recebidaEm < 5000, `intervalo ${i}`);
+  // A vez perdida no meio (Parar, ou já com outra sessão): para de renovar e não solta o que não tem.
+  const antes = doMouse().length;
+  s.mudarMundo({ demora: { click: 4500 } });
+  s.canal.app = (msg) => (msg.pedido === 'vez' ? (msg.renovar ? { vez: 'ocupado', quem: 'Outra' } : { vez: 'concedida' }) : { ok: true });
+  assert.equal((await s.chamar('real_click', { app: 'notepad', x: 1, y: 1 })).isError, false);
+  await pausa(100);
+  assert.deepEqual(doMouse().slice(antes).map((m) => [m.pedido, m.renovar ?? false]), [['vez', false], ['vez', true]]);
+});
+
 test('S1: a quietude é conferida antes de cada ação real; a espera vai à linha como pausou_ms', async (t) => {
   const s = await abrirServidor(t, { mundo: { pausou_ms: 1234 } });
   await s.chamar('get_app_state', { app: 'notepad' });
@@ -549,6 +591,25 @@ test('R2: lista negada e launch fora das pastas de programas, sem chegar ao runt
   const fora = await s.chamar('launch_app', { app: 'baixado' });
   assert.match(textoDe(fora), /fora das pastas de programas/);
   assert.equal(s.acoes().length, 0);
+});
+
+test('M5: app da Loja na moldura do ApplicationFrameHost: a chave é a do app de dentro e a janela conferida vai ao runtime; a moldura sem app é recusada', async (t) => {
+  const calc = { hwnd: 592510, titulo: 'Calculadora', processo: 'ApplicationFrameHost', executavel: 'calculatorapp', caminho: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_8wekyb3d8bbwe\\CalculatorApp.exe', nome: 'Calculadora', pid: 4572, moldura: true, pidDoApp: 8280 };
+  const vazia = { ...calc, hwnd: 592999, titulo: 'Configurações', executavel: 'applicationframehost', caminho: 'C:\\Windows\\System32\\ApplicationFrameHost.exe', moldura: false };
+  const s = await abrirServidor(t, { mundo: { apps: { calculatorapp: calc, applicationframehost: vazia } } });
+  s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao: 'permitido', aprovados: ['calculatorapp'] } : { vez: 'concedida' });
+  const r = await s.chamar('get_app_state', { app: 'calculatorapp' });
+  assert.equal(r.isError, false, textoDe(r));
+  const estado = s.acoes().at(-1);
+  assert.equal(estado.app, 'pid:4572');
+  assert.equal(estado.windowId, 592510, 'sem a janela, o runtime pegaria a principal da moldura, que pode ser outro app da Loja');
+  const clique = await s.chamar('click', { app: 'calculatorapp', element_index: 1 });
+  assert.equal(clique.isError, false, textoDe(clique));
+  assert.equal(s.acoes().at(-1).windowId, 592510);
+  const so = await s.chamar('get_app_state', { app: 'applicationframehost' });
+  assert.equal(so.isError, true);
+  assert.match(textoDe(so), /lista negada/);
+  assert.equal(s.acoes().length, 2);
 });
 
 test('R4: alt+f4 recusado; com o terminal em atalhos (gravado pelo app), passa; posto por fora, continua recusado', async (t) => {
@@ -662,6 +723,52 @@ test('R3: com o foco num campo de senha, teclas de caractere, de colar e de menu
     const r = await s.chamar(nome, args);
     assert.equal(r.isError, false, `${nome} ${textoDe(r)}`);
   }
+});
+
+test('R3 (A1): Tab ou Enter dentro do texto digitado tecla a tecla é recusado; o foco é conferido de novo depois da tecla', async (t) => {
+  const s = await abrirServidor(t);
+  await s.chamar('screen_capture', {});
+  await s.chamar('screen_click', { x: 10, y: 10 }); // alvo do teclado
+  const antes = s.acoes().length;
+  for (const [nome, args] of [
+    ['real_type_text', { app: 'notepad', text: 'usuario\tS3gr3d0\n' }],
+    ['real_type_text', { app: 'notepad', text: 'usuario\r\nS3gr3d0' }],
+    ['screen_type', { text: 'usuario\tS3gr3d0', method: 'keys' }],
+  ]) {
+    const r = await s.chamar(nome, args);
+    assert.equal(r.isError, true, `${nome} ${JSON.stringify(args)}`);
+    assert.match(textoDe(r), /Tab ou Enter/);
+    assert.equal(ultimaLinha(s).trava, 'R3');
+    assert.equal(ultimaLinha(s).args.text, '[redacted]');
+  }
+  assert.equal(s.acoes().length, antes);
+  assert.doesNotMatch(readFileSync(join(s.dados, 'acoes', `${TERMINAL}.jsonl`), 'utf8'), /S3gr3d0/);
+  // O caminho certo: o texto do campo, a tecla e, no campo seguinte (o de senha), a conferência de novo.
+  assert.equal((await s.chamar('real_type_text', { app: 'notepad', text: 'usuario' })).isError, false);
+  assert.equal((await s.chamar('real_press_key', { app: 'notepad', key: 'tab' })).isError, false);
+  s.mudarMundo({ foco: { senha: true, tipo: 'Edit' } });
+  const senha = await s.chamar('real_type_text', { app: 'notepad', text: 'S3gr3d0' });
+  assert.equal(senha.isError, true);
+  assert.match(textoDe(senha), /campo de senha/);
+  // Colar várias linhas segue: o Ctrl+V não muda o foco.
+  s.mudarMundo({});
+  assert.equal((await s.chamar('screen_type', { text: 'olá\nmundo' })).isError, false);
+  assert.equal((await s.chamar('real_paste_text', { app: 'notepad', text: 'olá\tmundo' })).isError, false);
+});
+
+test('R3 (M6): nas que escrevem, o foco de senha é lido depois da vez e da quietude, imediatamente antes de enviar', async (t) => {
+  const s = await abrirServidor(t);
+  assert.equal((await s.chamar('real_type_text', { app: 'notepad', text: 'oi' })).isError, false);
+  assert.deepEqual(s.recebidos().map((r) => r.tool).slice(-3), ['quietude', 'focoEhSenha', 'type_text']);
+  // A janela de senha vem para a frente durante a espera da quietude: vale o foco de depois.
+  s.mudarMundo({ demora: { quietude: 900 } });
+  const chamada = s.chamar('real_type_text', { app: 'notepad', text: 'S3gr3d0' });
+  await pausa(300);
+  s.mudarMundo({ foco: { senha: true, tipo: 'Edit' } });
+  const r = await chamada;
+  assert.equal(r.isError, true);
+  assert.match(textoDe(r), /campo de senha/);
+  assert.equal(s.acoes().filter((a) => a.tool === 'type_text').length, 1);
 });
 
 test('R3: clique direito num ponto com IsPassword é recusado', async (t) => {

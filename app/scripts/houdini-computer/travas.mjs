@@ -24,8 +24,12 @@ export const LISTA_NEGADA = new Map([
   ['taskschd', 'agendador de tarefas'],
   ['mmc', 'console de administração'],
   ['windowsterminal', 'terminal'],
+  ['wt', 'terminal'],
   ['conhost', 'terminal'],
   ['openconsole', 'terminal'],
+  // Why: a moldura de todo app da Loja (Calculadora, Configurações, Loja). O tela.ps1 resolve o processo da janela de
+  // dentro; se não resolver, aprovar a moldura aprovaria todos esses apps de uma vez (M5).
+  ['applicationframehost', 'moldura dos apps da Loja; o app real é o processo da janela de dentro'],
 ]);
 
 /** Variáveis de ambiente das pastas de onde o launch_app pode abrir um executável (R2). */

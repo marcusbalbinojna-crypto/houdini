@@ -71,6 +71,8 @@ public static class HoudiniTela {
     [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX info);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
@@ -262,10 +264,40 @@ public static class HoudiniTela {
         return (nome ?? "?").ToLowerInvariant();
     }
 
+    // M5: os apps da Loja (Calculadora, Configurações) aparecem numa moldura do ApplicationFrameHost; o app real é o
+    // dono da janela de dentro (Windows.UI.Core.CoreWindow). Com o app suspenso ou minimizado, a CoreWindow sai da
+    // moldura e vira janela de topo com o mesmo título. Sem nenhuma das duas, fica a moldura, que a lista negada recusa:
+    // aprovar a moldura aprovaria todos os apps da Loja de uma vez.
+    static int PidDoApp(IntPtr raiz) {
+        var pid = PidDe(raiz);
+        if (!string.Equals(NomeDoProcesso(pid), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return pid;
+        var real = pid;
+        EnumChildWindows(raiz, (h, d) => {
+            var p = PidDe(h);
+            if (p == 0 || p == pid) return true;
+            real = p;
+            return false;
+        }, IntPtr.Zero);
+        if (real != pid) return real;
+        var titulo = TituloDe(raiz);
+        if (titulo.Length == 0) return pid;
+        EnumWindows((h, d) => {
+            var c = new StringBuilder(64); GetClassName(h, c, c.Capacity);
+            if (c.ToString() != "Windows.UI.Core.CoreWindow" || TituloDe(h) != titulo) return true;
+            var p = PidDe(h);
+            if (p == 0 || p == pid) return true;
+            real = p;
+            return false;
+        }, IntPtr.Zero);
+        return real;
+    }
+
     static Dictionary<string, object> Identidade(IntPtr raiz) {
         var j = Janela(raiz);
         if (j == null) return null;
-        var pid = (int)j["pid"];
+        // "pid" continua o dono da janela (o runtime acha a janela por ele); a identidade é a do app de dentro.
+        var pid = PidDoApp(raiz);
+        if (pid != (int)j["pid"]) { j["moldura"] = true; j["pidDoApp"] = pid; }
         j["executavel"] = ExecutavelDe(pid);
         var caminho = CaminhoDoProcesso(pid);
         j["caminho"] = caminho;
@@ -337,11 +369,28 @@ public static class HoudiniTela {
                         || (titulo.Length > 0 && titulo.IndexOf(agulha, StringComparison.OrdinalIgnoreCase) >= 0);
                 });
             }
-            if (achado == null) throw new Exception("appNotFound(\"" + consulta + "\")");
-            h = achado.MainWindowHandle;
+            if (achado != null) h = achado.MainWindowHandle;
+            // M5: o app da Loja não tem janela principal própria (ela é a moldura do ApplicationFrameHost): vale a
+            // moldura cujo app de dentro tem o nome pedido ("calculatorapp").
+            else if (!porPid) h = MolduraDoApp(agulha.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? agulha.Substring(0, agulha.Length - 4) : agulha);
+            if (h == IntPtr.Zero) throw new Exception("appNotFound(\"" + consulta + "\")");
         }
         if (h == IntPtr.Zero) throw new Exception("windowNotFound: a janela não existe mais");
         return Ok("alvo", Identidade(h));
+    }
+
+    static IntPtr MolduraDoApp(string nome) {
+        var achada = IntPtr.Zero;
+        EnumWindows((h, d) => {
+            if (!IsWindowVisible(h)) return true;
+            var dono = PidDe(h);
+            if (!string.Equals(NomeDoProcesso(dono), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return true;
+            var app = PidDoApp(h);
+            if (app == dono || !string.Equals(NomeDoProcesso(app), nome, StringComparison.OrdinalIgnoreCase)) return true;
+            achada = h;
+            return false;
+        }, IntPtr.Zero);
+        return achada;
     }
 
     // Elemento da UI Automation no ponto: nome, tipo e IsPassword (R3). Nulo quando a UI Automation não responde.
@@ -421,7 +470,7 @@ public static class HoudiniTela {
         var esperado = Texto(op, "esperado");
         if (string.IsNullOrEmpty(esperado)) return;
         var partes = esperado.Split(new[] { '|' }, 2);
-        var exe = ExecutavelDe(PidDe(raiz));
+        var exe = ExecutavelDe(PidDoApp(raiz));
         var ok = string.Equals(exe, partes[0], StringComparison.OrdinalIgnoreCase);
         if (ok && Array.IndexOf(ClientesRemotos, exe) >= 0) ok = partes.Length == 2 && TituloDoRemoto(TituloDe(raiz)) == partes[1];
         if (!ok) throw new Exception("alvo_mudou: " + onde + " agora está " + exe + " (\"" + TituloDe(raiz) + "\"), e não o app aprovado (" + esperado + "); nada foi enviado");

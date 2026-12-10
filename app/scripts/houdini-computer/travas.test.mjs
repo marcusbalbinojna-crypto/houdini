@@ -23,7 +23,9 @@ test('lista negada: cada nome, com caixa e ".exe" e caminho, é recusado (R2)', 
     assert.equal(conferirExecutavel({ executavel: nome }, { env: ENV })?.trava, 'R2', nome);
     assert.equal(conferirExecutavel({ executavel: `${nome.toUpperCase()}.EXE` }, { env: ENV })?.trava, 'R2', nome);
   }
-  for (const nome of ['powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta', 'node', 'python', 'py', 'bash', 'wsl', 'regedit', 'taskschd', 'mmc', 'WindowsTerminal', 'conhost', 'OpenConsole']) {
+  // `wt` é o atalho do Windows Terminal que o R2 cita; `ApplicationFrameHost` é a moldura de todo app da Loja (M5): o
+  // app real é o processo da janela de dentro, e a moldura nunca é aprovada.
+  for (const nome of ['powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta', 'node', 'python', 'py', 'bash', 'wsl', 'regedit', 'taskschd', 'mmc', 'WindowsTerminal', 'wt', 'conhost', 'OpenConsole', 'ApplicationFrameHost']) {
     assert.equal(conferirExecutavel({ executavel: nome }, { env: ENV })?.trava, 'R2', nome);
   }
   assert.equal(conferirExecutavel({ executavel: 'C:\\Windows\\System32\\cmd.exe' }, { env: ENV })?.trava, 'R2');

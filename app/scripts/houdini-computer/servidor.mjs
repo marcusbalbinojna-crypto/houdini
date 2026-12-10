@@ -10,8 +10,9 @@
 //   HOUDINI_COMPUTER_DADOS           <pasta de dados do app>\computer: estado.json e acoes\<terminal>.jsonl
 //   HOUDINI_COMPUTER_APP_EXE         executável do app, que nunca recebe entrada (Decisão 133)
 //   HOUDINI_COMPUTER_TIMEOUT_MS      tempo máximo por chamada ao runtime (padrão 90000)
-//   HOUDINI_COMPUTER_RUNTIME_CMD     troca o runtime (ex.: ["node","runtime-falso.mjs"]); só nos testes
-//   HOUDINI_COMPUTER_TELA_CMD        troca o tela.ps1; só nos testes
+//   HOUDINI_COMPUTER_RUNTIME_CMD     troca o runtime (ex.: ["node","runtime-falso.mjs"]); só nos testes: vale só com o
+//                                    runtime-falso.mjs ao lado, que não vai na cópia do app (e o --mcp-config a zera)
+//   HOUDINI_COMPUTER_TELA_CMD        troca o tela.ps1; só nos testes, com a mesma condição
 // O grupo de mouse e teclado reais vale com o MCP ligado (C3): não há mais variável de liberação.
 
 import { spawn } from 'node:child_process';
@@ -184,7 +185,7 @@ const FERRAMENTAS = [
   },
   {
     name: 'real_type_text', grupo: 'real',
-    description: `Digita texto no que estiver em foco na janela (SendInput). ${AVISO_REAL}`,
+    description: `Digita texto no que estiver em foco na janela (SendInput). Texto com Tab ou Enter é recusado: mande o de cada campo numa chamada e a tecla com real_press_key; várias linhas vão com real_paste_text. ${AVISO_REAL}`,
     inputSchema: { type: 'object', properties: { app: APP, window_id: JANELA, text: { type: 'string' } }, required: ['app', 'text'], additionalProperties: false },
   },
   // --- Mouse e teclado reais por coordenada de tela (modo captura) ---------------------------------------------
@@ -238,7 +239,7 @@ const FERRAMENTAS = [
       type: 'object',
       properties: {
         text: { type: 'string' },
-        method: { type: 'string', enum: ['paste', 'keys'], description: 'paste (padrão): cola pela área de transferência, certo com acentos e pontuação. keys: digita caractere a caractere (KEYEVENTF_UNICODE); no Bloco de Notas do Windows 11 trocou caracteres.' },
+        method: { type: 'string', enum: ['paste', 'keys'], description: 'paste (padrão): cola pela área de transferência, certo com acentos e pontuação. keys: digita caractere a caractere (KEYEVENTF_UNICODE); no Bloco de Notas do Windows 11 trocou caracteres; texto com Tab ou Enter é recusado (a tecla vai com screen_key).' },
         window_id: { type: 'integer', description: 'Janela alvo. Padrão: a janela do último screen_click.' },
         ...DEPOIS,
       },
@@ -397,25 +398,22 @@ class Recusa extends Error {
   }
 }
 
-function comandoPadrao(env) {
-  if (env.HOUDINI_COMPUTER_RUNTIME_CMD) {
-    const cmd = JSON.parse(env.HOUDINI_COMPUTER_RUNTIME_CMD);
-    if (!Array.isArray(cmd) || cmd.length === 0) throw new Error('HOUDINI_COMPUTER_RUNTIME_CMD precisa ser um array JSON');
+/**
+ * O comando do runtime.ps1 ou do tela.ps1. A troca pela variável só vale com o runtime-falso.mjs ao lado (os testes):
+ * a cópia do app leva só os cinco arquivos, e um `setx` do agente não troca a identidade do alvo nem o foco de senha.
+ */
+function comandoDoScript(env, variavel, script, pasta) {
+  if (env[variavel] && existsSync(join(pasta, 'runtime-falso.mjs'))) {
+    const cmd = JSON.parse(env[variavel]);
+    if (!Array.isArray(cmd) || cmd.length === 0) throw new Error(`${variavel} precisa ser um array JSON`);
     return cmd;
   }
   return ['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', join(AQUI, 'runtime.ps1'), '-Serve'];
+    '-File', join(pasta, script), '-Serve'];
 }
 
-function comandoTela(env) {
-  if (env.HOUDINI_COMPUTER_TELA_CMD) {
-    const cmd = JSON.parse(env.HOUDINI_COMPUTER_TELA_CMD);
-    if (!Array.isArray(cmd) || cmd.length === 0) throw new Error('HOUDINI_COMPUTER_TELA_CMD precisa ser um array JSON');
-    return cmd;
-  }
-  return ['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', join(AQUI, 'tela.ps1'), '-Serve'];
-}
+export const comandoPadrao = (env, pasta = AQUI) => comandoDoScript(env, 'HOUDINI_COMPUTER_RUNTIME_CMD', 'runtime.ps1', pasta);
+export const comandoTela = (env, pasta = AQUI) => comandoDoScript(env, 'HOUDINI_COMPUTER_TELA_CMD', 'tela.ps1', pasta);
 
 function inteiro(v) { return Number.isInteger(v) ? v : undefined; }
 function numero(v) { return typeof v === 'number' && Number.isFinite(v) ? v : undefined; }
@@ -490,14 +488,20 @@ const MSG = {
   semResposta: (app) => `${app} não foi aprovado: o pedido ficou 5 min sem resposta no Houdini e conta como negado. Nada foi enviado.`,
   foraDaLista: (app) => `${app} não está na lista de apps desta tarefa. Nada foi enviado.`,
   ocupado: (quem) => `outra sessão está usando o mouse e o teclado (${quem || 'outra sessão'}): esperei 2 min na fila. Nada foi enviado; tente de novo mais tarde.`,
+  tabOuEnter: 'texto com Tab ou Enter: no meio da digitação eles levam o foco a outro campo, que pode ser de senha. Mande o texto de cada campo numa chamada e a tecla (tab, enter) com real_press_key ou screen_key; o foco é conferido de novo a cada chamada. Texto de várias linhas vai com real_paste_text ou screen_type sem method. Nada foi enviado.',
 };
 
 /** Quanto o servidor espera o cartão (5 min no app) e a fila do mouse (2 min no app), com folga para a ida e volta. */
 const LIMITE_DO_CARTAO_MS = 330_000;
 const LIMITE_DA_VEZ_MS = 150_000;
+/** A vez cai no app 5 s depois do último pedido (C11): com uma ação real em curso, o servidor a renova antes disso. */
+const RENOVAR_A_VEZ_MS = 2_000;
 
 /** Ferramentas que escrevem no foco: conferem o campo em foco antes (R3). */
 const ESCREVEM_NO_FOCO = new Set(['real_type_text', 'real_paste_text', 'screen_type']);
+/** Tab e Enter viram teclas de verdade na digitação tecla a tecla (runtime.ps1 e tela.ps1) e mudam o foco (R3). */
+const TECLA_NO_TEXTO = /[\t\n\r]/;
+const digitaTeclaATecla = (nome, args) => nome === 'real_type_text' || (nome === 'screen_type' && args.method === 'keys');
 /** Ferramentas que só leem: não mexem no foco nem pedem a tela livre. */
 const LEITURAS = new Set(['list_apps', 'list_windows', 'get_app_state', 'screen_capture']);
 
@@ -538,6 +542,7 @@ export class Servidor {
     this.comAVez = false;
     this.fimDaUltimaReal = null;
     this.soltando = null;
+    this.renovacao = null; // o intervalo que renova a vez enquanto há ação real em curso (A3)
     // conferirScripts (Decisão 152): o runtime.ps1 e o tela.ps1 são lidos pelo PowerShell a cada subida.
     this.hashesDosScripts = { runtime: hashDe(join(AQUI, 'runtime.ps1')), tela: hashDe(join(AQUI, 'tela.ps1')) };
     this.scriptsAlterados = false;
@@ -630,6 +635,8 @@ export class Servidor {
       if (ferramenta.inputSchema.required?.includes(campo) && (typeof args[campo] !== 'string' || !args[campo].trim())) throw new ErroDaFerramenta(`falta o argumento "${campo}"`);
     }
     const real = ferramenta.grupo === 'real';
+    // R3: Tab e Enter dentro do texto levariam o foco a outro campo depois da conferência; o texto pode ter senha.
+    if (digitaTeclaATecla(nome, args) && typeof args.text === 'string' && TECLA_NO_TEXTO.test(args.text)) throw new Recusa('R3', MSG.tabOuEnter, true);
     const comAlvo = !(nome === 'list_apps' || (nome === 'screen_capture' && args.app === undefined && args.window_id === undefined));
     if (comAlvo && !this.canal.disponivel) throw new Recusa('C4', MSG.semCanal);
     // 2. Cópia conferida e estado.json pela catraca.
@@ -681,16 +688,20 @@ export class Servidor {
     }
     // 7. Aprovado? O cache das respostas do app, o "Sempre permitir" e então o app (o cartão) (R1, C5, C6, C13).
     for (const a of [alvo, alvo.destino].filter(Boolean)) await this.conferirAprovacao(a, nome);
-    // 8. Campo de senha (R3, Decisão 132).
-    await this.conferirSenha(nome, args, alvo, tipoDaTecla);
+    // 8. Campo de senha (R3, Decisão 132). O foco das que escrevem é lido depois, colado ao envio.
+    const escreve = ESCREVEM_NO_FOCO.has(nome) || (tipoDaTecla !== null && tipoDaTecla !== undefined);
+    await this.conferirSenha(nome, args, alvo, escreve);
     if (!real) return this.agir(ferramenta, args, alvo, ctx);
-    // 9. A vez do mouse (C11) e a pessoa quieta (S1). 10 e 11. Runtime ou tela.ps1, com o esperado; a linha sai no
-    // chamarFerramenta. A vez é solta quando não há outra ação real em curso.
+    // 9. A vez do mouse (C11, renovada enquanto a ação durar) e a pessoa quieta (S1). 8b. O foco de senha, lido
+    // imediatamente antes de enviar, com a janela trazida (a vez e a quietude podem ter levado até 2 min e 10 s).
+    // 10 e 11. Runtime ou tela.ps1, com o esperado; a linha sai no chamarFerramenta. A vez é solta quando não há outra
+    // ação real em curso.
     this.reaisEmCurso++;
     let enviou = false;
     try {
       await this.pedirAVez(nome);
       ctx.pausou_ms = await this.esperarQuietude();
+      if (escreve) await this.lerFoco(alvo, true);
       enviou = true;
       return await this.agir(ferramenta, args, alvo, ctx);
     } finally {
@@ -741,6 +752,7 @@ export class Servidor {
     }
     if (r?.vez === 'concedida') {
       this.comAVez = true;
+      this.renovarAVez(ferramenta);
       return;
     }
     if (r?.vez === 'parado') throw new Recusa('C10', MSG.parado);
@@ -748,10 +760,37 @@ export class Servidor {
   }
 
   /**
+   * A3: o app solta a vez 5 s depois do último pedido (o servidor morto não a segura). Enquanto houver ação real em
+   * curso (a quietude espera até 10 s; o runtime, até 90 s), o servidor renova a cada 2 s com `renovar: true`, que no
+   * app nunca entra na fila. Vez perdida (Parar, outra sessão): para de renovar e não solta o que não tem.
+   */
+  renovarAVez(ferramenta) {
+    if (this.renovacao) return;
+    this.renovacao = setInterval(() => {
+      if (!this.comAVez || this.reaisEmCurso === 0) return this.pararDeRenovar();
+      // Uma resposta atrasada, de antes de um soltar e de uma vez nova, não derruba a vez nova.
+      const renovacao = this.renovacao;
+      this.canal.pedir({ pedido: 'vez', ferramenta, renovar: true }, RENOVAR_A_VEZ_MS).then((r) => {
+        if (r?.vez !== 'concedida' && this.comAVez && this.renovacao === renovacao) {
+          this.comAVez = false;
+          this.pararDeRenovar();
+        }
+      }, () => undefined);
+    }, RENOVAR_A_VEZ_MS);
+    this.renovacao.unref?.();
+  }
+
+  pararDeRenovar() {
+    if (this.renovacao) clearInterval(this.renovacao);
+    this.renovacao = null;
+  }
+
+  /**
    * Solta a vez (ao terminar a última ação real em curso e ao sair). Sem o app, a vez cai sozinha em 5 s. Devolve o
    * soltar em curso, que a saída espera.
    */
   soltarAVez() {
+    this.pararDeRenovar();
     if (this.comAVez) {
       this.comAVez = false;
       this.soltando = this.canal.pedir({ pedido: 'soltar' }, 2_000).then(() => undefined, () => undefined); // sem o app, a folga de 5 s resolve
@@ -824,9 +863,10 @@ export class Servidor {
 
   /** Identidade do alvo pelo tela.ps1 (resolver, processoDoApp, alvoNoPonto), antes de qualquer entrada. */
   async identificar(nome, args) {
+    // `moldura` (M5): app da Loja dentro do ApplicationFrameHost; o `pid` é o da moldura, e a identidade, a do app.
     const identidade = (a, extra = {}) => ({
       executavel: String(a?.executavel ?? '').toLowerCase(), caminho: a?.caminho ?? null, titulo: a?.titulo ?? '', nome: typeof a?.nome === 'string' ? a.nome : null,
-      hwnd: a?.hwnd ?? null, pid: a?.pid ?? null, chave: chaveDoApp(a?.executavel ?? '', a?.titulo ?? ''), ...extra,
+      hwnd: a?.hwnd ?? null, pid: a?.pid ?? null, moldura: a?.moldura === true, chave: chaveDoApp(a?.executavel ?? '', a?.titulo ?? ''), ...extra,
     });
     const doApp = async () => {
       const pedido = inteiro(args.window_id) !== undefined ? { janela: inteiro(args.window_id) } : { app: String(args.app).trim() };
@@ -867,28 +907,37 @@ export class Servidor {
     }
   }
 
-  /** Conferência 8 (R3): elemento redigido, foco em senha, clique direito, item "Colar" e soltar de arrasto. */
-  async conferirSenha(nome, args, alvo, tipoDaTecla) {
+  /**
+   * O campo em foco é de senha? As que escrevem no foco (`escreve`) trazem a janela, leem e recusam; as outras só leem,
+   * se a janela já estiver na frente, para o item "Colar" de menu. O executar chama a das que escrevem depois da vez e
+   * da quietude, imediatamente antes de enviar (M6).
+   */
+  async lerFoco(alvo, escreve) {
+    const janelaDoFoco = alvo.janelaDoTeclado ?? alvo.hwnd;
+    if (janelaDoFoco == null) return;
+    let foco = null;
+    try {
+      foco = await this.pedirTela({ tool: 'focoEhSenha', janela: janelaDoFoco, trazer: escreve });
+    } catch (e) {
+      if (escreve) throw e;
+    }
+    // Com um menu aberto, o foco é o item do menu: o último foco do app (o campo) continua o que valia antes.
+    if (foco && foco.senha !== null && foco.senha !== undefined && !ehMenu(foco.tipo) && alvo.pid != null) this.focoEraSenha.set(alvo.pid, foco.senha === true);
+    if (escreve && foco?.senha === true) throw new Recusa('R3', MSG.senha, true);
+  }
+
+  /**
+   * Conferência 8 (R3): elemento redigido, clique direito, item "Colar" e soltar de arrasto. O foco das que escrevem
+   * (`escreve`) fica para o `lerFoco` colado ao envio.
+   */
+  async conferirSenha(nome, args, alvo, escreve) {
     const senha = () => new Recusa('R3', MSG.senha, true);
     if (LEITURAS.has(nome) || nome === 'launch_app') return;
     // Elemento da última árvore: o runtime põe "[redacted]" no valor de campo de senha ou sensível.
     const elementoDaArvore = (campo) => (args[campo] === undefined || args.app === undefined ? null : this.elemento(args.app, args[campo], campo));
     const registro = elementoDaArvore('element_index');
     if (['set_value', 'type_text', 'real_type_text', 'real_paste_text'].includes(nome) && registro?.value === '[redacted]') throw senha();
-    // Foco: as que escrevem no foco trazem a janela e leem; as outras só leem se ela já estiver na frente.
-    const escreve = ESCREVEM_NO_FOCO.has(nome) || (tipoDaTecla !== null && tipoDaTecla !== undefined);
-    const janelaDoFoco = alvo.janelaDoTeclado ?? alvo.hwnd;
-    if (janelaDoFoco != null) {
-      let foco = null;
-      try {
-        foco = await this.pedirTela({ tool: 'focoEhSenha', janela: janelaDoFoco, trazer: escreve });
-      } catch (e) {
-        if (escreve) throw e;
-      }
-      // Com um menu aberto, o foco é o item do menu: o último foco do app (o campo) continua o que valia antes.
-      if (foco && foco.senha !== null && foco.senha !== undefined && !ehMenu(foco.tipo) && alvo.pid != null) this.focoEraSenha.set(alvo.pid, foco.senha === true);
-      if (escreve && foco?.senha === true) throw senha();
-    }
+    if (!escreve) await this.lerFoco(alvo, false);
     // Clique direito num campo de senha abre o menu de contexto dele.
     const direito = (nome === 'real_click' || nome === 'screen_click') && args.button === 'right';
     let noPonto = alvo.elemento ?? null;
@@ -960,14 +1009,17 @@ export class Servidor {
   montarPedido(nome, args, alvo) {
     // O runtime recebe o processo que o servidor conferiu ("pid:N"), e não a busca de novo pelo nome (Decisão 131).
     const app = alvo?.pid != null ? `pid:${alvo.pid}` : args.app;
+    // M5: a moldura do ApplicationFrameHost hospeda todos os apps da Loja; sem a janela, o runtime pegaria a principal
+    // dela, que pode ser outro app. Vai a janela conferida.
+    const daMoldura = alvo?.moldura && alvo.hwnd != null ? alvo.hwnd : undefined;
     // noObserve: o runtime não relê a árvore depois da ação (mudança nossa no runtime.ps1, ver README).
-    const comum = () => ({ app, windowId: this.janela(args), noScreenshot: true, ...(args.return_tree === true ? {} : { noObserve: true }) });
+    const comum = () => ({ app, windowId: this.janela(args) ?? daMoldura, noScreenshot: true, ...(args.return_tree === true ? {} : { noObserve: true }) });
     switch (nome) {
       case 'list_apps': return { tool: 'list_apps', noScreenshot: true };
       case 'list_windows': return { tool: 'list_windows', app, noScreenshot: true };
       case 'launch_app': return { tool: 'launch_app', app: alvo?.caminho ?? args.app, activate: false, noScreenshot: true };
       case 'get_app_state': {
-        const p = { tool: 'get_app_state', app, windowId: inteiro(args.window_id) };
+        const p = { tool: 'get_app_state', app, windowId: inteiro(args.window_id) ?? daMoldura };
         if (args.screenshot === true) { p.screenshotFormat = 'jpeg'; p.screenshotMaxEdge = 1280; } else p.noScreenshot = true;
         return p;
       }
