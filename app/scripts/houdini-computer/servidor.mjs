@@ -704,10 +704,11 @@ export class Servidor {
   /**
    * Conferência 7 (Decisão 130): aprovado no cache (as respostas do app nesta sessão) ou no "Sempre permitir" passa
    * sem perguntar; senão pede ao app, que abre o cartão "Permitir *X* nesta conversa?" e espera até 5 min. Com o app
-   * fechado (C13), só o que já estava aprovado segue.
+   * fechado (C13), só o que já estava aprovado segue. Na Tarefa, só a lista dela (R1, T11): o "Sempre permitir" não
+   * conta, e o app responde pela lista da programada.
    */
   async conferirAprovacao(a, ferramenta) {
-    if (this.aprovados.has(a.chave) || this.vista.sempre.has(a.chave)) return;
+    if (this.aprovados.has(a.chave) || (this.papel !== 'tarefa' && this.vista.sempre.has(a.chave))) return;
     // Como o agente lê o app na recusa: o nome que o Windows dá (o do cartão) e a chave.
     const app = a.nome && a.nome.toLowerCase() !== a.chave ? `${a.nome} (${a.chave})` : a.chave;
     let r;

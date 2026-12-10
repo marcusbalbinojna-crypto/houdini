@@ -355,6 +355,18 @@ test('C6: app em "Sempre permitir" responde sem pedir aprovação ao app', async
   assert.ok(!s.canal.mensagens.some((m) => m.pedido === 'aprovar'));
 });
 
+test('R1 e T11: na Tarefa, o "Sempre permitir" não conta; vale a lista da programada, que o app responde', async (t) => {
+  const s = await abrirServidor(t, { env: { ORQ_APP_PAPEL: 'tarefa' } });
+  s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao: 'fora-da-lista', aprovados: ['alvo'] } : { vez: 'concedida' });
+  const r = await s.chamar('get_app_state', { app: 'notepad' });
+  assert.equal(r.isError, true);
+  assert.match(textoDe(r), /não está na lista de apps desta tarefa/);
+  assert.equal(ultimaLinha(s).trava, 'R1');
+  // O que veio na lista da programada passa sem perguntar de novo.
+  assert.equal((await s.chamar('get_app_state', { app: 'alvo' })).isError, false);
+  assert.equal(s.canal.mensagens.filter((m) => m.pedido === 'aprovar').length, 1);
+});
+
 test('R1: alvo negado pelo Marcus é recusado e nada chega ao runtime; a captura do monitor inteiro passa', async (t) => {
   const s = await abrirServidor(t);
   const r = await s.chamar('get_app_state', { app: 'excel' });
