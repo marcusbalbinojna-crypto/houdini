@@ -1102,6 +1102,8 @@ app.whenReady().then(async () => {
     opencodeInstalado,
     escritorio: estadoDoEscritorio,
     tarefas: () => tarefas?.retrato() ?? null,
+    // O "Confirmar a Tarefa" do cartão (T14) cria pela mesma validação do formulário, com a origem na conversa.
+    criarTarefa: (dados, origem) => (tarefas ? tarefas.salvar(null, dados, origem) : { ok: false, motivo: 'as Tarefas ainda não subiram' }),
     guardaDoEscritorio: guarda,
     computer: () => computer.retrato(),
     discoDoEscritorio,

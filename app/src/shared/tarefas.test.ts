@@ -157,9 +157,13 @@ describe('validarProgramada (T2)', () => {
       expect(!r.ok && r.erros.computerUse).toBe('precisa do Node.js instalado, como os ganchos')
     })
 
-    it('sem computer use, a lista e os atalhos de sistema saem vazios', () => {
+    it('sem computer use, a lista só tem o formato conferido e fica como veio (U3, U5); os atalhos de sistema saem desligados', () => {
       const r = validarProgramada({ ...base, computerUse: false, atalhosDeSistema: true, apps: [{ executavel: 'cmd', nome: 'x' }] }, ['P-x'], { computer })
-      expect(r.ok && r.valor).toMatchObject({ computerUse: false, apps: [], atalhosDeSistema: false })
+      expect(r.ok && r.valor).toMatchObject({ computerUse: false, apps: [{ executavel: 'cmd', nome: 'x' }], atalhosDeSistema: false })
+      expect(validarProgramada({ ...base, computerUse: false, apps: [null] }, ['P-x']).ok).toBe(false)
+      expect(validarProgramada({ ...base, computerUse: false, apps: 'calc' }, ['P-x'])).toMatchObject({ ok: false, erros: { apps: 'lista de apps inválida' } })
+      // Ligando a chave, a mesma lista passa pela lista negada.
+      expect(validarProgramada({ ...base, computerUse: true, apps: [{ executavel: 'cmd', nome: 'x' }] }, ['P-x'], { computer }).ok).toBe(false)
     })
   })
 })

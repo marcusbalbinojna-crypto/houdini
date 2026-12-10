@@ -283,8 +283,10 @@ function validarApps(apps: unknown, conferir: (executavel: unknown) => Conferenc
 
 /**
  * Confere o que o formulário mandou. `projetos`: os ids da lista de projetos do app. Cada campo errado volta com a
- * própria mensagem. Gasto ausente vale o Padrão; tempo máximo ausente, 30 min. Sem computer use, a lista de apps e os
- * atalhos de sistema não valem e saem vazios (o que a Tarefa não usa não entra no que ela roda).
+ * própria mensagem. Gasto ausente vale o Padrão; tempo máximo ausente, 30 min. Sem computer use, a lista de apps só
+ * tem o formato conferido e fica como veio (como na U3; a proposta do orquestrador conta com isso, U5): ela não vale
+ * nada sem a chave (a central só lê a lista da Tarefa com computer use) e passa pela lista negada quando a chave
+ * liga. Os atalhos de sistema, que afrouxam, saem desligados sem computer use.
  */
 export function validarProgramada(entrada: unknown, projetos: readonly string[], opcoes: OpcoesDaValidacao = {}): ValidacaoDaProgramada {
   const e = (entrada ?? {}) as Record<string, unknown>
@@ -317,6 +319,11 @@ export function validarProgramada(entrada: unknown, projetos: readonly string[],
       if (lidos.ok) apps = lidos.lista
       else erros.apps = lidos.motivo
     }
+  } else {
+    const brutos = e.apps === undefined ? [] : e.apps
+    if (!Array.isArray(brutos) || brutos.some((a) => !a || typeof (a as AppDaTarefa).executavel !== 'string' || typeof (a as AppDaTarefa).nome !== 'string')) {
+      erros.apps = 'lista de apps inválida'
+    } else apps = (brutos as AppDaTarefa[]).map((a) => ({ executavel: a.executavel, nome: a.nome }))
   }
   const atalhosDeSistema = e.atalhosDeSistema === undefined ? false : e.atalhosDeSistema
   if (typeof atalhosDeSistema !== 'boolean') erros.atalhosDeSistema = 'atalhos de sistema aceita true ou false'

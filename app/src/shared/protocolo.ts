@@ -4,6 +4,7 @@ import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoSt
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from './kanban'
+import type { PropostaDeTarefa } from './propostaDeTarefa'
 import type { SubagenteDaSessao } from './subagentes'
 import type { RetratoDasTarefas, SalvamentoDaTarefa } from './tarefas'
 import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
@@ -223,7 +224,10 @@ export type AvisoGuardado = {
 
 export type DecisaoCartao = {
   id: string
-  tipo: 'decisao' | 'confirmar-task'
+  /** `confirmar-tarefa`: a Tarefa proposta pelo orquestrador (T14), com cartão e cor próprios. */
+  tipo: 'decisao' | 'confirmar-task' | 'confirmar-tarefa'
+  /** A Tarefa proposta, só em `confirmar-tarefa`; nula se o arquivo não a traz legível. */
+  tarefa?: PropostaDeTarefa | null
   categoria: string
   pergunta: string
   opcoes: string[]
@@ -599,7 +603,11 @@ export type PonteOrq = {
   /** `tecla`: um dígito de 1 a 9 ou uma de TECLAS_ESPECIAIS. `assinatura`: a do menu que o Marcus viu. */
   responderPedido(sessao: string, tecla: string, assinatura: string | null): Promise<RespostaDePedido>
   lerPedido(sessao: string): Promise<PedidoDoAgente | null>
-  responderDecisao(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega>
+  /**
+   * `tarefa`: no cartão "Confirmar a Tarefa", a Tarefa como o Marcus viu ou editou; com a resposta "Confirmar a
+   * Tarefa", o app cria a programada antes de gravar a resposta (T14).
+   */
+  responderDecisao(alvo: AlvoDeDecisao, resposta: string, tarefa?: PropostaDeTarefa): Promise<Entrega>
   reavisarDecisao(alvo: AlvoDeDecisao): Promise<Entrega>
   trocarEstrategia(projetoId: string, task: string, nome: string): Promise<Entrega>
   /** Sobe ou desce uma pendente uma posição na fila da conversa (M7). Recusa com a mensagem quando não há vizinha. */

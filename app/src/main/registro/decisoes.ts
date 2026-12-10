@@ -7,13 +7,23 @@ import {
   definirEstrategia,
   lerAviso,
   listarAvisos,
+  lerTask,
   listarDecisoes,
   marcarAviso,
   marcarAvisoEntregue,
   pastaTask,
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import {
+  OPCAO_CONFIRMAR_TAREFA,
+  OPCAO_RECUSAR_TAREFA,
+  RESPOSTA_DA_RECUSA,
+  dadosDaConfirmacao,
+  respostaDaConfirmacao,
+  respostaDeAjuste
+} from '@shared/propostaDeTarefa'
 import type { AlvoDeDecisao, AvisoGuardado, Entrega, EsperaDoAviso, Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import type { OrigemDaProgramada, SalvamentoDaTarefa } from '@shared/tarefas'
 import { avisoDeWorkerInterrompido } from '../canal/workers'
 
 export const avisoDeDecisao = (task: string, id: string): string =>
@@ -138,6 +148,11 @@ export type DepsDasDecisoes = {
    * muda (`espera`) e quando ele sai depois de esperar (`entregue`), nunca a cada ciclo. `terminal`: o orquestrador.
    */
   diario?: (registro: { tipo: 'espera' | 'entregue'; projetoId: string; task: string; id: string; motivo: string; terminal: string | null }) => void
+  /**
+   * Cria a Tarefa do cartão "Confirmar a Tarefa" (T14), pela mesma validação do formulário. Ausente: o app não tem as
+   * Tarefas ligadas, e o "Confirmar" é recusado sem gravar resposta.
+   */
+  criarTarefa?: (dados: Record<string, unknown>, origem: OrigemDaProgramada) => SalvamentoDaTarefa
   agora?: () => number
 }
 
@@ -359,6 +374,35 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
     })
   }
 
+  /**
+   * Resposta ao cartão "Confirmar a Tarefa" (T14). "Confirmar a Tarefa": cria a Tarefa, ativa, com a origem na conversa
+   * da task, e grava a resposta com o id dela. "Recusar" e o texto livre (ajuste ao orquestrador) não criam nada. A
+   * Tarefa vem do cartão (o que o Marcus viu ou editou), nunca de um arquivo que o agente alcance depois do clique.
+   * Da leitura da decisão à gravação da resposta não há `await`: dois cliques seguidos não criam duas Tarefas.
+   */
+  function responderProposta(projeto: Projeto, alvo: AlvoDeDecisao, resposta: string, tarefa: Record<string, unknown> | undefined): Promise<Entrega> {
+    const recusa = (motivo: string): Promise<Entrega> => Promise.resolve({ gravada: false, aviso: 'nao-entregue', motivo })
+    if (resposta !== OPCAO_CONFIRMAR_TAREFA) {
+      const texto = resposta === OPCAO_RECUSAR_TAREFA ? RESPOSTA_DA_RECUSA : respostaDeAjuste(resposta)
+      if (responderDecisao(projeto.caminho, alvo.task, alvo.id, texto).jaRespondida) return recusa('esta decisão já tinha resposta')
+      return avisar(alvo)
+    }
+    if (!deps.criarTarefa) return recusa('as Tarefas não estão ligadas neste app; nada foi criado')
+    if (!tarefa) return recusa('o cartão não mandou a Tarefa; nada foi criado')
+    let conversa: unknown = null
+    try {
+      conversa = (lerTask(projeto.caminho, alvo.task) as { conversa?: unknown }).conversa
+    } catch {
+      // sem a task legível, a origem fica com o Marcus, que confirmou
+    }
+    const origem: OrigemDaProgramada = typeof conversa === 'string' && conversa ? `conversa:${conversa}` : 'marcus'
+    const salvamento = deps.criarTarefa(dadosDaConfirmacao(tarefa), origem)
+    if (!salvamento.ok || !salvamento.programada) return recusa(`a Tarefa não foi criada: ${salvamento.motivo ?? 'recusada'}`)
+    log(`Tarefa ${salvamento.programada} criada pelo cartão ${alvo.id} da task ${alvo.task}`)
+    responderDecisao(projeto.caminho, alvo.task, alvo.id, respostaDaConfirmacao(String(tarefa.nome ?? '').trim(), salvamento.programada))
+    return avisar(alvo)
+  }
+
   return {
     /** Por que o aviso (decisão respondida ou aviso guardado) ainda não saiu, e desde quando; nulo: sem espera anotada. */
     esperaDe(projetoId: string, task: string, id: string): EsperaDoAviso | null {
@@ -373,9 +417,18 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       return mudaram
     },
 
-    /** Grava primeiro, avisa depois: se o aviso falhar, a resposta já está no projeto. */
-    async responder(alvo: AlvoDeDecisao, resposta: string): Promise<Entrega> {
+    /**
+     * Grava primeiro, avisa depois: se o aviso falhar, a resposta já está no projeto. No cartão "Confirmar a Tarefa"
+     * (T14), `tarefa` é o que o Marcus viu ou editou: o "Confirmar" cria a Tarefa antes de gravar a resposta, e uma
+     * recusa da validação não grava nada (o cartão fica aberto com o motivo).
+     */
+    async responder(alvo: AlvoDeDecisao, resposta: string, tarefa?: Record<string, unknown>): Promise<Entrega> {
       const projeto = projetoDe(alvo.projetoId)
+      const decisao = (listarDecisoes(pastaTask(projeto.caminho, alvo.task)) as { id: string; tipo?: unknown; resposta?: unknown }[]).find((d) => d.id === alvo.id)
+      if (decisao?.tipo === 'confirmar-tarefa') {
+        if (decisao.resposta) return { gravada: false, aviso: 'nao-entregue', motivo: 'esta decisão já tinha resposta' }
+        return responderProposta(projeto, alvo, resposta, tarefa)
+      }
       const { jaRespondida } = responderDecisao(projeto.caminho, alvo.task, alvo.id, resposta)
       if (jaRespondida) return { gravada: false, aviso: 'nao-entregue', motivo: 'esta decisão já tinha resposta' }
       return avisar(alvo)

@@ -17,6 +17,7 @@ import {
 import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
 import { ehModoOpencode, ehOrquestradorNoOpencode } from '@shared/modoOpencode'
+import { propostaDoDisco } from '@shared/propostaDeTarefa'
 import type {
   AvisoGuardado,
   ConversaSemTask,
@@ -158,7 +159,8 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
 function paraDecisao(d: Bruto): DecisaoCartao {
   return {
     id: String(d.id),
-    tipo: d.tipo === 'confirmar-task' ? 'confirmar-task' : 'decisao',
+    tipo: d.tipo === 'confirmar-task' || d.tipo === 'confirmar-tarefa' ? d.tipo : 'decisao',
+    ...(d.tipo === 'confirmar-tarefa' ? { tarefa: propostaDoDisco(d.tarefa) } : {}),
     categoria: String(d.categoria ?? ''),
     pergunta: String(d.pergunta ?? ''),
     opcoes: Array.isArray(d.opcoes) ? d.opcoes.map(String) : [],

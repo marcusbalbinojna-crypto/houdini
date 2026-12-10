@@ -248,3 +248,67 @@ test('a recusa da conclusão sai antes de qualquer pedido ao app', async () => {
     p.fechar()
   }
 })
+
+// ---- tarefa propor (T14, AT-T16) ----
+
+const NO_APP = { ORQ_APP_TERMINAL: 'T-0000000a', ORQ_APP_FICHA: 'f1' }
+
+test('tarefa propor vai ao app como tarefa-propor, com --computer-use sem valor e --app repetível', async () => {
+  const canal = await canalFalso(() => ({ ok: true, resultado: { decisao: 'D-003', situacao: 'cartão aberto' } }))
+  try {
+    const r = await orq(
+      ['tarefa', 'propor', '--task', 'excel-diario', '--nome', 'Conferir X', '--pedido', 'confira X', '--horario', '0 9 * * *', '--computer-use', '--app', 'excel=Excel', '--app', 'calc'],
+      { ORQ_APP_CANAL: canal.caminho, ...NO_APP }
+    )
+    assert.equal(r.codigo, 0, r.erro)
+    assert.equal(JSON.parse(r.saida).decisao, 'D-003')
+    assert.deepEqual(canal.recebidas[0], {
+      tipo: 'worker',
+      comando: 'tarefa-propor',
+      terminal: 'T-0000000a',
+      ficha: 'f1',
+      task: 'excel-diario',
+      nome: 'Conferir X',
+      pedido: 'confira X',
+      horario: '0 9 * * *',
+      computerUse: true,
+      apps: ['excel=Excel', 'calc']
+    })
+  } finally {
+    canal.fechar()
+  }
+})
+
+test('tarefa propor sem computer use manda computerUse falso e nenhum app; a recusa do app vira erro', async () => {
+  const canal = await canalFalso(() => ({ ok: false, motivo: 'proposta de Tarefa recusada: --horario: o horário avançado tem 5 campos' }))
+  try {
+    const r = await orq(['tarefa', 'propor', '--task', 'x', '--nome', 'N', '--pedido', 'P', '--horario', 'todo dia'], { ORQ_APP_CANAL: canal.caminho, ...NO_APP })
+    assert.equal(r.codigo, 1)
+    assert.match(r.erro, /--horario: o horário avançado/)
+    assert.equal(canal.recebidas[0].computerUse, false)
+    assert.equal('apps' in canal.recebidas[0], false)
+  } finally {
+    canal.fechar()
+  }
+})
+
+test('tarefa propor fora de um terminal do app é recusada sem ir ao canal', async () => {
+  const r = await orq(['tarefa', 'propor', '--task', 'x', '--nome', 'N', '--pedido', 'P', '--horario', '0 9 * * *'], {})
+  assert.equal(r.codigo, 1)
+  assert.match(r.erro, /só num terminal do app Houdini/)
+})
+
+test('tarefa propor exige --task, --nome, --pedido e --horario, e recusa opção desconhecida (nada de --ativa ou --criar)', async () => {
+  const falta = await orq(['tarefa', 'propor', '--task', 'x', '--nome', 'N', '--pedido', 'P'], { ORQ_APP_CANAL: 'x', ...NO_APP })
+  assert.equal(falta.codigo, 1)
+  assert.match(falta.erro, /falta --horario/)
+  const sobra = await orq(['tarefa', 'propor', '--task', 'x', '--nome', 'N', '--pedido', 'P', '--horario', '0 9 * * *', '--ativa', 'sim'], { ORQ_APP_CANAL: 'x', ...NO_APP })
+  assert.equal(sobra.codigo, 1)
+  assert.match(sobra.erro, /não aceita --ativa/)
+})
+
+test('não há comando que crie a Tarefa: tarefa criar é recusado (AT-T16)', async () => {
+  const r = await orq(['tarefa', 'criar', '--nome', 'N'], { ORQ_APP_CANAL: 'x', ...NO_APP })
+  assert.equal(r.codigo, 1)
+  assert.match(r.erro, /use tarefa propor/)
+})

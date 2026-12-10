@@ -107,10 +107,12 @@ export function registrarPonte(
 
   ipcMain.handle(
     'decisao.responder',
-    tratar((dados: { alvo?: unknown; resposta?: unknown }) => {
+    tratar((dados: { alvo?: unknown; resposta?: unknown; tarefa?: unknown }) => {
       const resposta = texto(dados?.resposta, 4_000).trim()
       exigir(resposta, 'escreva a resposta')
-      return motor.responderDecisao(alvoValido(dados?.alvo), resposta)
+      // A Tarefa do cartão "Confirmar a Tarefa" (T14) só passa adiante como objeto; quem valida é o armazém.
+      const tarefa = dados?.tarefa && typeof dados.tarefa === 'object' && !Array.isArray(dados.tarefa) ? (dados.tarefa as Record<string, unknown>) : undefined
+      return motor.responderDecisao(alvoValido(dados?.alvo), resposta, tarefa)
     })
   )
   ipcMain.handle('decisao.reavisar', tratar((alvo: unknown) => motor.reavisarDecisao(alvoValido(alvo))))

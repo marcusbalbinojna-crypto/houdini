@@ -103,7 +103,8 @@ export const TIPOS_DO_ORQUESTRADOR = ['worker-iniciado', 'worker-entrega', 'perg
  * @typedef {object} Decisao
  * @property {1} v
  * @property {string} id            D-001, D-002...
- * @property {'decisao'|'confirmar-task'} tipo
+ * @property {'decisao'|'confirmar-task'|'confirmar-tarefa'} tipo
+ * @property {object} [tarefa]    a Tarefa proposta (só em confirmar-tarefa)
  * @property {string} categoria     uma de CATEGORIAS
  * @property {string} pergunta
  * @property {string[]} opcoes
@@ -966,9 +967,10 @@ export function listarDecisoes(pasta) {
 /**
  * @param {string} projeto
  * @param {string} id
- * @param {{tipo?: 'decisao'|'confirmar-task', categoria: string, pergunta: string, opcoes?: string[], origem?: string | null}} dados
+ * @param {{tipo?: 'decisao'|'confirmar-task'|'confirmar-tarefa', categoria: string, pergunta: string, opcoes?: string[], origem?: string | null, tarefa?: object}} dados
+ *   `tarefa`: a Tarefa proposta, só no tipo `confirmar-tarefa`, que só o app grava (T14, `orq.mjs tarefa propor`)
  */
-export function criarDecisao(projeto, id, { tipo = 'decisao', categoria, pergunta, opcoes = [], origem = null }) {
+export function criarDecisao(projeto, id, { tipo = 'decisao', categoria, pergunta, opcoes = [], origem = null, tarefa = undefined }) {
   if (!CATEGORIAS.includes(categoria)) {
     throw new ErroRegistro(`categoria desconhecida: ${categoria}. Use: ${CATEGORIAS.join(', ')}`)
   }
@@ -976,7 +978,8 @@ export function criarDecisao(projeto, id, { tipo = 'decisao', categoria, pergunt
   const pasta = pastaTask(projeto, id)
   lerTask(projeto, id)
   mkdirSync(join(pasta, 'decisoes'), { recursive: true })
-  const dados = { v: 1, id: '', tipo, categoria, pergunta, opcoes, origem, criadaEm: agora() }
+  if (tipo === 'confirmar-tarefa' && (!tarefa || typeof tarefa !== 'object')) throw new ErroRegistro('a confirmação de Tarefa exige a Tarefa proposta')
+  const dados = { v: 1, id: '', tipo, categoria, pergunta, opcoes, origem, criadaEm: agora(), ...(tipo === 'confirmar-tarefa' ? { tarefa } : {}) }
   let decisao = dados
   // Criação exclusiva: se outro processo ficou com o número, tenta o seguinte.
   for (let numero = listarDecisoes(pasta).length + 1; ; numero += 1) {

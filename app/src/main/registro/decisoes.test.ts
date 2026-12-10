@@ -6,6 +6,7 @@ import {
   confirmarTask,
   criarAviso,
   criarDecisao,
+  criarTask,
   lerAviso,
   marcarAviso,
   marcarAvisoEntregue,
@@ -13,7 +14,9 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
+import { OPCAO_CONFIRMAR_TAREFA, OPCAO_RECUSAR_TAREFA, OPCOES_DA_PROPOSTA, RESPOSTA_DA_RECUSA, respostaDaConfirmacao } from '@shared/propostaDeTarefa'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
+import type { SalvamentoDaTarefa } from '@shared/tarefas'
 import { avisoDeWorkerInterrompido } from '../canal/workers'
 import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, avisoDeEstrategia, avisoDeFila, avisoEmLote, criarDecisoes } from './decisoes'
 import { lerProjeto, montarTasks } from './projetos'
@@ -543,5 +546,100 @@ describe('avisos em lote (P-5 da revisão de tokens)', () => {
     m.avancar(INTERVALO_DE_REAVISO_MS)
     expect(await m.decisoes.entregarPendentes(retrato)).toBe(3)
     expect(m.avisos).toEqual([avisoEmLote(m.task, { parados: [W2], interrompidos: [], decisoes: ['D-002'] })])
+  })
+})
+
+describe('cartão "Confirmar a Tarefa" (T14, AT-T16)', () => {
+  const PROPOSTA = { nome: 'Conferir X', pedido: 'Abra a planilha e confira X.', projetoId: 'r1', horario: '0 9 * * *', computerUse: false, apps: [] }
+
+  function montarProposta(opcoes: { salvamento?: SalvamentoDaTarefa; semTarefas?: boolean } = {}) {
+    const caminho = mkdtempSync(join(tmpdir(), 'orq-app-proposta-'))
+    pastas.push(caminho)
+    const projeto: Projeto = { id: 'r1', nome: 'p', caminho }
+    const { task } = criarTask(caminho, { titulo: 'Conferir o Excel', pedido: 'todo dia às 9h confira X', criterios: ['proposta'], conversa: 'C-000007' })
+    const decisao = criarDecisao(caminho, task.id, { tipo: 'confirmar-tarefa', categoria: 'escopo', pergunta: 'Criar a Tarefa "Conferir X"?', opcoes: [...OPCOES_DA_PROPOSTA], origem: 'orquestrador', tarefa: PROPOSTA })
+    const criadas: [Record<string, unknown>, string][] = []
+    const avisos: string[] = []
+    const decisoes = criarDecisoes({
+      projeto: (id) => (id === 'r1' ? projeto : undefined),
+      orquestrador: async () => ({ id: 'orq', estado: 'done', terminal: 'term_orq' }) as Sessao,
+      avisar: async (_, texto) => {
+        avisos.push(texto)
+      },
+      ...(opcoes.semTarefas
+        ? {}
+        : {
+            criarTarefa: (dados: Record<string, unknown>, origem: string) => {
+              criadas.push([dados, origem])
+              return opcoes.salvamento ?? { ok: true, motivo: null, programada: `P-00000${criadas.length}` }
+            }
+          })
+    })
+    const alvo = { projetoId: 'r1', task: task.id, id: decisao.id as string }
+    const arquivo = () => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', `${decisao.id}.json`), 'utf8'))
+    return { caminho, projeto, task: task.id, alvo, decisoes, criadas, avisos, arquivo }
+  }
+
+  it('o retrato lê o tipo e a proposta para o cartão', () => {
+    const m = montarProposta()
+    const [t] = montarTasks([lerProjeto(m.projeto)], [], () => null).tasks
+    const d = t.decisoes.find((x) => x.id === m.alvo.id)
+    expect(d).toMatchObject({ tipo: 'confirmar-tarefa', tarefa: PROPOSTA, opcoes: ['Confirmar a Tarefa', 'Recusar'] })
+  })
+
+  it('Confirmar cria a Tarefa ativa com o que o cartão mandou (editado), na conversa da task, e grava a resposta com o id', async () => {
+    const m = montarProposta()
+    const editada = { ...PROPOSTA, nome: 'Conferir X às 10h', horario: '0 10 * * *', atalhosDeSistema: true, ativa: false }
+    const entrega = await m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA, editada)
+    expect(entrega).toEqual({ gravada: true, aviso: 'entregue', motivo: null })
+    expect(m.criadas).toHaveLength(1)
+    const [dados, origem] = m.criadas[0]
+    expect(origem).toBe('conversa:C-000007')
+    // Sempre ativa; atalhos de sistema não vêm do cartão (ficam no padrão do armazém).
+    expect(dados).toMatchObject({ nome: 'Conferir X às 10h', horario: '0 10 * * *', ativa: true })
+    expect(dados).not.toHaveProperty('atalhosDeSistema')
+    expect(m.arquivo().resposta).toBe(respostaDaConfirmacao('Conferir X às 10h', 'P-000001'))
+    expect(m.avisos).toEqual([avisoDeDecisao(m.task, m.alvo.id)])
+  })
+
+  it('Recusar não cria nada e grava a recusa', async () => {
+    const m = montarProposta()
+    const entrega = await m.decisoes.responder(m.alvo, OPCAO_RECUSAR_TAREFA, PROPOSTA)
+    expect(entrega.gravada).toBe(true)
+    expect(m.criadas).toHaveLength(0)
+    expect(m.arquivo().resposta).toBe(RESPOSTA_DA_RECUSA)
+  })
+
+  it('texto livre volta ao orquestrador como ajuste, sem criar', async () => {
+    const m = montarProposta()
+    await m.decisoes.responder(m.alvo, 'Melhor às 10h', PROPOSTA)
+    expect(m.criadas).toHaveLength(0)
+    expect(m.arquivo().resposta).toBe('Ajuste pedido, nenhuma Tarefa foi criada: Melhor às 10h')
+  })
+
+  it('validação recusada: nada é gravado e o cartão fica aberto com o motivo', async () => {
+    const m = montarProposta({ salvamento: { ok: false, motivo: 'dê um nome à Tarefa' } })
+    const entrega = await m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA, { ...PROPOSTA, nome: '' })
+    expect(entrega).toEqual({ gravada: false, aviso: 'nao-entregue', motivo: 'a Tarefa não foi criada: dê um nome à Tarefa' })
+    expect(m.arquivo().resposta).toBeUndefined()
+    expect(m.avisos).toHaveLength(0)
+  })
+
+  it('sem a Tarefa do cartão, ou sem as Tarefas ligadas, o Confirmar é recusado sem gravar', async () => {
+    const m = montarProposta()
+    expect((await m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA)).motivo).toMatch(/não mandou a Tarefa/)
+    const s = montarProposta({ semTarefas: true })
+    expect((await s.decisoes.responder(s.alvo, OPCAO_CONFIRMAR_TAREFA, PROPOSTA)).motivo).toMatch(/não estão ligadas/)
+    expect(m.arquivo().resposta).toBeUndefined()
+    expect(s.arquivo().resposta).toBeUndefined()
+  })
+
+  it('cartão já respondido não cria outra Tarefa; dois cliques juntos criam uma só', async () => {
+    const m = montarProposta()
+    const [a, b] = await Promise.all([m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA, PROPOSTA), m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA, PROPOSTA)])
+    expect([a.gravada, b.gravada].filter(Boolean)).toHaveLength(1)
+    const depois = await m.decisoes.responder(m.alvo, OPCAO_CONFIRMAR_TAREFA, PROPOSTA)
+    expect(depois).toMatchObject({ gravada: false, motivo: 'esta decisão já tinha resposta' })
+    expect(m.criadas).toHaveLength(1)
   })
 })

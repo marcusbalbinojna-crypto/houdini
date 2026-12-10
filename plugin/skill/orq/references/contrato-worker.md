@@ -49,6 +49,14 @@ Vale para você e para todo worker. O worker não lê esta skill: copie o item a
 
 - **Recusa da trava e pedido de "sim".** Num PC preparado, o Claude Code recusa gravar fora da pasta de trabalho e pede "sim" para apagar, mudar permissão de pasta e mandar algo para a rede. Quando um Write ou Edit for recusado pela trava, ou um comando pedir "sim", pare e avise; nunca tente de novo por script, por shell nem por outro comando. Quem responde o "sim" é a pessoa.
 
+## Computer use
+
+Só num worker do Claude aberto numa conversa com computer use ligado (você vê as ferramentas `mcp__houdini-computer__*`). Quando a task precisa que o worker opere um app pela tela, o brief diz qual app e o que fazer nele, e leva este item, junto com as regras fixas:
+
+- **Computer use.** Você tem as ferramentas `mcp__houdini-computer__*` para operar apps aprovados pelo Marcus. Use só no app que este brief cita, e só quando arquivo, shell ou CLI não resolvem. Cada app novo pede aprovação ao Marcus por um cartão; negado ou sem resposta, pare e relate, sem tentar outro app nem outro caminho para o mesmo fim. Nunca digite senha: se o app pedir login, pare e relate. Nunca envie, compre, apague nem salve além do que este brief pede com essas palavras. Prefira as ações por elemento, em segundo plano; o modo captura (mouse e teclado reais) espera a vez e ocupa a tela do Marcus. Termine com o que fez em cada app.
+
+Sem computer use na conversa, não peça operação de app pela tela: o worker não tem as ferramentas e o app as nega.
+
 ## Modelo e effort do worker
 
 No app, todo worker abre com `--modelo`, `--effort` e `--motivo-modelo`, seja do Claude, do Codex (`--agente codex`), do Antigravity (`--agente agy`; no agy o nível costuma vir no id do modelo e aí não vai `--effort`, ver "Codex e Antigravity") ou do OpenCode (`--agente opencode`, sem `--effort`, mesma seção). Escolha pelo trabalho que o brief pede e pelo modo de gasto da conversa, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
