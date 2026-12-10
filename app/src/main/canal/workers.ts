@@ -16,6 +16,7 @@ import {
 } from '@shared/modelos'
 import { recusaDoModoOpencode } from '@shared/modoOpencode'
 import { OPCOES_DA_PROPOSTA, type PropostaDeTarefa, perguntaDaProposta, validarProposta } from '@shared/propostaDeTarefa'
+import type { OpcoesDaValidacao } from '@shared/tarefas'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { ConsumoNaConclusao } from '@shared/uso'
 import { criarDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
@@ -118,6 +119,11 @@ export type DepsDosWorkers = {
    * Grava a decisão `confirmar-tarefa` na task (T14). Ausente: o `criarDecisao` do registro. O teste troca por um falso.
    */
   gravarProposta?: (projetoCaminho: string, task: string, proposta: PropostaDeTarefa) => { id: string }
+  /**
+   * A conferência do computer use para a Tarefa proposta (U4), a mesma do formulário: o motivo da chave desabilitada e
+   * a lista negada com os protegidos. Ausente ou nula: a proposta com `--computer-use` é recusada.
+   */
+  computerDaTarefa?: () => NonNullable<OpcoesDaValidacao['computer']> | null
 }
 
 export const ESPERA_PADRAO_S = 540
@@ -489,7 +495,8 @@ export function criarWorkers(deps: DepsDosWorkers) {
   function proporTarefa(terminal: string, m: MensagemDoCanal) {
     const vinculo = exigirOrquestrador(terminal, m.task, true)
     const computerUse = m.computerUse === undefined ? false : m.computerUse
-    const v = validarProposta({ nome: m.nome, pedido: m.pedido, horario: m.horario, computerUse, apps: appsDoPedido(m.apps) }, vinculo.projetoId)
+    const computer = deps.computerDaTarefa?.() ?? null
+    const v = validarProposta({ nome: m.nome, pedido: m.pedido, horario: m.horario, computerUse, apps: appsDoPedido(m.apps) }, vinculo.projetoId, computer ? { computer } : {})
     if (!v.ok) throw new RecusaDeWorker(`proposta de Tarefa recusada: ${v.motivo}`)
     const gravar = deps.gravarProposta ?? gravarPropostaNoRegistro
     let decisao: { id: string }

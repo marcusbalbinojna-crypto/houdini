@@ -17,7 +17,7 @@ import { ORQUESTRADOR_DO_MODO_OPENCODE, modeloDoOrquestradorNoOpencode } from '@
 import type { EstadoSessao, Projeto, Recibo, Sessao, SituacaoDeRetomada } from '@shared/protocolo'
 import { podeEnviarNoApp, textoParaOTerminal } from '@shared/regras'
 import { skillsDesligadas } from '@shared/skillsDoProjeto'
-import { type Disparo, type Programada, pedidoDaSessao } from '@shared/tarefas'
+import { type ConferenciaDoApp, type Disparo, type Programada, pedidoDaSessao } from '@shared/tarefas'
 import { type EstadoDosSubagentes, type SubagenteDaSessao, aplicarAosSubagentes, daTranscricao, interromper, mesclarMeta, vazioDeSubagentes } from '@shared/subagentes'
 import { type ContextoDaSessao, type UsoNoRetrato, consumoNaConclusao, contextoDaStatusline } from '@shared/uso'
 import { type MensagemDoCanal, criarCanal } from '../canal/servidor'
@@ -144,6 +144,11 @@ export type ComputerNasSessoes = {
   encerrou(terminal: string): Promise<void>
   /** A chave "Atalhos de sistema" da sessão (R4); na Tarefa, o campo dela liga ao abrir (U4). Ausente: sem atalhos. */
   mudarAtalhos?(terminal: string, ligado: boolean): void
+  /**
+   * Um app da lista de uma Tarefa (T11, R1): a lista negada e os protegidos, com a chave. Ausente: a Tarefa proposta
+   * pelo orquestrador com `--computer-use` é recusada (T14).
+   */
+  conferirAppDaTarefa?(executavel: unknown): ConferenciaDoApp
 }
 
 /** O que o serviço tinha ao abrir o app (ou ao reconectar), para a conferência com o catálogo. */
@@ -1357,6 +1362,12 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const retratoDoUso = deps.retratoDoUso
   const workers = criarWorkers({
     vinculoDoTerminal: (terminal, task) => deps.vinculoDoTerminal(terminal, task),
+    // A Tarefa proposta pelo orquestrador (T14) com `--computer-use` passa pela mesma conferência do formulário (U4).
+    computerDaTarefa: () => {
+      const c = deps.computer
+      const conferir = c?.conferirAppDaTarefa
+      return c && conferir ? { indisponivel: c.indisponivel(), conferirApp: (executavel: unknown) => conferir.call(c, executavel) } : null
+    },
     ...(deps.catalogoDeModelos ? { catalogoDe: deps.catalogoDeModelos } : {}),
     // O total da task pela chave do painel (`projetoId/task`), no momento do pedido (U2, Decisão 6).
     // Com os formatos não reconhecidos, para o "formato desconhecido" do painel ir também para o registro (A1).

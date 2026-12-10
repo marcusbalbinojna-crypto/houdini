@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { criarTask, listarDecisoes, pastaTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { OPCOES_DA_PROPOSTA, type PropostaDeTarefa } from '@shared/propostaDeTarefa'
+import { MENSAGEM_SEM_COMPUTER_USE } from '@shared/tarefas'
+import { conferirSemprePermitido } from '../preferencias'
 import { type DepsDosWorkers, type VinculoDoOrquestrador, criarWorkers } from './workers'
 
 const pastas: string[] = []
@@ -15,7 +17,10 @@ afterEach(() => {
 
 const ORQUESTRADOR = 'T-0000000a'
 
-function montar(opcoes: { confirmada?: boolean; pendente?: boolean; falsa?: boolean } = {}) {
+/** A conferência da central (U4), com a lista negada e os protegidos de verdade. `indisponivel`: a chave desabilitada. */
+const computerDaCentral = (indisponivel: string | null = null) => ({ indisponivel, conferirApp: (e: unknown) => conferirSemprePermitido(e, 'C:\\Houdini\\Houdini.exe') })
+
+function montar(opcoes: { confirmada?: boolean; pendente?: boolean; falsa?: boolean; computer?: ReturnType<typeof computerDaCentral> | null } = {}) {
   const projeto = mkdtempSync(join(tmpdir(), 'orq-tarefa-propor-'))
   pastas.push(projeto)
   const { task } = criarTask(projeto, { titulo: 'Conferir o Excel', pedido: 'todo dia às 9h confira X no Excel', criterios: ['proposta'], conversa: 'C-000001' })
@@ -32,6 +37,7 @@ function montar(opcoes: { confirmada?: boolean; pendente?: boolean; falsa?: bool
   const deps = {
     vinculoDoTerminal: (t: string, id: string) => (t === ORQUESTRADOR && id === task.id ? vinculo : null),
     limitePorTask: 8,
+    ...(opcoes.computer !== undefined ? { computerDaTarefa: () => opcoes.computer } : {}),
     ...(opcoes.falsa
       ? {
           gravarProposta: (caminho: string, id: string, proposta: PropostaDeTarefa) => {
@@ -104,5 +110,33 @@ describe('tarefa-propor (T14)', () => {
     const m = montar()
     rmSync(pastaTask(m.projeto, m.task), { recursive: true, force: true })
     await expect(m.propor(BASE)).rejects.toThrow(/não consegui gravar a proposta na task/)
+  })
+
+  describe('com --computer-use (U4)', () => {
+    const COM_COMPUTER = { ...BASE, nome: 'Somar', pedido: 'Some 2 e 3 na Calculadora.', computerUse: true }
+
+    it('com o computer use disponível, a proposta passa pela conferência da central e grava a lista de apps', async () => {
+      const m = montar({ falsa: true, computer: computerDaCentral() })
+      const r = (await m.propor({ ...COM_COMPUTER, apps: ['Calc.exe=Calculadora', 'calc', 'excel'] })) as { tarefa: PropostaDeTarefa }
+      // Como no formulário: a chave do executável, sem repetir.
+      expect(r.tarefa).toMatchObject({ computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }, { executavel: 'excel', nome: 'excel' }] })
+      expect(m.gravadas[0][2]).toMatchObject({ computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }, { executavel: 'excel', nome: 'excel' }] })
+    })
+
+    it('app da lista negada ou lista vazia: recusada com o motivo do --app, sem gravar', async () => {
+      const m = montar({ falsa: true, computer: computerDaCentral() })
+      await expect(m.propor({ ...COM_COMPUTER, apps: ['calc', 'cmd'] })).rejects.toThrow(/--app: cmd: .*lista negada/)
+      await expect(m.propor({ ...COM_COMPUTER, apps: ['C:\\Houdini\\Houdini.exe'] })).rejects.toThrow(/--app: .*janela do Houdini/)
+      await expect(m.propor({ ...COM_COMPUTER, apps: [] })).rejects.toThrow(/--app: escolha pelo menos um app/)
+      expect(m.gravadas).toHaveLength(0)
+    })
+
+    it('sem a central, ou com a chave desabilitada, a proposta com computer use é recusada com o motivo', async () => {
+      const semCentral = montar({ falsa: true, computer: null })
+      await expect(semCentral.propor({ ...COM_COMPUTER, apps: ['calc'] })).rejects.toThrow(`--computer-use: ${MENSAGEM_SEM_COMPUTER_USE}`)
+      const desabilitada = montar({ falsa: true, computer: computerDaCentral('precisa do Node.js instalado, como os ganchos') })
+      await expect(desabilitada.propor({ ...COM_COMPUTER, apps: ['calc'] })).rejects.toThrow('--computer-use: precisa do Node.js instalado, como os ganchos')
+      expect([...semCentral.gravadas, ...desabilitada.gravadas]).toHaveLength(0)
+    })
   })
 })

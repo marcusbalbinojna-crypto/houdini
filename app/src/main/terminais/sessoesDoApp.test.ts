@@ -14,6 +14,7 @@ import { type ConsumoDaTask, type UsoNoRetrato, linhaDeConsumo, paraTela, zero }
 import amostras from '../../../test/amostras/ganchos-subagentes.json'
 import telaComSugestao from '../../../test/amostras/tela-com-sugestao-2.1.332.json'
 import { type VinculoDoOrquestrador, avisoDeWorkerInterrompido, avisoDeWorkerNaoRetomado } from '../canal/workers'
+import { conferirSemprePermitido } from '../preferencias'
 import { ESPERA_PARA_ALERTAR_MS, INTERVALO_DE_REAVISO_MS, avisoDeDecisao, criarDecisoes } from '../registro/decisoes'
 import { avisoDeGasto, criarAvisosDeGasto } from '../registro/gasto'
 import { avisosPendentes } from '../registro/projetos'
@@ -3889,7 +3890,8 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       daSessao: (_t, p) => ({ ...p, parado: false, atalhos: false, contagem: 0, ultima: null }),
       naoSubiu: (t, m) => void chamadas.naoSubiu.push([t, m]),
       encerrou: async (t) => void chamadas.encerrados.push(t),
-      mudarAtalhos: (t, ligado) => void chamadas.atalhos.push([t, ligado])
+      mudarAtalhos: (t, ligado) => void chamadas.atalhos.push([t, ligado]),
+      conferirAppDaTarefa: (e) => conferirSemprePermitido(e, 'C:\\Houdini\\Houdini.exe')
     }
     return { computer, chamadas }
   }
@@ -4208,6 +4210,25 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       const m = await comComputer()
       const id = m.app.abrirTarefa(programada({ atalhosDeSistema: true }), disparo)
       expect(m.chamadas.atalhos).toEqual([[id, true]])
+    })
+
+    it('T14: a Tarefa proposta pelo orquestrador com --computer-use passa pela conferência da central (a lista negada recusa)', async () => {
+      let orq = ''
+      let vinculo: VinculoDoOrquestrador | null = null
+      const central = centralFalsa()
+      const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, undefined, { deps: { computer: central.computer } })
+      orq = m.app.novaConversa(m.projeto, 'x').sessao
+      vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
+      proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
+      const env = m.app.ambienteDoTerminal(orq)!
+      const propor = (apps: string[]) =>
+        enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: orq, ficha: env.ORQ_APP_FICHA, comando: 'tarefa-propor', task: 'importar', nome: 'Somar', pedido: 'Some 2 e 3 na Calculadora.', horario: '0 9 * * *', computerUse: true, apps })
+      const aceita = await propor(['calculatorapp=Calculadora'])
+      expect(aceita.ok, aceita.motivo).toBe(true)
+      expect(aceita.resultado).toMatchObject({ tarefa: { computerUse: true, apps: [{ executavel: 'calculatorapp', nome: 'Calculadora' }] } })
+      const recusada = await propor(['cmd'])
+      expect(recusada.ok).toBe(false)
+      expect(recusada.motivo).toMatch(/proposta de Tarefa recusada: --app: cmd: .*lista negada/)
     })
 
     it('a retomada da sessão da Tarefa repete o --mcp-config e o --allowedTools', async () => {

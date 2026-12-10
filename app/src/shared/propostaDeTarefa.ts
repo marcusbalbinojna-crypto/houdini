@@ -1,7 +1,7 @@
 // A Tarefa proposta pelo orquestrador (T14, D-009, U5). O orquestrador nunca cria uma Tarefa: o `orq.mjs tarefa propor`
 // grava, pelo app, uma decisão `confirmar-tarefa` na task dele, e só o clique do Marcus no cartão "Confirmar a Tarefa"
 // cria a programada. Funções puras, usadas pelo canal (main), pelo retrato (main) e pelo cartão (renderer).
-import { type AppDaTarefa, type CampoDaProgramada, type DadosDaProgramada, validarProgramada } from './tarefas'
+import { type AppDaTarefa, type CampoDaProgramada, type DadosDaProgramada, type OpcoesDaValidacao, validarProgramada } from './tarefas'
 
 /** O que a proposta leva: os campos que o orquestrador escolhe. Gasto, tempo máximo e atalhos ficam no padrão. */
 export type PropostaDeTarefa = Pick<DadosDaProgramada, 'nome' | 'pedido' | 'projetoId' | 'horario' | 'computerUse' | 'apps'>
@@ -42,10 +42,15 @@ const daValidada = (v: DadosDaProgramada): PropostaDeTarefa => ({
 
 /**
  * Confere a proposta como o formulário da tela Tarefas confere (mesma `validarProgramada`), com o projeto da task do
- * orquestrador. Recusa com cada campo errado, já com o nome da opção do `orq.mjs`.
+ * orquestrador. Recusa com cada campo errado, já com o nome da opção do `orq.mjs`. `opcoes.computer`: a conferência
+ * da central (U4); sem ela, a proposta com `--computer-use` é recusada, como no formulário.
  */
-export function validarProposta(entrada: Record<string, unknown>, projetoId: string): { ok: true; proposta: PropostaDeTarefa } | { ok: false; motivo: string } {
-  const v = validarProgramada(dadosDe({ ...entrada, projetoId }), [projetoId])
+export function validarProposta(
+  entrada: Record<string, unknown>,
+  projetoId: string,
+  opcoes: OpcoesDaValidacao = {}
+): { ok: true; proposta: PropostaDeTarefa } | { ok: false; motivo: string } {
+  const v = validarProgramada(dadosDe({ ...entrada, projetoId }), [projetoId], opcoes)
   if (!v.ok) {
     const motivo = Object.entries(v.erros)
       .map(([campo, erro]) => `${ROTULO_DO_CAMPO[campo as CampoDaProgramada] ?? campo}: ${erro}`)
