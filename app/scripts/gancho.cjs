@@ -1,5 +1,6 @@
 // Gancho do Claude Code nos terminais do app (Decisão 14). Repassa o evento ao canal local, com a ficha do terminal,
-// e sai com código 0 em até 300 ms, com ou sem o app respondendo: o agente nunca espera pelo app.
+// e sai com código 0 com ou sem o app respondendo: o agente nunca espera uma decisão do app. A entrada tem 300 ms; o
+// repasse já começado, até 2 s (com o app fora do ar, a conexão falha na hora).
 // Sem as variáveis do app (terminal de fora do app), não faz nada.
 //
 // Nas sessões de worker do Claude (ORQ_APP_PAPEL=worker), é também a trava das ações irreversíveis (U1 de
@@ -796,6 +797,9 @@ const respostaDeNegacao = (rotulo, mensagem = mensagemDeNegacao(rotulo)) => ({
 
 // ---- o gancho ----
 
+/** Prazo do repasse ao canal, contado de quando a conexão começa: só pesa com o app no ar e lento para aceitar. */
+const PRAZO_DO_REPASSE_MS = 2000
+
 function rodarComoGancho() {
   const { ORQ_APP_CANAL: canal, ORQ_APP_TERMINAL: terminal, ORQ_APP_FICHA: ficha, ORQ_APP_PAPEL: papel } = process.env
   const comCanal = Boolean(canal && terminal && ficha)
@@ -809,14 +813,18 @@ function rodarComoGancho() {
     .filter(Boolean)
   if (!comCanal && !comTrava) return process.exit(0)
 
-  // Sem a trava, o timer de 300 ms corta a qualquer hora, como antes. Com ela, só depois de decidir e de a negação
-  // escrita sair pelo stdout (pipe no Windows): a escrita não pode se perder no exit.
+  // O timer de 300 ms corta a espera pela entrada. Com a trava, só depois de decidir e de a negação escrita sair pelo
+  // stdout (pipe no Windows): a escrita não pode se perder no exit. Um repasse ao canal já começado também não é
+  // cortado por ele: com a máquina carregada, os 300 ms contados do início do processo acabavam antes de a conexão
+  // escrever, e o evento se perdia (o app ficava sem o Stop, o PreToolUse etc.). O repasse tem prazo próprio, abaixo do
+  // timeout de 5 s do Claude Code; com o app fora do ar a conexão falha na hora e o gancho sai logo, como antes.
   let decidido = !comTrava
   let escrevendo = false
+  let repassando = false
   let pediuSaida = false
   const sair = () => {
     pediuSaida = true
-    if (decidido && !escrevendo) process.exit(0)
+    if (decidido && !escrevendo && !repassando) process.exit(0)
   }
   setTimeout(sair, 300).unref?.()
   // Limite da espera pela entrada, bem abaixo do timeout de 5 s do Claude Code: sem decisão, a ação passa (D-003).
@@ -849,15 +857,22 @@ function rodarComoGancho() {
         escrevendo = true
         process.stdout.write(`${JSON.stringify(respostaDeNegacao(negacao.rotulo, negacao.mensagem))}\n`, () => {
           escrevendo = false
-          if (pediuSaida || !comCanal) process.exit(0)
+          if (!comCanal) process.exit(0)
+          if (pediuSaida) sair()
         })
-      } else if (pediuSaida) return process.exit(0)
+      }
     }
     if (!comCanal) return sair()
     // A resposta final do subagente pode passar do limite do canal (256 KiB) e o app não a usa (Decisão 47).
     if (evento && evento.hook_event_name === 'SubagentStop') delete evento.last_assistant_message
-    const socket = net.createConnection(canal, () => socket.end(`${JSON.stringify({ tipo: 'gancho', terminal, ficha, evento })}\n`, sair))
-    socket.on('error', sair)
+    repassando = true
+    const fimDoRepasse = () => {
+      repassando = false
+      sair()
+    }
+    setTimeout(fimDoRepasse, PRAZO_DO_REPASSE_MS).unref?.()
+    const socket = net.createConnection(canal, () => socket.end(`${JSON.stringify({ tipo: 'gancho', terminal, ficha, evento })}\n`, fimDoRepasse))
+    socket.on('error', fimDoRepasse)
   })
 }
 
