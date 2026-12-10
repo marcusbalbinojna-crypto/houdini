@@ -51,6 +51,7 @@ public static class HoudiniTela {
     // ---- Win32 ---------------------------------------------------------------------------------------------------
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct MONITORINFOEX { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice; }
@@ -91,6 +92,8 @@ public static class HoudiniTela {
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
     [DllImport("user32.dll")] static extern short VkKeyScan(char ch);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
@@ -171,12 +174,13 @@ public static class HoudiniTela {
         switch (tool) {
             case "monitores": return Ok("monitores", Monitores());
             case "capturar": return Capturar(op);
-            case "clicar": return Clicar(op);
-            case "mover": return Mover(op);
-            case "arrastar": return Arrastar(op);
-            case "rolar": return Rolar(op);
-            case "digitar": return Digitar(op);
-            case "teclas": return Teclas(op);
+            case "clicar": try { return Clicar(op); } finally { MarcarPropria(); }
+            case "mover": try { return Mover(op); } finally { MarcarPropria(); }
+            case "arrastar": try { return Arrastar(op); } finally { MarcarPropria(); }
+            case "rolar": try { return Rolar(op); } finally { MarcarPropria(); }
+            case "digitar": try { return Digitar(op); } finally { MarcarPropria(); }
+            case "teclas": try { return Teclas(op); } finally { MarcarPropria(); }
+            case "quietude": return Quietude(op);
             case "sessao": return Sessao();
             case "resolver": return Resolver(Texto(op, "app"));
             case "processoDoApp": return ProcessoDoApp(op);
@@ -188,6 +192,45 @@ public static class HoudiniTela {
     }
 
     // ---- Conferências do servidor (DESIGN_COMPUTER_USE_NO_APP) ------------------------------------------------------
+
+    // S1 (Decisão 146): o tique da última entrada que este processo mandou. O SendInput do agente também zera o
+    // GetLastInputInfo, então só conta como da pessoa a entrada que veio depois da nossa.
+    static uint ultimaPropria = 0;
+    static bool temPropria = false;
+    static void MarcarPropria() { ultimaPropria = GetTickCount(); temPropria = true; }
+
+    static uint UltimaEntrada() {
+        var i = new LASTINPUTINFO();
+        i.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+        return GetLastInputInfo(ref i) ? i.dwTime : 0;
+    }
+
+    // Quietude (S1): antes de cada ação real, entrada da pessoa nos últimos 2 s faz esperar até 2 s sem entrada, no
+    // máximo 10 s, e então segue. "proprioHaMs": há quanto terminou a última ação real do servidor, que pode ter ido
+    // pelo runtime.ps1 (outro processo). Devolve quanto esperou ("pausou_ms", 0 sem espera).
+    static Dictionary<string, object> Quietude(Dictionary<string, object> op) {
+        var agora = GetTickCount();
+        uint propria = ultimaPropria;
+        bool tem = temPropria;
+        if (Tem(op, "proprioHaMs")) {
+            var ha = (uint)Math.Max(0, Math.Min(Num(op, "proprioHaMs"), 3600000));
+            var doServidor = unchecked(agora - ha);
+            if (!tem || unchecked((int)(doServidor - propria)) > 0) { propria = doServidor; tem = true; }
+        }
+        var janela = (uint)Math.Max(0, Num(op, "janelaMs", 2000));
+        var limite = (long)Math.Max(0, Num(op, "limiteMs", 10000));
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+        var esperou = false;
+        while (true) {
+            var ultima = UltimaEntrada();
+            var parada = unchecked(GetTickCount() - ultima);
+            var alheia = ultima != 0 && parada < janela && (!tem || unchecked((int)(ultima - propria)) > 150);
+            if (!alheia || relogio.ElapsedMilliseconds >= limite) break;
+            esperou = true;
+            System.Threading.Thread.Sleep(100);
+        }
+        return Ok("pausou_ms", esperou ? relogio.ElapsedMilliseconds : 0L);
+    }
 
     // Tela bloqueada (R6, Decisão 141): só a área de trabalho "Default" recebe entrada. Falha ao abrir, ou outro nome
     // (Winlogon com a estação bloqueada, a tela do UAC), conta como bloqueada.
@@ -224,8 +267,19 @@ public static class HoudiniTela {
         if (j == null) return null;
         var pid = (int)j["pid"];
         j["executavel"] = ExecutavelDe(pid);
-        j["caminho"] = CaminhoDoProcesso(pid);
+        var caminho = CaminhoDoProcesso(pid);
+        j["caminho"] = caminho;
+        j["nome"] = DescricaoDe(caminho);
         return j;
+    }
+
+    // O nome que o cartão mostra (S2): a descrição do executável ("Microsoft Excel"); nulo sem ela.
+    static string DescricaoDe(string caminho) {
+        if (string.IsNullOrEmpty(caminho)) return null;
+        try {
+            var d = System.Diagnostics.FileVersionInfo.GetVersionInfo(caminho).FileDescription;
+            return string.IsNullOrWhiteSpace(d) ? null : d.Trim();
+        } catch { return null; }
     }
 
     // A mesma busca do launch_app do runtime (Resolve-OrcaLaunchExecutable): caminho absoluto, PATH e App Paths.

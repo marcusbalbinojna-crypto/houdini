@@ -20,6 +20,7 @@ import {
   type EventoDoCanalParaOApp,
   LIMITE_DA_MENSAGEM_DO_CANAL,
   MOTIVO_APP_REINICIOU,
+  MOTIVO_COMPUTER_SEM_APP,
   PRAZO_DA_MENSAGEM_DO_CANAL_MS,
   type RespostaDeComando,
   TETO_DA_FILA,
@@ -158,6 +159,8 @@ export function criarCanalDoServico(deps: DepsDoCanalDoServico) {
   }
 
   function segurar(terminal: string, corpo: Record<string, unknown>, pedido: PedidoDoAgente): void {
+    // Computer use (C13): sem o app, responde na hora em vez de segurar; com ele, espera como os outros.
+    if (!app && corpo.comando === 'computer') return pedido.responder({ ok: false, motivo: MOTIVO_COMPUTER_SEM_APP })
     seq += 1
     const c: Comando = {
       seq,

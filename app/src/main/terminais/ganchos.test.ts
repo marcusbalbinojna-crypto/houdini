@@ -120,7 +120,7 @@ describe('gancho.cjs', () => {
 // ---- trava dos workers (U1 de AJUSTES_ORQUESTRACAO) ----
 
 type Gate = {
-  decidirGate: (evento: unknown) => { rotulo: string } | null
+  decidirGate: (evento: unknown, opcoes?: { comComputer?: boolean }) => { rotulo: string } | null
   segmentos: (texto: string, modo: 'bash' | 'powershell') => string[][]
   mensagemDeNegacao: (rotulo: string) => string
 }
@@ -1326,6 +1326,35 @@ describe('computer use: a regra dos caminhos protegidos no gancho (barreira 2)',
     expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_PAPEL: 'worker' }, evento('Bash', { command: 'git push' }))).saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
     expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'worker' }, evento('Bash', { command: 'git push' }))).saida).hookSpecificOutput.permissionDecisionReason).toBe(MENSAGEM_DO_PUSH)
     expect(negacaoNoStdout((await rodarGancho({ ...env, ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'worker' }, negados[0])).saida).hookSpecificOutput.permissionDecisionReason).toMatch(/pasta de dados do Houdini/)
+  })
+})
+
+describe('computer use: o worker sem a chave da conversa (Decisão 136, C7, AT-C15)', () => {
+  const SEM_CHAVE = 'computer use não está ligado na conversa desta task'
+  const pre = (tool_name: string) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input: {} })
+
+  it('regraDoMcp: o houdini-computer negado sem ORQ_APP_COMPUTER, com o nome do servidor de qualquer jeito; com ela, passa', () => {
+    for (const nome of ['mcp__houdini-computer__screen_click', 'mcp__houdini_computer__get_app_state', 'mcp__plugin_x_houdini-computer__list_apps', 'mcp__HOUDINI-COMPUTER__click']) {
+      expect(gate.decidirGate(pre(nome), { comComputer: false })?.rotulo, nome).toBe(SEM_CHAVE)
+      expect(gate.decidirGate(pre(nome), { comComputer: true }), nome).toBeNull()
+    }
+    // Outro servidor com "computer" no nome não é o do Houdini.
+    expect(gate.decidirGate(pre('mcp__computer-use__click'), { comComputer: false })).toBeNull()
+    expect(gate.decidirGate(pre('mcp__nothoudini-computer__click'), { comComputer: false })).toBeNull()
+    // Pela trava: só o worker (o orquestrador e a conversa sem a chave nem têm o servidor na linha).
+    const sem = { ehWorker: true, comComputer: false, protegidos: [], env: {} }
+    expect(trava.decidirTrava(pre('mcp__houdini-computer__screen_click'), sem)?.rotulo).toBe(SEM_CHAVE)
+    expect(trava.decidirTrava(pre('mcp__houdini-computer__screen_click'), { ...sem, comComputer: true, protegidos: NO_AMBIENTE, env: AMBIENTE })).toBeNull()
+    expect(trava.decidirTrava(pre('mcp__houdini-computer__screen_click'), { ...sem, ehWorker: false })).toBeNull()
+  })
+
+  it('em processo: o worker sem a variável recebe a negação no stdout; com ela, passa', async () => {
+    const e = JSON.stringify(pre('mcp__houdini-computer__screen_click'))
+    const negado = await rodarGancho({ ORQ_APP_PAPEL: 'worker', ORQ_APP_COMPUTER: '' }, e)
+    expect(negado.codigo).toBe(0)
+    expect(negacaoNoStdout(negado.saida).hookSpecificOutput.permissionDecisionReason).toBe(gate.mensagemDeNegacao(SEM_CHAVE))
+    expect((await rodarGancho({ ...AMBIENTE, ORQ_APP_PROTEGIDOS: NO_AMBIENTE.join(';'), ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'worker' }, e)).saida).toBe('')
+    expect((await rodarGancho({ ORQ_APP_PAPEL: 'orquestrador', ORQ_APP_COMPUTER: '' }, e)).saida).toBe('')
   })
 })
 

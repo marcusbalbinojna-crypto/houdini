@@ -16,7 +16,7 @@ import { vistaDoEstado, vistaMaisRestrita } from './servidor.mjs';
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const TERMINAL = 'T-0a1b2c3d';
 /** Pedidos de conferência ao tela.ps1: não mandam entrada nenhuma. O resto é ação ou leitura que chegou ao runtime. */
-const CONFERENCIAS = new Set(['sessao', 'resolver', 'processoDoApp', 'alvoNoPonto', 'focoEhSenha', 'areaDeTransferencia']);
+const CONFERENCIAS = new Set(['sessao', 'resolver', 'processoDoApp', 'alvoNoPonto', 'focoEhSenha', 'areaDeTransferencia', 'quietude']);
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 const pausa = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -46,8 +46,20 @@ async function abrirServidor(t, opcoes = {}) {
   mudarMundo(mundo);
   const registro = join(pasta, 'runtime-recebeu.jsonl');
 
-  // Canal falso: responde ao "estado" com o hash do último estado.json gravado pelo app e guarda as linhas de ação.
-  const canal = { mensagens: [], linhas: [] };
+  // Canal falso: responde ao "estado" com o hash do último estado.json gravado pelo app e guarda as linhas de ação. O
+  // `app` responde aos outros pedidos do computer use (o teste troca): sem cartão, "negado"; a vez, sempre concedida.
+  // `fechado`: o motivo com que o serviço responde sem o app (C13).
+  const canal = {
+    mensagens: [],
+    linhas: [],
+    fechado: null,
+    app: (msg) => {
+      if (msg.pedido === 'aprovar') return { decisao: 'negado', aprovados: [] };
+      if (msg.pedido === 'vez') return { vez: 'concedida' };
+      if (msg.pedido === 'soltar') return { ok: true };
+      return undefined;
+    },
+  };
   const caminhoDoCanal = `\\\\.\\pipe\\houdini-computer-teste-${randomBytes(6).toString('hex')}`;
   let servidorDoCanal = null;
   if (!semCanal) {
@@ -67,9 +79,14 @@ async function abrirServidor(t, opcoes = {}) {
         if (msg.tipo === 'gancho') {
           canal.linhas.push(msg.evento?.linha);
           socket.end(JSON.stringify({ ok: true }));
+        } else if (msg.tipo === 'worker' && msg.comando === 'computer' && canal.fechado) {
+          socket.end(JSON.stringify({ ok: false, motivo: canal.fechado }));
         } else if (msg.tipo === 'worker' && msg.comando === 'computer' && msg.pedido === 'estado') {
           socket.end(JSON.stringify({ ok: true, resultado: { hash: hashDoApp } }));
-        } else socket.end(JSON.stringify({ ok: false, motivo: 'pedido desconhecido' }));
+        } else {
+          const resultado = msg.tipo === 'worker' && msg.comando === 'computer' ? canal.app(msg) : undefined;
+          socket.end(JSON.stringify(resultado === undefined ? { ok: false, motivo: 'pedido desconhecido' } : { ok: true, resultado }));
+        }
       });
     });
     await new Promise((r) => servidorDoCanal.listen(caminhoDoCanal, r));
@@ -122,7 +139,8 @@ async function abrirServidor(t, opcoes = {}) {
     servidorDoCanal?.close();
     try { rmSync(pasta, { recursive: true, force: true, maxRetries: 5 }); } catch { /* o Windows às vezes segura a pasta por um instante */ }
   });
-  return { pedir, notificar, chamar, recebidos, acoes, jsonl, canal, gravarEstado, mudarMundo, dados, encerrar, envDoFilho };
+  const fecharEntrada = () => filho.stdin.end();
+  return { pedir, notificar, chamar, recebidos, acoes, jsonl, canal, gravarEstado, mudarMundo, dados, encerrar, envDoFilho, fecharEntrada, saiu };
 }
 
 const textoDe = (r) => r.content.map((c) => c.text ?? '').join('\n');
@@ -337,11 +355,11 @@ test('C6: app em "Sempre permitir" responde sem pedir aprovação ao app', async
   assert.ok(!s.canal.mensagens.some((m) => m.pedido === 'aprovar'));
 });
 
-test('R1: alvo fora da lista é recusado e nada chega ao runtime; a captura do monitor inteiro passa', async (t) => {
+test('R1: alvo negado pelo Marcus é recusado e nada chega ao runtime; a captura do monitor inteiro passa', async (t) => {
   const s = await abrirServidor(t);
   const r = await s.chamar('get_app_state', { app: 'excel' });
   assert.equal(r.isError, true);
-  assert.match(textoDe(r), /excel não está aprovado/);
+  assert.match(textoDe(r), /o Marcus negou excel/);
   assert.equal(ultimaLinha(s).trava, 'R1');
   assert.equal(s.acoes().length, 0);
   assert.equal((await s.chamar('screen_capture', { monitor: 0 })).isError, false);
@@ -364,7 +382,7 @@ test('R1: ponto que cai noutro app é recusado no screen_click', async (t) => {
   await s.chamar('screen_capture', {});
   const r = await s.chamar('screen_click', { x: 10, y: 10 });
   assert.equal(r.isError, true);
-  assert.match(textoDe(r), /excel não está aprovado/);
+  assert.match(textoDe(r), /o Marcus negou excel/);
   assert.deepEqual(s.acoes().map((a) => a.tool), ['capturar']);
 });
 
@@ -384,7 +402,121 @@ test('R1 e Decisão 148: mstsc aprovado com o título "Domínio" recusa a janela
   s.mudarMundo(remoto('Outro servidor - 10.0.0.9'));
   const r = await s.chamar('screen_capture', { app: 'mstsc' });
   assert.equal(r.isError, true);
-  assert.match(textoDe(r), /mstsc\|outro servidor não está aprovado/);
+  assert.match(textoDe(r), /o Marcus negou mstsc\|outro servidor/);
+  // O pedido ao app leva o executável e a janela: a chave remota sai do título (Decisão 148).
+  const pedido = s.canal.mensagens.find((m) => m.pedido === 'aprovar');
+  assert.equal(pedido.app.executavel, 'mstsc');
+  assert.equal(pedido.janela, 'Outro servidor - 10.0.0.9');
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// C5-C7, C11-C13 e S1 (U2): o cartão, o cache, a vez do mouse e a quietude
+
+test('C5: app novo pede aprovação ao app com executável, nome, caminho, janela e ferramenta; permitido fica em cache', async (t) => {
+  const s = await abrirServidor(t, { mundo: { apps: { excel: { hwnd: 500, titulo: 'Pasta1 - Excel', executavel: 'excel', nome: 'Microsoft Excel', caminho: 'C:\\Office\\EXCEL.EXE', pid: 50 } } } });
+  s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao: 'permitido', aprovados: ['excel', 'calc'] } : { vez: 'concedida' });
+  const r = await s.chamar('get_app_state', { app: 'excel' });
+  assert.equal(r.isError, false, textoDe(r));
+  const pedidos = () => s.canal.mensagens.filter((m) => m.pedido === 'aprovar');
+  assert.deepEqual(pedidos().map((m) => [m.app, m.janela, m.ferramenta]), [[{ executavel: 'excel', nome: 'Microsoft Excel', caminho: 'C:\\Office\\EXCEL.EXE' }, 'Pasta1 - Excel', 'get_app_state']]);
+  // O segundo uso e o outro app que veio na lista da conversa não perguntam de novo.
+  assert.equal((await s.chamar('get_app_state', { app: 'excel' })).isError, false);
+  assert.equal((await s.chamar('get_app_state', { app: 'calc' })).isError, false);
+  assert.equal(pedidos().length, 1);
+});
+
+test('C5: negado, sem resposta e parado: nada chega ao runtime falso, com a trava na linha', async (t) => {
+  const s = await abrirServidor(t);
+  const casos = [
+    ['negado', /o Marcus negou excel nesta conversa/, 'R1'],
+    ['sem-resposta', /5 min sem resposta/, 'R1'],
+    ['fora-da-lista', /não está na lista de apps desta tarefa/, 'R1'],
+    ['negado-fixo', /lista negada/, 'R2'],
+    ['parado', /parado pelo Marcus/, 'C10'],
+  ];
+  for (const [decisao, texto, trava] of casos) {
+    s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao, aprovados: [] } : { vez: 'concedida' });
+    const r = await s.chamar('real_click', { app: 'excel', x: 1, y: 1 });
+    assert.equal(r.isError, true, decisao);
+    assert.match(textoDe(r), texto, decisao);
+    assert.equal(ultimaLinha(s).trava, trava, decisao);
+  }
+  assert.equal(s.acoes().length, 0);
+  // Recusado antes da vez: o mouse nem foi pedido.
+  assert.ok(!s.canal.mensagens.some((m) => m.pedido === 'vez'));
+});
+
+test('C13: com o app fechado, o aprovado em cache segue e o app novo é recusado com "o Houdini está fechado"', async (t) => {
+  const s = await abrirServidor(t);
+  s.canal.app = (msg) => (msg.pedido === 'aprovar' ? { decisao: 'permitido', aprovados: ['excel'] } : { vez: 'concedida' });
+  assert.equal((await s.chamar('get_app_state', { app: 'excel' })).isError, false);
+  for (const motivo of ['app-fechado: o Houdini está fechado; o pedido do computer use não foi atendido', 'o Houdini não voltou em 50 s; o comando não foi executado', 'o app reiniciou enquanto atendia este comando']) {
+    s.canal.fechado = motivo;
+    assert.equal((await s.chamar('get_app_state', { app: 'excel' })).isError, false, motivo);
+    assert.equal((await s.chamar('get_app_state', { app: 'notepad' })).isError, false, 'o "Sempre permitir" do estado.json também segue');
+    const r = await s.chamar('get_app_state', { app: 'word' });
+    assert.equal(r.isError, true, motivo);
+    assert.match(textoDe(r), /o Houdini está fechado; nada foi enviado/);
+    assert.equal(ultimaLinha(s).trava, 'C13');
+  }
+  assert.ok(!s.acoes().some((a) => a.app === 'word'));
+  // A ação real precisa da vez, que só o app dá.
+  const real = await s.chamar('real_click', { app: 'excel', x: 1, y: 1 });
+  assert.equal(real.isError, true);
+  assert.match(textoDe(real), /o Houdini está fechado/);
+  assert.ok(!s.acoes().some((a) => a.tool === 'click'));
+});
+
+test('C11: o grupo real pede a vez e solta depois; ocupado recusa com quem tem a vez; leitura não pede', async (t) => {
+  const s = await abrirServidor(t);
+  await s.chamar('get_app_state', { app: 'notepad' });
+  await s.chamar('screen_capture', {});
+  assert.ok(!s.canal.mensagens.some((m) => m.pedido === 'vez'), 'leitura não entra na fila');
+  assert.equal((await s.chamar('screen_click', { x: 10, y: 10 })).isError, false);
+  await pausa(100);
+  const doMouse = () => s.canal.mensagens.filter((m) => m.pedido === 'vez' || m.pedido === 'soltar').map((m) => [m.pedido, m.ferramenta ?? null]);
+  assert.deepEqual(doMouse(), [['vez', 'screen_click'], ['soltar', null]]);
+  s.canal.app = (msg) => (msg.pedido === 'vez' ? { vez: 'ocupado', quem: 'Conversa C-1a2b3c · Planilha' } : { ok: true });
+  const antes = s.acoes().length;
+  const r = await s.chamar('real_click', { app: 'notepad', x: 1, y: 1 });
+  assert.equal(r.isError, true);
+  assert.match(textoDe(r), /outra sessão está usando o mouse e o teclado \(Conversa C-1a2b3c · Planilha\)/);
+  assert.equal(ultimaLinha(s).trava, 'C11');
+  assert.equal(s.acoes().length, antes);
+  s.canal.app = (msg) => (msg.pedido === 'vez' ? { vez: 'parado' } : { ok: true });
+  const parado = await s.chamar('screen_click', { x: 10, y: 10 });
+  assert.match(textoDe(parado), /parado pelo Marcus/);
+  assert.equal(ultimaLinha(s).trava, 'C10');
+  assert.equal(s.acoes().length, antes);
+});
+
+test('C11: ao sair, a vez volta ao app antes de o processo terminar', async (t) => {
+  const s = await abrirServidor(t);
+  const clique = s.chamar('real_click', { app: 'devagar', x: 1, y: 1 });
+  await pausa(100);
+  // Fecha a entrada com a ação no meio: o servidor termina a ação, solta a vez e só então sai.
+  s.fecharEntrada();
+  assert.equal((await clique).isError, false);
+  await Promise.race([s.saiu, pausa(3000)]);
+  assert.ok(s.canal.mensagens.some((m) => m.pedido === 'soltar'));
+});
+
+test('S1: a quietude é conferida antes de cada ação real; a espera vai à linha como pausou_ms', async (t) => {
+  const s = await abrirServidor(t, { mundo: { pausou_ms: 1234 } });
+  await s.chamar('get_app_state', { app: 'notepad' });
+  assert.ok(!s.recebidos().some((r) => r.tool === 'quietude'), 'leitura não espera');
+  await s.chamar('screen_capture', {});
+  assert.equal((await s.chamar('screen_click', { x: 10, y: 10 })).isError, false);
+  const tools = s.recebidos().map((r) => r.tool);
+  assert.ok(tools.lastIndexOf('quietude') < tools.lastIndexOf('clicar'));
+  assert.equal(ultimaLinha(s).pausou_ms, 1234);
+  // A segunda ação leva há quanto terminou a primeira (a entrada do próprio agente não conta como da pessoa).
+  s.mudarMundo({});
+  assert.equal((await s.chamar('real_click', { app: 'notepad', x: 1, y: 1 })).isError, false);
+  const quietudes = s.recebidos().filter((r) => r.tool === 'quietude');
+  assert.equal(quietudes[0].proprioHaMs, undefined);
+  assert.equal(typeof quietudes[1].proprioHaMs, 'number');
+  assert.equal('pausou_ms' in ultimaLinha(s), false);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

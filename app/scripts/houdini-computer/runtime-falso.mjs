@@ -1,8 +1,8 @@
 // Runtime falso para os testes: imita `runtime.ps1 -Serve` e `tela.ps1 -Serve` sem tocar no Windows.
 // Grava cada linha recebida em RUNTIME_FALSO_REGISTRO (um JSON por linha) para os testes provarem o que chegou.
 // O "mundo" (o que o Windows responderia) vem de RUNTIME_FALSO_MUNDO, um JSON relido a cada pedido, para o teste
-// mudar a tela entre duas chamadas: sessao, area (área de transferência), foco, apps, janelas, ponto, pontos, resolver
-// e snapshot. Sem o arquivo, valem os padrões abaixo.
+// mudar a tela entre duas chamadas: sessao, area (área de transferência), foco, apps, janelas, ponto, pontos, resolver,
+// snapshot e pausou_ms (a espera da quietude, S1). Sem o arquivo, valem os padrões abaixo.
 // Comportamentos especiais pelo app que chega ao runtime ("pid:<nome>": o processoDoApp falso devolve o nome como pid
 // para estes quatro):
 //   "morrer"           encerra o processo sem responder
@@ -124,6 +124,7 @@ linhas.on('line', (linha) => {
       case 'alvoNoPonto': return { ok: true, ...noPonto(op, m) };
       case 'focoEhSenha': return { ok: true, senha: m.foco?.senha ?? false, tipo: m.foco?.tipo ?? 'Edit', nome: m.foco?.nome ?? '' };
       case 'areaDeTransferencia': return { ok: true, texto: m.area ?? null };
+      case 'quietude': return { ok: true, pausou_ms: m.pausou_ms ?? 0 };
       default: return { ok: false, error: `unsupported tool: ${op.tool}` };
     }
   })();

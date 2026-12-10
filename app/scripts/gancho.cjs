@@ -48,7 +48,9 @@ const ROTULOS = {
   funcaoPorMcp: 'deploy de função do Supabase por MCP',
   segredoPorMcp: 'segredo de função do Supabase por MCP',
   branchPorMcp: 'branch do Supabase por MCP',
-  coolifyPorMcp: 'deploy no Coolify por MCP'
+  coolifyPorMcp: 'deploy no Coolify por MCP',
+  // Decisão 136 do DESIGN_COMPUTER_USE_NO_APP: o worker só tem o computer use quando a conversa dele tem.
+  computerSemChave: 'computer use não está ligado na conversa desta task'
 }
 
 // G8, G9 e D-004 (3): os três nomes do servidor do Supabase (projeto, plugin e conector do claude.ai), sem diferença de
@@ -73,7 +75,15 @@ const FERRAMENTAS_DO_SUPABASE = new Map([
 const COOLIFY_SEM_DEPLOY = /^(?:list|get|show|describe|search|find|read|fetch|view|cancel)(?:[_-]|$)/i
 const COOLIFY_SEM_DEPLOY_CAMEL = /^(?:list|get|show|describe|search|find|read|fetch|view|cancel)[A-Z]/
 
-function regraDoMcp(ferramenta) {
+/** As ferramentas do servidor do computer use, com o nome do servidor como o Claude Code o escreve (`-` ou `_`). */
+const MCP_DO_COMPUTER = /^mcp__(?:\w*?_)?houdini[-_]computer__/i
+
+/**
+ * `comComputer`: a sessão abriu com o computer use (`ORQ_APP_COMPUTER=1`). Sem ele, o worker não usa o servidor
+ * `houdini-computer`, nem vindo de um `.mcp.json` do projeto (Decisão 136, AT-C15).
+ */
+function regraDoMcp(ferramenta, comComputer) {
+  if (MCP_DO_COMPUTER.test(ferramenta)) return comComputer ? null : ROTULOS.computerSemChave
   const supabase = MCP_DO_SUPABASE.exec(ferramenta)
   if (supabase) return FERRAMENTAS_DO_SUPABASE.get(supabase[1].toLowerCase()) ?? null
   // G10: ferramenta do servidor coolify com "deploy" no nome, salvo as de leitura.
@@ -690,14 +700,15 @@ function regraDoTrecho(palavras, profundidade) {
 
 /**
  * A decisão da trava para um evento de gancho: `{ rotulo }` quando a ação está na lista fechada, ou `null` (passa).
- * Só olha `PreToolUse`: as ferramentas `Bash` e `PowerShell` pelo comando, e as MCP pelo nome.
+ * Só olha `PreToolUse`: as ferramentas `Bash` e `PowerShell` pelo comando, e as MCP pelo nome. `comComputer`: a
+ * sessão abriu com o computer use (padrão: `ORQ_APP_COMPUTER=1` no ambiente).
  */
-function decidirGate(evento) {
+function decidirGate(evento, { comComputer = process.env.ORQ_APP_COMPUTER === '1' } = {}) {
   if (!evento || typeof evento !== 'object' || evento.hook_event_name !== 'PreToolUse') return null
   const ferramenta = evento.tool_name
   if (typeof ferramenta !== 'string') return null
   if (ferramenta.startsWith('mcp__')) {
-    const rotulo = regraDoMcp(ferramenta)
+    const rotulo = regraDoMcp(ferramenta, comComputer)
     return rotulo ? { rotulo } : null
   }
   if (ferramenta !== 'Bash' && ferramenta !== 'PowerShell') return null
@@ -773,7 +784,7 @@ function regraDoCaminhoProtegido(evento, protegidos, env) {
  * computer use. O orquestrador com computer use segue fazendo push, merge e release.
  */
 function decidirTrava(evento, { ehWorker, comComputer, protegidos, env }) {
-  const daLista = ehWorker ? decidirGate(evento) : null
+  const daLista = ehWorker ? decidirGate(evento, { comComputer }) : null
   if (daLista) return daLista
   return comComputer ? regraDoCaminhoProtegido(evento, protegidos, env) : null
 }

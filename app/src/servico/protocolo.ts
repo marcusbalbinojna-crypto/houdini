@@ -197,6 +197,12 @@ export const PAUSA_DO_ENTER_MS = 300
 
 export const MOTIVO_APP_REINICIOU = 'o app reiniciou enquanto atendia este comando; confira com "orq.mjs worker listar" antes de repetir'
 export const motivoSemApp = (ms: number): string => `o Houdini não voltou em ${Math.round(ms / 1_000)} s; o comando não foi executado`
+/**
+ * Computer use sem o app (DESIGN_COMPUTER_USE_NO_APP, C13): o serviço não segura o `comando: "computer"`; responde na
+ * hora e o servidor do computer use segue só com os apps já aprovados em cache. O "app-fechado" é o que o
+ * `canalDoApp.mjs` reconhece.
+ */
+export const MOTIVO_COMPUTER_SEM_APP = 'app-fechado: o Houdini está fechado; o pedido do computer use não foi atendido'
 
 /** O canal de um terminal: o pipe do serviço e a ficha dele (resposta de `abrir` com `canal: true`). */
 export type CanalDoTerminal = { caminho: string; ficha: string }

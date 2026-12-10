@@ -24,7 +24,7 @@ import {
   atalhoDeSistema, chaveDoApp, citaCaminhoProtegido, conferirExecutavel, cortarArgs, ehItemDeColar, ehProtegido,
   instrucaoDoServidor, modificadorDeSistema, protegidosDoAmbiente, teclaDeCaractereOuColar,
 } from './travas.mjs';
-import { criarCanalDoApp } from './canalDoApp.mjs';
+import { HoudiniFechado, criarCanalDoApp } from './canalDoApp.mjs';
 
 export { atalhoDeSistema, modificadorDeSistema };
 
@@ -485,7 +485,16 @@ const MSG = {
   semDados: 'o computer use desta sessão está sem a pasta de dados do Houdini e fica parado. Nada foi enviado.',
   caminho: 'pasta de dados do Houdini: o texto, a área de transferência ou a janela cita um caminho protegido do Houdini, e o computer use nunca leva isso para um app. Nada foi enviado.',
   senha: 'campo de senha: o computer use nunca digita, cola nem abre menu em campo de senha. Se um app pedir login, pare e peça à pessoa. Nada foi enviado.',
+  fechado: (app) => `o Houdini está fechado; nada foi enviado. ${app} ainda não foi aprovado nesta conversa, e só os apps já aprovados seguem com o Houdini fechado.`,
+  negado: (app) => `o Marcus negou ${app} nesta conversa. Nada foi enviado; não peça de novo sem falar com a pessoa.`,
+  semResposta: (app) => `${app} não foi aprovado: o pedido ficou 5 min sem resposta no Houdini e conta como negado. Nada foi enviado.`,
+  foraDaLista: (app) => `${app} não está na lista de apps desta tarefa. Nada foi enviado.`,
+  ocupado: (quem) => `outra sessão está usando o mouse e o teclado (${quem || 'outra sessão'}): esperei 2 min na fila. Nada foi enviado; tente de novo mais tarde.`,
 };
+
+/** Quanto o servidor espera o cartão (5 min no app) e a fila do mouse (2 min no app), com folga para a ida e volta. */
+const LIMITE_DO_CARTAO_MS = 330_000;
+const LIMITE_DA_VEZ_MS = 150_000;
 
 /** Ferramentas que escrevem no foco: conferem o campo em foco antes (R3). */
 const ESCREVEM_NO_FOCO = new Set(['real_type_text', 'real_paste_text', 'screen_type']);
@@ -522,6 +531,13 @@ export class Servidor {
     this.filaDoEstado = Promise.resolve();
     this.janelasProtegidas = new Set(); // hwnd de janela cujo título ou árvore citou caminho protegido (R8)
     this.focoEraSenha = new Map(); // pid -> o último foco lido no app era campo de senha (R3, item "Colar")
+    // Aprovação por conversa (C5, C13, Decisão 130): os aprovados que o app mandou nas respostas, para seguir com ele fechado.
+    this.aprovados = new Set();
+    // A vez do mouse (C11, Decisão 134): ações reais em curso, se a vez é nossa e quando terminou a última (S1).
+    this.reaisEmCurso = 0;
+    this.comAVez = false;
+    this.fimDaUltimaReal = null;
+    this.soltando = null;
     // conferirScripts (Decisão 152): o runtime.ps1 e o tela.ps1 são lidos pelo PowerShell a cada subida.
     this.hashesDosScripts = { runtime: hashDe(join(AQUI, 'runtime.ps1')), tela: hashDe(join(AQUI, 'tela.ps1')) };
     this.scriptsAlterados = false;
@@ -588,7 +604,7 @@ export class Servidor {
       this.registrar({ ferramenta: String(nome), app: null, janela: null, args: {}, resultado: 'erro', trava: null, delivery: null, ms: 0, motivo: 'ferramenta desconhecida' });
       return textoErro(`ferramenta desconhecida: ${nome}`);
     }
-    const base = () => ({ ferramenta: nome, app: ctx.app, janela: ctx.janela, args: cortarArgs(args, ctx.sensivel) });
+    const base = () => ({ ferramenta: nome, app: ctx.app, janela: ctx.janela, args: cortarArgs(args, ctx.sensivel), ...(ctx.pausou_ms > 0 ? { pausou_ms: ctx.pausou_ms } : {}) });
     try {
       const { saida, delivery } = await this.executar(ferramenta, args, ctx);
       this.registrar({ ...base(), resultado: 'ok', trava: null, delivery: delivery ?? null, ms: Date.now() - inicio });
@@ -663,16 +679,92 @@ export class Servidor {
       const area = await this.pedirTela({ tool: 'areaDeTransferencia' });
       if (citaCaminhoProtegido(area.texto, this.caminhos, this.env)) throw new Recusa('R8', MSG.caminho);
     }
-    // 7. Aprovado? Na U1, só o "Sempre permitir" (R1); o cartão e o cache vêm na U2.
-    for (const a of [alvo, alvo.destino].filter(Boolean)) {
-      if (!this.vista.sempre.has(a.chave)) {
-        throw new Recusa('R1', `${a.chave} não está aprovado nesta sessão: só os apps em "Sempre permitir" (Ajustes do Houdini) respondem. Nada foi enviado.`);
-      }
-    }
+    // 7. Aprovado? O cache das respostas do app, o "Sempre permitir" e então o app (o cartão) (R1, C5, C6, C13).
+    for (const a of [alvo, alvo.destino].filter(Boolean)) await this.conferirAprovacao(a, nome);
     // 8. Campo de senha (R3, Decisão 132).
     await this.conferirSenha(nome, args, alvo, tipoDaTecla);
-    // 10 e 11. Runtime ou tela.ps1, com o esperado; a linha sai no chamarFerramenta.
-    return this.agir(ferramenta, args, alvo, ctx);
+    if (!real) return this.agir(ferramenta, args, alvo, ctx);
+    // 9. A vez do mouse (C11) e a pessoa quieta (S1). 10 e 11. Runtime ou tela.ps1, com o esperado; a linha sai no
+    // chamarFerramenta. A vez é solta quando não há outra ação real em curso.
+    this.reaisEmCurso++;
+    let enviou = false;
+    try {
+      await this.pedirAVez(nome);
+      ctx.pausou_ms = await this.esperarQuietude();
+      enviou = true;
+      return await this.agir(ferramenta, args, alvo, ctx);
+    } finally {
+      this.reaisEmCurso--;
+      // A entrada do próprio agente (S1): só conta a ação que chegou a ir ao runtime ou ao tela.ps1.
+      if (enviou) this.fimDaUltimaReal = Date.now();
+      if (this.reaisEmCurso === 0) void this.soltarAVez();
+    }
+  }
+
+  /**
+   * Conferência 7 (Decisão 130): aprovado no cache (as respostas do app nesta sessão) ou no "Sempre permitir" passa
+   * sem perguntar; senão pede ao app, que abre o cartão "Permitir *X* nesta conversa?" e espera até 5 min. Com o app
+   * fechado (C13), só o que já estava aprovado segue.
+   */
+  async conferirAprovacao(a, ferramenta) {
+    if (this.aprovados.has(a.chave) || this.vista.sempre.has(a.chave)) return;
+    let r;
+    try {
+      r = await this.canal.pedir({ pedido: 'aprovar', app: { executavel: a.executavel, nome: a.nome || a.executavel, caminho: a.caminho ?? null }, janela: a.titulo ?? '', ferramenta }, LIMITE_DO_CARTAO_MS);
+    } catch (e) {
+      if (e instanceof HoudiniFechado) throw new Recusa('C13', MSG.fechado(a.chave));
+      throw e;
+    }
+    for (const x of Array.isArray(r?.aprovados) ? r.aprovados : []) if (typeof x === 'string' && x) this.aprovados.add(x.toLowerCase());
+    switch (r?.decisao) {
+      case 'permitido': return;
+      case 'parado': throw new Recusa('C10', MSG.parado);
+      case 'negado': throw new Recusa('R1', MSG.negado(a.chave));
+      case 'sem-resposta': throw new Recusa('R1', MSG.semResposta(a.chave));
+      case 'fora-da-lista': throw new Recusa('R1', MSG.foraDaLista(a.chave));
+      case 'negado-fixo': throw new Recusa('R2', `${a.chave} está na lista negada do computer use. Nada foi enviado.`);
+      default: throw new Recusa('R1', `${a.chave} não foi aprovado (resposta do Houdini sem decisão). Nada foi enviado.`);
+    }
+  }
+
+  /** Conferência 9 (C11, Decisão 134): a vez do mouse e do teclado, pedida ao app a cada ação real. */
+  async pedirAVez(ferramenta) {
+    let r;
+    try {
+      r = await this.canal.pedir({ pedido: 'vez', ferramenta }, LIMITE_DA_VEZ_MS);
+    } catch (e) {
+      if (e instanceof HoudiniFechado) throw new Recusa('C13', 'o Houdini está fechado; nada foi enviado. O mouse e o teclado reais só andam com o Houdini aberto, que dá a vez entre as sessões.');
+      throw e;
+    }
+    if (r?.vez === 'concedida') {
+      this.comAVez = true;
+      return;
+    }
+    if (r?.vez === 'parado') throw new Recusa('C10', MSG.parado);
+    throw new Recusa('C11', MSG.ocupado(typeof r?.quem === 'string' ? r.quem : ''));
+  }
+
+  /**
+   * Solta a vez (ao terminar a última ação real em curso e ao sair). Sem o app, a vez cai sozinha em 5 s. Devolve o
+   * soltar em curso, que a saída espera.
+   */
+  soltarAVez() {
+    if (this.comAVez) {
+      this.comAVez = false;
+      this.soltando = this.canal.pedir({ pedido: 'soltar' }, 2_000).then(() => undefined, () => undefined); // sem o app, a folga de 5 s resolve
+    }
+    return this.soltando ?? Promise.resolve();
+  }
+
+  /**
+   * S1 (Decisão 146): antes da ação real, o tela.ps1 confere se a pessoa mexeu no mouse ou no teclado nos últimos 2 s
+   * (descontada a entrada do próprio agente) e espera até 10 s. Devolve quanto esperou.
+   */
+  async esperarQuietude() {
+    const proprioHaMs = this.fimDaUltimaReal == null ? undefined : Math.max(0, Date.now() - this.fimDaUltimaReal);
+    const r = await this.pedirTela({ tool: 'quietude', ...(proprioHaMs === undefined ? {} : { proprioHaMs }) });
+    const ms = Number(r?.pausou_ms);
+    return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0;
   }
 
   /** Recalcula o SHA-256 do runtime.ps1 e do tela.ps1; mudou desde a subida, a sessão para de agir (Decisão 152). */
@@ -730,7 +822,7 @@ export class Servidor {
   /** Identidade do alvo pelo tela.ps1 (resolver, processoDoApp, alvoNoPonto), antes de qualquer entrada. */
   async identificar(nome, args) {
     const identidade = (a, extra = {}) => ({
-      executavel: String(a?.executavel ?? '').toLowerCase(), caminho: a?.caminho ?? null, titulo: a?.titulo ?? '',
+      executavel: String(a?.executavel ?? '').toLowerCase(), caminho: a?.caminho ?? null, titulo: a?.titulo ?? '', nome: typeof a?.nome === 'string' ? a.nome : null,
       hwnd: a?.hwnd ?? null, pid: a?.pid ?? null, chave: chaveDoApp(a?.executavel ?? '', a?.titulo ?? ''), ...extra,
     });
     const doApp = async () => {
@@ -1188,7 +1280,16 @@ export function iniciar() {
   const linhas = createInterface({ input: process.stdin, crlfDelay: Infinity });
   let emVoo = 0;
   let stdinFechou = false;
-  const talvezSair = () => { if (stdinFechou && emVoo === 0) { servidor.runtime.fechar(); servidor.tela.fechar(); process.exit(0); } };
+  let saindo = false;
+  // Ao sair, a vez do mouse volta ao app (C11); o soltar tem 2 s e não segura a saída além disso.
+  const sair = () => {
+    if (saindo) return;
+    saindo = true;
+    servidor.runtime.fechar();
+    servidor.tela.fechar();
+    servidor.soltarAVez().finally(() => process.exit(0));
+  };
+  const talvezSair = () => { if (stdinFechou && emVoo === 0) sair(); };
   linhas.on('line', (linha) => {
     if (!linha.trim()) return;
     let msg;
@@ -1200,7 +1301,7 @@ export function iniciar() {
       .finally(() => { emVoo--; talvezSair(); });
   });
   linhas.on('close', () => { stdinFechou = true; talvezSair(); });
-  process.on('SIGTERM', () => { servidor.runtime.fechar(); servidor.tela.fechar(); process.exit(0); });
+  process.on('SIGTERM', sair);
   return servidor;
 }
 

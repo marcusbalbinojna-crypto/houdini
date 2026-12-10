@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type CanalDoServico, type PedidoDoAgente, type Relogio, criarCanalDoServico, nomeDoCanal } from './canal'
 import { chaveDosDados } from './endereco'
-import { type EventoDoCanalParaOApp, MOTIVO_APP_REINICIOU } from './protocolo'
+import { type EventoDoCanalParaOApp, MOTIVO_APP_REINICIOU, MOTIVO_COMPUTER_SEM_APP } from './protocolo'
 
 const limpar: (() => void)[] = []
 afterEach(() => {
@@ -276,6 +276,23 @@ describe('canal do serviço: comandos que esperam o app (Decisão 99, M17 a M19)
     expect(app().eventos).toEqual([])
     expect(canal.responderComando(1, { ok: true, resultado: { id: 'T-0000ffff' } })).toBe(false)
     expect(abrir.respostas).toHaveLength(1)
+  })
+
+  it('C13: computer use com o app fora responde na hora, sem segurar; com o app, espera a resposta dele', () => {
+    const { canal, app, comando, avancar } = montar()
+    const semApp = comando({ comando: 'computer', pedido: 'aprovar', app: { executavel: 'excel' } })
+    expect(semApp.respostas).toEqual([{ ok: false, motivo: MOTIVO_COMPUTER_SEM_APP }])
+    expect(MOTIVO_COMPUTER_SEM_APP).toMatch(/app-fechado/)
+    expect(canal.pendentes()).toBe(0)
+    const a = app()
+    expect(a.eventos).toEqual([])
+    const comApp = comando({ comando: 'computer', pedido: 'vez', ferramenta: 'screen_click' })
+    expect(a.eventos).toEqual([{ t: 'comando', seq: 1, terminal: 'T-00000001', corpo: expect.objectContaining({ comando: 'computer', pedido: 'vez' }), recebidoEm: 1_000_000 }])
+    // O cartão espera até 5 min: entregue, o prazo sem app não corta.
+    avancar(120_000)
+    expect(comApp.respostas).toEqual([])
+    canal.responderComando(1, { ok: true, resultado: { vez: 'concedida' } })
+    expect(comApp.respostas).toEqual([{ ok: true, resultado: { vez: 'concedida' } }])
   })
 
   it('com efeito que chegou com o app fora: segura e entrega uma vez ao app que voltar', () => {
