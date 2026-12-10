@@ -281,9 +281,29 @@ function notificarSimples(titulo: string, corpo: string): void {
   n.show()
 }
 
+/** O cartão "Permitir *X* nesta conversa?" (C5): o clique da notificação abre a conversa dona do cartão. */
+function notificarCartao(titulo: string, corpo: string, sessao: string): void {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title: titulo, body: corpo, silent: true })
+  notificacoes.add(n)
+  n.on('click', () => {
+    notificacoes.delete(n)
+    navegar({ tela: 'conversas', sessao, task: null })
+  })
+  n.on('close', () => notificacoes.delete(n))
+  n.show()
+}
+
+/** O ícone do executável para o cartão (S2), como data URL; nulo quando o Windows não deu. */
+async function iconeDoApp(caminho: string): Promise<string | null> {
+  const imagem = await app.getFileIcon(caminho, { size: 'normal' })
+  return imagem.isEmpty() ? null : imagem.toDataURL()
+}
+
 /**
- * Computer use (DESIGN_COMPUTER_USE_NO_APP, U1): a central com a cópia do servidor (conferida contra os hashes do
- * build, Decisão 152), o `estado.json` com o vigia (Decisão 147), o selo pelo `safeStorage` (Decisão 151) e as ações.
+ * Computer use (DESIGN_COMPUTER_USE_NO_APP, U1 e U2): a central com a cópia do servidor (conferida contra os hashes do
+ * build, Decisão 152), o `estado.json` com o vigia (Decisão 147), o selo pelo `safeStorage` (Decisão 151), as ações, o
+ * cartão da conversa e a vez do mouse.
  */
 function criarComputerUse(o: { dados: string; base: string; node: string | null; guarda: Guarda; log: (mensagem: string) => void; aoMudar: () => void }): CentralDoComputer {
   const pastaDoComputer = join(o.dados, 'computer')
@@ -313,6 +333,8 @@ function criarComputerUse(o: { dados: string; base: string; node: string | null;
     listarAppsAbertos: listarAppsAbertosPeloWindows,
     log: o.log,
     notificar: notificarSimples,
+    notificarCartao,
+    iconeDoApp,
     aoMudar: o.aoMudar
   })
 }
@@ -872,8 +894,8 @@ app.whenReady().then(async () => {
     conferencia = { situacao: 'inalcancavel', lista: [] }
   }
   // ---- computer use (DESIGN_COMPUTER_USE_NO_APP, U1): a central, antes dos terminais e do motor, que a recebem ----
-  let bandejaDoComputer: { atualizarMenu(): void } | null = null
-  const computer = criarComputerUse({
+  let bandejaDoComputer: { atualizarMenu(): void; emUso(quem: string | null): void } | null = null
+  const computer: CentralDoComputer = criarComputerUse({
     dados,
     base,
     node,
@@ -882,6 +904,8 @@ app.whenReady().then(async () => {
     aoMudar: () => {
       motorCriado?.marcarApp()
       bandejaDoComputer?.atualizarMenu()
+      // C12: o ícone da bandeja mostra quem usa o mouse e o teclado reais.
+      bandejaDoComputer?.emUso(computer.retrato().mouse?.quem ?? null)
     }
   })
   const servicoDasSessoes: ServicoDasSessoes = {
@@ -1190,6 +1214,13 @@ app.whenReady().then(async () => {
     // Computer use (C10): o "Parar o computer use" de todas as sessões.
     computerParado: () => computer.retrato().pararTudo,
     mudarPararTudo: (parado) => void computer.mudarPararTudo(parado).catch((erro: Error) => log(`computer use: ${erro.message}`)),
+    // C5: os cartões abertos na lista de pendências; o clique abre a conversa dona.
+    cartoesDoComputer: () =>
+      computer
+        .retrato()
+        .pendentes.filter((p) => p.tipo === 'conversa')
+        .map((p) => ({ id: p.id, nome: p.app.nome, quem: p.quem ?? p.sessao ?? '', dona: p.dona ?? p.sessao })),
+    abrirCartao: (dona) => navegar({ tela: 'conversas', sessao: dona, task: null }),
     trocarEscritorio: (ligado) => {
       // Desligar não apaga pessoa, pasta base nem pcPreparado, nem desfaz nada no disco (Decisão 131).
       if (!guarda.salvarEscritorio({ ligado })) log('modo escritório: a troca não foi gravada no disco')

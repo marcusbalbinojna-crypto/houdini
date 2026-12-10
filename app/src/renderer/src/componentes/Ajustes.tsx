@@ -85,6 +85,8 @@ function SecaoDoComputer() {
     })
   }
   const aberto = abertos?.find((a) => `${a.executavel}|${a.titulo}` === escolhido)
+  // Os cartões "Permitir nesta conversa" (U2) ficam na conversa dona; aqui, só os que entraram fora do Houdini.
+  const foraDoHoudini = computer.pendentes.filter((p) => p.tipo === 'fora-do-houdini')
 
   return (
     <fieldset className="ajuste ajuste-computer">
@@ -92,9 +94,9 @@ function SecaoDoComputer() {
       <p className="ajuste-dica" id={`${id}-dica`}>
         Apps que as sessões com computer use controlam sem pedir. O terminal, o PowerShell, o Editor do Registro e o próprio Houdini nunca entram.
       </p>
-      {computer.pendentes.length > 0 && (
+      {foraDoHoudini.length > 0 && (
         <ul className="computer-pendentes" aria-label="Apps esperando você">
-          {computer.pendentes.map((p) => (
+          {foraDoHoudini.map((p) => (
             <li key={p.id} className="cartao atencao">
               <span className="texto">
                 <b>Sempre permitir {p.app.nome}?</b> Este app entrou na lista fora do Houdini.

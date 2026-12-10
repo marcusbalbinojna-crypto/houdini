@@ -34,15 +34,26 @@ export type DepsDaBandeja = {
    */
   computerParado?(): boolean
   mudarPararTudo?(parado: boolean): void
+  /**
+   * Os cartões "Permitir *X* nesta conversa?" abertos (C5), na lista de pendências do menu: o clique abre a conversa
+   * dona do cartão. Ausente: o menu não mostra a lista.
+   */
+  cartoesDoComputer?(): { id: string; nome: string; quem: string; dona: string | null }[]
+  abrirCartao?(dona: string | null): void
 }
 
 export function criarBandeja(deps: DepsDaBandeja) {
   let saindo = false
   let avisouSegundoPlano = false
   const icone = nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icone.png'))
-  const bandeja = new Tray(icone.isEmpty() ? nativeImage.createEmpty() : icone.resize({ width: 16, height: 16 }))
+  const iconeNormal = icone.isEmpty() ? nativeImage.createEmpty() : icone.resize({ width: 16, height: 16 })
+  const bandeja = new Tray(iconeNormal)
   // A versão do build (M1): a mesma da faixa de cima.
-  bandeja.setToolTip(`Houdini v${app.getVersion()}`)
+  const dica = `Houdini v${app.getVersion()}`
+  bandeja.setToolTip(dica)
+  // Computer use (C12): o ícone com o ponto laranja enquanto uma sessão usa o mouse e o teclado reais.
+  let iconeEmUso: Electron.NativeImage | null = null
+  let emUsoAgora: string | null = null
 
   async function confirmar(opcoes: Electron.MessageBoxOptions): Promise<boolean> {
     const janela = deps.janela()
@@ -117,6 +128,20 @@ export function criarBandeja(deps: DepsDaBandeja) {
     }
   }
 
+  /** As pendências do computer use (C5): cada cartão aberto, com o clique que leva à conversa dele. */
+  function cartoesNoMenu(): Electron.MenuItemConstructorOptions[] {
+    const cartoes = deps.cartoesDoComputer?.() ?? []
+    if (!cartoes.length) return []
+    return [
+      ...cartoes.slice(0, 8).map((c) => ({
+        label: `Permitir ${c.nome} nesta conversa?`.slice(0, 80),
+        toolTip: `Pedido por ${c.quem}. Abra a conversa para Permitir, Sempre permitir ou Negar.`,
+        click: () => deps.abrirCartao?.(c.dona)
+      })),
+      { type: 'separator' as const }
+    ]
+  }
+
   function montarMenu(): void {
     bandeja.setContextMenu(
       Menu.buildFromTemplate([
@@ -143,6 +168,7 @@ export function criarBandeja(deps: DepsDaBandeja) {
           }
         },
         ...(deps.abrirComOWindows ? [itemDoLogin(deps.abrirComOWindows())] : []),
+        ...cartoesNoMenu(),
         ...(deps.computerParado && deps.mudarPararTudo
           ? [
               {
@@ -181,6 +207,25 @@ export function criarBandeja(deps: DepsDaBandeja) {
     reiniciar,
     /** A preferência mudou por outro caminho: a marca do menu acompanha. */
     atualizarMenu: montarMenu,
+    /**
+     * Computer use (C12): `quem` usa o mouse e o teclado reais agora (nulo: ninguém). O ícone ganha o ponto laranja
+     * e a dica diz quem é.
+     */
+    emUso(quem: string | null): void {
+      if (quem === emUsoAgora) return
+      emUsoAgora = quem
+      if (quem) {
+        if (!iconeEmUso) {
+          const doArquivo = nativeImage.createFromPath(join(app.getAppPath(), 'resources', 'icone-em-uso.ico'))
+          iconeEmUso = doArquivo.isEmpty() ? iconeNormal : doArquivo.resize({ width: 16, height: 16 })
+        }
+        bandeja.setImage(iconeEmUso)
+        bandeja.setToolTip(`${dica} · ${quem} está usando o mouse e o teclado`.slice(0, 127))
+      } else {
+        bandeja.setImage(iconeNormal)
+        bandeja.setToolTip(dica)
+      }
+    },
     /** O app está saindo por outro caminho (fim do processo, captura de teste): a janela pode fechar. */
     marcarSaida(): void {
       saindo = true

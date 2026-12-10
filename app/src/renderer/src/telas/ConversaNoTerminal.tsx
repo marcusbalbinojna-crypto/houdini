@@ -10,6 +10,7 @@ import { type Agente, ROTULO_DO_AGENTE, rotuloDoModelo } from '@shared/modelos'
 import type { Sessao } from '@shared/protocolo'
 import { modeloCurto, workerDaSessao } from '@shared/resumoDoWorker'
 import { SwitchDoComputer } from '../componentes/AcoesNoComputador'
+import { CartaoDeApp } from '../componentes/CartaoDeApp'
 import { CartaoDeDecisao } from '../componentes/CartaoDeDecisao'
 import { useEncerrarRetomar } from '../componentes/encerrarRetomar'
 import { TrocarGasto } from '../componentes/Gasto'
@@ -94,11 +95,21 @@ function ComputerNoMenu({ sessao }: { sessao: Sessao }) {
     }
   }
   const mudou = !sessao.encerrada && c.ligado !== c.emVigor
+  // O worker segue a chave da conversa do orquestrador (C7): só a etiqueta, sem a chave.
+  const doWorker = sessao.papelNoApp === 'worker'
   return (
     <div className="menu-conversa-secao menu-conversa-computer">
-      <SwitchDoComputer ligado={c.ligado} mudar={(v) => void rodar(() => window.orq.mudarComputerUse(sessao.id, v))} desativado={ocupado || (!c.ligado && Boolean(indisponivel))} />
+      {doWorker ? (
+        c.ligado && (
+          <span className="etiqueta" title="Herdado da conversa do orquestrador: muda pela chave dele">
+            computer use
+          </span>
+        )
+      ) : (
+        <SwitchDoComputer ligado={c.ligado} mudar={(v) => void rodar(() => window.orq.mudarComputerUse(sessao.id, v))} desativado={ocupado || (!c.ligado && Boolean(indisponivel))} />
+      )}
       {mudou && <span className="dica">{VALE_AO_RETOMAR}</span>}
-      {!c.ligado && indisponivel && <span className="dica">{indisponivel}</span>}
+      {!doWorker && !c.ligado && indisponivel && <span className="dica">{indisponivel}</span>}
       {c.emVigor && !sessao.encerrada && (
         <SwitchDoComputer
           rotulo="Atalhos de sistema"
@@ -137,6 +148,8 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
     : sessao.abertura?.modelo
       ? [rotuloDoModelo(sessao.abertura.modelo), sessao.abertura.effort].filter(Boolean).join(' · ')
       : null
+  // C5: os cartões "Permitir *X* nesta conversa?" desta conversa (a dona da chave) e os pedidos desta própria sessão.
+  const cartoesDeApp = (estado?.computer?.pendentes ?? []).filter((p) => p.tipo === 'conversa' && (p.dona === sessao.id || p.sessao === sessao.id))
   const pendentes =
     sessao.vinculo?.papel === 'orquestrador'
       ? tasksDaSessao(sessao, estado?.tasks ?? []).flatMap((t) => t.decisoes.filter((d) => !d.resposta && !d.erro).map((d) => ({ task: t, decisao: d })))
@@ -234,6 +247,13 @@ export function ConversaNoTerminal({ sessao }: { sessao: Sessao }) {
         </MenuDaConversa>
       </header>
 
+      {cartoesDeApp.length > 0 && (
+        <div className="cartoes-de-app" aria-label="Apps esperando você">
+          {cartoesDeApp.map((p) => (
+            <CartaoDeApp key={p.id} pedido={p} />
+          ))}
+        </div>
+      )}
       {pendentes.length > 0 && (
         <section className="faixa-decisoes" aria-label="Decisões esperando você">
           <button type="button" className="faixa-decisoes-cabeca" onClick={() => setFaixaAberta((v) => !v)} aria-expanded={faixaAberta}>

@@ -105,7 +105,8 @@ const ponte: PonteOrq = {
   aoAcaoDoComputer: (ouvinte) => ouvir<{ sessao: string; linha: LinhaDeAcao }>('computer.acao', (d) => ouvinte(d.sessao, d.linha)),
   salvarSemprePermitidos: (lista) => ipcRenderer.invoke('computer.semprePermitidos', lista),
   responderPendenteDoComputer: (id, permitir) => ipcRenderer.invoke('computer.pendente', { id, permitir }),
-  appsAbertos: () => ipcRenderer.invoke('computer.appsAbertos')
+  appsAbertos: () => ipcRenderer.invoke('computer.appsAbertos'),
+  responderCartaoDoComputer: (id, resposta) => ipcRenderer.invoke('computer.responder', { id, resposta })
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

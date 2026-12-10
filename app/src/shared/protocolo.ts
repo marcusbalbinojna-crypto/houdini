@@ -1,5 +1,5 @@
 // Contrato entre o motor (processo de fundo) e as telas. Os dois lados leem só este arquivo.
-import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, ResultadoDoSemprePermitir } from './computer'
+import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, RespostaDoCartao, ResultadoDoSemprePermitir } from './computer'
 import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoStatus } from './escritorio'
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
@@ -738,4 +738,6 @@ export type PonteOrq = {
   responderPendenteDoComputer(id: string, permitir: boolean): Promise<ResultadoDoSemprePermitir>
   /** Os apps com janela aberta agora, para escolher nos Ajustes. */
   appsAbertos(): Promise<AppAberto[]>
+  /** A resposta do Marcus no cartão "Permitir *X* nesta conversa?" (C5, C6). Recusa com o motivo, e o cartão fica. */
+  responderCartaoDoComputer(id: string, resposta: RespostaDoCartao): Promise<{ ok: boolean; motivo: string | null }>
 }

@@ -15,6 +15,7 @@ import { registrarPonteDasFerramentas } from './ferramentas/ponte'
 import type { Ferramentas } from './ferramentas/servico'
 import type { Trava } from './escritorio/servicoDaTrava'
 import type { CentralDoComputer } from './computer/central'
+import type { RespostaDoCartao } from '@shared/computer'
 
 const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
 const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/
@@ -408,6 +409,15 @@ export function registrarPonte(
       })
     )
     ipcMain.handle('computer.appsAbertos', tratar(() => computer.appsAbertos()))
+    // U2 (C5, C6): a resposta do cartão "Permitir *X* nesta conversa?".
+    ipcMain.handle(
+      'computer.responder',
+      tratar((dados: { id?: unknown; resposta?: unknown }) => {
+        exigir(typeof dados?.id === 'string' && /^A-[0-9a-f]{8}$/.test(dados.id), 'pedido inválido')
+        exigir(dados.resposta === 'permitir' || dados.resposta === 'sempre' || dados.resposta === 'negar', 'a resposta do cartão é permitir, sempre ou negar')
+        return computer.responder(dados.id as string, dados.resposta as RespostaDoCartao)
+      })
+    )
   }
 }
 
