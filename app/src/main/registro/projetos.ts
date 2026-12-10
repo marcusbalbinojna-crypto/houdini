@@ -18,6 +18,7 @@ import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
 import { ehModoOpencode, ehOrquestradorNoOpencode } from '@shared/modoOpencode'
 import { propostaDoDisco } from '@shared/propostaDeTarefa'
+import { tempoHumanoDosEventos } from '@shared/uso'
 import type {
   AvisoGuardado,
   ConversaSemTask,
@@ -478,6 +479,7 @@ export function montarTasks(
         decisoes,
         avisosPendentes: pendentes,
         eventos,
+        tempoHumano: tempoHumanoDosEventos(lida.eventos),
         criadaEm: String(t.criadaEm ?? ''),
         erro: null
       })

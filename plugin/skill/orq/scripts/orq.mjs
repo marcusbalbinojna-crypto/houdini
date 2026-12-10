@@ -25,6 +25,7 @@ import {
   filaDe,
   iniciarTask,
   LIMITE_DO_AGORA,
+  LIMITE_DO_MOTIVO_HUMANO,
   LIMITE_DO_TRECHO,
   definirAgora,
   definirEstrategia,
@@ -33,6 +34,7 @@ import {
   lerConversa,
   lerEventos,
   lerTask,
+  lerTempoHumano,
   listarDecisoes,
   listarTasks,
   moverNaFila,
@@ -63,7 +65,10 @@ const AJUDA = `orq: registro de tasks do orquestrador
   task confirmar  --task ID [--modo <${MODOS.join('|')}> --motivo M]   (só task proposta, depois da resposta do Marcus)
   task iniciar    --task ID [--motivo M]   (começa uma pendente; outra que não a primeira da fila exige --motivo)
   task cancelar   --task ID --motivo M     (em andamento: encerre antes os workers dela; a confirmar: fecha o cartão)
-  task concluir   --task ID                (devolve "proxima": a primeira pendente da conversa)
+  task concluir   --task ID [--tempo-humano <horas> --tempo-humano-motivo "<uma linha, até ${LIMITE_DO_MOTIVO_HUMANO} caracteres>"]
+                  (devolve "proxima": a primeira pendente da conversa. --tempo-humano: quanto uma pessoa desenvolvedora
+                   experiente no projeto levaria sem IA, em horas maiores que zero, decimal aceito (1.5); vai com o
+                   motivo para o evento task-concluida e para a seção ## Consumo do registro.md)
   fila            --conversa C-xxxx        (tasks da conversa na ordem, com a situação de cada uma)
   fila mover      --task ID (--antes-de ID | --depois-de ID) --motivo M
   fila junto      --task ID [--branch B --base BASE]
@@ -581,8 +586,10 @@ async function executar(posicionais, opcoes) {
     // A recusa sai antes de qualquer pedido ao app (Decisão 7).
     const recusa = recusaDeConcluir(projeto, opcoes.task)
     if (recusa) throw new ErroRegistro(recusa)
+    // Estimativa inválida também recusa antes do app: nada é gravado.
+    const tempoHumano = lerTempoHumano(opcoes['tempo-humano'], opcoes['tempo-humano-motivo'])
     const { consumo, aviso } = await consumoParaConclusao(opcoes.task)
-    const { aviso: avisoDoRegistro, ...task } = concluirTask(projeto, opcoes.task, consumo)
+    const { aviso: avisoDoRegistro, ...task } = concluirTask(projeto, opcoes.task, consumo, tempoHumano)
     const avisos = [aviso, avisoDoRegistro].filter(Boolean)
     return {
       ...task,

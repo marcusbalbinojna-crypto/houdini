@@ -8,7 +8,7 @@ import type { EstadoDaAtualizacao, EstadoDoServico } from '@shared/protocolo'
 import { avisoDoServico, textoDoServico } from '@shared/servico'
 import { limiteDoFable, textoDoLimiteDoFable } from '@shared/uso'
 import { Ajustes } from './componentes/Ajustes'
-import { AvisoDeFormato, ChipDeCota, ChipDoFable } from './componentes/Cota'
+import { AvisoDeFormato, ChipDeCota, ChipDoFable, ChipDoTempoHumano } from './componentes/Cota'
 import { FaixaDoMouse } from './componentes/FaixaDoMouse'
 import { Ferramentas } from './componentes/Ferramentas'
 import { MarcaHoudini, resumoDaFrota } from './componentes/MarcaHoudini'
@@ -170,6 +170,7 @@ function Rodape() {
       <ChipDoFable />
       <ChipDeCota provedor="codex" nome="Codex" />
       <ChipDeCota provedor="agy" nome="Antigravity" />
+      <ChipDoTempoHumano />
       <BotaoDeRecarregar />
     </footer>
   )
