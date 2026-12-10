@@ -1,8 +1,24 @@
 // Chips de cota (tracker de uso): o mesmo chip na faixa do rodapé e na janela Nova conversa (Decisão 84). E o aviso
-// de formato não reconhecido (U4), no mesmo desenho de chip, à esquerda do rodapé.
+// de formato não reconhecido (U4), no mesmo desenho de chip, à esquerda do rodapé. E a soma do tempo humano estimado
+// das tasks concluídas, ao lado da cota.
 import { TriangleAlert } from 'lucide-react'
 import { dicaDosAvisos } from '@shared/formatos'
-import { ALERTA_DE_COTA, type Provedor, cotaDoAgyNaTela, cotaNaTela, curtoDaJanela, dicaDoFable, fableNaTela, idade, semDadoNaTela, textoDaJanela } from '@shared/uso'
+import {
+  ALERTA_DE_COTA,
+  PERIODOS_DO_TEMPO_HUMANO,
+  type Provedor,
+  cotaDoAgyNaTela,
+  cotaNaTela,
+  curtoDaJanela,
+  dicaDoFable,
+  fableNaTela,
+  formatarHoras,
+  idade,
+  semDadoNaTela,
+  tempoHumanoPorPeriodo,
+  textoDaJanela,
+  textoDaSomaDoTempoHumano
+} from '@shared/uso'
 import { useAgora, useOrq } from '../estado'
 
 /**
@@ -81,6 +97,31 @@ export function ChipDoFable() {
       Fable
       <span>
         semana <b className={semDadoNaTela(semana, 'claude') ? 'sem-dado' : undefined}>{curtoDaJanela(semana, 'claude')}</b>
+      </span>
+    </span>
+  )
+}
+
+/**
+ * Tempo humano estimado das tasks concluídas (task tempo-humano-estimado-por-task): a soma dos últimos 7 dias, o
+ * período da semana da cota, no chip; hoje, 30 dias e tudo na dica. Some enquanto nenhuma task tem estimativa.
+ */
+export function ChipDoTempoHumano() {
+  const { estado } = useOrq()
+  const agora = useAgora()
+  const tasks = estado?.tasks
+  if (!tasks) return null
+  const somas = tempoHumanoPorPeriodo(tasks, agora)
+  if (!somas.tudo.tasks) return null
+  const dica = [
+    'Tempo humano estimado das tasks concluídas (uma pessoa desenvolvedora experiente no projeto, sem IA)',
+    ...PERIODOS_DO_TEMPO_HUMANO.map((p) => `${p.rotulo}: ${textoDaSomaDoTempoHumano(somas[p.chave])}`)
+  ].join('\n')
+  return (
+    <span className="chip-cota" title={dica} aria-label={dica.replace(/\n/g, '; ')} data-provedor="humano">
+      Humano
+      <span>
+        7 dias <b className={somas.semana.tasks ? undefined : 'sem-dado'}>{somas.semana.tasks ? `~${formatarHoras(somas.semana.horas)}` : 'nada'}</b>
       </span>
     </span>
   )

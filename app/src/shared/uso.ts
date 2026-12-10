@@ -745,3 +745,89 @@ export function textoDoWorker(w: ConsumoDoWorker): string {
   const subagentes = totalDeTokens(w.subagentes) ? ` (subagentes: ${formatarTokens(totalDeTokens(w.subagentes))} tokens)` : ''
   return `consumo: ${linhaDeConsumo(w)}${subagentes}`
 }
+
+// ---- tempo humano estimado (task tempo-humano-estimado-por-task) ----
+
+/**
+ * O que o `task concluir --tempo-humano <horas> --tempo-humano-motivo "..."` grava no evento `task-concluida`: quanto
+ * uma pessoa desenvolvedora experiente no projeto levaria sem IA, estimado pelo orquestrador.
+ */
+export type TempoHumano = { horas: number; motivo: string }
+
+/** A estimativa da task no cartão: a do último `task-concluida`, com a hora dele (ISO). */
+export type TempoHumanoDaTask = TempoHumano & { em: string }
+
+/** O `tempoHumano` de um evento cru; nulo sem o campo (task antiga, task rápida) ou com valor torto. */
+export function tempoHumanoDoEvento(e: unknown): TempoHumano | null {
+  const t = e && typeof e === 'object' ? (e as { tempoHumano?: unknown }).tempoHumano : null
+  if (!t || typeof t !== 'object') return null
+  const { horas, motivo } = t as { horas?: unknown; motivo?: unknown }
+  if (typeof horas !== 'number' || !Number.isFinite(horas) || horas <= 0) return null
+  return { horas, motivo: typeof motivo === 'string' ? motivo.slice(0, 300) : '' }
+}
+
+/** Estimativa da task pelos eventos crus: a do último `task-concluida`. Sem conclusão ou sem o campo, nula. */
+export function tempoHumanoDosEventos(eventos: readonly unknown[]): TempoHumanoDaTask | null {
+  for (let i = eventos.length - 1; i >= 0; i -= 1) {
+    const e = eventos[i] as { tipo?: unknown; em?: unknown } | null
+    if (!e || e.tipo !== 'task-concluida') continue
+    const t = tempoHumanoDoEvento(e)
+    return t ? { ...t, em: typeof e.em === 'string' ? e.em : '' } : null
+  }
+  return null
+}
+
+/** "1,5 h", "12 h", "0,33 h": até duas casas, vírgula decimal (o mesmo texto do `registro.md`). */
+export const formatarHoras = (horas: number): string => `${String(Math.round(horas * 100) / 100).replace('.', ',')} h`
+
+/** "humano: ~1,5 h", ao lado do consumo no painel. */
+export const rotuloDoTempoHumano = (t: TempoHumano): string => `humano: ~${formatarHoras(t.horas)}`
+
+export type SomaDoTempoHumano = { horas: number; tasks: number }
+
+/**
+ * Soma das estimativas das tasks concluídas de `desde` (ms, incluso) em diante, pela hora do `task-concluida`. Nulo:
+ * todas. Task sem estimativa ou com hora ilegível fica de fora (a de hora ilegível só entra no "todas").
+ */
+export function somarTempoHumano(tasks: readonly { tempoHumano?: TempoHumanoDaTask | null }[], desde: number | null): SomaDoTempoHumano {
+  let horas = 0
+  let n = 0
+  for (const { tempoHumano: t } of tasks) {
+    if (!t) continue
+    if (desde !== null && !(Date.parse(t.em) >= desde)) continue
+    horas += t.horas
+    n += 1
+  }
+  return { horas, tasks: n }
+}
+
+const DIA_MS = 24 * 60 * 60 * 1000
+
+/** Períodos do chip do tracker: "hoje" começa à meia-noite local; 7 e 30 dias contam de agora. */
+export const PERIODOS_DO_TEMPO_HUMANO = [
+  { chave: 'hoje', rotulo: 'hoje' },
+  { chave: 'semana', rotulo: '7 dias' },
+  { chave: 'mes', rotulo: '30 dias' },
+  { chave: 'tudo', rotulo: 'tudo' }
+] as const
+
+export type PeriodoDoTempoHumano = (typeof PERIODOS_DO_TEMPO_HUMANO)[number]['chave']
+
+/** A soma do tempo humano em cada período do chip, pela hora da conclusão. */
+export function tempoHumanoPorPeriodo(
+  tasks: readonly { tempoHumano?: TempoHumanoDaTask | null }[],
+  agora: number
+): Record<PeriodoDoTempoHumano, SomaDoTempoHumano> {
+  return {
+    hoje: somarTempoHumano(tasks, new Date(agora).setHours(0, 0, 0, 0)),
+    semana: somarTempoHumano(tasks, agora - 7 * DIA_MS),
+    mes: somarTempoHumano(tasks, agora - 30 * DIA_MS),
+    tudo: somarTempoHumano(tasks, null)
+  }
+}
+
+/** "~12 h (3 tasks)" de uma soma; "nada" sem task no período. */
+export function textoDaSomaDoTempoHumano(s: SomaDoTempoHumano): string {
+  if (!s.tasks) return 'nada'
+  return `~${formatarHoras(s.horas)} (${s.tasks} ${s.tasks === 1 ? 'task' : 'tasks'})`
+}

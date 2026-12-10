@@ -205,6 +205,8 @@ Com os critérios de aceite demonstrados e o `registro.md` atualizado: `orq.mjs 
 
 No app, o `task concluir` grava sozinho o consumo da task (custo e tokens, os mesmos do painel naquele momento) no evento `task-concluida` e numa linha da seção `## Consumo` do `registro.md`; com `parcial (...)` no fim, o tracker não tinha lido tudo. Não escreva o consumo à mão. Se a resposta trouxer `aviso` (`consumo não gravado: ...`), a task foi concluída do mesmo jeito: repita o aviso ao Marcus na mensagem de fechamento.
 
+Em toda task comum, passe também a estimativa de tempo humano: `--tempo-humano <horas> --tempo-humano-motivo "<uma linha>"`. Pense numa pessoa desenvolvedora experiente no projeto fazendo o mesmo trabalho sem IA (ler, implementar, testar, revisar), em horas (decimal aceito, `1.5`), e diga no motivo o que pesou. É julgamento seu, não fórmula. Ela vai para o evento `task-concluida`, para `## Consumo` do `registro.md`, para o painel da task e para a soma do tracker. Task rápida dispensa.
+
 Se a conversa roda numa branch própria, antes desse `task concluir` leve o trabalho para a `branchBase` (a branch da qual a conversa partiu, que o pedido de abertura informa). Esse merge local, sem push, é **pré-autorizado** quando as cinco condições abaixo valem; fora delas, ele sobe como decisão.
 
 1. **Pasta principal na `branchBase`:** `git -C <projeto> branch --show-current` devolve a `branchBase`.

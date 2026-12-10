@@ -7,7 +7,7 @@ import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from './kanban'
 import type { PropostaDeTarefa } from './propostaDeTarefa'
 import type { SubagenteDaSessao } from './subagentes'
 import type { RetratoDasTarefas, SalvamentoDaTarefa } from './tarefas'
-import type { ContextoDaSessao, ResultadoDoRecarregar, UsoNoRetrato } from './uso'
+import type { ContextoDaSessao, ResultadoDoRecarregar, TempoHumanoDaTask, UsoNoRetrato } from './uso'
 
 /** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
@@ -347,6 +347,11 @@ export type TaskCartao = {
    */
   avisosPendentes?: AvisoGuardado[]
   eventos: EventoTask[]
+  /**
+   * Tempo humano estimado pelo orquestrador no `task concluir` (`tempoHumano` do último `task-concluida`), com a hora
+   * da conclusão. Nulo ou ausente: task aberta, concluída sem estimativa ou retrato antigo.
+   */
+  tempoHumano?: TempoHumanoDaTask | null
   criadaEm: string
   erro: string | null
 }

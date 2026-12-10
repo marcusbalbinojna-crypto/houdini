@@ -37,6 +37,7 @@ import {
   lerConversa,
   lerEventos,
   lerTask,
+  lerTempoHumano,
   listarAvisos,
   listarDecisoes,
   listarTasks,
@@ -52,6 +53,7 @@ import {
   situacaoNaFila,
   slug,
   tasksDaConversa,
+  textoDasHoras,
   textoDoConsumo,
   validarTask,
   vizinhaNaFila
@@ -1758,4 +1760,83 @@ test('worktrees: pasta solta com junção avisa que o link sai antes de apagar; 
   assert.deepEqual(desfazerJuncoesNodeModules(solta), [juncao])
   assert.ok(!existsSync(juncao) && existsSync(join(solta, 'app')))
   assert.equal(readFileSync(join(alvo, 'importante.txt'), 'utf8'), 'fica\n')
+})
+
+// ---- tempo humano estimado por task (task tempo-humano-estimado-por-task) ----
+
+const ESTIMATIVA = { horas: 1.5, motivo: 'ler o fluxo de conclusão, mudar script e painel, testar e revisar' }
+
+test('tempo humano: concluir com a estimativa grava tempoHumano no evento e a linha em ## Consumo', () => {
+  const a = pedidoDoMarcus('a')
+  const antes = registroDa(a.id)
+  const task = concluirTask(projeto, a.id, null, ESTIMATIVA)
+  assert.equal(task.estado, 'concluida')
+  assert.equal('aviso' in task, false)
+  const evento = ultimoConcluido(a.id)
+  assert.deepEqual(evento.tempoHumano, ESTIMATIVA)
+  assert.equal(evento.resumo, 'tempo humano estimado: ~1,5 h')
+  assert.equal('consumo' in evento, false)
+  assert.equal(registroDa(a.id), `${antes.replace(/\n*$/, '')}\n\n## Consumo\n\n- Tempo humano estimado: ~1,5 h (${ESTIMATIVA.motivo})\n`)
+})
+
+test('tempo humano: com consumo, as duas linhas vão para ## Consumo e os dois campos para o evento', () => {
+  const a = pedidoDoMarcus('a')
+  concluirTask(projeto, a.id, CONSUMO, { horas: 12, motivo: 'tela nova' })
+  const evento = ultimoConcluido(a.id)
+  assert.equal(evento.consumo.custo, 4.2)
+  assert.deepEqual(evento.tempoHumano, { horas: 12, motivo: 'tela nova' })
+  assert.equal(evento.resumo, `consumo na conclusão: ${CONSUMO.linha}; tempo humano estimado: ~12 h`)
+  assert.ok(registroDa(a.id).endsWith(`## Consumo\n\n- ${quando(CONSUMO.lidoEm)}, na conclusão: ${CONSUMO.linha}\n- Tempo humano estimado: ~12 h (tela nova)\n`))
+})
+
+test('tempo humano: sem os flags, nulo; horas com ponto ou vírgula; texto das horas com vírgula', () => {
+  assert.equal(lerTempoHumano(undefined, undefined), null)
+  assert.deepEqual(lerTempoHumano('1.5', '  motivo  '), { horas: 1.5, motivo: 'motivo' })
+  assert.deepEqual(lerTempoHumano('0,25', 'm'), { horas: 0.25, motivo: 'm' })
+  assert.deepEqual(lerTempoHumano('8', 'm'), { horas: 8, motivo: 'm' })
+  assert.equal(textoDasHoras(1.5), '1,5 h')
+  assert.equal(textoDasHoras(12), '12 h')
+  assert.equal(textoDasHoras(1 / 3), '0,33 h')
+})
+
+test('tempo humano: valor inválido é recusado com mensagem clara', () => {
+  for (const ruim of ['0', '-1', 'abc', '1h', '1.5.2', '', 'NaN', 'Infinity', '1e3']) {
+    assert.throws(() => lerTempoHumano(ruim, 'm'), /--tempo-humano ".*" não vale: passe as horas como número maior que zero/, ruim)
+  }
+  assert.throws(() => lerTempoHumano('1500', 'm'), /passa de 1000 h; a estimativa é em horas, não em minutos/)
+  assert.throws(() => lerTempoHumano('2', undefined), /--tempo-humano exige --tempo-humano-motivo/)
+  assert.throws(() => lerTempoHumano(undefined, 'm'), /--tempo-humano-motivo exige --tempo-humano/)
+  assert.throws(() => lerTempoHumano('2', '   '), /--tempo-humano-motivo está vazio/)
+  assert.throws(() => lerTempoHumano('2', 'uma\nduas'), /mais de uma linha/)
+  assert.throws(() => lerTempoHumano('2', 'x'.repeat(301)), /301 caracteres; o limite é 300/)
+})
+
+test('tempo humano pela linha de comando: grava com os flags, conclui sem eles e recusa valor inválido sem gravar nada', () => {
+  const env = { ...process.env, ORQ_APP_CANAL: '', ORQ_APP_TERMINAL: '', ORQ_APP_FICHA: '' }
+  const rodar = (...args) => spawnSync(process.execPath, [ORQ, ...args, '--projeto', projeto], { encoding: 'utf8', env })
+  const a = pedidoDoMarcus('a')
+  const b = pedidoDoMarcus('b', { modo: 'paralelo', motivo: 'x' })
+
+  const registro = registroDa(a.id)
+  const eventos = tiposDe(a.id)
+  const ruim = rodar('task', 'concluir', '--task', a.id, '--tempo-humano', 'duas', '--tempo-humano-motivo', 'm')
+  assert.equal(ruim.status, 1)
+  assert.match(ruim.stderr, /orq: --tempo-humano "duas" não vale/)
+  assert.equal(lerTask(projeto, a.id).estado, 'confirmada')
+  assert.equal(registroDa(a.id), registro)
+  assert.deepEqual(tiposDe(a.id), eventos)
+
+  const ok = rodar('task', 'concluir', '--task', a.id, '--tempo-humano', '2.5', '--tempo-humano-motivo', 'script, testes e skill')
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(JSON.parse(ok.stdout).estado, 'concluida')
+  assert.deepEqual(ultimoConcluido(a.id).tempoHumano, { horas: 2.5, motivo: 'script, testes e skill' })
+  assert.match(registroDa(a.id), /## Consumo\n\n- Tempo humano estimado: ~2,5 h \(script, testes e skill\)\n$/)
+
+  const semFlags = rodar('task', 'concluir', '--task', b.id)
+  assert.equal(semFlags.status, 0, semFlags.stderr)
+  const { v, em, ...resto } = ultimoConcluido(b.id)
+  assert.deepEqual(resto, { tipo: 'task-concluida', ator: 'orquestrador' })
+  assert.equal(/## Consumo/.test(registroDa(b.id)), false)
+
+  assert.match(rodar('ajuda').stdout, /--tempo-humano <horas> --tempo-humano-motivo/)
 })

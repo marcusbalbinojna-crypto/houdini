@@ -345,6 +345,22 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     expect(tasks.find((t) => t.id === 'sem-resumo')?.resumoDoAgora).toBeNull()
   })
 
+  it('tempo humano: o cartão traz a estimativa do task-concluida; concluída sem ela e aberta ficam com nulo', () => {
+    const projeto = projetoTemporario()
+    const base = { pedido: 'p', conversa: 'C-humano', criterios: ['pronta'] }
+    const com = criarTask(projeto.caminho, { ...base, titulo: 'Com estimativa', trecho: 'faz a' }).task
+    const sem = criarTask(projeto.caminho, { ...base, titulo: 'Sem estimativa', trecho: 'faz b', modo: 'paralelo', motivo: 'x' }).task
+    const aberta = criarTask(projeto.caminho, { ...base, titulo: 'Aberta', trecho: 'faz c', modo: 'paralelo', motivo: 'x' }).task
+    concluirTask(projeto.caminho, com.id, null, { horas: 2.5, motivo: 'script e painel' })
+    concluirTask(projeto.caminho, sem.id)
+    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const cartao = (id: string) => tasks.find((t) => t.id === id)
+    expect(cartao(com.id)?.tempoHumano).toMatchObject({ horas: 2.5, motivo: 'script e painel' })
+    expect(Date.parse(cartao(com.id)?.tempoHumano?.em ?? '')).toBeGreaterThan(0)
+    expect(cartao(sem.id)?.tempoHumano).toBeNull()
+    expect(cartao(aberta.id)?.tempoHumano).toBeNull()
+  })
+
   it('resumo do agora mexido à mão não quebra o cartão', () => {
     expect(resumoDoAgora(undefined)).toBeNull()
     expect(resumoDoAgora('texto solto')).toBeNull()

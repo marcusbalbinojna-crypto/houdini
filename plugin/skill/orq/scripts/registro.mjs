@@ -824,25 +824,62 @@ export function textoDoConsumo(consumo) {
   return consumo.parcial ? `${consumo.linha} · parcial (${consumo.motivoParcial || 'o tracker não leu tudo'})` : consumo.linha
 }
 
+/** Teto da estimativa de tempo humano: acima disso é quase certo engano de unidade (minutos no lugar de horas). */
+export const TETO_DO_TEMPO_HUMANO = 1000
+export const LIMITE_DO_MOTIVO_HUMANO = 300
+
 /**
- * Acrescenta a linha do consumo na seção `## Consumo` do registro.md: no fim da seção, se ela existe; senão, a seção
- * nova no fim do arquivo. Sem registro.md (task rápida), nada.
+ * Estimativa de tempo humano dos flags `--tempo-humano <horas>` e `--tempo-humano-motivo "<uma linha>"` do `task
+ * concluir`: quanto uma pessoa desenvolvedora experiente no projeto levaria sem IA. Sem nenhum dos dois, nulo (a task
+ * conclui como antes). Horas: número maior que zero, com ponto ou vírgula decimal, até TETO_DO_TEMPO_HUMANO. O motivo
+ * vem junto, em uma linha de até LIMITE_DO_MOTIVO_HUMANO caracteres.
  */
-function anotarConsumoNoRegistro(pasta, consumo) {
+export function lerTempoHumano(horas, motivo) {
+  if (horas === undefined && motivo === undefined) return null
+  if (horas === undefined) throw new ErroRegistro('--tempo-humano-motivo exige --tempo-humano <horas>')
+  const bruto = String(horas).trim()
+  const valor = /^\d+(?:[.,]\d+)?$/.test(bruto) ? Number(bruto.replace(',', '.')) : Number.NaN
+  if (!(valor > 0)) throw new ErroRegistro(`--tempo-humano "${horas}" não vale: passe as horas como número maior que zero (ex.: 1.5)`)
+  if (valor > TETO_DO_TEMPO_HUMANO) {
+    throw new ErroRegistro(`--tempo-humano ${bruto} passa de ${TETO_DO_TEMPO_HUMANO} h; a estimativa é em horas, não em minutos`)
+  }
+  if (motivo === undefined) throw new ErroRegistro('--tempo-humano exige --tempo-humano-motivo "<uma linha com o porquê da estimativa>"')
+  const limpo = String(motivo).trim()
+  if (!limpo) throw new ErroRegistro('--tempo-humano-motivo está vazio; diga em uma linha o porquê da estimativa')
+  if (/[\r\n]/.test(limpo)) throw new ErroRegistro('--tempo-humano-motivo tem mais de uma linha; resuma em uma')
+  if (limpo.length > LIMITE_DO_MOTIVO_HUMANO) {
+    throw new ErroRegistro(`--tempo-humano-motivo tem ${limpo.length} caracteres; o limite é ${LIMITE_DO_MOTIVO_HUMANO}`)
+  }
+  return { horas: valor, motivo: limpo }
+}
+
+/** "1,5 h", "12 h", "0,25 h": até duas casas, vírgula decimal. */
+export function textoDasHoras(horas) {
+  return `${String(Math.round(horas * 100) / 100).replace('.', ',')} h`
+}
+
+/** Linha da estimativa no registro.md: "Tempo humano estimado: ~1,5 h (motivo)". */
+export const linhaDoTempoHumano = (t) => `Tempo humano estimado: ~${textoDasHoras(t.horas)} (${t.motivo})`
+
+/**
+ * Acrescenta as linhas na seção `## Consumo` do registro.md: no fim da seção, se ela existe; senão, a seção nova no
+ * fim do arquivo. Sem registro.md (task rápida), nada.
+ */
+function anotarNoConsumo(pasta, linhas) {
   const arquivo = join(pasta, 'registro.md')
-  if (!existsSync(arquivo)) return
-  const linha = `- ${dataEHora(consumo.lidoEm)}, na conclusão: ${textoDoConsumo(consumo)}`
+  if (!existsSync(arquivo) || !linhas.length) return
+  const bloco = linhas.map((l) => `- ${l}`).join('\n')
   const texto = readFileSync(arquivo, 'utf8').replace(/\r\n/g, '\n')
   const secao = /^## Consumo[ \t]*$/m.exec(texto)
   let novo
   if (!secao) {
-    novo = `${texto.replace(/\n*$/, '')}\n\n## Consumo\n\n${linha}\n`
+    novo = `${texto.replace(/\n*$/, '')}\n\n## Consumo\n\n${bloco}\n`
   } else {
     const depois = secao.index + secao[0].length
     const proxima = /^## /m.exec(texto.slice(depois))
     const fim = proxima ? depois + proxima.index : texto.length
     const corpo = texto.slice(depois, fim).replace(/\s+$/, '')
-    novo = `${texto.slice(0, depois)}${corpo ? `${corpo}\n` : '\n\n'}${linha}\n${proxima ? `\n${texto.slice(fim)}` : ''}`
+    novo = `${texto.slice(0, depois)}${corpo ? `${corpo}\n` : '\n\n'}${bloco}\n${proxima ? `\n${texto.slice(fim)}` : ''}`
   }
   writeFileSync(arquivo, novo, 'utf8')
 }
@@ -850,28 +887,40 @@ function anotarConsumoNoRegistro(pasta, consumo) {
 /**
  * Conclui a task. Recusa pendente, a confirmar, cancelada (Decisão 66) e já concluída (A4). Com `consumo` (o `ConsumoNaConclusao` lido
  * do app, U2), o evento `task-concluida` leva `resumo` e `consumo` (sem `linha`) e o registro.md ganha a linha em
- * `## Consumo`; sem, o evento é o de sempre. Se só o registro.md falhar, a task fica concluída e volta `aviso`.
+ * `## Consumo`. Com `tempoHumano` (de `lerTempoHumano`), o evento leva `tempoHumano: { horas, motivo }` e o registro.md
+ * a linha "Tempo humano estimado" na mesma seção. Sem os dois, o evento é o de sempre. Se só o registro.md falhar, a
+ * task fica concluída e volta `aviso`.
+ * @param {{ horas: number, motivo: string } | null} [tempoHumano]
  */
-export function concluirTask(projeto, id, consumo = null) {
+export function concluirTask(projeto, id, consumo = null, tempoHumano = null) {
   const recusa = recusaDeConcluir(projeto, id)
   if (recusa) throw new ErroRegistro(recusa)
   const task = mudarTask(projeto, id, { estado: 'concluida' })
   const pasta = pastaTask(projeto, id)
-  if (!consumo) {
+  if (!consumo && !tempoHumano) {
     acrescentarEvento(pasta, { tipo: 'task-concluida', ator: 'orquestrador' })
     return task
   }
-  const { custo, semPreco, tokens, parcial, motivoParcial, lidoEm } = consumo
-  acrescentarEvento(pasta, {
-    tipo: 'task-concluida',
-    ator: 'orquestrador',
-    resumo: `consumo na conclusão: ${textoDoConsumo(consumo)}`,
-    consumo: { custo, semPreco, tokens, parcial, motivoParcial: motivoParcial ?? null, lidoEm }
-  })
+  const resumo = [
+    ...(consumo ? [`consumo na conclusão: ${textoDoConsumo(consumo)}`] : []),
+    ...(tempoHumano ? [`tempo humano estimado: ~${textoDasHoras(tempoHumano.horas)}`] : [])
+  ].join('; ')
+  const evento = { tipo: 'task-concluida', ator: 'orquestrador', resumo }
+  if (consumo) {
+    const { custo, semPreco, tokens, parcial, motivoParcial } = consumo
+    evento.consumo = { custo, semPreco, tokens, parcial, motivoParcial: motivoParcial ?? null, lidoEm: consumo.lidoEm }
+  }
+  if (tempoHumano) evento.tempoHumano = { horas: tempoHumano.horas, motivo: tempoHumano.motivo }
+  acrescentarEvento(pasta, evento)
+  const linhas = [
+    ...(consumo ? [`${dataEHora(consumo.lidoEm)}, na conclusão: ${textoDoConsumo(consumo)}`] : []),
+    ...(tempoHumano ? [linhaDoTempoHumano(tempoHumano)] : [])
+  ]
   try {
-    anotarConsumoNoRegistro(pasta, consumo)
+    anotarNoConsumo(pasta, linhas)
   } catch (erro) {
-    return { ...task, aviso: `consumo gravado no evento, mas não no registro.md: ${erro.message}` }
+    const oque = consumo && tempoHumano ? 'consumo e tempo humano gravados' : consumo ? 'consumo gravado' : 'tempo humano gravado'
+    return { ...task, aviso: `${oque} no evento, mas não no registro.md: ${erro.message}` }
   }
   return task
 }

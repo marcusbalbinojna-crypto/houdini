@@ -2850,6 +2850,12 @@ button:disabled {
 .consumo-custo {
   white-space: nowrap;
 }
+/* "humano: ~1,5 h" ao lado do total: o motivo da estimativa vem na dica. */
+.consumo-humano {
+  white-space: nowrap;
+  color: var(--texto-2);
+  cursor: help;
+}
 
 /* "Começando…": o worker trabalha e ainda não disse nada além do papel (resumoDoWorker.ts). */
 .worker-resumo.apagado,

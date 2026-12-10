@@ -14,6 +14,7 @@ import {
   fableDoUso,
   fableNaTela,
   deltaDoCodex,
+  formatarHoras,
   formatarTokens,
   hashCurto,
   idade,
@@ -22,8 +23,14 @@ import {
   lerStatusline,
   paraTela,
   respostaDoClaude,
+  rotuloDoTempoHumano,
   semDadoNaTela,
+  somarTempoHumano,
   taskEmFoco,
+  tempoHumanoDoEvento,
+  tempoHumanoDosEventos,
+  tempoHumanoPorPeriodo,
+  textoDaSomaDoTempoHumano,
   textoDaJanela,
   textoDoCusto,
   textoDosTokens,
@@ -359,5 +366,55 @@ describe('Fable pelo /api/oauth/usage (D-003)', () => {
     expect(dicaDoFable({ ...base, motivo: 'token-vencido' }, AGORA)).toContain('token vencido')
     expect(dicaDoFable({ ...base, semana: null, motivo: 'limite', proximaEm: AGORA + 3_600_000 }, AGORA)).toContain('limite de consultas: nova tentativa às')
     expect(dicaDoFable({ ...base, semana: null, motivo: 'falha' }, AGORA)).toContain('a consulta falhou')
+  })
+})
+
+describe('tempo humano estimado por task', () => {
+  const concluida = (extra: Record<string, unknown> = {}) => ({ v: 1, em: '2026-12-10T15:00:00.000Z', tipo: 'task-concluida', ator: 'orquestrador', ...extra })
+
+  it('lê o tempoHumano do último task-concluida; evento sem o campo (task antiga) dá nulo', () => {
+    const eventos = [{ tipo: 'task-criada', em: '2026-12-10T10:00:00.000Z' }, concluida({ tempoHumano: { horas: 1.5, motivo: 'script e painel' } })]
+    expect(tempoHumanoDosEventos(eventos)).toEqual({ horas: 1.5, motivo: 'script e painel', em: '2026-12-10T15:00:00.000Z' })
+    expect(tempoHumanoDosEventos([concluida()])).toBeNull()
+    expect(tempoHumanoDosEventos([concluida({ consumo: { custo: 4.2 } })])).toBeNull()
+    expect(tempoHumanoDosEventos([{ tipo: 'task-criada' }])).toBeNull()
+    expect(tempoHumanoDosEventos([])).toBeNull()
+  })
+
+  it('valor torto no evento não quebra: horas não positivas ou não numéricas dão nulo; motivo ausente vira vazio', () => {
+    for (const t of [null, 'duas', { horas: '2' }, { horas: 0 }, { horas: -1 }, { horas: Number.NaN }, { horas: Number.POSITIVE_INFINITY }]) {
+      expect(tempoHumanoDoEvento(concluida({ tempoHumano: t }))).toBeNull()
+    }
+    expect(tempoHumanoDoEvento(concluida({ tempoHumano: { horas: 3 } }))).toEqual({ horas: 3, motivo: '' })
+    expect(tempoHumanoDoEvento(null)).toBeNull()
+  })
+
+  it('texto: "humano: ~1,5 h", vírgula decimal e até duas casas', () => {
+    expect(rotuloDoTempoHumano({ horas: 1.5, motivo: '' })).toBe('humano: ~1,5 h')
+    expect(formatarHoras(12)).toBe('12 h')
+    expect(formatarHoras(1 / 3)).toBe('0,33 h')
+  })
+
+  it('soma por período pela hora da conclusão; task sem estimativa fica de fora', () => {
+    const agora = new Date(2026, 11, 10, 15, 0).getTime()
+    const em = (dias: number, hora = 12) => ({ horas: 0, motivo: '', em: new Date(2026, 11, 10 - dias, hora, 0).toISOString() })
+    const tasks = [
+      { tempoHumano: { ...em(0, 9), horas: 1.5 } },
+      { tempoHumano: { ...em(1), horas: 2 } },
+      { tempoHumano: { ...em(10), horas: 8 } },
+      { tempoHumano: { ...em(60), horas: 40 } },
+      { tempoHumano: null },
+      {},
+      { tempoHumano: { horas: 3, motivo: '', em: 'sem hora' } }
+    ]
+    const somas = tempoHumanoPorPeriodo(tasks, agora)
+    expect(somas.hoje).toEqual({ horas: 1.5, tasks: 1 })
+    expect(somas.semana).toEqual({ horas: 3.5, tasks: 2 })
+    expect(somas.mes).toEqual({ horas: 11.5, tasks: 3 })
+    expect(somas.tudo).toEqual({ horas: 54.5, tasks: 5 })
+    expect(somarTempoHumano([], null)).toEqual({ horas: 0, tasks: 0 })
+    expect(textoDaSomaDoTempoHumano(somas.semana)).toBe('~3,5 h (2 tasks)')
+    expect(textoDaSomaDoTempoHumano(somas.hoje)).toBe('~1,5 h (1 task)')
+    expect(textoDaSomaDoTempoHumano({ horas: 0, tasks: 0 })).toBe('nada')
   })
 })

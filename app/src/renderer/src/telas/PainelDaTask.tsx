@@ -11,6 +11,7 @@ import { apresentarWorker } from '@shared/resumoDoWorker'
 import {
   type ConsumoDaTask,
   type ConsumoNaTela,
+  type TempoHumanoDaTask,
   type Tokens,
   consumoDoWorker,
   dicaDoContexto,
@@ -18,6 +19,7 @@ import {
   formatarTokens,
   linhaDeConsumo,
   rotuloDoContexto,
+  rotuloDoTempoHumano,
   textoDoWorker,
   totalDeTokens
 } from '@shared/uso'
@@ -218,12 +220,33 @@ function LinhaDoPapel({ nome, tokens, consumo, nota }: { nome: string; tokens: T
   )
 }
 
+/** "humano: ~1,5 h" ao lado do consumo, com o motivo da estimativa na dica. */
+function TempoHumanoNaLinha({ tempo }: { tempo: TempoHumanoDaTask }) {
+  const dica = `Tempo humano estimado pelo orquestrador: uma pessoa desenvolvedora experiente no projeto, sem IA.${tempo.motivo ? `\n${tempo.motivo}` : ''}`
+  return (
+    <span className="consumo-humano" title={dica}>
+      {rotuloDoTempoHumano(tempo)}
+    </span>
+  )
+}
+
 /**
  * Bloco "Consumo" do painel (M5, M6, S1): total com custo a preço de API, por papel (orquestrador, workers,
  * subagentes; "conversa, sem task" à parte), por modelo, e os workers do Orca. "lendo…" na primeira leitura;
- * "parcial" quando falta transcrição ou preço (Decisão 57).
+ * "parcial" quando falta transcrição ou preço (Decisão 57). Com a estimativa da conclusão, "humano: ~X h" ao lado
+ * do total e do resumo recolhido; task sem ela não mostra nada a mais.
  */
-function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask | undefined; parado: boolean; formatos: AvisoDeFormato[] }) {
+function BlocoDeConsumo({
+  consumo,
+  parado,
+  formatos,
+  tempoHumano
+}: {
+  consumo: ConsumoDaTask | undefined
+  parado: boolean
+  formatos: AvisoDeFormato[]
+  tempoHumano: TempoHumanoDaTask | null
+}) {
   // Formato não reconhecido (U4): o número pode estar menor ou zerado; a dica diz qual formato e qual campo.
   const estranhos = avisosDoConsumo(formatos)
   const etiquetaDoFormato = estranhos.length ? (
@@ -231,9 +254,15 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
       formato desconhecido
     </span>
   ) : null
+  const humano = tempoHumano ? rotuloDoTempoHumano(tempoHumano) : null
   if (!consumo) {
     return (
-      <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo" extra={etiquetaDoFormato}>
+      <SecaoDoPainel secao="consumo" titulo="Consumo" className="consumo" extra={etiquetaDoFormato} resumo={humano}>
+        {tempoHumano && (
+          <p className="consumo-total">
+            <TempoHumanoNaLinha tempo={tempoHumano} />
+          </p>
+        )}
         <p className="dica">{parado ? 'Leitura de uso parada: a thread de leitura caiu três vezes.' : 'Nenhuma transcrição ligada a esta task.'}</p>
       </SecaoDoPainel>
     )
@@ -243,7 +272,7 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
   const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
   const linhaDoTotal = linhaDeConsumo({ ...total, parcial: false })
   // Recolhida: só o total em tokens e o custo; a linha inteira (saída, entrada, cache) fica dentro.
-  const resumoCurto = `${tokensCurtos(total.tokens)}${total.custo !== null ? ` · ≈ ${formatarCusto(total.custo)}` : ''}`
+  const resumoCurto = `${tokensCurtos(total.tokens)}${total.custo !== null ? ` · ≈ ${formatarCusto(total.custo)}` : ''}${humano ? ` · ${humano}` : ''}`
   const etiquetas =
     consumo.lendo || total.parcial || parado || etiquetaDoFormato ? (
       <span className="consumo-etiquetas">
@@ -263,11 +292,17 @@ function BlocoDeConsumo({ consumo, parado, formatos }: { consumo: ConsumoDaTask 
       titulo="Consumo"
       className="consumo"
       extra={etiquetas}
-      resumo={totalDeTokens(total.tokens) > 0 ? resumoCurto : null}>
+      resumo={totalDeTokens(total.tokens) > 0 ? resumoCurto : humano}>
       <p className="consumo-total" title={`Soma das partes: ${somaDasPartes} tokens`}>
         <b>
           <LinhaEmPartes texto={linhaDoTotal} />
         </b>
+        {tempoHumano && (
+          <>
+            {' · '}
+            <TempoHumanoNaLinha tempo={tempoHumano} />
+          </>
+        )}
       </p>
       <ul className="consumo-lista" aria-label="Consumo por papel">
         {consumo.orquestrador ? (
@@ -438,7 +473,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         )}
       </SecaoDoPainel>
 
-      {estado?.uso && <BlocoDeConsumo consumo={consumo} parado={estado.uso.parado} formatos={estado.uso.formatos ?? []} />}
+      {estado?.uso && <BlocoDeConsumo consumo={consumo} parado={estado.uso.parado} formatos={estado.uso.formatos ?? []} tempoHumano={task.tempoHumano ?? null} />}
 
       <SecaoDoPainel
         secao="workers"
