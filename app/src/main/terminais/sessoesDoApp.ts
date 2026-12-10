@@ -61,6 +61,9 @@ export class FalhaComSaida extends RecusaDoApp {
  */
 export const FERRAMENTAS_FORA_DO_ORQUESTRADOR = ['SendFeedback', 'ScheduleWakeup', 'ReportFindings'] as const
 
+/** As ferramentas do servidor `houdini-computer`, pré-aprovadas só na sessão de uma Tarefa com computer use (T11). */
+export const FERRAMENTAS_DA_TAREFA = 'mcp__houdini-computer__*'
+
 /** Sem gancho nenhum até aqui depois de abrir, o estado passa a ser lido da tela. */
 const ESPERA_DO_PRIMEIRO_GANCHO_MS = 20_000
 /** Pedido inicial do OpenCode: a tela é olhada a cada meio segundo, até 60 s. */
@@ -139,6 +142,8 @@ export type ComputerNasSessoes = {
   naoSubiu(terminal: string, motivo: string): void
   /** Sessão encerrada: sai de `parados` e de `atalhos` (R4). */
   encerrou(terminal: string): Promise<void>
+  /** A chave "Atalhos de sistema" da sessão (R4); na Tarefa, o campo dela liga ao abrir (U4). Ausente: sem atalhos. */
+  mudarAtalhos?(terminal: string, ligado: boolean): void
 }
 
 /** O que o serviço tinha ao abrir o app (ou ao reconectar), para a conferência com o catálogo. */
@@ -1033,7 +1038,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     // Marcus, então o corte vai na linha. Com `=`: a flag aceita vários valores e, separada, engoliria o pedido.
     if (papel === 'orquestrador') args.push(`--disallowedTools=${FERRAMENTAS_FORA_DO_ORQUESTRADOR.join(',')}`)
     // Computer use (C2): com `=`, como o `--disallowedTools`; repetido em toda retomada, porque o `--resume` não o guarda.
+    // Na Tarefa (T11), as ferramentas do servidor não pedem permissão: a lista de apps dela é a aprovação. As outras
+    // ferramentas seguem o modo de permissão do Marcus. Só com o servidor de fato na linha.
     if (comComputer) args.push(`--mcp-config=${comComputer.mcp}`)
+    if (comComputer && papel === 'tarefa') args.push(`--allowedTools=${FERRAMENTAS_DA_TAREFA}`)
     const extras = deps.argumentosExtras()
     if (esc) {
       args.push(...addDirDaSessao(worktree, esc.pastaBase))
@@ -1165,6 +1173,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     /** Worker: modelo e effort já validados contra o catálogo do agente (`@shared/modelos`); nulos abrem no padrão dele. */
     modelo: string | null
     effort: string | null
+    /** Papel `tarefa` (U4): a programada e o computer use dela, gravados no catálogo antes de o processo abrir. */
+    programada?: string | null
+    computerUse?: boolean
   }
 
   /** O `--log-file` do agy deste terminal (a pasta é criada aqui); nulo para os outros agentes ou sem a pasta. */
@@ -1231,11 +1242,14 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: novo.worktree,
       modelo: novo.modelo,
       effort: novo.effort,
-      ...(sessaoDoAgente ? { sessaoDoAgente } : {})
+      ...(sessaoDoAgente ? { sessaoDoAgente } : {}),
+      ...(novo.papel === 'tarefa' ? { programada: novo.programada ?? null, computerUse: novo.computerUse === true } : {})
     })
     const escolha = { modelo: novo.modelo, effort: novo.effort }
-    // Computer use (C7): o worker do Claude Code herda a chave da conversa do orquestrador que o abre.
-    const computer = novo.agente === 'claude' && novo.papel === 'worker' ? computerNaAbertura(registro, computerDoWorker(registro)) : null
+    // Computer use (C7): o worker do Claude Code herda a chave da conversa do orquestrador que o abre; a Tarefa (T11)
+    // abre com o da programada.
+    const computer =
+      novo.agente !== 'claude' ? null : novo.papel === 'worker' ? computerNaAbertura(registro, computerDoWorker(registro)) : novo.papel === 'tarefa' ? computerNaAbertura(registro, novo.computerUse === true) : null
     const argumentos =
       novo.agente === 'claude'
         ? argumentosDoClaude(novo.papel, novo.projeto.id, { nova: claudeSessionId as string }, novo.pedido, escolha, novo.worktree, computer)
@@ -2062,6 +2076,11 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * branch, com o pedido mais a instrução da linha RESULTADO, no modelo e effort do modo de gasto dela. A sessão aparece
    * na lista como "Tarefa: <nome>" e o Marcus pode abrir o terminal e escrever nela. Recusa antes de gravar qualquer
    * coisa quando falta o `claude` ou o projeto.
+   *
+   * Com computer use (T11, U4): `--mcp-config=` e `--allowedTools=mcp__houdini-computer__*`, conferidos como em toda
+   * sessão com computer use (Decisão 152); a aprovação é a lista de apps da programada (`quemPede`). Com o campo
+   * "Atalhos de sistema" (R4), a sessão entra nos atalhos do `estado.json`, que saem quando ela encerra. Se o computer
+   * use não subir, a sessão abre sem ele, com o motivo no cabeçalho, como as outras.
    */
   function abrirTarefa(programada: Programada, _disparo: Disparo): string {
     const projeto = deps.projeto(programada.projetoId)
@@ -2081,10 +2100,13 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       worktree: null,
       pedido: pedidoDaSessao(programada.pedido),
       modelo: escolha.modelo,
-      effort: escolha.effort
+      effort: escolha.effort,
+      programada: programada.id,
+      computerUse: programada.computerUse
     })
     // A sessão de uma Tarefa não volta sozinha numa reabertura do app (viviaAoSair falso).
     catalogo.mudar(r.id, { programada: programada.id, gasto: escolha.gasto, viviaAoSair: false }, true)
+    if (programada.computerUse && programada.atalhosDeSistema && emVigor.get(r.id)) deps.computer?.mudarAtalhos?.(r.id, true)
     return r.id
   }
 

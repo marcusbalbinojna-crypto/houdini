@@ -716,6 +716,8 @@ export type PonteOrq = {
   salvarTarefa(id: string | null, dados: unknown): Promise<SalvamentoDaTarefa>
   pausarTarefa(id: string, ativa: boolean): Promise<Resultado>
   rodarTarefaAgora(id: string): Promise<Resultado>
+  /** A Tarefa que mudou fora do Houdini volta a ativa com o conteúdo que a tela mostra (Decisão 151, U4). */
+  reconfirmarTarefa(id: string): Promise<Resultado>
   apagarTarefa(id: string): Promise<Resultado>
   /** O Marcus viu o aviso do tarefas.json estragado: o relógio volta a rodar. */
   verAvisoDasTarefas(): Promise<void>

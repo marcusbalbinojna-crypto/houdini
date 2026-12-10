@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AppPermitido } from '@shared/computer'
+import type { AppPermitido, LinhaDeAcao } from '@shared/computer'
 import { caminhosProtegidos } from '../../../scripts/houdini-computer/travas.mjs'
 import { criarGuarda } from '../preferencias'
 import { criarAcoes } from './acoes'
@@ -29,7 +29,16 @@ const pastaFalsa: PastaDoServidor = {
   limpar: () => 0
 }
 
-function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[]; notificarCartao?: (titulo: string, corpo: string, sessao: string) => void; iconeDoApp?: (caminho: string) => Promise<string | null> } = {}) {
+function montar(
+  o: {
+    semprePermitidosNoArquivo?: AppPermitido[]
+    selo?: string[]
+    notificarCartao?: (titulo: string, corpo: string, sessao: string) => void
+    iconeDoApp?: (caminho: string) => Promise<string | null>
+    appsDaProgramada?: (programada: string) => string[]
+    aoLinha?: (terminal: string, linha: LinhaDeAcao) => void
+  } = {}
+) {
   const dados = mkdtempSync(join(tmpdir(), 'central-computer-'))
   pastas.push(dados)
   const pastaDoComputer = join(dados, 'computer')
@@ -63,6 +72,8 @@ function montar(o: { semprePermitidosNoArquivo?: AppPermitido[]; selo?: string[]
     notificar: (_t, c) => avisos.push(c),
     ...(o.notificarCartao ? { notificarCartao: o.notificarCartao } : {}),
     ...(o.iconeDoApp ? { iconeDoApp: o.iconeDoApp } : {}),
+    ...(o.appsDaProgramada ? { appsDaProgramada: o.appsDaProgramada } : {}),
+    ...(o.aoLinha ? { aoLinha: o.aoLinha } : {}),
     aoMudar: () => {
       mudancas += 1
     }
@@ -218,5 +229,57 @@ describe('central do computer use', () => {
       // O cliente remoto entra pela chave com o título (R1): é o que o "Sempre permitir" aceita.
       { executavel: 'mstsc|dominio', nome: 'Conexão de Área de Trabalho Remota', titulo: 'Domínio - Conexão de Área de Trabalho Remota' }
     ])
+  })
+
+  describe('Tarefa com computer use (U4, T11, R1)', () => {
+    const tarefa = { chave: 'programada:P-0a1b2c', sessao: 'T-0a1b2c3d', quem: 'Tarefa: Somar', dona: 'T-0a1b2c3d', programada: 'P-0a1b2c' }
+
+    it('a lista da programada é a aprovação, sem cartão; fora dela, fora-da-lista; o "Sempre permitir" não conta', async () => {
+      const cartoes: string[] = []
+      const m = montar({ semprePermitidosNoArquivo: [{ executavel: 'excel', nome: 'Excel' }], appsDaProgramada: (p) => (p === 'P-0a1b2c' ? ['calc'] : []), notificarCartao: (_t, c) => cartoes.push(c) })
+      await gravarSelo(join(m.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: ['excel'], pararTudo: false, parados: [] })
+      await m.central.abrir([])
+      expect(m.central.retrato().semprePermitidos.map((a) => a.executavel)).toEqual(['excel'])
+      expect(await m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'calc' } }, undefined, tarefa)).toEqual({ decisao: 'permitido', aprovados: ['calc'] })
+      expect(await m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'excel' } }, undefined, tarefa)).toEqual({ decisao: 'fora-da-lista', aprovados: ['calc'] })
+      expect(await m.central.atender('T-0a1b2c3d', { pedido: 'aprovar', app: { executavel: 'cmd' } }, undefined, tarefa)).toMatchObject({ decisao: 'negado-fixo' })
+      expect(cartoes).toEqual([])
+      expect(m.central.retrato().pendentes).toEqual([])
+    })
+
+    it('os apps do formulário passam pela lista negada e pelos protegidos', () => {
+      const m = montar()
+      expect(m.central.conferirAppDaTarefa('Calc.exe')).toEqual({ chave: 'calc', motivo: null })
+      expect(m.central.conferirAppDaTarefa('powershell').motivo).toMatch(/lista negada/)
+      expect(m.central.conferirAppDaTarefa('Houdini.exe').motivo).not.toBeNull()
+      expect(m.central.conferirAppDaTarefa('mstsc').motivo).toMatch(/título da janela/)
+    })
+
+    it('cada linha de ação nova vai ao aoLinha uma vez (a execução ouve a trava R6)', async () => {
+      const vistas: [string, string | null][] = []
+      const m = montar({ aoLinha: (t, l) => vistas.push([t, l.trava]) })
+      await m.central.abrir(['T-0a1b2c3d'])
+      const linha = { n: 1, ts: '', sessao: 'T-0a1b2c3d', ferramenta: 'screen_click', app: 'calc', janela: null, args: {}, resultado: 'recusado', trava: 'R6', delivery: null, ms: 1 }
+      m.central.linha('T-0a1b2c3d', linha)
+      m.central.linha('T-0a1b2c3d', linha)
+      expect(vistas).toEqual([['T-0a1b2c3d', 'R6']])
+    })
+
+    it('o selo das Tarefas: sem selo legível, nulo; selo antes da U4, sem o campo; depois de gravar, o que foi gravado', async () => {
+      const sem = montar()
+      await sem.central.abrir([])
+      expect(sem.central.seloDasTarefas().tarefas()).toBeNull()
+
+      const antigo = montar()
+      await gravarSelo(join(antigo.pastaDoComputer, 'selo.bin'), cifra, { v: 1, semprePermitidos: [], pararTudo: false, parados: [] })
+      await antigo.central.abrir([])
+      const selo = antigo.central.seloDasTarefas()
+      expect(selo.tarefas()).toBeUndefined()
+      expect(await selo.gravar({ 'P-0a1b2c': { hash: 'abc', conferidoAte: '2026-12-09T10:00:00.000Z' } })).toBe(true)
+      expect(selo.tarefas()).toEqual({ 'P-0a1b2c': { hash: 'abc', conferidoAte: '2026-12-09T10:00:00.000Z' } })
+      // Os outros campos do selo ficam.
+      const noDisco = await antigo.seloAgora()
+      expect(noDisco).toMatchObject({ semprePermitidos: [], pararTudo: false, tarefas: { 'P-0a1b2c': { hash: 'abc' } } })
+    })
   })
 })

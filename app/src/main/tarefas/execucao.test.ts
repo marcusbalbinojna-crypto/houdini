@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EstadoSessao } from '@shared/protocolo'
-import { type DadosDaProgramada, type Disparo, MOTIVO_SEM_RESULTADO, type Programada } from '@shared/tarefas'
+import { type DadosDaProgramada, type Disparo, MOTIVO_SEM_RESULTADO, MOTIVO_TELA_BLOQUEADA, type Programada } from '@shared/tarefas'
 import { type Armazem, criarArmazem, novoIdDoDisparo } from './armazem'
 import { MOTIVO_DO_SAIR, MOTIVO_SESSAO_ENCERRADA, type SituacaoDaSessaoDaTarefa, criarExecucao } from './execucao'
 import type { AvisoDaTarefa, Temporizador } from './relogio'
@@ -232,5 +232,32 @@ describe('execução de um disparo (T9, T10, T12, R5)', () => {
     disparoRodando(q)
     montar().ex.recuperar()
     expect(disparoAtual(q)).toMatchObject({ estado: 'falhou', motivo: MOTIVO_DO_SAIR })
+  })
+
+  it('R6: uma ação real recusada pela tela bloqueada no meio vira "precisa de você (tela bloqueada)", com um aviso só; a sessão fica até o tempo máximo', () => {
+    const p = armazem.criar(dados({ computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }] }))
+    const { ex, avisos, encerradas, sessao, passar } = montar()
+    const d = disparoRodando(p)
+    ex.disparar(p, d)
+    sessao('working')
+    // Linhas que não são a trava R6, ou de outra sessão, não mudam nada.
+    ex.aoLinhaDeAcao('T-0a1b2c3d', { n: 1, ferramenta: 'screen_click', resultado: 'ok', trava: null })
+    ex.aoLinhaDeAcao('T-ffffffff', { n: 1, ferramenta: 'screen_click', resultado: 'recusado', trava: 'R6' })
+    expect(disparoAtual(p).estado).toBe('rodando')
+    ex.aoLinhaDeAcao('T-0a1b2c3d', { n: 2, ferramenta: 'screen_click', resultado: 'recusado', trava: 'R6', motivo: 'tela bloqueada' })
+    expect(disparoAtual(p)).toMatchObject({ estado: 'precisa-de-voce', motivo: MOTIVO_TELA_BLOQUEADA })
+    expect(avisos).toEqual([{ titulo: 'Downloads novos', corpo: 'precisa de você (tela bloqueada)', programada: p.id, disparo: d.id }])
+    // O agente segue trabalhando (a recusa volta para ele) e tenta de novo: continua "precisa de você", sem outro aviso.
+    sessao('working')
+    ex.aoLinhaDeAcao('T-0a1b2c3d', { n: 3, ferramenta: 'screen_click', resultado: 'recusado', trava: 'R6' })
+    expect(disparoAtual(p).estado).toBe('precisa-de-voce')
+    // Termina com PRECISA DE VOCÊ, como a instrução pede: grava o resumo e não avisa de novo.
+    sessao('done', 'RESULTADO: PRECISA DE VOCÊ — a tela está bloqueada')
+    expect(disparoAtual(p)).toMatchObject({ estado: 'precisa-de-voce', motivo: MOTIVO_TELA_BLOQUEADA, resumo: 'a tela está bloqueada' })
+    expect(avisos).toHaveLength(1)
+    expect(encerradas).toEqual([])
+    passar(5 * 60_000)
+    expect(disparoAtual(p).estado).toBe('parado-pelo-tempo')
+    expect(encerradas).toEqual(['T-0a1b2c3d'])
   })
 })

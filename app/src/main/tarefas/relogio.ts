@@ -3,7 +3,7 @@
 // Anota os intervalos de suspensão, de tela bloqueada e de execução, que dão o motivo real de cada horário perdido, e
 // avisa as puladas, que não têm sessão nem execução que avise.
 import { type ContextoDoRelogio, type Disparo, type Intervalo, type Programada, type TipoDeIntervalo, decidirDisparos, textoDasPuladas } from '@shared/tarefas'
-import { type Armazem, RecusaDaTarefa, novoIdDoDisparo } from './armazem'
+import { type Armazem, RECUSA_A_RECONFIRMAR, RecusaDaTarefa, novoIdDoDisparo } from './armazem'
 
 /** O `powerMonitor` do Electron, só no que o relógio usa (injetado nos testes). */
 export type MonitorDeEnergia = {
@@ -53,7 +53,11 @@ export function criarRelogio(deps: DepsDoRelogio) {
   const temporizador = deps.temporizador ?? temporizadorReal
   const { armazem } = deps
   let intervalos: Intervalo[] = []
+  // Tela bloqueada (R6, Decisão 141): pelos eventos do powerMonitor e pela consulta `getSystemIdleState(1)`, feita ao
+  // ligar e a cada conferência (antes de cada disparo). Vale bloqueada se qualquer um dos dois diz que está.
   let bloqueada = false
+  let bloqueadaPorEvento = false
+  let bloqueadaPelaConsulta = false
   let proxima: unknown = null
   let ligado = false
   let conferindo = false
@@ -65,6 +69,23 @@ export function criarRelogio(deps: DepsDoRelogio) {
   function fechar(tipo: TipoDeIntervalo, programada?: string): void {
     const t = agora()
     intervalos = intervalos.map((i) => (i.ate === null && i.tipo === tipo && i.programada === programada ? { ...i, ate: t } : i))
+  }
+
+  function atualizarBloqueio(): void {
+    const antes = bloqueada
+    bloqueada = bloqueadaPorEvento || bloqueadaPelaConsulta
+    if (bloqueada && !antes) abrir('bloqueada')
+    if (!bloqueada && antes) fechar('bloqueada')
+  }
+  function consultarBloqueio(): void {
+    const consulta = deps.powerMonitor?.getSystemIdleState
+    if (!consulta) return
+    try {
+      bloqueadaPelaConsulta = consulta.call(deps.powerMonitor, 1) === 'locked'
+    } catch {
+      bloqueadaPelaConsulta = false
+    }
+    atualizarBloqueio()
   }
 
   const contexto = (p: Programada): ContextoDoRelogio => ({ emCurso: deps.emCurso(p.id), bloqueada, iniciadoEm: deps.iniciadoEm, ligadoEm: deps.ligadoEm, intervalos })
@@ -111,6 +132,7 @@ export function criarRelogio(deps: DepsDoRelogio) {
     }
     // tarefas.json estragado: o relógio espera o Marcus ver o aviso na tela Tarefas.
     if (armazem.estragado()) return
+    consultarBloqueio()
     conferindo = true
     try {
       do {
@@ -146,22 +168,20 @@ export function criarRelogio(deps: DepsDoRelogio) {
       ligado = true
       const pm = deps.powerMonitor
       if (pm) {
-        if (pm.getSystemIdleState?.(1) === 'locked') {
-          bloqueada = true
-          abrir('bloqueada')
-        }
+        consultarBloqueio()
         pm.on('suspend', () => abrir('suspenso'))
         pm.on('resume', () => {
           fechar('suspenso')
           conferir()
         })
         pm.on('lock-screen', () => {
-          bloqueada = true
-          abrir('bloqueada')
+          bloqueadaPorEvento = true
+          atualizarBloqueio()
         })
         pm.on('unlock-screen', () => {
-          bloqueada = false
-          fechar('bloqueada')
+          bloqueadaPorEvento = false
+          bloqueadaPelaConsulta = false
+          atualizarBloqueio()
           conferir()
         })
       }
@@ -174,10 +194,14 @@ export function criarRelogio(deps: DepsDoRelogio) {
       proxima = null
     },
     conferir,
-    /** "Rodar agora" (T1): um disparo na hora, sem mexer no `conferidoAte`; também numa Tarefa pausada. */
+    /**
+     * "Rodar agora" (T1): um disparo na hora, sem mexer no `conferidoAte`; também numa Tarefa pausada. Nunca na que
+     * mudou fora do Houdini e espera reconfirmação (Decisão 151).
+     */
     rodarAgora(id: string): Disparo {
       const p = armazem.obter(id)
       if (!p) throw new RecusaDaTarefa('esta Tarefa não existe mais')
+      if (p.aReconfirmar) throw new RecusaDaTarefa(RECUSA_A_RECONFIRMAR)
       if (deps.emCurso(id)) throw new RecusaDaTarefa('esta Tarefa já está rodando')
       const t = new Date(agora()).toISOString()
       const d = disparoNovo(t, { motivo: 'rodar agora' })
@@ -193,7 +217,7 @@ export function criarRelogio(deps: DepsDoRelogio) {
       fechar('em-curso', programada)
       if (ligado) conferir()
     },
-    /** A tela está bloqueada agora (para a U4: Tarefa com computer use não começa bloqueada, R6). */
+    /** A tela está bloqueada agora (R6: Tarefa com computer use não começa bloqueada; fica atrasada até desbloquear). */
     bloqueada: (): boolean => bloqueada,
     intervalos: (): Intervalo[] => intervalos
   }

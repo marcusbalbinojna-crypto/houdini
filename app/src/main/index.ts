@@ -305,7 +305,16 @@ async function iconeDoApp(caminho: string): Promise<string | null> {
  * build, Decisão 152), o `estado.json` com o vigia (Decisão 147), o selo pelo `safeStorage` (Decisão 151), as ações, o
  * cartão da conversa e a vez do mouse.
  */
-function criarComputerUse(o: { dados: string; base: string; node: string | null; guarda: Guarda; log: (mensagem: string) => void; aoMudar: () => void }): CentralDoComputer {
+function criarComputerUse(o: {
+  dados: string
+  base: string
+  node: string | null
+  guarda: Guarda
+  log: (mensagem: string) => void
+  aoMudar: () => void
+  /** As Tarefas (U4): a lista de apps da programada e a linha de ação para a execução. Nulas até subirem. */
+  tarefas: () => Tarefas | null
+}): CentralDoComputer {
   const pastaDoComputer = join(o.dados, 'computer')
   const selo = criarSelo({ arquivo: join(pastaDoComputer, 'selo.bin'), cifra: safeStorage, log: o.log })
   const estado = criarEstadoEmDisco({ pasta: pastaDoComputer, selo, log: o.log, notificar: notificarSimples })
@@ -335,6 +344,8 @@ function criarComputerUse(o: { dados: string; base: string; node: string | null;
     notificar: notificarSimples,
     notificarCartao,
     iconeDoApp,
+    appsDaProgramada: (programada) => o.tarefas()?.appsDaProgramada(programada) ?? [],
+    aoLinha: (sessao, linha) => o.tarefas()?.aoLinhaDeAcao(sessao, linha),
     aoMudar: o.aoMudar
   })
 }
@@ -901,6 +912,7 @@ app.whenReady().then(async () => {
     node,
     guarda,
     log,
+    tarefas: () => tarefas,
     aoMudar: () => {
       motorCriado?.marcarApp()
       bandejaDoComputer?.atualizarMenu()
@@ -1129,7 +1141,9 @@ app.whenReady().then(async () => {
     login: { api: app, empacotado: app.isPackaged, caminho: process.execPath, preferencia: () => guarda.abrirComOWindows() },
     notificar: notificarTarefa,
     aoMudar: () => motor.marcarApp(),
-    log
+    log,
+    // U4: a Tarefa com computer use (a lista de apps conferida pela central) e a proteção do tarefas.json pelo selo.
+    computer: { indisponivel: () => computer.indisponivel(), conferirApp: (e) => computer.conferirAppDaTarefa(e), selo: computer.seloDasTarefas() }
   })
   const tarefasCriadas = tarefas
   registrarPonteDasTarefas(registrarComTratamento, tarefasCriadas)

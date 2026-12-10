@@ -14,7 +14,7 @@ function idValido(valor: unknown): string {
   return valor
 }
 
-export const CANAIS_DAS_TAREFAS = ['tarefas.salvar', 'tarefas.pausar', 'tarefas.rodarAgora', 'tarefas.apagar', 'tarefas.verAviso'] as const
+export const CANAIS_DAS_TAREFAS = ['tarefas.salvar', 'tarefas.pausar', 'tarefas.rodarAgora', 'tarefas.reconfirmar', 'tarefas.apagar', 'tarefas.verAviso'] as const
 
 export function registrarPonteDasTarefas(registrar: Registrar, t: Tarefas): void {
   registrar('tarefas.salvar', (pedido: { id?: unknown; dados?: unknown }): SalvamentoDaTarefa => {
@@ -26,6 +26,7 @@ export function registrarPonteDasTarefas(registrar: Registrar, t: Tarefas): void
     return t.pausar(idValido(pedido.id), pedido.ativa)
   })
   registrar('tarefas.rodarAgora', (pedido: { id?: unknown }): Resultado => t.rodarAgora(idValido(pedido?.id)))
+  registrar('tarefas.reconfirmar', (pedido: { id?: unknown }): Resultado => t.reconfirmar(idValido(pedido?.id)))
   registrar('tarefas.apagar', (pedido: { id?: unknown }): Resultado => t.apagar(idValido(pedido?.id)))
   registrar('tarefas.verAviso', (): void => t.verAviso())
 }

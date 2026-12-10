@@ -1,10 +1,13 @@
 // Tarefas programadas (T1, T7, T13): a lista com o próximo horário e a última execução, as ações de cada uma e o
 // histórico da escolhida. O relógio, a execução e o arquivo ficam no processo principal (src/main/tarefas); aqui só
 // o desenho e os pedidos pela ponte. O clique numa notificação chega com `nav.programada` e `nav.disparo`.
-import { CalendarClock, Pause, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
+// Na U4: a lista de apps da Tarefa com computer use, as ações no computador da execução escolhida (T13) e a Tarefa que
+// mudou fora do Houdini, pausada com o que ela roda à vista e os botões Reconfirmar e Apagar (Decisão 151).
+import { CalendarClock, MousePointerClick, Pause, Pencil, Play, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Resultado } from '@shared/protocolo'
 import { type Disparo, type EstadoDoDisparo, type ProgramadaNaTela, ROTULO_DO_ESTADO, motivoNoHistorico } from '@shared/tarefas'
+import { AcoesNoComputador } from '../componentes/AcoesNoComputador'
 import { EtiquetaDoGasto } from '../componentes/Gasto'
 import { FormularioDaTarefa, textoDoHorario } from '../componentes/FormularioDaTarefa'
 import { mensagemDeErro, useOrq } from '../estado'
@@ -21,6 +24,17 @@ const TOM_DO_ESTADO: Record<EstadoDoDisparo, string> = {
 }
 
 const quando = (iso: string | null): string => (iso ? textoDoHorario(new Date(iso)) : '—')
+
+/** Os apps da lista da Tarefa (a aprovação dela, T11), com o executável quando o nome é outro. */
+function AppsDaTarefa({ programada }: { programada: ProgramadaNaTela }) {
+  if (!programada.computerUse) return null
+  return (
+    <p className="dica apps-da-tarefa">
+      <MousePointerClick size={13} aria-hidden /> Computer use{programada.atalhosDeSistema ? ', com atalhos de sistema' : ''}:{' '}
+      {programada.apps.length ? programada.apps.map((a) => (a.nome !== a.executavel ? `${a.nome} (${a.executavel})` : a.nome)).join(', ') : 'nenhum app'}
+    </p>
+  )
+}
 
 function Estado({ disparo }: { disparo: Disparo }) {
   return (
@@ -53,6 +67,15 @@ export function Tarefas() {
       avisar(mensagemDeErro(erro), 'erro')
     }
   }
+
+  // Ações no computador (T13): as da execução escolhida pela notificação ou pelo botão "Ações"; sem escolha, as da mais
+  // recente que ainda tem a sessão na lista.
+  const sessaoDe = (d: Disparo) => (d.sessao ? (estado?.sessoes.find((s) => s.id === d.sessao) ?? null) : null)
+  const disparoDasAcoes = escolhida?.computerUse
+    ? ((nav.disparo ? escolhida.disparos.find((d) => d.id === nav.disparo && sessaoDe(d)) : undefined) ?? escolhida.disparos.find((d) => sessaoDe(d)) ?? null)
+    : null
+  const sessaoDasAcoes = disparoDasAcoes ? sessaoDe(disparoDasAcoes) : null
+  const projetoDaEscolhida = escolhida ? estado?.projetos.find((x) => x.id === escolhida.projetoId) : undefined
 
   const login = retrato?.abrirComOWindows
   const temAtiva = programadas.some((p) => p.ativa)
@@ -101,7 +124,8 @@ export function Tarefas() {
                   <button type="button" className="tarefa-linha" onClick={() => irPara({ programada: p.id, disparo: null })} aria-current={p.id === escolhida?.id ? 'true' : undefined}>
                     <span className="tarefa-nome">{p.nome}</span>
                     <span className="tarefa-meta">
-                      {projeto?.nome ?? 'projeto fora da lista'} · {p.ativa ? `próxima ${quando(p.proximo)}` : 'pausada'}
+                      {projeto?.nome ?? 'projeto fora da lista'} ·{' '}
+                      {p.aReconfirmar ? <span className="motivo">pausada: {p.aReconfirmar.motivo}</span> : p.ativa ? `próxima ${quando(p.proximo)}` : 'pausada'}
                     </span>
                     <span className="tarefa-meta">{ultima ? <>última {quando(ultima.previstoPara)}: <Estado disparo={ultima} /></> : 'ainda não rodou'}</span>
                   </button>
@@ -114,6 +138,21 @@ export function Tarefas() {
                         </button>
                         <button type="button" className="botao fantasma pequeno" onClick={() => setApagando(null)}>
                           Não
+                        </button>
+                      </>
+                    ) : p.aReconfirmar ? (
+                      <>
+                        <button
+                          type="button"
+                          className="botao pequeno"
+                          title="Volta a ativa com o pedido, o projeto, o horário e os apps que estão aqui"
+                          onClick={() => void agir(() => window.orq.reconfirmarTarefa(p.id), 'Tarefa reconfirmada.').then(() => irPara({ programada: p.id, disparo: null }))}
+                        >
+                          <ShieldCheck size={14} aria-hidden />
+                          Reconfirmar
+                        </button>
+                        <button type="button" className="botao fantasma icone" title="Apagar" aria-label={`Apagar ${p.nome}`} onClick={() => setApagando(p.id)}>
+                          <Trash2 size={14} />
                         </button>
                       </>
                     ) : (
@@ -160,7 +199,17 @@ export function Tarefas() {
                   {escolhida.horario}
                 </span>
               </header>
+              {escolhida.aReconfirmar && (
+                <div className="faixa atencao" role="status">
+                  <span className="faixa-texto">
+                    Pausada: {escolhida.aReconfirmar.motivo} (visto em {quando(escolhida.aReconfirmar.desde)}). Confira o pedido, o projeto (
+                    {projetoDaEscolhida?.nome ?? 'fora da lista'}), o horário <span className="mono">{escolhida.horario}</span> e os apps antes de reconfirmar. Ela não roda
+                    até lá.
+                  </span>
+                </div>
+              )}
               <p className="pedido-tarefa">{escolhida.pedido}</p>
+              <AppsDaTarefa programada={escolhida} />
               {escolhida.disparos.length === 0 ? (
                 <p className="dica">Nenhuma execução ainda.</p>
               ) : (
@@ -191,9 +240,16 @@ export function Tarefas() {
                           <td className="resumo-disparo">{d.resumo ?? ''}</td>
                           <td>
                             {sessao ? (
-                              <button type="button" className="botao fantasma pequeno" onClick={() => irPara({ tela: 'conversas', sessao: sessao.id, task: null })}>
-                                Abrir
-                              </button>
+                              <>
+                                <button type="button" className="botao fantasma pequeno" onClick={() => irPara({ tela: 'conversas', sessao: sessao.id, task: null })}>
+                                  Abrir
+                                </button>
+                                {escolhida.computerUse && d.id !== disparoDasAcoes?.id && (
+                                  <button type="button" className="botao fantasma pequeno" onClick={() => irPara({ programada: escolhida.id, disparo: d.id })}>
+                                    Ações
+                                  </button>
+                                )}
+                              </>
                             ) : d.sessao ? (
                               <span className="dica" title={d.sessao}>
                                 fora da lista
@@ -207,6 +263,11 @@ export function Tarefas() {
                     })}
                   </tbody>
                 </table>
+              )}
+              {sessaoDasAcoes && disparoDasAcoes && (
+                <div className="acoes-da-tarefa" aria-label={`Ações no computador da execução de ${quando(disparoDasAcoes.previstoPara)}`}>
+                  <AcoesNoComputador sessoes={[sessaoDasAcoes]} />
+                </div>
               )}
             </section>
           )}

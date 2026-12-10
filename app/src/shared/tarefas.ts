@@ -8,8 +8,18 @@ import { GASTO_INICIAL, type Gasto, MENSAGEM_DO_GASTO, ehGasto } from './gasto'
 export const ESTADOS_DO_DISPARO = ['rodando', 'feito', 'precisa-de-voce', 'falhou', 'sem-resultado', 'pulado', 'parado-pelo-tempo'] as const
 export type EstadoDoDisparo = (typeof ESTADOS_DO_DISPARO)[number]
 
-/** Um app da lista de uma Tarefa com computer use (T11, U4). Já no tipo para a U4 não mudar o formato do disco. */
+/**
+ * Um app da lista de uma Tarefa com computer use (T11): a chave do app (o executável minúsculo sem `.exe`, ou
+ * `executável|título` no cliente remoto, Decisão 148) e o nome que a tela mostra. A lista é a aprovação: dentro dela
+ * nada pede cartão, fora dela tudo é recusado sem cartão (R1).
+ */
 export type AppDaTarefa = { executavel: string; nome: string }
+
+/**
+ * Tarefa que mudou fora do Houdini com o app fechado (Decisão 151): fica pausada até o Marcus reconfirmar na tela
+ * Tarefas. `motivo`: "mudou fora do Houdini" ou "o registro do Houdini não pôde ser lido" (sem selo legível).
+ */
+export type AReconfirmar = { desde: string; motivo: string }
 
 /** Uma execução de uma Tarefa. Horários em ISO; nulos enquanto não aconteceram. */
 export type Disparo = {
@@ -51,7 +61,12 @@ export type Programada = {
   conferidoAte: string
   /** Os mais recentes primeiro; no máximo `LIMITE_DE_DISPAROS` (T5). */
   disparos: Disparo[]
+  /** Pausada porque mudou fora do Houdini (Decisão 151); ausente ou nulo nas outras. Não roda nem por "Rodar agora". */
+  aReconfirmar?: AReconfirmar | null
 }
+
+export const MOTIVO_MUDOU_FORA = 'mudou fora do Houdini'
+export const MOTIVO_SEM_SELO = 'o registro do Houdini não pôde ser lido'
 
 /** O que o formulário manda e o armazém guarda; o resto (`id`, `criadaEm`, `conferidoAte`, `disparos`) é do app. */
 export type DadosDaProgramada = Pick<Programada, 'nome' | 'pedido' | 'projetoId' | 'horario' | 'gasto' | 'ativa' | 'computerUse' | 'apps' | 'atalhosDeSistema' | 'tempoMaximoMin'>
@@ -63,6 +78,8 @@ export const TEMPO_MAXIMO_PADRAO = 30
 export const TEMPO_MAXIMO_MIN = 5
 export const TEMPO_MAXIMO_MAX = 120
 export const LIMITE_DO_RESUMO = 300
+/** Quantos apps a lista de uma Tarefa com computer use aceita (T11). */
+export const LIMITE_DE_APPS_DA_TAREFA = 20
 /** O último horário pendente a até isto de agora dispara "no horário"; mais longe, atrasado (Decisão 138). */
 export const TOLERANCIA_DO_HORARIO_MS = 2 * 60_000
 /** Mais para trás que isto, horário perdido nem vira registro: o histórico guarda 50 disparos de qualquer jeito. */
@@ -230,14 +247,46 @@ export type CampoDaProgramada = 'nome' | 'pedido' | 'projetoId' | 'horario' | 'g
 
 export type ValidacaoDaProgramada = { ok: true; valor: DadosDaProgramada } | { ok: false; erros: Partial<Record<CampoDaProgramada, string>> }
 
-/** Antes da U4 (computer use nas Tarefas), a Tarefa roda como uma conversa comum. */
-export const MENSAGEM_SEM_COMPUTER_USE = 'computer use nas Tarefas ainda não está disponível nesta versão'
+/** Sem a central do computer use (aceite, testes): a Tarefa com computer use é recusada ao salvar. */
+export const MENSAGEM_SEM_COMPUTER_USE = 'o computer use não está disponível neste Houdini'
+export const MENSAGEM_SEM_APPS = 'escolha pelo menos um app: a lista é o que a Tarefa pode usar, e fora dela tudo é recusado'
+
+/** A conferência de um app da lista (R2, R8), que mora no processo principal (`conferirSemprePermitido`). */
+export type ConferenciaDoApp = { chave: string; motivo: null } | { chave: null; motivo: string }
+
+export type OpcoesDaValidacao = {
+  /**
+   * O computer use deste Houdini (T11). Ausente: a Tarefa com computer use é recusada. `indisponivel`: o motivo da
+   * chave desabilitada (sem `node`, instalação alterada). `conferirApp`: a lista negada e os protegidos, com a chave.
+   */
+  computer?: { indisponivel: string | null; conferirApp(executavel: unknown): ConferenciaDoApp }
+}
+
+/**
+ * A lista de apps da Tarefa (T11): cada um pela conferência do processo principal, sem repetir a chave, até 20. O nome
+ * que não serve vira a chave. Devolve a mensagem do primeiro que não pode entrar.
+ */
+function validarApps(apps: unknown, conferir: (executavel: unknown) => ConferenciaDoApp): { ok: true; lista: AppDaTarefa[] } | { ok: false; motivo: string } {
+  if (!Array.isArray(apps) || apps.some((a) => !a || typeof a !== 'object')) return { ok: false, motivo: 'lista de apps inválida' }
+  const lista: AppDaTarefa[] = []
+  for (const item of apps as Record<string, unknown>[]) {
+    const r = conferir(item.executavel)
+    if (r.chave === null) return { ok: false, motivo: `${typeof item.executavel === 'string' && item.executavel.trim() ? item.executavel.trim() : 'um app'}: ${r.motivo}` }
+    if (lista.some((a) => a.executavel === r.chave)) continue
+    const nome = typeof item.nome === 'string' && item.nome.trim() && item.nome.length <= 80 && !/[\r\n\t]/.test(item.nome) ? item.nome.trim() : r.chave
+    lista.push({ executavel: r.chave, nome })
+  }
+  if (!lista.length) return { ok: false, motivo: MENSAGEM_SEM_APPS }
+  if (lista.length > LIMITE_DE_APPS_DA_TAREFA) return { ok: false, motivo: `a lista passa de ${LIMITE_DE_APPS_DA_TAREFA} apps` }
+  return { ok: true, lista }
+}
 
 /**
  * Confere o que o formulário mandou. `projetos`: os ids da lista de projetos do app. Cada campo errado volta com a
- * própria mensagem. Gasto ausente vale o Padrão; tempo máximo ausente, 30 min.
+ * própria mensagem. Gasto ausente vale o Padrão; tempo máximo ausente, 30 min. Sem computer use, a lista de apps e os
+ * atalhos de sistema não valem e saem vazios (o que a Tarefa não usa não entra no que ela roda).
  */
-export function validarProgramada(entrada: unknown, projetos: readonly string[]): ValidacaoDaProgramada {
+export function validarProgramada(entrada: unknown, projetos: readonly string[], opcoes: OpcoesDaValidacao = {}): ValidacaoDaProgramada {
   const e = (entrada ?? {}) as Record<string, unknown>
   const erros: Partial<Record<CampoDaProgramada, string>> = {}
   const nome = typeof e.nome === 'string' ? e.nome.trim() : ''
@@ -257,10 +306,18 @@ export function validarProgramada(entrada: unknown, projetos: readonly string[])
   const ativa = e.ativa === undefined ? true : e.ativa
   if (typeof ativa !== 'boolean') erros.ativa = 'ativa aceita true ou false'
   const computerUse = e.computerUse === undefined ? false : e.computerUse
+  let apps: AppDaTarefa[] = []
   if (typeof computerUse !== 'boolean') erros.computerUse = 'computer use aceita true ou false'
-  else if (computerUse) erros.computerUse = MENSAGEM_SEM_COMPUTER_USE
-  const apps = e.apps === undefined ? [] : e.apps
-  if (!Array.isArray(apps) || apps.some((a) => !a || typeof (a as AppDaTarefa).executavel !== 'string' || typeof (a as AppDaTarefa).nome !== 'string')) erros.apps = 'lista de apps inválida'
+  else if (computerUse) {
+    const c = opcoes.computer
+    if (!c) erros.computerUse = MENSAGEM_SEM_COMPUTER_USE
+    else if (c.indisponivel) erros.computerUse = c.indisponivel
+    else {
+      const lidos = validarApps(e.apps ?? [], c.conferirApp)
+      if (lidos.ok) apps = lidos.lista
+      else erros.apps = lidos.motivo
+    }
+  }
   const atalhosDeSistema = e.atalhosDeSistema === undefined ? false : e.atalhosDeSistema
   if (typeof atalhosDeSistema !== 'boolean') erros.atalhosDeSistema = 'atalhos de sistema aceita true ou false'
   const tempo = e.tempoMaximoMin === undefined || e.tempoMaximoMin === null ? TEMPO_MAXIMO_PADRAO : e.tempoMaximoMin
@@ -278,8 +335,8 @@ export function validarProgramada(entrada: unknown, projetos: readonly string[])
       gasto: gasto as Gasto,
       ativa: ativa as boolean,
       computerUse: computerUse as boolean,
-      apps: (apps as AppDaTarefa[]).map((a) => ({ executavel: a.executavel, nome: a.nome })),
-      atalhosDeSistema: atalhosDeSistema as boolean,
+      apps,
+      atalhosDeSistema: computerUse === true && atalhosDeSistema === true,
       tempoMaximoMin: tempo as number
     }
   }
@@ -433,6 +490,9 @@ export const ROTULO_DO_ESTADO: Record<EstadoDoDisparo, string> = {
   'parado-pelo-tempo': 'parado pelo tempo máximo'
 }
 
+/** Motivo do disparo cuja ação real foi recusada pela tela bloqueada no meio da execução (R6). */
+export const MOTIVO_TELA_BLOQUEADA = 'tela bloqueada'
+
 /** Motivo do disparo que parou sem a linha RESULTADO. */
 export const MOTIVO_SEM_RESULTADO = 'a sessão parou sem a linha RESULTADO'
 
@@ -442,7 +502,7 @@ export function textoDaNotificacao(d: Pick<Disparo, 'estado' | 'atrasoMin' | 'mo
     case 'feito':
       return d.atrasoMin > 0 ? `atrasada e feita (${formatarAtraso(d.atrasoMin)} de atraso${d.motivo ? `: ${d.motivo}` : ''})` : 'feito'
     case 'precisa-de-voce':
-      return d.motivo === 'tela bloqueada' ? 'precisa de você (tela bloqueada)' : 'precisa de você'
+      return d.motivo === MOTIVO_TELA_BLOQUEADA ? 'precisa de você (tela bloqueada)' : 'precisa de você'
     case 'falhou':
     case 'sem-resultado':
       return `falhou: ${d.resumo || d.motivo || MOTIVO_SEM_RESULTADO}`

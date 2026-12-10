@@ -1,7 +1,8 @@
 // A central do computer use no processo principal (DESIGN_COMPUTER_USE_NO_APP, itens 9 e 34): junta a cópia do
 // servidor, o `estado.json`, o selo e as ações; atende o canal (`comando: "computer"` e a linha `HoudiniComputer`) e as
 // telas (Parar, atalhos, "Sempre permitir"). A U2 acrescentou o cartão da conversa (`aprovar`, C5-C7) e a vez do mouse
-// (`vez`, `soltar`, C11, C12); a U4 liga a política da Tarefa (`appsDaProgramada`).
+// (`vez`, `soltar`, C11, C12); a U4 liga a política da Tarefa (`appsDaProgramada`, a lista da programada no armazém),
+// o selo das Tarefas (`seloDasTarefas`), a conferência dos apps do formulário e a linha de ação para a execução (R6).
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { AppAberto, AppPermitido, ComputerDaSessao, EstadoDoComputer, LinhaDeAcao, PedidoDeAprovacao, RespostaDoCartao, ResultadoDoSemprePermitir } from '@shared/computer'
@@ -12,7 +13,7 @@ import type { Acoes } from './acoes'
 import { type QuemPede, criarAprovacoes } from './aprovacoes'
 import type { EstadoEmDisco } from './estadoEmDisco'
 import type { PastaDoServidor } from './pasta'
-import type { SeloDoApp } from './selo'
+import type { SeloDoApp, TarefaNoSelo } from './selo'
 import { criarVezDoMouse } from './vezDoMouse'
 
 export const AVISO_PENDENTE = (nome: string): string => `Sempre permitir: ${nome} entrou fora do Houdini e espera sua confirmação`
@@ -58,8 +59,13 @@ export type DepsDaCentral = {
   notificarCartao?(titulo: string, corpo: string, sessao: string): void
   /** O ícone do executável para o cartão (S2), como data URL; nulo sem ícone. Ausente: o cartão sai sem ícone. */
   iconeDoApp?(caminho: string): Promise<string | null>
-  /** A lista de apps de uma Tarefa (T11; a U4 liga ao armazém). Ausente: a Tarefa fica sem app aprovado. */
+  /**
+   * A lista de apps de uma Tarefa (T11; a U4 liga ao armazém). Ausente: a Tarefa fica sem app aprovado. Na Tarefa, só
+   * a lista dela vale: o "Sempre permitir" não conta (R1).
+   */
   appsDaProgramada?(programada: string): string[]
+  /** Cada linha de ação nova (Decisão 135), depois da tela: a execução da Tarefa ouve a trava R6 (U4). */
+  aoLinha?(terminal: string, linha: LinhaDeAcao): void
   /** Algo do retrato mudou (Parar, lista, pendentes, a vez do mouse): o motor recalcula e a bandeja troca o ícone. */
   aoMudar?(): void
   agora?: () => number
@@ -75,6 +81,8 @@ export function criarCentral(deps: DepsDaCentral) {
   const agora = deps.agora ?? Date.now
   let pendentes: PedidoDeAprovacao[] = []
   let aberta = false
+  // A abertura não achou selo legível (Decisão 151): as Tarefas também ficam a reconfirmar.
+  let semSelo = false
   const mudou = (): void => deps.aoMudar?.()
 
   const pedidoPendente = (app: AppPermitido): PedidoDeAprovacao => ({
@@ -148,6 +156,7 @@ export function criarCentral(deps: DepsDaCentral) {
     async abrir(vivos: string[], manterAcoes: ReadonlySet<string> = new Set()): Promise<void> {
       const doArquivo = deps.guarda.semprePermitidos()
       const r = await deps.estado.abrir({ vivos, semprePermitidosDoArquivo: doArquivo })
+      semSelo = r.semSelo
       if (r.pendentes.length || r.semprePermitidos.length !== doArquivo.length) deps.guarda.salvarSemprePermitidos(r.semprePermitidos)
       pendentes = r.pendentes.map(pedidoPendente)
       for (const p of r.pendentes) {
@@ -229,8 +238,39 @@ export function criarCentral(deps: DepsDaCentral) {
       return r
     },
 
-    /** A linha `HoudiniComputer` (Decisão 135): entra uma vez por `n` e vai à tela pelo evento `computer.acao`. */
-    linha: (terminal: string, linha: unknown): LinhaDeAcao | null => deps.acoes.receber(terminal, linha),
+    /**
+     * A linha `HoudiniComputer` (Decisão 135): entra uma vez por `n` e vai à tela pelo evento `computer.acao`; depois,
+     * ao `aoLinha` (a execução da Tarefa).
+     */
+    linha(terminal: string, linha: unknown): LinhaDeAcao | null {
+      const nova = deps.acoes.receber(terminal, linha)
+      if (nova) {
+        try {
+          deps.aoLinha?.(terminal, nova)
+        } catch (erro) {
+          deps.log(`computer use: a linha de ${terminal} não chegou à execução da Tarefa (${(erro as Error).message})`)
+        }
+      }
+      return nova
+    },
+
+    /**
+     * Um app da lista de uma Tarefa (T11, R1): a lista negada fixa e os protegidos ficam de fora, como no "Sempre
+     * permitir"; o cliente remoto entra com o título da janela.
+     */
+    conferirAppDaTarefa: (executavel: unknown) => conferirSemprePermitido(executavel, deps.appExe),
+
+    /**
+     * O campo `tarefas` do selo, para o armazém (Decisão 151). `tarefas()`: nulo sem selo legível na abertura (todas a
+     * reconfirmar); `undefined` no selo gravado antes da U4 (o armazém adota as do arquivo uma vez).
+     */
+    seloDasTarefas: () => ({
+      tarefas: (): Record<string, TarefaNoSelo> | null | undefined => {
+        const atual = deps.selo.atual()
+        return semSelo || !atual ? null : atual.tarefas
+      },
+      gravar: (tarefas: Record<string, TarefaNoSelo>): Promise<boolean> => deps.selo.gravar({ tarefas })
+    }),
 
     /** O `Sessao.computer` do retrato. */
     daSessao(terminal: string, p: ComputerDoProcesso): ComputerDaSessao {

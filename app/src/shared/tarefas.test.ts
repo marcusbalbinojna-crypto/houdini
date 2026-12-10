@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type ConferenciaDoApp,
   type ContextoDoRelogio,
   INSTRUCAO_DO_RESULTADO,
+  LIMITE_DE_APPS_DA_TAREFA,
   MENSAGEM_DOS_CAMPOS_DO_CRON,
+  MENSAGEM_SEM_APPS,
   MENSAGEM_SEM_COMPUTER_USE,
   MOTIVOS_DA_PERDA,
   atalhoDoCron,
@@ -113,10 +116,51 @@ describe('validarProgramada (T2)', () => {
     expect(validarProgramada({ ...base, tempoMaximoMin: 30.5 }, ['P-x']).ok).toBe(false)
   })
 
-  it('nesta versão, computer use na Tarefa é recusado', () => {
-    const r = validarProgramada({ ...base, computerUse: true }, ['P-x'])
+  it('sem a central do computer use, a Tarefa com computer use é recusada ao salvar', () => {
+    const r = validarProgramada({ ...base, computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }] }, ['P-x'])
     expect(r.ok).toBe(false)
     expect(!r.ok && r.erros.computerUse).toBe(MENSAGEM_SEM_COMPUTER_USE)
+  })
+
+  describe('computer use na Tarefa (T11, R1, R4)', () => {
+    // A conferência do processo principal (conferirSemprePermitido): a lista negada e os protegidos recusam.
+    const conferirApp = (e: unknown): ConferenciaDoApp => {
+      const t = typeof e === 'string' ? e.trim().toLowerCase().replace(/\.exe$/, '') : ''
+      if (!t) return { chave: null, motivo: 'falta o nome do executável' }
+      if (t === 'cmd') return { chave: null, motivo: 'cmd está na lista negada do computer use (shell do Windows)' }
+      return { chave: t, motivo: null }
+    }
+    const computer = { indisponivel: null, conferirApp }
+
+    it('a lista de apps passa pela conferência, sai com a chave e sem repetir; os atalhos de sistema ficam como marcados', () => {
+      const r = validarProgramada({ ...base, computerUse: true, atalhosDeSistema: true, apps: [{ executavel: 'Calc.exe', nome: 'Calculadora' }, { executavel: 'calc', nome: 'outra' }, { executavel: 'excel', nome: '' }] }, ['P-x'], { computer })
+      expect(r.ok && r.valor).toMatchObject({ computerUse: true, atalhosDeSistema: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }, { executavel: 'excel', nome: 'excel' }] })
+    })
+
+    it('app da lista negada é recusado com o motivo, no campo apps', () => {
+      const r = validarProgramada({ ...base, computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }, { executavel: 'cmd', nome: 'Prompt' }] }, ['P-x'], { computer })
+      expect(!r.ok && r.erros.apps).toBe('cmd: cmd está na lista negada do computer use (shell do Windows)')
+    })
+
+    it('lista vazia é recusada: a lista é a aprovação da Tarefa', () => {
+      const r = validarProgramada({ ...base, computerUse: true, apps: [] }, ['P-x'], { computer })
+      expect(!r.ok && r.erros.apps).toBe(MENSAGEM_SEM_APPS)
+    })
+
+    it('mais de 20 apps é recusado', () => {
+      const apps = Array.from({ length: LIMITE_DE_APPS_DA_TAREFA + 1 }, (_, i) => ({ executavel: `app${i}`, nome: `App ${i}` }))
+      expect(validarProgramada({ ...base, computerUse: true, apps }, ['P-x'], { computer }).ok).toBe(false)
+    })
+
+    it('computer use indisponível (sem node, instalação alterada): recusado com o motivo da chave', () => {
+      const r = validarProgramada({ ...base, computerUse: true, apps: [{ executavel: 'calc', nome: 'Calculadora' }] }, ['P-x'], { computer: { ...computer, indisponivel: 'precisa do Node.js instalado, como os ganchos' } })
+      expect(!r.ok && r.erros.computerUse).toBe('precisa do Node.js instalado, como os ganchos')
+    })
+
+    it('sem computer use, a lista e os atalhos de sistema saem vazios', () => {
+      const r = validarProgramada({ ...base, computerUse: false, atalhosDeSistema: true, apps: [{ executavel: 'cmd', nome: 'x' }] }, ['P-x'], { computer })
+      expect(r.ok && r.valor).toMatchObject({ computerUse: false, apps: [], atalhosDeSistema: false })
+    })
   })
 })
 

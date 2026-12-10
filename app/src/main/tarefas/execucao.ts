@@ -1,7 +1,9 @@
 // A execução de cada disparo (Decisões 137 e 139): abre a sessão `tarefa`, acompanha o estado dela pelas mudanças do
-// motor, lê a linha RESULTADO quando ela para, encerra a sessão, segura o tempo máximo (R5) e avisa o fim (T12).
+// motor, lê a linha RESULTADO quando ela para, encerra a sessão, segura o tempo máximo (R5) e avisa o fim (T12). Na
+// Tarefa com computer use (U4), ouve as linhas de ação da central: a trava R6 (tela bloqueada no meio) vira "precisa
+// de você".
 import type { EstadoSessao } from '@shared/protocolo'
-import { type Disparo, MOTIVO_SEM_RESULTADO, type Programada, lerResultado, textoDaNotificacao } from '@shared/tarefas'
+import { type Disparo, MOTIVO_SEM_RESULTADO, MOTIVO_TELA_BLOQUEADA, type Programada, lerResultado, textoDaNotificacao } from '@shared/tarefas'
 import type { Armazem } from './armazem'
 import type { AvisoDaTarefa, Temporizador } from './relogio'
 
@@ -50,6 +52,8 @@ type EmCurso = {
   fechado: boolean
   /** A sessão respondeu PRECISA DE VOCÊ: fica aberta para o Marcus até o tempo máximo (T10). */
   pediuVoce: boolean
+  /** Uma ação real voltou com a trava R6 e o Marcus já foi avisado: o PRECISA DE VOCÊ que vier depois não avisa de novo. */
+  avisouBloqueio: boolean
   tempo: unknown
 }
 
@@ -146,7 +150,9 @@ export function criarExecucao(deps: DepsDaExecucao) {
     }
     if (r.estado === 'precisa-de-voce') {
       e.pediuVoce = true
-      avisar(e.nome, e.programada, mudar(e, { estado: 'precisa-de-voce', resumo: r.resumo }))
+      const d = mudar(e, { estado: 'precisa-de-voce', resumo: r.resumo })
+      if (e.avisouBloqueio) e.avisouBloqueio = false
+      else avisar(e.nome, e.programada, d)
       return
     }
     const d = mudar(e, { estado: r.estado, resumo: r.resumo, fim: agoraIso(), ...(r.estado === 'falhou' ? { motivo: null } : {}) })
@@ -175,7 +181,7 @@ export function criarExecucao(deps: DepsDaExecucao) {
         return
       }
       mudar(alvo, { sessao, inicio: agoraIso() })
-      const e: EmCurso = { ...alvo, nome: programada.nome, sessao, ultimoEstado: 'working', fechado: false, pediuVoce: false, tempo: null }
+      const e: EmCurso = { ...alvo, nome: programada.nome, sessao, ultimoEstado: 'working', fechado: false, pediuVoce: false, avisouBloqueio: false, tempo: null }
       e.tempo = temporizador.setTimeout(() => estourou(e), programada.tempoMaximoMin * 60_000)
       emCurso.set(disparo.id, e)
       deps.aoComecar?.(programada.id)
@@ -192,6 +198,23 @@ export function criarExecucao(deps: DepsDaExecucao) {
           log(`tarefa ${e.programada}: ${(erro as Error).message}`)
         }
       }
+    },
+    /**
+     * Uma linha de ação do computer use chegou pela central (Decisão 135). Com a trava R6 (a tela bloqueou no meio e o
+     * servidor recusou a ação real), a execução vira "precisa de você" com o motivo "tela bloqueada", avisa uma vez e a
+     * sessão fica aberta para o Marcus até o tempo máximo, como no PRECISA DE VOCÊ (R6, AT-T12).
+     */
+    aoLinhaDeAcao(sessao: string, linha: unknown): void {
+      const trava = (linha as { trava?: unknown } | null)?.trava
+      if (trava !== 'R6') return
+      const e = [...emCurso.values()].find((x) => x.sessao === sessao)
+      if (!e || e.fechado) return
+      const atual = armazem.obter(e.programada)?.disparos.find((d) => d.id === e.disparo)
+      if (!atual || atual.estado !== 'rodando') return
+      e.pediuVoce = true
+      e.avisouBloqueio = true
+      log(`tarefa ${e.programada}: a tela bloqueou no meio do disparo ${e.disparo}; precisa de você`)
+      avisar(e.nome, e.programada, mudar(e, { estado: 'precisa-de-voce', motivo: MOTIVO_TELA_BLOQUEADA }))
     },
     emCurso: (programada: string): boolean => [...emCurso.values()].some((e) => e.programada === programada),
     /** O terminal da execução em curso de uma Tarefa, para a tela ligar o histórico à sessão. */

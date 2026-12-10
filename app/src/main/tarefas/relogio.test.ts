@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DadosDaProgramada, type Disparo, MOTIVOS_DA_PERDA, type Programada } from '@shared/tarefas'
-import { type Armazem, criarArmazem } from './armazem'
+import { type Armazem, RECUSA_A_RECONFIRMAR, criarArmazem } from './armazem'
 import { type AvisoDaTarefa, type MonitorDeEnergia, type Temporizador, criarRelogio } from './relogio'
 
 const local = (a: number, mes: number, dia: number, h = 0, m = 0, s = 0): number => new Date(a, mes - 1, dia, h, m, s).getTime()
@@ -44,7 +44,13 @@ function monitorFalso() {
     on: (evento, ouvinte) => ouvintes.set(evento, ouvinte),
     getSystemIdleState: () => estado
   }
-  return { pm, emitir: (evento: string) => ouvintes.get(evento)?.(), travar: (v: string) => (estado = v) }
+  // Como o Windows: bloquear e desbloquear também mudam o que a consulta devolve.
+  const emitir = (evento: string) => {
+    if (evento === 'lock-screen') estado = 'locked'
+    if (evento === 'unlock-screen') estado = 'active'
+    ouvintes.get(evento)?.()
+  }
+  return { pm, emitir, travar: (v: string) => (estado = v) }
 }
 
 const dados = (extra: Partial<DadosDaProgramada> = {}): DadosDaProgramada => ({
@@ -225,5 +231,37 @@ describe('relógio das Tarefas (T6, T8, T12)', () => {
     armazem.verEstragado()
     r.conferir()
     expect(disparados).toHaveLength(1)
+  })
+
+  it('R6: a consulta a cada conferência vê a tela bloqueada sem o evento; a Tarefa com computer use espera e roda atrasada ao desbloquear', () => {
+    relogio = local(2026, 12, 8, 7, 0)
+    const com = armazem.criar(dados({ horario: '0 8 * * *', computerUse: true }))
+    const sem = armazem.criar(dados({ nome: 'Sem computer use', horario: '0 8 * * *' }))
+    const { r, disparados, avancar, m } = montar({ iniciadoEm: local(2026, 12, 8, 6, 0) })
+    r.iniciar()
+    expect(r.bloqueada()).toBe(false)
+    // Bloqueou sem o evento chegar (só a consulta vê).
+    m.travar('locked')
+    avancar(local(2026, 12, 8, 8, 0, 30))
+    expect(r.bloqueada()).toBe(true)
+    expect(disparados.map((x) => x.p.id)).toEqual([sem.id])
+    expect(r.intervalos().some((i) => i.tipo === 'bloqueada' && i.ate === null)).toBe(true)
+    avancar(local(2026, 12, 8, 8, 19, 59))
+    expect(disparados).toHaveLength(1)
+    // A consulta volta a dizer "ativa": a próxima conferência roda a de computer use, atrasada pela tela bloqueada.
+    m.travar('active')
+    avancar(local(2026, 12, 8, 8, 20, 30))
+    expect(disparados.map((x) => x.p.id)).toEqual([sem.id, com.id])
+    expect(disparados[1].d).toMatchObject({ atrasoMin: 20, motivo: MOTIVOS_DA_PERDA.bloqueada })
+  })
+
+  it('"Rodar agora" recusa a Tarefa que mudou fora do Houdini e espera reconfirmação (Decisão 151)', () => {
+    relogio = local(2026, 12, 8, 7, 0)
+    const p = armazem.criar(dados())
+    writeFileSync(join(pasta, 'tarefas.json'), JSON.stringify({ v: 1, programadas: [{ ...p, ativa: false, aReconfirmar: { desde: p.criadaEm, motivo: 'mudou fora do Houdini' } }] }), 'utf8')
+    armazem = criarArmazem({ arquivo: join(pasta, 'tarefas.json'), agora: () => relogio })
+    const { r, disparados } = montar()
+    expect(() => r.rodarAgora(p.id)).toThrow(RECUSA_A_RECONFIRMAR)
+    expect(disparados).toEqual([])
   })
 })

@@ -93,6 +93,7 @@ const ponte: PonteOrq = {
   salvarTarefa: (id, dados) => ipcRenderer.invoke('tarefas.salvar', { id, dados }),
   pausarTarefa: (id, ativa) => ipcRenderer.invoke('tarefas.pausar', { id, ativa }),
   rodarTarefaAgora: (id) => ipcRenderer.invoke('tarefas.rodarAgora', { id }),
+  reconfirmarTarefa: (id) => ipcRenderer.invoke('tarefas.reconfirmar', { id }),
   apagarTarefa: (id) => ipcRenderer.invoke('tarefas.apagar', { id }),
   verAvisoDasTarefas: () => ipcRenderer.invoke('tarefas.verAviso'),
   // Computer use (DESIGN_COMPUTER_USE_NO_APP, U1).

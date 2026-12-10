@@ -3871,7 +3871,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
   const REGRA = 'Edit(//c/dados/computer/**)'
 
   function centralFalsa(o: { preparo?: () => { mcp: string } | { motivo: string }; indisponivel?: string | null } = {}) {
-    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], quem: [] as unknown[], encerrados: [] as string[] }
+    const chamadas = { preparar: 0, naoSubiu: [] as [string, string][], linhas: [] as [string, unknown][], atendidos: [] as [string, Record<string, unknown>][], quem: [] as unknown[], encerrados: [] as string[], atalhos: [] as [string, boolean][] }
     const computer: ComputerNasSessoes = {
       indisponivel: () => o.indisponivel ?? null,
       regras: () => [REGRA],
@@ -3888,7 +3888,8 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       linha: (t, l) => void chamadas.linhas.push([t, l]),
       daSessao: (_t, p) => ({ ...p, parado: false, atalhos: false, contagem: 0, ultima: null }),
       naoSubiu: (t, m) => void chamadas.naoSubiu.push([t, m]),
-      encerrou: async (t) => void chamadas.encerrados.push(t)
+      encerrou: async (t) => void chamadas.encerrados.push(t),
+      mudarAtalhos: (t, ligado) => void chamadas.atalhos.push([t, ligado])
     }
     return { computer, chamadas }
   }
@@ -4125,5 +4126,99 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
     await gancho(m.app, sessao, { hook_event_name: 'HoudiniComputer', linha })
     expect(m.chamadas.linhas).toEqual([[sessao, linha]])
     expect(m.app.sessoes()[0].estado).toBe(antes)
+  })
+
+  describe('Tarefa com computer use (U4, T11, R4)', () => {
+    const programada = (extra: Record<string, unknown> = {}) =>
+      ({
+        id: 'P-0a1b2c',
+        nome: 'Somar',
+        pedido: 'Some 2 e 3 na Calculadora',
+        projetoId: 'r1',
+        horario: '0 8 * * *',
+        gasto: 'economico',
+        ativa: true,
+        computerUse: true,
+        apps: [{ executavel: 'calc', nome: 'Calculadora' }],
+        atalhosDeSistema: false,
+        tempoMaximoMin: 30,
+        criadaEm: '2026-12-09T10:00:00.000Z',
+        origem: 'marcus',
+        conferidoAte: '2026-12-09T10:00:00.000Z',
+        disparos: [],
+        ...extra
+      }) as unknown as Parameters<SessoesDoApp['abrirTarefa']>[0]
+    const disparo = { id: 'E-0a1b2c3d', previstoPara: '2026-12-09T11:00:00.000Z', inicio: null, fim: null, estado: 'rodando', atrasoMin: 0, motivo: null, resumo: null, sessao: null } as Parameters<SessoesDoApp['abrirTarefa']>[1]
+
+    it('T11: abre com --mcp-config= e --allowedTools=mcp__houdini-computer__*, os dois com "=", depois do --settings com as regras e antes dos extras', async () => {
+      const m = await comComputer({ extras: ['--verbose'] })
+      const id = m.app.abrirTarefa(programada(), disparo)
+      const args = m.processos[0].args
+      const mcp = args.indexOf(`--mcp-config=${MCP}`)
+      expect(mcp).toBeGreaterThan(args.indexOf('--settings'))
+      expect(args[mcp + 1]).toBe('--allowedTools=mcp__houdini-computer__*')
+      expect(args[mcp + 2]).toBe('--verbose')
+      expect(args).not.toContain('--allowedTools')
+      expect(args).not.toContain('--strict-mcp-config')
+      // A Tarefa não leva o corte de ferramentas do orquestrador.
+      expect(args.some((a) => a.startsWith('--disallowedTools'))).toBe(false)
+      expect(settingsDe(args)).toBe(SETTINGS_COM_REGRAS)
+      expect(m.processos[0].env).toMatchObject({ ORQ_APP_COMPUTER: '1', ORQ_APP_PAPEL: 'tarefa' })
+      expect(gravadas(m.projeto.caminho).find((r) => r.id === id)).toMatchObject({ papel: 'tarefa', programada: 'P-0a1b2c', computerUse: true })
+      expect(m.app.sessoes().find((s) => s.id === id)?.computer).toMatchObject({ ligado: true, emVigor: true })
+      // Sem o campo "Atalhos de sistema", os atalhos ficam desligados.
+      expect(m.chamadas.atalhos).toEqual([])
+    })
+
+    it('T11: o pedido "aprovar" da sessão vai à central pela programada (a lista dela, sem cartão)', async () => {
+      const m = await comComputer()
+      const id = m.app.abrirTarefa(programada(), disparo)
+      const env = m.app.ambienteDoTerminal(id)!
+      const r = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: id, ficha: env.ORQ_APP_FICHA, comando: 'computer', pedido: 'aprovar', app: { executavel: 'calc' } })
+      expect(r.ok, r.motivo).toBe(true)
+      expect(m.chamadas.quem[0]).toEqual({ chave: 'programada:P-0a1b2c', sessao: id, quem: 'Tarefa: Somar', dona: id, programada: 'P-0a1b2c' })
+    })
+
+    it('SC3: Tarefa sem computer use abre sem --mcp-config nem --allowedTools, e a central não é chamada', async () => {
+      const m = await comComputer()
+      m.app.abrirTarefa(programada({ computerUse: false, apps: [] }), disparo)
+      const args = m.processos[0].args
+      expect(args.some((a) => a.startsWith('--mcp-config') || a.startsWith('--allowedTools'))).toBe(false)
+      expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
+      expect(m.chamadas.preparar).toBe(0)
+    })
+
+    it('--allowedTools só no papel tarefa: a conversa com computer use não o leva', async () => {
+      const m = await comComputer()
+      m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+      expect(m.processos[0].args).toContain(`--mcp-config=${MCP}`)
+      expect(m.processos[0].args.some((a) => a.startsWith('--allowedTools'))).toBe(false)
+    })
+
+    it('o computer use não subiu: abre sem --mcp-config e sem --allowedTools, com o motivo, e sem ligar os atalhos', async () => {
+      const m = await comComputer({ preparo: () => ({ motivo: INSTALACAO_ALTERADA }) })
+      const id = m.app.abrirTarefa(programada({ atalhosDeSistema: true }), disparo)
+      const args = m.processos[0].args
+      expect(args.some((a) => a.startsWith('--mcp-config') || a.startsWith('--allowedTools'))).toBe(false)
+      expect(m.chamadas.naoSubiu).toEqual([[id, INSTALACAO_ALTERADA]])
+      expect(m.chamadas.atalhos).toEqual([])
+    })
+
+    it('R4: com o campo "Atalhos de sistema", a sessão entra nos atalhos ao abrir', async () => {
+      const m = await comComputer()
+      const id = m.app.abrirTarefa(programada({ atalhosDeSistema: true }), disparo)
+      expect(m.chamadas.atalhos).toEqual([[id, true]])
+    })
+
+    it('a retomada da sessão da Tarefa repete o --mcp-config e o --allowedTools', async () => {
+      const m = await comComputer()
+      const id = m.app.abrirTarefa(programada(), disparo)
+      m.processos[0].sair(0)
+      m.app.retomar(id)
+      expect(m.processos[1].args[0]).toBe('--resume')
+      expect(m.processos[1].args).toContain(`--mcp-config=${MCP}`)
+      expect(m.processos[1].args).toContain('--allowedTools=mcp__houdini-computer__*')
+      expect(m.chamadas.preparar).toBe(2)
+    })
   })
 })
