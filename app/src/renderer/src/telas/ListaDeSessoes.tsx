@@ -1,6 +1,7 @@
 // Lista das sessões (M1): no topo o que espera o Marcus (nunca some) e as sessões fixadas; depois cada projeto,
 // recolhível, com os orquestradores e os workers aninhados embaixo. As encerradas, fechadas e adormecidas não ficam
-// aqui: estão na tela Histórico, aberta pelo botão do topo (a antiga seção "Inativas" saiu da lateral). O que fica
+// aqui: estão na tela Histórico, aberta pelo botão do topo (a antiga seção "Inativas" saiu da lateral). A fixada
+// inativa continua nas Fixadas, no fim do grupo e apagada; cada fixada mostra o logo do projeto. O que fica
 // recolhido ou fixado é guardado nas preferências.
 //
 // Teclado: a lista é uma parada só no Tab (foco itinerante). Dentro dela, setas andam linha a linha, Home e End
@@ -13,7 +14,7 @@ import { Folders, History, Pin, Search } from 'lucide-react'
 import { type FocusEvent, type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Sessao } from '@shared/protocolo'
 import { type ApresentacaoDoWorker, apresentarWorker, workerDaSessao } from '@shared/resumoDoWorker'
-import { ArvoreDeSessoes, type LinhasDaLista } from '../componentes/lista/ArvoreDeSessoes'
+import { ArvoreDeSessoes, type LinhasDaLista, type ProjetoDaLinha } from '../componentes/lista/ArvoreDeSessoes'
 import { MenuDaSessao } from '../componentes/lista/MenuDaSessao'
 import { SecaoRecolhivel } from '../componentes/lista/SecaoRecolhivel'
 import { type Ancora, teclaDoMenu } from '../componentes/lista/acoesDaSessao'
@@ -27,6 +28,7 @@ import {
   exibicaoDaSessao,
   filtrarSessoes,
   indiceAoNavegar,
+  ordenarFixadas,
   progressoDaSessao,
   projetoDoGrupo,
   rotuloNaLista,
@@ -56,6 +58,11 @@ export function ListaDeSessoes() {
   const sessoes = useMemo(() => filtrarSessoes(todas, busca), [todas, busca])
   const precisam = useMemo(() => sessoes.filter((s) => s.marca), [sessoes])
   const fixadas = useMemo(() => separarFixadas(sessoes, lista.fixadas), [sessoes, lista.fixadas])
+  const nosFixados = useMemo(() => ordenarFixadas(fixadas.nos, todas), [fixadas.nos, todas])
+  const projetoDaFixada = useCallback(
+    (s: Sessao): ProjetoDaLinha => ({ nome: s.projeto, logo: projetoDoGrupo(s.projeto, estado?.projetos)?.logo ?? null }),
+    [estado?.projetos]
+  )
   // As inativas ficam para a tela Histórico (sessoesDoHistorico, pelo mesmo critério).
   const { ativas } = useMemo(() => separarAtivas(fixadas.resto, todas), [fixadas.resto, todas])
   const ordemDosProjetos = useMemo(() => (estado?.projetos ?? []).map((p) => p.nome), [estado?.projetos])
@@ -273,7 +280,7 @@ export function ListaDeSessoes() {
               </span>
               <span className="contador">{totalFixadas}</span>
             </h2>
-            <ArvoreDeSessoes nos={fixadas.nos} linhas={linhas} />
+            <ArvoreDeSessoes nos={nosFixados} linhas={linhas} projetoDaRaiz={projetoDaFixada} />
           </section>
         )}
 

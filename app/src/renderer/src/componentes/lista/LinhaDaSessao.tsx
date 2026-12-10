@@ -3,7 +3,8 @@
 // não é o Padrão (orquestrador), ou o resumo do worker (resumoDoWorker.ts). Papel, modelo, agente, código da conversa,
 // estado escrito e tasks ficam na dica e no painel; o estado se lê pela cor da lâmpada. Ao lado, o botão de fixar no
 // topo, que aparece no hover (pelo teclado, a tecla F na linha). O botão direito (ou Shift+F10) abre o menu da sessão,
-// que a ListaDeSessoes monta (MenuDaSessao). Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
+// que a ListaDeSessoes monta (MenuDaSessao). No grupo Fixadas, o logo do projeto antes do título e o nome dele na
+// dica. Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
 import { BellRing, CalendarClock, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
@@ -12,6 +13,7 @@ import { Lampada } from '../basicos'
 import { EtiquetaDoGasto } from '../Gasto'
 import { EtiquetaDoOpencode } from '../ModoOpencode'
 import { LogoDaProvedora } from '../LogoDaProvedora'
+import { LogoDoProjeto } from '../LogoDoProjeto'
 
 const DICA_DO_PAPEL: Record<PapelNaLista, string> = {
   orquestrador: 'Orquestrador: conduz a task e abre os workers',
@@ -57,6 +59,9 @@ type Props = {
   /** Modelo e effort sem o agente ("Opus 5.5 · high"), na etiqueta do papel; sem modelo conhecido, ausente. */
   modeloDoWorker?: string
   resumoDoWorker?: string
+  /** Só no grupo Fixadas, onde a linha está fora do grupo do projeto: o nome e o logo (sem logo, as iniciais). */
+  projeto?: string
+  logoDoProjeto?: string
   exibicao: Exibicao
   /** O rótulo do estado como a linha mostra, com o tempo nele ("trabalhando há 12 min"). */
   rotulo: string
@@ -83,6 +88,8 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   detalheDoWorker,
   modeloDoWorker,
   resumoDoWorker,
+  projeto,
+  logoDoProjeto,
   exibicao,
   rotulo,
   nivel,
@@ -104,6 +111,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   const estado = [rotulo, sessao.adormecida && 'workspace adormecido'].filter(Boolean).join(' · ')
   const dica = [
     sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro,
+    projeto && `Projeto: ${projeto}`,
     sessao.papelNoApp === 'tarefa' ? 'Tarefa programada: aberta pelo relógio das Tarefas, sem task nem branch' : DICA_DO_PAPEL[papel],
     detalheDoWorker || [sessao.agente, modeloDoWorker].filter(Boolean).join(' · '),
     estado,
@@ -140,6 +148,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
       >
         <Lampada estado={exibicao.estado} rotulo={exibicao.rotulo} />
         <span className="sessao-titulo">
+          {projeto && <LogoDoProjeto projeto={{ nome: projeto, logo: logoDoProjeto ?? null }} />}
           <LogoDaProvedora agente={sessao.agente} />
           {sessao.papelNoApp === 'tarefa' && <CalendarClock size={12} className="icone-tarefa" aria-label="Tarefa programada" />}
           {titulo}

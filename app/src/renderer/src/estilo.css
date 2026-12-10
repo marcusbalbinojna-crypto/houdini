@@ -1200,6 +1200,16 @@ button:disabled {
 .no:hover {
   border-color: var(--linha-forte);
 }
+/* Fixada inativa (iria para o Histórico): no fim das Fixadas e apagada, como o subagente terminado; volta inteira
+   no hover e no foco, para ler e usar o pino e o menu. */
+.no[data-inativa] {
+  opacity: 0.6;
+  transition: opacity var(--rapido) var(--curva);
+}
+.no[data-inativa]:hover,
+.no[data-inativa]:focus-within {
+  opacity: 1;
+}
 
 .sessao {
   position: relative;
@@ -1516,6 +1526,14 @@ button:disabled {
   flex: none;
   vertical-align: -1.5px;
   margin-right: 6px;
+}
+/* Nas Fixadas, o logo do projeto (ou as iniciais) antes do da provedora, como nos cabeçalhos dos projetos. */
+.sessao-titulo .logo-projeto {
+  vertical-align: -3px;
+  margin-right: 6px;
+}
+.sessao-titulo .logo-projeto.iniciais {
+  color: var(--texto-2);
 }
 .logo-provedora[data-provedora='claude'] {
   color: var(--logo-claude);

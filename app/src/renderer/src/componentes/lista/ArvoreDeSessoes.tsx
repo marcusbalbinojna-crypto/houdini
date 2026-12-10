@@ -1,6 +1,7 @@
 // Os nós de um grupo: cada orquestrador com os workers dele numa sublista ligada por um trilho, e as sessões soltas.
 // Com um worker ou mais, uma linha fina abre a sublista e recolhe os workers numa só ("5 workers, 2 trabalhando").
-// Embaixo de cada sessão com subagentes, os dela (SubagentesDaSessao), antes dos workers.
+// Embaixo de cada sessão com subagentes, os dela (SubagentesDaSessao), antes dos workers. No grupo Fixadas, cada
+// raiz mostra o logo do projeto dela (`projetoDaRaiz`) e a fixada inativa fica apagada.
 import { ChevronRight } from 'lucide-react'
 import { useId } from 'react'
 import type { Sessao } from '@shared/protocolo'
@@ -27,9 +28,12 @@ export type LinhasDaLista = {
   aoAlternarWorkers(id: string): void
 }
 
-type PropsDaLinha = { sessao: Sessao; nivel: 0 | 1; comWorkers: boolean; comSubagentes: boolean; linhas: LinhasDaLista }
+/** O projeto de uma sessão raiz, para as linhas fora do grupo do próprio projeto (Fixadas). */
+export type ProjetoDaLinha = { nome: string; logo: string | null }
 
-function Linha({ sessao, nivel, comWorkers, comSubagentes, linhas }: PropsDaLinha) {
+type PropsDaLinha = { sessao: Sessao; nivel: 0 | 1; comWorkers: boolean; comSubagentes: boolean; linhas: LinhasDaLista; projeto?: ProjetoDaLinha }
+
+function Linha({ sessao, nivel, comWorkers, comSubagentes, linhas, projeto }: PropsDaLinha) {
   const progresso = nivel === 0 ? linhas.progresso(sessao) : null
   const worker = linhas.worker(sessao)
   return (
@@ -44,6 +48,8 @@ function Linha({ sessao, nivel, comWorkers, comSubagentes, linhas }: PropsDaLinh
         modeloDoWorker={worker?.detalhe ? (worker.modelo ?? undefined) : undefined}
         // Sem a terceira linha quando o resumo só repetiria o título (nem o "Começando…").
         resumoDoWorker={worker ? (resumoNaLista(worker) ?? undefined) : undefined}
+        projeto={projeto?.nome}
+        logoDoProjeto={projeto?.logo ?? undefined}
         exibicao={linhas.exibicao(sessao)}
         rotulo={linhas.rotulo(sessao)}
         nivel={nivel}
@@ -106,13 +112,28 @@ function WorkersDoOrquestrador({ orq, workers, linhas }: { orq: Sessao; workers:
   )
 }
 
-/** `comSubagentes`: falso em "Precisa de você", onde a sessão aparece de novo e os subagentes ficam no grupo dela. */
-export function ArvoreDeSessoes({ nos, linhas, comSubagentes = true }: { nos: NoDaLista[]; linhas: LinhasDaLista; comSubagentes?: boolean }) {
+type PropsDaArvore = {
+  nos: NoDaLista[]
+  linhas: LinhasDaLista
+  /** Falso em "Precisa de você", onde a sessão aparece de novo e os subagentes ficam no grupo dela. */
+  comSubagentes?: boolean
+  /** Só no grupo Fixadas: o projeto de cada raiz. Os workers aninhados não repetem. */
+  projetoDaRaiz?(s: Sessao): ProjetoDaLinha
+}
+
+export function ArvoreDeSessoes({ nos, linhas, comSubagentes = true, projetoDaRaiz }: PropsDaArvore) {
   return (
     <ul className="arvore">
-      {nos.map(({ sessao, workers }) => (
-        <li key={sessao.id} className="no">
-          <Linha sessao={sessao} nivel={0} comWorkers={workers.length > 0} comSubagentes={comSubagentes} linhas={linhas} />
+      {nos.map(({ sessao, workers, inativa }) => (
+        <li key={sessao.id} className="no" data-inativa={inativa || undefined}>
+          <Linha
+            sessao={sessao}
+            nivel={0}
+            comWorkers={workers.length > 0}
+            comSubagentes={comSubagentes}
+            linhas={linhas}
+            projeto={projetoDaRaiz?.(sessao)}
+          />
           {workers.length > 0 && <WorkersDoOrquestrador orq={sessao} workers={workers} linhas={linhas} />}
         </li>
       ))}

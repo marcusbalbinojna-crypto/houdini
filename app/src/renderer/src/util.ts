@@ -157,8 +157,11 @@ export function separarAtivas(sessoes: Sessao[], todas: Sessao[]): { ativas: Ses
   return { ativas, inativas }
 }
 
-/** Um nó da árvore: a sessão e, se for orquestrador, os workers dele embaixo. */
-export type NoDaLista = { sessao: Sessao; workers: Sessao[] }
+/**
+ * Um nó da árvore: a sessão e, se for orquestrador, os workers dele embaixo. `inativa`: só no grupo Fixadas, a
+ * fixada que iria para o Histórico (`ordenarFixadas`); a linha aparece apagada.
+ */
+export type NoDaLista = { sessao: Sessao; workers: Sessao[]; inativa?: boolean }
 /** `total` conta orquestradores, workers e avulsas do grupo: é o contador do cabeçalho. */
 export type GrupoDeProjeto = { projeto: string; nos: NoDaLista[]; total: number; atividade: number }
 
@@ -256,6 +259,21 @@ export function separarFixadas(sessoes: Sessao[], fixadas: string[]): { nos: NoD
     nos.push({ sessao: s, workers })
   }
   return { nos, resto: sessoes.filter((s) => !usadas.has(s.id)) }
+}
+
+/**
+ * O grupo Fixadas com as inativas (o critério de `vaiParaInativas`) no fim, marcadas para a linha aparecer apagada;
+ * cada parte segue na ordem em que foi fixada. `todas` é a lista inteira (sem a busca), para o orquestrador fixado
+ * enxergar os workers dele: com worker em andamento, ele continua entre as ativas.
+ */
+export function ordenarFixadas(nos: NoDaLista[], todas: Sessao[]): NoDaLista[] {
+  const ativas: NoDaLista[] = []
+  const inativas: NoDaLista[] = []
+  for (const no of nos) {
+    if (vaiParaInativas(no.sessao, todas)) inativas.push({ ...no, inativa: true })
+    else ativas.push(no)
+  }
+  return [...ativas, ...inativas]
 }
 
 /** Para onde o foco vai na lista com a tecla: setas andam uma linha, Home e End vão às pontas. Outra tecla, nulo. */

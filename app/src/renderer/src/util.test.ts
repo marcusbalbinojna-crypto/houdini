@@ -23,6 +23,7 @@ import {
   sessoesDoHistorico,
   iniciaisDoProjeto,
   indiceAoNavegar,
+  ordenarFixadas,
   papelDaSessao,
   progressoDaSessao,
   projetoDoGrupo,
@@ -366,6 +367,40 @@ describe('ideia 6: fixar sessões no topo', () => {
     expect(nos(r)).toEqual([['w1', []]])
     expect(ids(r.resto)).toEqual(['o'])
     expect(separarFixadas([sessao('a')], []).resto).toHaveLength(1)
+  })
+})
+
+describe('fixadas inativas no fim do grupo', () => {
+  const ordem = (sessoes: Sessao[], fixadas: string[]) =>
+    ordenarFixadas(separarFixadas(sessoes, fixadas).nos, sessoes).map((n) => [n.sessao.id, n.inativa ?? false])
+
+  it('a ativa vem antes da inativa, e só a inativa vem marcada', () => {
+    const r = ordem([sessao('fim', { encerrada: true }), sessao('viva')], ['fim', 'viva'])
+    expect(r).toEqual([
+      ['viva', false],
+      ['fim', true]
+    ])
+  })
+
+  it('cada parte mantém a ordem em que foi fixada', () => {
+    const todas = [
+      sessao('i1', { fechada: true }),
+      sessao('a1'),
+      sessao('i2', { adormecida: true }),
+      sessao('a2', { estado: 'working' }),
+      sessao('i3', { encerrada: true })
+    ]
+    expect(ordem(todas, ['i3', 'a2', 'i1', 'a1', 'i2']).map(([id]) => id)).toEqual(['a2', 'a1', 'i3', 'i1', 'i2'])
+  })
+
+  it('orquestrador fixado inativo com worker em andamento continua entre as ativas', () => {
+    const o = orq('o', { encerrada: true })
+    const w = worker('w', { estado: 'working' })
+    const parado = orq('p', { encerrada: true, vinculo: vinculo('orquestrador', 't2') })
+    expect(ordem([o, w, parado], ['p', 'o'])).toEqual([
+      ['o', false],
+      ['p', true]
+    ])
   })
 })
 
