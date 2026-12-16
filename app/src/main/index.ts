@@ -1107,12 +1107,13 @@ app.whenReady().then(async () => {
     janelaEmFoco: () => Boolean(janela && !janela.isDestroyed() && janela.isFocused()),
     // S2 do mapa dos travamentos: o estado (5,7 MB) sai no máximo 2 vezes por segundo, e nada com a janela escondida.
     emissao: { intervaloMs: 500 },
-    emitirEstado: (estado) => {
+    emitirEstado: (estado, mudanca) => {
       if (!primeiroRetrato && estado.orca.aberto) {
         primeiroRetrato = true
         console.log(`[orquestrador] primeiro retrato com o Orca em ${Math.round(performance.now())} ms (${estado.sessoes.length} sessões)`)
       }
-      janela?.webContents.send('estado', estado)
+      // Só o que mudou (S2 b): a tela junta no estado que tem.
+      janela?.webContents.send('estado', mudanca)
     },
     emitirConversa: (conversa) => janela?.webContents.send('conversa', conversa),
     notificar,

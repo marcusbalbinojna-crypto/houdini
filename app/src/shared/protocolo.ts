@@ -4,6 +4,7 @@ import type { EstadoDoEscritorio, ResultadoDaPessoa, ResultadoDoPreparo, ViuNoSt
 import type { FerramentaComLogin, IdDaFerramenta, RetratoDasFerramentas } from './ferramentas'
 import type { Gasto } from './gasto'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from './kanban'
+import type { EstadoNaTela, MudancaDoEstado } from './partesDoEstado'
 import type { PropostaDeTarefa } from './propostaDeTarefa'
 import type { SubagenteDaSessao } from './subagentes'
 import type { RetratoDasTarefas, SalvamentoDaTarefa } from './tarefas'
@@ -608,8 +609,10 @@ export type TeclaEspecial = (typeof TECLAS_ESPECIAIS)[number]
 
 /** A API que o preload expõe em `window.orq`. Nada além disto chega às telas. */
 export type PonteOrq = {
-  estado(): Promise<Estado>
-  aoMudar(ouvinte: (estado: Estado) => void): () => void
+  /** O estado inteiro, com a versão: a base sobre a qual a tela junta os envios por partes (S2 b). */
+  estado(): Promise<EstadoNaTela>
+  /** Cada envio do estado traz só o que mudou desde a versão anterior (`juntarMudanca` em `@shared/partesDoEstado`). */
+  aoMudar(ouvinte: (mudanca: MudancaDoEstado) => void): () => void
   aoMudarConversa(ouvinte: (conversa: Conversa) => void): () => void
   aoNavegar(ouvinte: (navegacao: Navegacao) => void): () => void
   abrirConversa(sessao: string): Promise<Conversa>

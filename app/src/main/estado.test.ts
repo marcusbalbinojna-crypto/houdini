@@ -7,6 +7,7 @@ import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, S
 import type { Aviso } from './avisos'
 import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
 import { type DepsDoMotor, criarMotor, semRepetidos } from './estado'
+import { type EstadoNaTela, type MudancaDoEstado, juntarMudanca } from '@shared/partesDoEstado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
 import { avisoDeGasto } from './registro/gasto'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
@@ -62,6 +63,8 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
   }
   let tempo = 1_000_000
   const emitidos: Estado[] = []
+  /** O que de fato vai à tela: só o que mudou em cada envio (S2 b). */
+  const mudancas: MudancaDoEstado[] = []
   const avisos: Aviso[] = []
   let emFoco = false
   let visivel = true
@@ -85,7 +88,10 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     raizDoRepo,
     janelaVisivel: () => visivel,
     janelaEmFoco: () => emFoco,
-    emitirEstado: (e) => emitidos.push(e),
+    emitirEstado: (e, m) => {
+      emitidos.push(e)
+      mudancas.push(structuredClone(m))
+    },
     emitirConversa: () => undefined,
     notificar: (a) => avisos.push(a),
     projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
@@ -106,6 +112,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     motor,
     ciclo,
     emitidos,
+    mudancas,
     avisos,
     focar: (v: boolean) => (emFoco = v),
     mostrar: (v: boolean) => (visivel = v),
@@ -419,6 +426,62 @@ describe('motor', () => {
     expect(c.motor.renomearProjeto('r1', 'Projeto renomeado').ok).toBe(true)
     expect(c.emitidos.length).toBe(depoisDoCiclo + 1)
     expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Projeto renomeado')
+  })
+
+  it('o estado vai por partes: a tela que junta os envios chega ao estado do motor, e o estado.obter vira a base (S2 b)', async () => {
+    const bytes: number[] = []
+    const c = cenario({ desempenho: { medir: (_parte, fn) => fn(), estadoEmitido: (n) => bytes.push(n) } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    proporTask(c.projeto.caminho, { titulo: 'Segunda', pedido: 'y' })
+    c.orca.agentes = [c.agente('s1', 'working', 't1:l1'), c.agente('s2', 'waiting', 't2:l2')]
+    await c.ciclo()
+    // A tela abre: pede o estado inteiro, com a versão.
+    let tela: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(tela.estado).toEqual(c.motor.estado())
+    const inteiro = bytes.at(-1) ?? 0
+    expect(inteiro).toBeGreaterThan(0)
+    const juntar = () => {
+      for (const m of c.mudancas.splice(0)) {
+        // Como a tela: a mudança de antes do estado inteiro é ignorada; buraco na sequência seria erro aqui.
+        const junta = juntarMudanca(tela, m)
+        if (junta === 'ignorar') continue
+        if (junta === 'pedir-inteiro') throw new Error(`a mudança ${m.versao} não fecha com a versão ${tela.versao}`)
+        tela = junta
+      }
+    }
+    // O primeiro ciclo ainda completa as sessões (terminal, desde): o retrato assenta no seguinte.
+    await c.ciclo(1_000)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Uma sessão muda de estado: vai só ela (e o que a mudança dela mexe), não o estado inteiro.
+    c.orca.agentes = [c.agente('s1', 'done', 't1:l1'), c.agente('s2', 'waiting', 't2:l2')]
+    await c.ciclo(1_000)
+    const ultima = c.mudancas.at(-1)
+    expect(ultima?.listas.sessoes?.itens.map((s) => (s as { id: string }).id)).toEqual(['s1'])
+    expect(ultima?.listas.projetos).toBeUndefined()
+    expect(bytes.at(-1)).toBeLessThan(inteiro)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Um evento na task: vai o cartão dela, com o histórico novo.
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'nota' })
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.listas.tasks?.itens.map((t) => (t as { id: string }).id)).toEqual([task.id])
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Uma ação do Marcus muda um projeto: vai o projeto.
+    expect(c.motor.renomearProjeto('r1', 'Renomeado').ok).toBe(true)
+    expect(c.mudancas.at(-1)?.listas.projetos?.itens).toEqual([expect.objectContaining({ id: 'r1', nome: 'Renomeado' })])
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // A tela que recarrega pede de novo: as mudanças seguintes partem da versão nova.
+    const recarregou: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(recarregou.versao).toBeGreaterThan(tela.versao)
+    tela = recarregou
+    c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.desde).toBe(recarregou.versao)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
   })
 
   it('com a janela escondida, o estado não sai; o último sai quando ela volta (S2 do mapa dos travamentos)', async () => {

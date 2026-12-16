@@ -15,6 +15,7 @@ import type { ResultadoDoRecarregar } from '@shared/uso'
 import { type Escritorio, type EstadoDoEscritorio, type ResultadoDaPessoa, VARREDURA_NO_ESCRITORIO_MS } from '@shared/escritorio'
 import type { EstadoDoComputer } from '@shared/computer'
 import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
+import { type EstadoNaTela, type MudancaDoEstado, criarEnvioPorPartes } from '@shared/partesDoEstado'
 import type {
   AlvoDeDecisao,
   CancelamentoNaFila,
@@ -128,7 +129,11 @@ export type DepsDoMotor = {
   raizDoRepo: string
   janelaVisivel(): boolean
   janelaEmFoco(): boolean
-  emitirEstado(estado: Estado): void
+  /**
+   * O estado mudou: `estado` é o retrato inteiro; `mudanca`, só o que mudou desde o último envio (S2 b), que é o que
+   * vai à tela.
+   */
+  emitirEstado(estado: Estado, mudanca: MudancaDoEstado): void
   emitirConversa(conversa: Conversa): void
   notificar(aviso: Aviso): void
   /** Troca as mensagens que o Orca cortou pelo texto inteiro da transcrição do agente. Sem ela, ficam cortadas. */
@@ -256,7 +261,8 @@ export function criarMotor(deps: DepsDoMotor) {
   /** Sem retrato confiável para comparar: na abertura e depois que o Orca caiu. Não notifica nem fecha sessões. */
   let semBase = true
   let estadoAtual: Estado = vazio()
-  let ultimoEnviado = ''
+  /** O que a tela tem, parte por parte: cada envio leva só o que mudou (S2 b do mapa dos travamentos). */
+  const partes = criarEnvioPorPartes()
   /** O retrato mudou desde a última emissão e ainda não saiu (ritmo da emissão ou janela escondida). */
   let emissaoPendente = false
   let emitidoEm = Number.NEGATIVE_INFINITY
@@ -577,17 +583,18 @@ export function criarMotor(deps: DepsDoMotor) {
     enviarEstado()
   }
 
-  /** Manda o estado à tela se mudou desde o último envio. O texto da comparação só é montado aqui, uma vez por envio. */
+  /**
+   * Manda à tela o que mudou desde o último envio, parte por parte (S2 b). A comparação só é feita aqui, uma vez por
+   * envio; só o relógio andando não manda nada.
+   */
   function enviarEstado(): void {
     emissaoPendente = false
     medir('emitirEstado', () => {
-      const { agora: _agora, ...semRelogio } = estadoAtual
-      const texto = JSON.stringify(semRelogio)
-      if (texto === ultimoEnviado) return
-      ultimoEnviado = texto
+      const saida = partes.mudanca(estadoAtual)
+      if (!saida) return
       emitidoEm = agora()
-      deps.desempenho?.estadoEmitido(texto.length)
-      deps.emitirEstado(estadoAtual)
+      deps.desempenho?.estadoEmitido(saida.bytes)
+      deps.emitirEstado(estadoAtual, saida.mudanca)
     })
   }
 
@@ -1065,6 +1072,15 @@ export function criarMotor(deps: DepsDoMotor) {
     /** Um ciclo, esperado até o fim. O relógio do iniciar() chama o mesmo; os testes chamam direto. */
     ciclo: tick,
     estado: (): Estado => estadoAtual,
+    /**
+     * O estado inteiro para a tela que abre ou recarrega (`estado.obter`), com a versão: os envios seguintes saem
+     * por partes a partir dele.
+     */
+    estadoParaATela(): EstadoNaTela {
+      const { naTela, bytes } = partes.inteiro(estadoAtual)
+      deps.desempenho?.estadoEmitido(bytes)
+      return naTela
+    },
     /**
      * Os eventos da task para o histórico do painel (S2 d): os da leitura em memória, que o vigia mantém em dia. Sem
      * disco: a versão é a mesma do `historico` do cartão no último retrato com essa leitura.

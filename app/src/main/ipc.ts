@@ -79,7 +79,8 @@ export function registrarPonte(
   trava: Trava | null = null,
   computer: CentralDoComputer | null = null
 ): void {
-  ipcMain.handle('estado.obter', tratar(() => motor.estado()))
+  // O estado inteiro, com a versão: a base sobre a qual a tela junta os envios por partes (S2 b).
+  ipcMain.handle('estado.obter', tratar(() => motor.estadoParaATela()))
   // O histórico do painel da task (S2 d): só ids validados, procurados nas leituras do motor.
   ipcMain.handle(
     'task.eventos',
