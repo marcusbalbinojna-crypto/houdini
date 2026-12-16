@@ -226,6 +226,15 @@ const diaLocal = (ms: number): Date => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 }
 
+/**
+ * Os campos do catálogo que `montarLigacoes` lê (ligacoes.ts): o tracker só refaz as ligações quando um deles muda.
+ */
+export function assinaturaDoCatalogo(catalogo: RegistroDeSessao[]): string {
+  return JSON.stringify(
+    catalogo.map((r) => [r.id, r.agente, r.papel, r.projetoId, r.pasta, r.claudeSessionId, r.sessoesAnteriores, r.transcricao ?? null, r.task ?? null, r.conversa ?? null, r.criadaEm])
+  )
+}
+
 export function criarServicoDeUso(deps: DepsDoUso) {
   const agora = deps.agora ?? Date.now
   const log = deps.log ?? (() => undefined)
@@ -246,6 +255,8 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   let proximo = 0
   let proximoRegistro = 0
   let catalogoSujo = true
+  /** O catálogo das ligações de agora, pelos campos que `montarLigacoes` usa. */
+  let catalogoDasLigacoes: string | null = null
   let emCurso: Promise<void> | null = null
   let mudou = true
   let sujoParaGravar = false
@@ -284,6 +295,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     const projetos = deps.projetos()
     registro = projetos.map((p) => lerRegistro(p))
     const catalogo = deps.catalogo()
+    catalogoDasLigacoes = assinaturaDoCatalogo(catalogo)
     // Começo das transcrições das pastas do projeto (só onde há conversa ou worker do Orca para ligar).
     const transcricoes = new Map<string, TranscricaoConhecida[]>()
     const pedirCitacao: string[] = []
@@ -528,7 +540,11 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   }
 
   async function executar(tempo: number, marcadas: Set<string>): Promise<void> {
-    if (catalogoSujo || tempo >= proximoRegistro) {
+    // S4 do mapa dos travamentos: o motor avisa a cada mudança das sessões do app (estado, mensagem, subagente); as
+    // ligações só mudam quando muda um campo do catálogo que elas usam (sessão nova, /clear, transcrição).
+    const catalogoNovo = catalogoSujo && assinaturaDoCatalogo(deps.catalogo()) !== catalogoDasLigacoes
+    catalogoSujo = false
+    if (catalogoNovo || tempo >= proximoRegistro) {
       await atualizarLigacoes(tempo)
       proximoRegistro = tempo + RELER_REGISTRO_MS
     }
@@ -832,7 +848,10 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       const doFable = leitorDoFable ? leitorDoFable.recarregar() : Promise.resolve<ResultadoDoRecarregar>({ fable: 'desligado' })
       return Promise.all([doFable, doAgy]).then(([r]) => r)
     },
-    /** O catálogo do app mudou (sessão nova, /clear): as ligações são refeitas na próxima passada. */
+    /**
+     * As sessões do app mudaram: a próxima passada confere o catálogo e, se mudou algum campo que as ligações usam
+     * (sessão nova, /clear, transcrição), refaz as ligações.
+     */
     catalogoMudou(): void {
       catalogoSujo = true
     },

@@ -60,6 +60,7 @@ function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; 
   let tempo = Date.parse('2026-11-24T15:00:00.000Z')
   const pedidos: PedidoDaThread[][] = []
   const log: string[] = []
+  let leiturasDoRegistro = 0
   const servico = criarServicoDeUso({
     arquivo: join(raiz, 'dados', 'uso.json'),
     projetos: () => [{ id: 'p1', nome: 'p', caminho: PROJETO }],
@@ -72,7 +73,10 @@ function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; 
     casaDoCodex: join(casa, '.codex'),
     agora: () => tempo,
     log: (m) => log.push(m),
-    lerRegistro: () => o.registro,
+    lerRegistro: () => {
+      leiturasDoRegistro += 1
+      return o.registro
+    },
     ...(o.agy ? { agy: o.agy } : {})
   })
   const passar = async (vezes = 1) => {
@@ -82,8 +86,14 @@ function montar(o: { registro: ProjetoDoTracker; catalogo?: RegistroDeSessao[]; 
       await servico.esperar()
     }
   }
+  /** Uma passada `ms` depois da anterior, com a janela visível (ritmo de 5 s). */
+  const passarEm = async (ms: number) => {
+    tempo += ms
+    servico.passo(true)
+    await servico.esperar()
+  }
   const transcricao = (sessao: string) => join(transcricoes, `${sessao}.jsonl`)
-  return { servico, raiz, casa, transcricao, passar, pedidos, log, agora: () => tempo }
+  return { servico, raiz, casa, transcricao, passar, passarEm, pedidos, log, agora: () => tempo, leiturasDoRegistro: () => leiturasDoRegistro }
 }
 
 /** Orquestrador do app (S1) e dois workers: T-0000000a (Haiku, com /clear: S2 e S3) e T-0000000b (Opus, S4). */
@@ -116,6 +126,35 @@ function cenarioDaTask() {
   gravarLinhas(m.transcricao(S(4)), [linhaDoAssistente({ id: 'w4', uso: { input: 1, output: 9 } })])
   return m
 }
+
+describe('catálogo e ligações (S4 do mapa dos travamentos)', () => {
+  it('o aviso de sessões mudadas só relê o registro quando muda um campo do catálogo que as ligações usam', async () => {
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a')] }] }
+    const catalogo = [registro({ id: 'T-0000000a', claudeSessionId: S(1) })]
+    const m = montar({ registro: registroDoProjeto, catalogo })
+    await m.passarEm(5_000)
+    const depoisDaPrimeira = m.leiturasDoRegistro()
+    expect(depoisDaPrimeira).toBe(1)
+    // Estado, última mensagem e atualizadaEm mudam a cada gancho; as ligações não usam nenhum deles.
+    catalogo[0] = { ...catalogo[0], estado: 'done', ultimaMensagem: 'feito', atualizadaEm: '2026-11-24T15:00:05.000Z' }
+    m.servico.catalogoMudou()
+    await m.passarEm(5_000)
+    expect(m.leiturasDoRegistro()).toBe(depoisDaPrimeira)
+    // /clear: a sessão do Claude Code muda e as ligações são refeitas (o Stop traz a passada para 1 s, antes dos 10 s).
+    catalogo[0] = { ...catalogo[0], claudeSessionId: S(2), sessoesAnteriores: [S(1)] }
+    m.servico.catalogoMudou()
+    m.servico.marcar(S(2))
+    await m.passarEm(1_000)
+    expect(m.leiturasDoRegistro()).toBe(depoisDaPrimeira + 1)
+    expect(m.servico.retrato().tasks['p1/importar']).toBeDefined()
+    // Sem mudança, o registro é relido no ritmo de sempre (10 s), avisado ou não.
+    m.servico.catalogoMudou()
+    await m.passarEm(5_000)
+    expect(m.leiturasDoRegistro()).toBe(depoisDaPrimeira + 1)
+    await m.passarEm(5_000)
+    expect(m.leiturasDoRegistro()).toBe(depoisDaPrimeira + 2)
+  })
+})
 
 describe('consumo por sessão, worker e task (M1 a M6)', () => {
   it('soma sem repetir, com subagentes, /clear e quebra por papel e modelo (AT-U01, AT-U04, AT-U05, AT-U06)', async () => {
