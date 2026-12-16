@@ -309,6 +309,37 @@ describe('motor', () => {
     }
   })
 
+  it('a varredura de segurança relê o registro em fatias: as mudanças que o vigia perdeu aparecem aos poucos, todas em até 10 s (S1)', async () => {
+    const c = cenario()
+    const ids = ['Alfa', 'Beta', 'Gama', 'Delta'].map((titulo) => proporTask(c.projeto.caminho, { titulo, pedido: 'x' }).task.id)
+    // Sem `iniciar`, não há vigia: só a varredura traz o que muda no disco.
+    await c.ciclo()
+    for (const id of ids) {
+      appendFileSync(join(c.projeto.caminho, '.claude', 'orq', 'tasks', id, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: `nota ${id}` })}\n`)
+    }
+    const vistaEm = new Map<string, number>()
+    for (let segundo = 1; segundo <= 10; segundo += 1) {
+      await c.ciclo(1_000)
+      for (const t of c.motor.estado().tasks) {
+        if (!vistaEm.has(t.id) && t.eventos.some((e) => e.texto === `nota ${t.id}`)) vistaEm.set(t.id, segundo)
+      }
+    }
+    expect([...vistaEm.keys()].sort()).toEqual([...ids].sort())
+    // Nenhum ciclo releu tudo: cada task entrou num segundo diferente.
+    expect(new Set(vistaEm.values()).size).toBe(ids.length)
+  })
+
+  it('um salto do relógio do tamanho da varredura relê tudo de uma vez (o PC voltou da suspensão)', async () => {
+    const c = cenario()
+    const ids = ['Alfa', 'Beta', 'Gama'].map((titulo) => proporTask(c.projeto.caminho, { titulo, pedido: 'x' }).task.id)
+    await c.ciclo()
+    for (const id of ids) {
+      appendFileSync(join(c.projeto.caminho, '.claude', 'orq', 'tasks', id, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: `nota ${id}` })}\n`)
+    }
+    await c.ciclo(10_100)
+    expect(c.motor.estado().tasks.every((t) => t.eventos.some((e) => e.texto === `nota ${t.id}`))).toBe(true)
+  })
+
   it('antes de escrever, relê a lista: se a sessão abriu um pedido, a mensagem não sai', async () => {
     const c = cenario()
     c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]

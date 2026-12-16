@@ -86,7 +86,7 @@ import {
 import { type AvisoNovo, criarDecisoes, descartarAvisoPendente } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
-import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
+import { type LeituraDoProjeto, lerProjeto, montarTasks, relerProjeto } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
 import { alvoDoVigia } from './registro/vigia'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
@@ -224,7 +224,17 @@ export function criarMotor(deps: DepsDoMotor) {
   const fechadas = new Map<string, Sessao>()
 
   let leituras: LeituraDoProjeto[] = []
+  /** Todos os projetos, inteiros: na abertura, quando a lista muda e nas ações do Marcus que gravam no registro. */
   let registroSujo = true
+  /**
+   * O que o vigia e os terminais do app marcaram para reler, por projeto (S1 do mapa dos travamentos): o projeto
+   * inteiro, as pastas das tasks tocadas e as conversas. O resto do projeto vem da leitura anterior.
+   */
+  const sujos = new Map<string, { tudo: boolean; tasks: Set<string>; conversas: boolean }>()
+  /** Varredura de segurança em fatias: o que falta reler nesta volta, o crédito que o relógio já deu e quando andou. */
+  let filaDaVarredura: { projetoId: string; pasta: string | null }[] = []
+  let creditoDaVarredura = 0
+  let varridoEm: number | null = null
   /** Um gancho ou um terminal do app mudou: o próximo ciclo refaz o retrato. */
   let appSujo = false
   let sessoesPorId = new Map<string, Sessao>()
@@ -411,6 +421,78 @@ export function criarMotor(deps: DepsDoMotor) {
 
   // ---- registro dos projetos ----
 
+  /** Marca o que reler de um projeto no próximo ciclo (ou no próximo retrato, que relê antes de montar). */
+  function marcar(projetoId: string, o: { tudo?: boolean; task?: string; conversas?: boolean }): void {
+    const s = sujos.get(projetoId) ?? { tudo: false, tasks: new Set<string>(), conversas: false }
+    if (o.tudo) s.tudo = true
+    if (o.task) s.tasks.add(o.task)
+    if (o.conversas) s.conversas = true
+    sujos.set(projetoId, s)
+  }
+
+  /** Uma task de um projeto pelo caminho (os terminais do app gravam pelo caminho). Caminho fora da lista: nada a reler. */
+  function marcarTask(projetoCaminho: string, task: string): void {
+    const caminho = normalizarCaminho(projetoCaminho)
+    for (const p of projetos) if (normalizarCaminho(p.caminho) === caminho) marcar(p.id, { task })
+  }
+
+  /**
+   * Relê o que foi marcado: tudo com `registroSujo`, senão só o marcado em cada projeto. Diz se a leitura mudou de
+   * fato. Pasta do projeto que sumiu (renomeada, disco desligado): as tasks já lidas ficam como estavam (S1).
+   */
+  function lerRegistro(): boolean {
+    if (!registroSujo && !sujos.size) return false
+    const todos = registroSujo
+    const anteriores = new Map(leituras.map((l) => [l.projeto.id, l]))
+    let mudou = todos
+    leituras = projetos.map((p) => {
+      const anterior = anteriores.get(p.id)
+      const s = sujos.get(p.id)
+      if (anterior && !todos && !s) return anterior.projeto === p ? anterior : { ...anterior, projeto: p }
+      if (anterior && !sistema.ehPasta(p.caminho)) return { ...anterior, projeto: p }
+      if (todos || !anterior || !s || s.tudo) {
+        mudou = true
+        return medir('lerProjeto', () => lerProjeto(p))
+      }
+      const r = medir('lerProjeto', () => relerProjeto(p, anterior, { tasks: s.tasks, conversas: s.conversas }))
+      mudou ||= r.mudou
+      return r.leitura
+    })
+    registroSujo = false
+    sujos.clear()
+    return mudou
+  }
+
+  /**
+   * Varredura de segurança (evento que o vigia perdeu, a fase do SDD fora da pasta vigiada, pasta `.claude/orq` sem
+   * vigia): todo o registro relido a cada `ritmo('varredura')`, como antes, mas em fatias a cada ciclo, na proporção do
+   * tempo que passou. Nenhum ciclo segura o main pela releitura inteira (360 a 665 ms antes). Um salto do relógio do
+   * tamanho do ritmo (o PC voltou da suspensão, o main ficou preso) relê tudo de uma vez.
+   */
+  function varrer(tempo: number): void {
+    const periodo = ritmo('varredura')
+    const passou = varridoEm === null ? 0 : Math.max(0, tempo - varridoEm)
+    varridoEm = tempo
+    if (passou >= periodo) {
+      registroSujo = true
+      filaDaVarredura = []
+      creditoDaVarredura = 0
+      return
+    }
+    const total = leituras.reduce((n, l) => n + (l.pastas?.length ?? 0) + 1, 0)
+    if (!total) return
+    creditoDaVarredura = Math.min(total, creditoDaVarredura + (total * passou) / periodo)
+    while (creditoDaVarredura >= 1) {
+      // Uma volta nova parte da leitura de agora: as tasks que apareceram entram, as apagadas saem.
+      if (!filaDaVarredura.length) filaDaVarredura = leituras.flatMap((l) => [{ projetoId: l.projeto.id, pasta: null }, ...(l.pastas ?? []).map((pasta) => ({ projetoId: l.projeto.id, pasta }))])
+      const item = filaDaVarredura.shift()
+      if (!item) break
+      creditoDaVarredura -= 1
+      // As conversas vão junto com a lista das pastas das tasks (toda releitura de um projeto confere a lista).
+      marcar(item.projetoId, item.pasta === null ? { conversas: true } : { task: item.pasta })
+    }
+  }
+
   function vigiar(): void {
     const pastas = new Set(projetos.map((p) => pastaOrq(p.caminho)).filter((pasta) => existsSync(pasta)))
     for (const [pasta, vigia] of vigias) {
@@ -424,8 +506,12 @@ export function criarMotor(deps: DepsDoMotor) {
         // Só o que `lerProjeto` lê faz reler (S1 do mapa dos travamentos): o kanban (Decisão 124) e os artefatos dos
         // workers dentro das tasks (logs, imagens, benches, `historico/**/.git`) não.
         const vigia = watch(pasta, { recursive: true }, (evento, nome) => {
-          if (alvoDoVigia(evento, nome).tipo === 'nada') return
-          registroSujo = true
+          const alvo = alvoDoVigia(evento, nome)
+          if (alvo.tipo === 'nada') return
+          for (const p of projetos) {
+            if (pastaOrq(p.caminho) !== pasta) continue
+            marcar(p.id, alvo.tipo === 'task' ? { task: alvo.id } : alvo.tipo === 'conversas' ? { conversas: true } : { tudo: true })
+          }
         })
         vigia.on('error', () => {
           vigia.close()
@@ -461,15 +547,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function refazerRetrato(): void {
     const tempo = agora()
-    if (registroSujo) {
-      const anteriores = new Map(leituras.map((l) => [l.projeto.id, l]))
-      // Pasta que sumiu (renomeada, disco desligado): as tasks já lidas ficam como estavam (S1).
-      leituras = projetos.map((p) => {
-        const anterior = anteriores.get(p.id)
-        return anterior && !sistema.ehPasta(p.caminho) ? { ...anterior, projeto: p } : medir('lerProjeto', () => lerProjeto(p))
-      })
-      registroSujo = false
-    }
+    lerRegistro()
     const doOrca = juntarSessoes(agentes, terminais, projetos, conhecidos, sessoesPorId, tempo).filter(semAsTrazidas)
     const base = [...doOrca, ...(deps.app?.()?.sessoes() ?? [])]
     appSujo = false
@@ -728,10 +806,9 @@ export function criarMotor(deps: DepsDoMotor) {
         proximos.terminais = tempo + ritmo('terminais')
         mudou = true
       }
-      if (tempo >= proximos.varredura) {
-        registroSujo = true
-        proximos.varredura = tempo + ritmo('varredura')
-      }
+      varrer(tempo)
+      // O que o vigia, os terminais do app e a varredura marcaram: o retrato só é refeito se a leitura mudou de fato.
+      const registroMudou = lerRegistro()
       // Tracker de uso (Decisão 59): o serviço só trabalha no ritmo dele, e a leitura vai à thread.
       deps.uso?.passo(deps.janelaVisivel())
       if (deps.uso?.mudou()) appSujo = true
@@ -739,7 +816,7 @@ export function criarMotor(deps: DepsDoMotor) {
       if (app && (await app.atualizarAproximados())) appSujo = true
       // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
       if (app?.atualizarSubagentes()) appSujo = true
-      if (mudou || registroSujo || appSujo) recalcular()
+      if (mudou || registroMudou || registroSujo || sujos.size || appSujo) recalcular()
       if (retrato && situacaoDoOrca.aberto) {
         const leuPedidos = await lerPedidosNovos(retrato.sessoes)
         const resolveu = await resolverDispatches(retrato.tasks)
@@ -752,7 +829,8 @@ export function criarMotor(deps: DepsDoMotor) {
       if (decisoes.esperasMudaram()) recalcular()
       // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
       if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
-        registroSujo = true
+        // O aviso entregue grava o `gastoAvisado` no arquivo da conversa.
+        for (const p of projetos) marcar(p.id, { conversas: true })
         recalcular()
       }
       if (conversaAberta && deps.janelaVisivel() && tempo >= proximos.conversa) {
@@ -1366,23 +1444,23 @@ export function criarMotor(deps: DepsDoMotor) {
 
     registrarEvento(projetoCaminho: string, task: string, evento: Record<string, string>): void {
       acrescentarEvento(pastaTask(projetoCaminho, task), evento)
-      registroSujo = true
+      marcarTask(projetoCaminho, task)
     },
 
     /** Aviso ao orquestrador guardado na pasta da task (D-005); sai no ciclo em que ele estiver vivo e parado. */
     guardarAviso(projetoCaminho: string, task: string, aviso: AvisoNovo): void {
       criarAviso(projetoCaminho, task, aviso)
-      registroSujo = true
+      marcarTask(projetoCaminho, task)
     },
 
     /** O orquestrador já leu o worker: o aviso pendente com esta chave fica entregue sem ser digitado (P-5). */
     descartarAviso(projetoCaminho: string, task: string, chave: string): void {
-      if (descartarAvisoPendente(projetoCaminho, task, chave)) registroSujo = true
+      if (descartarAvisoPendente(projetoCaminho, task, chave)) marcarTask(projetoCaminho, task)
     },
 
-    /** Os terminais do app gravaram no registro de um projeto (o arquivo da conversa mudou de id): relê no próximo ciclo. */
+    /** Os terminais do app gravaram no arquivo de uma conversa (o id da sessão mudou, a chave do computer use): relê as conversas. */
     marcarRegistro(): void {
-      registroSujo = true
+      for (const p of projetos) marcar(p.id, { conversas: true })
     },
 
     anexarTerminal: (id: string, cols: number, rows: number) => exigirSessaoDoApp(id).anexar(id, cols, rows),

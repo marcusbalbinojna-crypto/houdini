@@ -6,12 +6,13 @@ import {
   deduzirFase,
   filaDe,
   lerEventos,
+  lerTaskDaPasta,
   listarAvisos,
   listarConversas,
   listarDecisoes,
-  listarTasks,
   pastaOrq,
   pastaTask,
+  pastasDasTasks,
   situacaoNaFila
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
@@ -80,7 +81,17 @@ const comOrquestradorNoOpencode = (c: ConversaLida): boolean => c.orquestradorOp
 const ehOrquestradorOpencodeDaConversa = (s: Sessao, c: ConversaLida): boolean =>
   s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.agente === 'opencode' && s.id === c.terminalApp && s.conversa === c.id
 
-export type LeituraDoProjeto = { projeto: Projeto; tasks: TaskLida[]; conversas: ConversaLida[]; erro: string | null }
+export type LeituraDoProjeto = {
+  projeto: Projeto
+  tasks: TaskLida[]
+  conversas: ConversaLida[]
+  erro: string | null
+  /**
+   * A pasta de cada task, na ordem de `tasks`: é por ela que a releitura incremental acha a leitura anterior. Ausente
+   * nas leituras montadas à mão (testes): a releitura lê o projeto inteiro.
+   */
+  pastas?: string[]
+}
 
 const texto = (valor: unknown): string | null => (typeof valor === 'string' && valor ? valor : null)
 
@@ -120,40 +131,87 @@ export function filaDoCartao(task: Bruto): { situacao: SituacaoNaFila; fila: Fil
   }
 }
 
+/** Uma task do projeto, pela pasta: o `task.json`, as decisões, os avisos, os últimos eventos e a fase. */
+function lerUmaTask(projeto: Projeto, nome: string): TaskLida {
+  const task = lerTaskDaPasta(projeto.caminho, nome) as Bruto
+  if (task.erro) return { id: String(task.id), erro: `${task.erro} (${join(pastaOrq(projeto.caminho), 'tasks', String(task.id))})` }
+  const pasta = pastaTask(projeto.caminho, String(task.id))
+  return {
+    task,
+    decisoes: listarDecisoes(pasta) as Bruto[],
+    avisos: listarAvisos(pasta) as Bruto[],
+    eventos: lerEventos(pasta, LIMITE_DE_EVENTOS) as Bruto[],
+    fase: deduzirFase(projeto.caminho, task) as string | null
+  }
+}
+
+function lerConversas(projeto: Projeto): ConversaLida[] {
+  return (listarConversas(projeto.caminho) as Bruto[]).map(
+    (c): ConversaLida => ({
+      id: String(c.id),
+      pedido: String(c.pedido ?? '').slice(0, 400),
+      iniciadaEm: String(c.iniciadaEm ?? ''),
+      sessionId: texto(c.sessionId),
+      terminalId: texto(c.terminalId),
+      paneKey: texto(c.paneKey),
+      orcaSessionId: texto(c.orcaSessionId),
+      claudeSessionId: texto(c.claudeSessionId),
+      gasto: ehGasto(c.gasto) ? c.gasto : null,
+      gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null,
+      opencode: ehModoOpencode(c.opencode),
+      // As duas marcas, para um `agente` editado à mão sozinho não tirar a conversa do Claude.
+      orquestradorOpencode: ehOrquestradorNoOpencode(c.orquestradorOpencode) && c.agente === 'opencode',
+      terminalApp: texto(c.terminalApp)
+    })
+  )
+}
+
 export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
   try {
-    const tasks: TaskLida[] = (listarTasks(projeto.caminho) as Bruto[]).map((task) => {
-      if (task.erro) return { id: String(task.id), erro: `${task.erro} (${join(pastaOrq(projeto.caminho), 'tasks', String(task.id))})` }
-      const pasta = pastaTask(projeto.caminho, String(task.id))
-      return {
-        task,
-        decisoes: listarDecisoes(pasta) as Bruto[],
-        avisos: listarAvisos(pasta) as Bruto[],
-        eventos: lerEventos(pasta, LIMITE_DE_EVENTOS) as Bruto[],
-        fase: deduzirFase(projeto.caminho, task) as string | null
-      }
-    })
-    const conversas = (listarConversas(projeto.caminho) as Bruto[]).map(
-      (c): ConversaLida => ({
-        id: String(c.id),
-        pedido: String(c.pedido ?? '').slice(0, 400),
-        iniciadaEm: String(c.iniciadaEm ?? ''),
-        sessionId: texto(c.sessionId),
-        terminalId: texto(c.terminalId),
-        paneKey: texto(c.paneKey),
-        orcaSessionId: texto(c.orcaSessionId),
-        claudeSessionId: texto(c.claudeSessionId),
-        gasto: ehGasto(c.gasto) ? c.gasto : null,
-        gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null,
-        opencode: ehModoOpencode(c.opencode),
-        // As duas marcas, para um `agente` editado à mão sozinho não tirar a conversa do Claude.
-        orquestradorOpencode: ehOrquestradorNoOpencode(c.orquestradorOpencode) && c.agente === 'opencode',
-        terminalApp: texto(c.terminalApp)
-      })
-    )
-    return { projeto, tasks, conversas, erro: null }
+    const pastas = pastasDasTasks(projeto.caminho) as string[]
+    const tasks = pastas.map((nome) => lerUmaTask(projeto, nome))
+    return { projeto, tasks, conversas: lerConversas(projeto), erro: null, pastas }
   } catch (erro) {
     return { projeto, tasks: [], conversas: [], erro: (erro as Error).message }
+  }
+}
+
+/** O que reler de um projeto já lido: as pastas das tasks tocadas e, se pedidas, as conversas. */
+export type Releitura = { tasks: ReadonlySet<string>; conversas: boolean }
+
+/**
+ * Relê só o que mudou num projeto já lido (S1 do mapa dos travamentos): a lista das pastas das tasks (uma chamada ao
+ * disco, para achar as tasks novas e as apagadas), as tasks pedidas e as que apareceram, e as conversas se pedidas. O
+ * resto vem da leitura anterior. `mudou` diz se a leitura ficou diferente: a releitura da varredura de segurança que
+ * não achou nada não refaz o retrato. Sem leitura anterior boa, lê o projeto inteiro.
+ */
+export function relerProjeto(projeto: Projeto, anterior: LeituraDoProjeto | undefined, releitura: Releitura): { leitura: LeituraDoProjeto; mudou: boolean } {
+  const pastasAntes = anterior?.pastas
+  if (!anterior || anterior.erro || !pastasAntes || pastasAntes.length !== anterior.tasks.length) return { leitura: lerProjeto(projeto), mudou: true }
+  try {
+    const antes = new Map(pastasAntes.map((nome, i) => [nome, anterior.tasks[i]]))
+    const pastas = pastasDasTasks(projeto.caminho) as string[]
+    let mudou = pastas.length !== pastasAntes.length || pastas.some((nome, i) => nome !== pastasAntes[i])
+    const tasks = pastas.map((nome) => {
+      const velha = antes.get(nome)
+      if (velha && !releitura.tasks.has(nome)) return velha
+      const nova = lerUmaTask(projeto, nome)
+      if (velha && JSON.stringify(velha) === JSON.stringify(nova)) return velha
+      mudou = true
+      return nova
+    })
+    let conversas = anterior.conversas
+    if (releitura.conversas) {
+      const novas = lerConversas(projeto)
+      if (JSON.stringify(novas) !== JSON.stringify(conversas)) {
+        conversas = novas
+        mudou = true
+      }
+    }
+    if (!mudou) return { leitura: anterior.projeto === projeto ? anterior : { ...anterior, projeto }, mudou: false }
+    return { leitura: { projeto, tasks, conversas, erro: null, pastas }, mudou: true }
+  } catch (erro) {
+    return { leitura: { projeto, tasks: [], conversas: [], erro: (erro as Error).message }, mudou: true }
   }
 }
 

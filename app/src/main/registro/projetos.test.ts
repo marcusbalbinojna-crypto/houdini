@@ -18,7 +18,7 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
-import { type ConversaLida, etiquetaDe, filaDoCartao, lerProjeto, montarTasks, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
+import { type ConversaLida, etiquetaDe, filaDoCartao, lerProjeto, montarTasks, relerProjeto, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -384,6 +384,80 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
       ['ra/mesma', 'a'],
       ['rb/mesma', 'b']
     ])
+  })
+})
+
+describe('relerProjeto: só o que o vigia apontou (S1 do mapa dos travamentos)', () => {
+  const nada = { tasks: new Set<string>(), conversas: false }
+
+  it('relê só a task tocada, mantém as outras como estavam e dá o mesmo que ler o projeto inteiro', () => {
+    const projeto = projetoTemporario()
+    const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
+    const b = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'b' }).task
+    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    const anterior = lerProjeto(projeto)
+    expect(anterior.pastas).toEqual([a.id, b.id])
+
+    acrescentarEvento(pastaTask(projeto.caminho, a.id), { tipo: 'nota', ator: 'orquestrador', resumo: 'nova nota' })
+    criarDecisao(projeto.caminho, b.id, { categoria: 'escopo', pergunta: 'Seguir?', opcoes: ['Sim', 'Não'] })
+    // Só a Alfa foi apontada: a decisão nova da Beta fica para quando o vigia (ou a varredura) apontar a Beta.
+    const { leitura, mudou } = relerProjeto(projeto, anterior, { tasks: new Set([a.id]), conversas: false })
+    expect(mudou).toBe(true)
+    const [alfa, beta] = leitura.tasks
+    expect('task' in alfa && alfa.eventos.at(-1)?.resumo).toBe('nova nota')
+    expect(beta).toBe(anterior.tasks[1])
+    expect(leitura.conversas).toBe(anterior.conversas)
+
+    const tudo = relerProjeto(projeto, leitura, { tasks: new Set([a.id, b.id]), conversas: true })
+    expect(JSON.stringify(tudo.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
+  })
+
+  it('sem nada mudado no disco, não muda e devolve a mesma leitura (a varredura não refaz o retrato à toa)', () => {
+    const projeto = projetoTemporario()
+    const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
+    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    const anterior = lerProjeto(projeto)
+    const r = relerProjeto(projeto, anterior, { tasks: new Set([a.id]), conversas: true })
+    expect(r.mudou).toBe(false)
+    expect(r.leitura).toBe(anterior)
+    expect(relerProjeto(projeto, anterior, nada)).toEqual({ leitura: anterior, mudou: false })
+  })
+
+  it('task nova e task apagada entram e saem pela lista das pastas, mesmo sem ser apontadas', () => {
+    const projeto = projetoTemporario()
+    const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
+    const anterior = lerProjeto(projeto)
+    const b = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'b' }).task
+    const comNova = relerProjeto(projeto, anterior, nada)
+    expect(comNova.mudou).toBe(true)
+    expect(comNova.leitura.pastas).toEqual([a.id, b.id])
+    expect(JSON.stringify(comNova.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
+
+    rmSync(pastaTask(projeto.caminho, a.id), { recursive: true, force: true })
+    const semAlfa = relerProjeto(projeto, comNova.leitura, nada)
+    expect(semAlfa.mudou).toBe(true)
+    expect(semAlfa.leitura.pastas).toEqual([b.id])
+    expect(JSON.stringify(semAlfa.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
+  })
+
+  it('as conversas só são relidas quando pedidas', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    const anterior = lerProjeto(projeto)
+    registrarConversa(projeto.caminho, 'C-def456', { terminalId: 'term_2' })
+    expect(relerProjeto(projeto, anterior, nada).leitura.conversas.map((c) => c.id)).toEqual(['C-abc123'])
+    const r = relerProjeto(projeto, anterior, { tasks: new Set(), conversas: true })
+    expect(r.mudou).toBe(true)
+    expect(r.leitura.conversas.map((c) => c.id)).toEqual(['C-abc123', 'C-def456'])
+  })
+
+  it('sem leitura anterior boa (ausente, com erro ou montada sem as pastas), lê o projeto inteiro', () => {
+    const projeto = projetoTemporario()
+    proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' })
+    const inteira = JSON.stringify(lerProjeto(projeto))
+    expect(JSON.stringify(relerProjeto(projeto, undefined, nada).leitura)).toBe(inteira)
+    expect(JSON.stringify(relerProjeto(projeto, { projeto, tasks: [], conversas: [], erro: 'disco' }, nada).leitura)).toBe(inteira)
+    expect(JSON.stringify(relerProjeto(projeto, { projeto, tasks: [], conversas: [], erro: null }, nada).leitura)).toBe(inteira)
   })
 })
 

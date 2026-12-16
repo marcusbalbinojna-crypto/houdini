@@ -313,20 +313,27 @@ export function lerTask(projeto, id) {
   return task
 }
 
-/** Todas as tasks do projeto. Uma task com arquivo inválido volta como { id, erro }. */
-export function listarTasks(projeto) {
+/** Os nomes das pastas de tasks do projeto, na ordem do disco. */
+export function pastasDasTasks(projeto) {
   const raiz = join(pastaOrq(projeto), 'tasks')
   if (!existsSync(raiz)) return []
-  const tasks = []
-  for (const entrada of readdirSync(raiz, { withFileTypes: true })) {
-    if (!entrada.isDirectory()) continue
-    try {
-      tasks.push(lerTask(projeto, entrada.name))
-    } catch (erro) {
-      tasks.push({ id: entrada.name, erro: String(erro.message) })
-    }
+  return readdirSync(raiz, { withFileTypes: true })
+    .filter((entrada) => entrada.isDirectory())
+    .map((entrada) => entrada.name)
+}
+
+/** A task de uma pasta de `pastasDasTasks`. Arquivo inválido (ou pasta sem `task.json`) volta como { id, erro }. */
+export function lerTaskDaPasta(projeto, nome) {
+  try {
+    return lerTask(projeto, nome)
+  } catch (erro) {
+    return { id: nome, erro: String(erro.message) }
   }
-  return tasks
+}
+
+/** Todas as tasks do projeto. Uma task com arquivo inválido volta como { id, erro }. */
+export function listarTasks(projeto) {
+  return pastasDasTasks(projeto).map((nome) => lerTaskDaPasta(projeto, nome))
 }
 
 function gravarTask(projeto, task) {
