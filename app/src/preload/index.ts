@@ -2,7 +2,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { LinhaDeAcao } from '@shared/computer'
 import type { RetratoDasFerramentas } from '@shared/ferramentas'
-import type { Conversa, DadosDoTerminal, DesempenhoDaTela, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
+import type { MudancaDoEstado } from '@shared/partesDoEstado'
+import type { Conversa, DadosDoTerminal, DesempenhoDaTela, Navegacao, PonteOrq } from '@shared/protocolo'
 
 function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
   const repassar = (_: unknown, valor: T) => ouvinte(valor)
@@ -42,7 +43,9 @@ function relatarDesempenho(relato: DesempenhoDaTela): void {
 
 const ponte: PonteOrq = {
   estado: () => ipcRenderer.invoke('estado.obter'),
-  aoMudar: (ouvinte) => ouvir<Estado>('estado', ouvinte),
+  eventosDaTask: (projetoId, task) => ipcRenderer.invoke('task.eventos', { projetoId, task }),
+  // Só a mudança atravessa a ponte (S2 b): a tela junta no estado que tem, sem copiar o resto de novo.
+  aoMudar: (ouvinte) => ouvir<MudancaDoEstado>('estado', ouvinte),
   aoMudarConversa: (ouvinte) => ouvir<Conversa>('conversa', ouvinte),
   aoNavegar: (ouvinte) => ouvir<Navegacao>('navegar', ouvinte),
   abrirConversa: (sessao) => ipcRenderer.invoke('conversa.abrir', sessao),

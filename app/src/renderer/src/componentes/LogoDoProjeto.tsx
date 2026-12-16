@@ -1,4 +1,5 @@
-// Logo pequeno do projeto, no Quadro e no diálogo de Projetos. A imagem vem pronta do processo principal (data URL);
+// Logo pequeno do projeto, no Quadro e no diálogo de Projetos. A imagem vem do processo principal pelo endereço
+// `houdini-logo:` que o estado traz (o id do projeto e a versão da imagem, logo.ts);
 // sem ela, ou se não carregar, um quadradinho do mesmo tamanho com as iniciais, para não haver buraco nem salto.
 import { useState } from 'react'
 import type { ProjetoNaTela } from '@shared/protocolo'

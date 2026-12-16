@@ -66,7 +66,7 @@ const task = (mudanca: Partial<TaskCartao> = {}): TaskCartao => ({
       erro: null
     }
   ],
-  eventos: [],
+  historico: { quantos: 0, versao: '' },
   criadaEm: '',
   erro: null,
   ...mudanca
@@ -87,7 +87,8 @@ describe('montarFluxo', () => {
   })
 
   it('decisões e perguntas respondidas não entram no mapa', () => {
-    const t = task({ eventos: [{ em: '', tipo: 'pergunta-respondida', ator: 'orquestrador', texto: '', dados: { pergunta: 'Qual mês?', resposta: 'Outubro' } }] })
+    // Uma pergunta respondida no histórico: o cartão só diz quantos eventos há (S2 d), e o mapa não os vê.
+    const t = task({ historico: { quantos: 1, versao: '0123456789ab' } })
     const { nodes } = montarFluxo(t, sessoes)
     expect(nodes.every((n) => n.tipo === 'orquestrador' || n.tipo === 'worker')).toBe(true)
   })

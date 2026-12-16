@@ -22,6 +22,7 @@ describe('contadores de desempenho do main', () => {
     expect(d.medir('recalcular', () => 42)).toBe(42)
     d.medir('recalcular', () => undefined)
     d.somar('atualizarLigacoes', 12.34)
+    d.estadoEmitido(1_000)
     d.estadoEmitido(5_000_000)
     d.gancho()
     d.gancho()
@@ -32,7 +33,7 @@ describe('contadores de desempenho do main', () => {
     expect(linha.partes.atualizarLigacoes).toEqual({ vezes: 1, ms: 12.3 })
     expect(linha.partes.lerProjeto).toEqual({ vezes: 0, ms: 0 })
     expect(linha.partes.emitirEstado).toEqual({ vezes: 0, ms: 0 })
-    expect(linha).toMatchObject({ bytesDoEstado: 5_000_000, ganchos: 2, terminais: { vivos: 5, trabalhando: 2 }, tela: { longtasks: 3, estados: 20 } })
+    expect(linha).toMatchObject({ bytesDoEstado: 5_000_000, bytesNaJanela: 5_001_000, ganchos: 2, terminais: { vivos: 5, trabalhando: 2 }, tela: { longtasks: 3, estados: 20 } })
     expect(linha.atraso).toEqual({ p50: expect.any(Number), p99: expect.any(Number), max: expect.any(Number) })
     expect(typeof linha.utilizacao).toBe('number')
 
@@ -42,6 +43,8 @@ describe('contadores de desempenho do main', () => {
     expect(seguinte.tela).toBeNull()
     // O tamanho do estado é o do último emitido: continua até o próximo.
     expect(seguinte.bytesDoEstado).toBe(5_000_000)
+    // A soma é da janela: zera.
+    expect(seguinte.bytesNaJanela).toBe(0)
   })
 
   it('a parte que lança também conta, e o erro sobe como estava', () => {

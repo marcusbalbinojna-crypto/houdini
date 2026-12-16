@@ -15,6 +15,7 @@ import {
   type VistaDaConversa
 } from '@shared/protocolo'
 import { chatAVista, leituraDaConversa } from './leituraDaConversa'
+import { criarRecepcaoDoEstado } from './recepcaoDoEstado'
 import { alternarSecaoDoPainel } from './util'
 
 /** `acao`: o aviso leva um botão; "ferramentas" abre o painel Ferramentas (recusa por CLI ausente). */
@@ -135,7 +136,10 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    void window.orq.estado().then(setEstado)
+    // O estado inteiro chega na abertura e quando falta uma versão; as mudanças do motor são juntadas nele (S2 b), e as
+    // que chegam com o inteiro a caminho esperam a resposta em vez de se perderem.
+    const recepcao = criarRecepcaoDoEstado(() => window.orq.estado(), setEstado)
+    recepcao.pedirInteiro()
     void window.orq.preferencias().then((p) => {
       carregouPreferencias.current = true
       setLista(p.lista)
@@ -148,7 +152,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
-    const pararEstado = window.orq.aoMudar(setEstado)
+    const pararEstado = window.orq.aoMudar(recepcao.receber)
     void window.orq.ferramentas().then(setFerramentas)
     const pararFerramentas = window.orq.aoMudarFerramentas(setFerramentas)
     const pararConversa = window.orq.aoMudarConversa((c) => {
@@ -159,6 +163,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       setNav((atual) => ({ tela: n.tela, sessao: n.sessao ?? atual.sessao, task: n.task ?? atual.task, programada: n.programada ?? null, disparo: n.disparo ?? null }))
     })
     return () => {
+      recepcao.parar()
       pararEstado()
       pararFerramentas()
       pararConversa()

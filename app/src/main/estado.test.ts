@@ -7,6 +7,7 @@ import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, S
 import type { Aviso } from './avisos'
 import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
 import { type DepsDoMotor, criarMotor, semRepetidos } from './estado'
+import { type EstadoNaTela, type MudancaDoEstado, juntarMudanca } from '@shared/partesDoEstado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
 import { avisoDeGasto } from './registro/gasto'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
@@ -27,6 +28,26 @@ afterEach(() => {
 })
 
 /** Orca falso: o teste muda agentes e terminais entre um ciclo e outro. */
+/** O histórico de uma task como o painel o pede (`task.eventos`, S2 d): os eventos não vêm mais no cartão. */
+type ComHistorico = { eventosDaTask(projetoId: string, task: string): { versao: string; eventos: { texto: string }[] } | null }
+type CartaoComHistorico = { projetoId: string; id: string; historico: { quantos: number; versao: string } }
+/**
+ * Os eventos que o painel mostraria para este cartão: os do `eventosDaTask`, só quando a versão e a contagem do
+ * `historico` do cartão batem com eles (o retrato foi refeito com a leitura nova). Cartão velho com leitura nova não
+ * passa por novo: volta vazio.
+ */
+const historicoDe = (motor: ComHistorico, t: CartaoComHistorico) => {
+  const lido = motor.eventosDaTask(t.projetoId, t.id)
+  if (!lido || lido.versao !== t.historico.versao || lido.eventos.length !== t.historico.quantos) return []
+  return lido.eventos
+}
+/** O `historico` do cartão é o da leitura do motor: mesma versão e mesma contagem. */
+const conferirCartao = (motor: ComHistorico, t: CartaoComHistorico) => {
+  const lido = motor.eventosDaTask(t.projetoId, t.id)
+  expect(lido).not.toBeNull()
+  expect(t.historico).toEqual({ quantos: lido?.eventos.length, versao: lido?.versao })
+}
+
 function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempenho?: DepsDoMotor['desempenho']; emissao?: DepsDoMotor['emissao'] } = {}) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-motor-'))
   pastas.push(caminho)
@@ -58,6 +79,8 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
   }
   let tempo = 1_000_000
   const emitidos: Estado[] = []
+  /** O que de fato vai à tela: só o que mudou em cada envio (S2 b). */
+  const mudancas: MudancaDoEstado[] = []
   const avisos: Aviso[] = []
   let emFoco = false
   let visivel = true
@@ -81,7 +104,10 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     raizDoRepo,
     janelaVisivel: () => visivel,
     janelaEmFoco: () => emFoco,
-    emitirEstado: (e) => emitidos.push(e),
+    emitirEstado: (e, m) => {
+      emitidos.push(e)
+      mudancas.push(structuredClone(m))
+    },
     emitirConversa: () => undefined,
     notificar: (a) => avisos.push(a),
     projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
@@ -102,6 +128,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     motor,
     ciclo,
     emitidos,
+    mudancas,
     avisos,
     focar: (v: boolean) => (emFoco = v),
     mostrar: (v: boolean) => (visivel = v),
@@ -337,12 +364,13 @@ describe('motor', () => {
       writeFileSync(join(pasta, 'historico', '.git', 'HEAD'), 'ref: refs/heads/main')
       await esperarEventos()
       expect(releituras.length).toBe(antes)
-      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(false)
+      expect(historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker')).toBe(false)
 
       appendFileSync(join(pasta, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: 'nota do worker' })}\n`)
       const inicio = Date.now()
-      while (!c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker') && Date.now() - inicio < 3_000) await esperarEventos()
-      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(true)
+      while (!historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker') && Date.now() - inicio < 3_000) await esperarEventos()
+      expect(historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker')).toBe(true)
+      conferirCartao(c.motor, c.motor.estado().tasks[0])
       expect(releituras.length).toBeGreaterThan(antes)
     } finally {
       c.motor.parar()
@@ -361,10 +389,11 @@ describe('motor', () => {
     for (let segundo = 1; segundo <= 10; segundo += 1) {
       await c.ciclo(1_000)
       for (const t of c.motor.estado().tasks) {
-        if (!vistaEm.has(t.id) && t.eventos.some((e) => e.texto === `nota ${t.id}`)) vistaEm.set(t.id, segundo)
+        if (!vistaEm.has(t.id) && historicoDe(c.motor, t).some((e) => e.texto === `nota ${t.id}`)) vistaEm.set(t.id, segundo)
       }
     }
     expect([...vistaEm.keys()].sort()).toEqual([...ids].sort())
+    for (const t of c.motor.estado().tasks) conferirCartao(c.motor, t)
     // Nenhum ciclo releu tudo: cada task entrou num segundo diferente.
     expect(new Set(vistaEm.values()).size).toBe(ids.length)
   })
@@ -377,7 +406,8 @@ describe('motor', () => {
       appendFileSync(join(c.projeto.caminho, '.claude', 'orq', 'tasks', id, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: `nota ${id}` })}\n`)
     }
     await c.ciclo(10_100)
-    expect(c.motor.estado().tasks.every((t) => t.eventos.some((e) => e.texto === `nota ${t.id}`))).toBe(true)
+    expect(c.motor.estado().tasks.every((t) => historicoDe(c.motor, t).some((e) => e.texto === `nota ${t.id}`))).toBe(true)
+    for (const t of c.motor.estado().tasks) conferirCartao(c.motor, t)
   })
 
   it('o que muda no ciclo sai no máximo uma vez a cada 500 ms; a ação do Marcus sai na hora (S2 do mapa dos travamentos)', async () => {
@@ -386,18 +416,24 @@ describe('motor', () => {
     await c.ciclo()
     const antes = c.emitidos.length
     expect(antes).toBeGreaterThan(0)
-    // Um evento novo a cada 100 ms: cada ciclo refaz o retrato, mas só sai o de 500 ms.
+    // Um evento novo a cada 100 ms: cada ciclo refaz o retrato, mas só sai o de 500 ms. A versão do histórico no
+    // cartão identifica cada retrato (os eventos vêm pelo `eventosDaTask`, S2 d).
+    const versoes: string[] = []
     for (let i = 1; i <= 9; i += 1) {
       c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: `nota ${i}` })
       await c.ciclo(100)
-      expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe(`nota ${i}`)
+      const cartao = c.motor.estado().tasks[0]
+      expect(historicoDe(c.motor, cartao).at(-1)?.texto).toBe(`nota ${i}`)
+      conferirCartao(c.motor, cartao)
+      expect(versoes).not.toContain(cartao.historico.versao)
+      versoes[i] = cartao.historico.versao
     }
     expect(c.emitidos.length - antes).toBe(1)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 5')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versoes[5])
     // Parou de mudar: o que ficou segurado sai no ciclo em que o intervalo passa, e é o último.
     await c.ciclo(100)
     expect(c.emitidos.length - antes).toBe(2)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 9')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versoes[9])
     // Nada mudou: nada sai.
     await c.ciclo(500)
     expect(c.emitidos.length - antes).toBe(2)
@@ -409,6 +445,103 @@ describe('motor', () => {
     expect(c.motor.renomearProjeto('r1', 'Projeto renomeado').ok).toBe(true)
     expect(c.emitidos.length).toBe(depoisDoCiclo + 1)
     expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Projeto renomeado')
+  })
+
+  it('o estado vai por partes: a tela que junta os envios chega ao estado do motor, e o estado.obter vira a base (S2 b)', async () => {
+    const bytes: number[] = []
+    const c = cenario({ desempenho: { medir: (_parte, fn) => fn(), estadoEmitido: (n) => bytes.push(n) } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    proporTask(c.projeto.caminho, { titulo: 'Segunda', pedido: 'y' })
+    c.orca.agentes = [c.agente('s1', 'working', 't1:l1'), c.agente('s2', 'waiting', 't2:l2')]
+    await c.ciclo()
+    // A tela abre: pede o estado inteiro, com a versão.
+    let tela: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(tela.estado).toEqual(c.motor.estado())
+    const inteiro = bytes.at(-1) ?? 0
+    expect(inteiro).toBeGreaterThan(0)
+    const juntar = () => {
+      for (const m of c.mudancas.splice(0)) {
+        // Como a tela: a mudança de antes do estado inteiro é ignorada; buraco na sequência seria erro aqui.
+        const junta = juntarMudanca(tela, m)
+        if (junta === 'ignorar') continue
+        if (junta === 'pedir-inteiro') throw new Error(`a mudança ${m.versao} não fecha com a versão ${tela.versao}`)
+        tela = junta
+      }
+    }
+    // O primeiro ciclo ainda completa as sessões (terminal, desde): o retrato assenta no seguinte.
+    await c.ciclo(1_000)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Uma sessão muda de estado: vai só ela (e o que a mudança dela mexe), não o estado inteiro.
+    c.orca.agentes = [c.agente('s1', 'done', 't1:l1'), c.agente('s2', 'waiting', 't2:l2')]
+    await c.ciclo(1_000)
+    const ultima = c.mudancas.at(-1)
+    expect(ultima?.listas.sessoes?.itens.map((s) => (s as { id: string }).id)).toEqual(['s1'])
+    expect(ultima?.listas.projetos).toBeUndefined()
+    expect(bytes.at(-1)).toBeLessThan(inteiro)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Um evento na task: vai o cartão dela, com o histórico novo.
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'nota' })
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.listas.tasks?.itens.map((t) => (t as { id: string }).id)).toEqual([task.id])
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // Uma ação do Marcus muda um projeto: vai o projeto.
+    expect(c.motor.renomearProjeto('r1', 'Renomeado').ok).toBe(true)
+    expect(c.mudancas.at(-1)?.listas.projetos?.itens).toEqual([expect.objectContaining({ id: 'r1', nome: 'Renomeado' })])
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+    // A tela que recarrega pede de novo: nada estava pendente, o inteiro vem na versão em que a tela já estava, e as
+    // mudanças seguintes partem dela.
+    const recarregou: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(recarregou.versao).toBe(tela.versao)
+    expect(recarregou.estado).toEqual(tela.estado)
+    tela = recarregou
+    c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.desde).toBe(recarregou.versao)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+  })
+
+  it('o estado.obter manda antes o que estava segurado: outro chamador não deixa a tela sem a mudança nem fora de sequência (S2 b)', async () => {
+    const c = cenario({ emissao: { intervaloMs: 500 } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    await c.ciclo()
+    await c.ciclo(1_000)
+    // A tela em dia.
+    let tela: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    c.mudancas.splice(0)
+    const juntar = () => {
+      for (const m of c.mudancas.splice(0)) {
+        const junta = juntarMudanca(tela, m)
+        if (junta === 'ignorar') continue
+        if (junta === 'pedir-inteiro') throw new Error(`a mudança ${m.versao} não fecha com a versão ${tela.versao}`)
+        tela = junta
+      }
+    }
+    // Com a janela escondida, um evento novo fica segurado.
+    c.mostrar(false)
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'segurada' })
+    await c.ciclo(1_000)
+    expect(c.mudancas).toHaveLength(0)
+    // Outro chamador (um script, a tela que recarrega) pede o inteiro: o segurado sai antes, para a tela que estava em dia.
+    const outro: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(c.mudancas).toHaveLength(1)
+    expect(c.mudancas[0].listas.tasks?.itens.map((t) => (t as { id: string }).id)).toEqual([task.id])
+    juntar()
+    expect(tela.versao).toBe(outro.versao)
+    expect(tela.estado).toEqual(c.motor.estado())
+    expect(outro.estado).toEqual(c.motor.estado())
+    expect(historicoDe(c.motor, tela.estado.tasks[0]).at(-1)?.texto).toBe('segurada')
+    // O que vem depois fecha com a tela, sem pedir o inteiro.
+    c.mostrar(true)
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'depois' })
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.desde).toBe(outro.versao)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
   })
 
   it('com a janela escondida, o estado não sai; o último sai quando ela volta (S2 do mapa dos travamentos)', async () => {
@@ -424,12 +557,14 @@ describe('motor', () => {
     expect(c.motor.renomearProjeto('r1', 'Escondido').ok).toBe(true)
     expect(c.emitidos.length).toBe(antes)
     // O retrato continua em dia para quem pergunta (a tela que recarrega pede com `estado.obter`).
-    expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+    expect(historicoDe(c.motor, c.motor.estado().tasks[0]).at(-1)?.texto).toBe('nota 3')
+    conferirCartao(c.motor, c.motor.estado().tasks[0])
+    const versao = c.motor.estado().tasks[0].historico.versao
 
     c.mostrar(true)
     c.motor.aoMudarVisibilidade()
     expect(c.emitidos.length).toBe(antes + 1)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versao)
     expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Escondido')
     c.motor.aoMudarVisibilidade()
     expect(c.emitidos.length).toBe(antes + 1)
@@ -534,7 +669,8 @@ describe('motor', () => {
 
     const cartao = motor.estado().tasks.find((t) => t.id === direta.id)
     expect(cartao).toMatchObject({ estado: 'confirmada', andamento: 'em-andamento', orquestrador: 'T-0000000a', decisoes: [] })
-    expect(cartao?.eventos.map((e) => [e.tipo, e.texto])).toEqual([['task-confirmada', RESUMO_DA_TASK_CRIADA]])
+    expect(cartao && motor.eventosDaTask(cartao.projetoId, cartao.id)?.eventos.map((e) => [e.tipo, e.texto])).toEqual([['task-confirmada', RESUMO_DA_TASK_CRIADA]])
+    if (cartao) conferirCartao(motor, cartao)
     // Só a proposta gera "Task para confirmar"; a criada já confirmada não gera aviso nenhum.
     expect(c.avisos.map((a) => [a.tipo, a.corpo])).toEqual([['proposta', 'Talvez relatório']])
     expect(motor.vinculoDoTerminal('T-0000000a', direta.id)).toMatchObject({ confirmada: true, concluida: false })
@@ -1026,7 +1162,13 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     mkdirSync(join(c.caminho, 'public'), { recursive: true })
     writeFileSync(join(c.caminho, 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
     await c.ciclo(61_000)
-    expect(c.motor().estado().projetos[0]).toMatchObject({ logo: expect.stringMatching(/^data:image\/svg\+xml;base64,/), origemDoLogo: 'repositorio' })
+    // S2 c: o retrato leva só o endereço do protocolo (id e versão); a imagem vem pelo protocolo, servida pelo id.
+    const doRepositorio = c.motor().estado().projetos[0].logo
+    expect(doRepositorio).toMatch(/^houdini-logo:\/\/logo\/r1\?v=[0-9a-f]{12}$/)
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio' })
+    expect(c.motor().logoDoProjeto('r1')).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(c.motor().logoDoProjeto('r-nao')).toBeNull()
+    expect(JSON.stringify(c.motor().estado())).not.toContain('data:image')
     // Escolhida: precisa ser um formato aceito; grava no orquestrador.json e vale na hora.
     const fora = mkdtempSync(join(tmpdir(), 'teste-orq-logo-'))
     pastas.push(fora)
@@ -1036,7 +1178,11 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     const escolhida = join(fora, 'marca.png')
     writeFileSync(escolhida, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     c.escolherImagem(escolhida)
-    expect(await c.motor().escolherLogo('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'escolhido', logoEscolhido: true, logo: 'data:image/png;base64,iVBORw==' } })
+    const comEscolhida = await c.motor().escolherLogo('r1')
+    expect(comEscolhida).toMatchObject({ ok: true, projeto: { origemDoLogo: 'escolhido', logoEscolhido: true, logo: expect.stringMatching(/^houdini-logo:\/\/logo\/r1\?v=/) } })
+    // A imagem nova muda o endereço (o `<img>` busca de novo) e é a que o protocolo serve.
+    expect(comEscolhida.projeto?.logo).not.toBe(doRepositorio)
+    expect(c.motor().logoDoProjeto('r1')).toBe('data:image/png;base64,iVBORw==')
     expect(c.guardados()[0]).toMatchObject({ id: 'r1', logo: escolhida })
     c.reabrir()
     await c.ciclo()
@@ -1047,7 +1193,7 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     // A imagem escolhida sumiu do disco: cai para o automático, sem erro; a escolha continua gravada.
     rmSync(escolhida)
     await c.ciclo(61_000)
-    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio', logoEscolhido: true })
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio', logoEscolhido: true, logo: doRepositorio })
     // "Voltar ao automático" esquece a escolha.
     expect(c.motor().logoAutomatico('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'repositorio', logoEscolhido: false } })
     expect(c.guardados()[0]).not.toHaveProperty('logo')

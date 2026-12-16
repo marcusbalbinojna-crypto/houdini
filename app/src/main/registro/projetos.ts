@@ -1,5 +1,6 @@
 // Tasks, decisões, eventos e conversas dos projetos, lidos pelo registro do plugin (fonte única do formato),
 // e a ligação de cada uma com as sessões que o Orca lista.
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -28,6 +29,7 @@ import type {
   EstadoDoWorker,
   EventoTask,
   FilaDaTask,
+  HistoricoDaTask,
   Projeto,
   Sessao,
   SituacaoNaFila,
@@ -499,6 +501,33 @@ export function workersDaTask(
   return workers
 }
 
+/**
+ * Os eventos de cada leitura de task, já no formato da tela, e a versão deles (os 12 primeiros dígitos do SHA-1 dos
+ * eventos lidos). A leitura só é trocada quando a task muda (`relerProjeto`), então cada uma é traduzida uma vez: o
+ * `montarTasks` não refaz os 10 mil eventos a cada retrato, e a versão diz à tela quando o histórico mudou.
+ */
+const historicos = new WeakMap<TaskLida, HistoricoDaTask>()
+
+function historicoDa(lida: Extract<TaskLida, { task: Bruto }>): HistoricoDaTask {
+  let historico = historicos.get(lida)
+  if (!historico) {
+    const eventos = lida.eventos.map(paraEvento)
+    const versao = eventos.length ? createHash('sha1').update(JSON.stringify(lida.eventos)).digest('hex').slice(0, 12) : ''
+    historico = { versao, eventos }
+    historicos.set(lida, historico)
+  }
+  return historico
+}
+
+/**
+ * O histórico de uma task das leituras, como o painel da task pede (`task.eventos`): os mesmos eventos que o cartão
+ * levava no retrato. Nulo: projeto ou task fora das leituras, ou task ilegível.
+ */
+export function historicoDaTask(leituras: LeituraDoProjeto[], projetoId: string, taskId: string): HistoricoDaTask | null {
+  const lida = leituras.find((l) => l.projeto.id === projetoId)?.tasks.find((t) => 'task' in t && String(t.task.id) === taskId)
+  return lida && 'task' in lida ? historicoDa(lida) : null
+}
+
 export type Montagem = { tasks: TaskCartao[]; conversas: ConversaSemTask[]; vinculos: Map<string, Vinculo>; orquestradores: Map<string, string> }
 
 /** Monta os cartões de todas as tasks e marca cada sessão como orquestrador, worker ou avulsa. */
@@ -555,7 +584,7 @@ export function montarTasks(
       // Retomável pela sessão do Claude Code gravada ou, com o orquestrador no OpenCode, pelo terminal gravado.
       const lidaDaConversa = conversa ? conversaPorId.get(conversa) : undefined
       const retomavel = Boolean(lidaDaConversa && (lidaDaConversa.claudeSessionId || comOrquestradorNoOpencode(lidaDaConversa)))
-      const eventos = lida.eventos.map(paraEvento)
+      const { eventos, versao } = historicoDa(lida)
       const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch, indice)
       const decisoes = lida.decisoes.map(paraDecisao)
       const pendentes = avisosPendentes(lida.avisos)
@@ -595,7 +624,7 @@ export function montarTasks(
         workers,
         decisoes,
         avisosPendentes: pendentes,
-        eventos,
+        historico: { quantos: eventos.length, versao },
         tempoHumano: tempoHumanoDosEventos(lida.eventos),
         criadaEm: String(t.criadaEm ?? ''),
         erro: null
@@ -642,7 +671,7 @@ function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {
     gasto: null,
     workers: [],
     decisoes: [],
-    eventos: [],
+    historico: { quantos: 0, versao: '' },
     criadaEm: '',
     erro
   }

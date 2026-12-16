@@ -342,10 +342,7 @@ async function conectar(porta, prazo = 60_000) {
   /** Roda na janela do app (o mesmo que a tela faz: a ponte window.orq e o DOM). */
   const naJanela = (js) =>
     avaliar(`(async () => { const { BrowserWindow } = process.mainModule.require('electron'); const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed()); if (!w || w.webContents.isLoading()) return undefined; return await w.webContents.executeJavaScript(${JSON.stringify(js)}, true) })()`)
-  const estado = () =>
-    naJanela(
-      '(async () => { const e = await window.orq.estado(); return { atualizacao: e.atualizacao ?? null, servico: e.servico ?? null, sessoes: e.sessoes.map((s) => ({ id: s.id, estado: s.estado, encerrada: s.encerrada, claudeSessionId: s.claudeSessionId ?? null, retomada: s.retomada ?? null })), json: JSON.stringify(e) } })()'
-    )
+  const estado = () => naJanela(LER_ESTADO_NA_JANELA)
   const item = () => naJanela("(() => { const i = document.querySelector('.item-atualizacao'); return i ? { texto: i.innerText.replace(/\\s+/g, ' ').trim(), dica: i.title, botoes: [...i.querySelectorAll('button')].map((b) => b.innerText.trim()) } : null })()")
   /**
    * Clica no botão do item da faixa de cima com este rótulo (nulo: a versão, que procura agora), esperando a tela
@@ -412,6 +409,13 @@ function lerJson(arquivo) {
  * PID reaproveitado no lugar de um pai que morreu não faz de um processo alheio um descendente. Devolve pid e hora de
  * criação, para conferir que é o mesmo processo na hora de encerrar.
  */
+/**
+ * O que o ensaio lê do estado, rodado na janela do app. O `window.orq.estado()` devolve `{ versao, estado }` desde o
+ * envio por partes (S2 b do mapa dos travamentos): o estado inteiro vem em `.estado`.
+ */
+export const LER_ESTADO_NA_JANELA =
+  '(async () => { const { estado: e } = await window.orq.estado(); return { atualizacao: e.atualizacao ?? null, servico: e.servico ?? null, sessoes: e.sessoes.map((s) => ({ id: s.id, estado: s.estado, encerrada: s.encerrada, claudeSessionId: s.claudeSessionId ?? null, retomada: s.retomada ?? null })), json: JSON.stringify(e) } })()'
+
 export function descendentesDe(lista, raiz) {
   const porPid = new Map(lista.map((p) => [p.pid, p]))
   const dentro = new Set(lista.filter(raiz).map((p) => p.pid))

@@ -1,8 +1,9 @@
 // Contadores de desempenho do processo principal (mapa dos travamentos, seção 3.2). O log() do app vai só ao console,
 // que o app instalado não tem: sem isto, um travamento passado não deixa rastro. A cada 10 s, uma linha JSON em
 // `userData/desempenho.jsonl`: o atraso do event loop (p50, p99, máximo), a utilização dele, quantas vezes rodaram e
-// quanto somaram as partes que mais pesam, o tamanho do último estado emitido, os ganchos recebidos, os terminais e o
-// que a tela mandou. O custo é o do histograma do Node, de somas e de contagens: nada de serializar o estado de novo.
+// quanto somaram as partes que mais pesam, o tamanho do último envio do estado e a soma dos envios na janela (o que de
+// fato sai pelo IPC: só as partes que mudaram, ou o estado inteiro que a tela pede ao abrir), os ganchos recebidos,
+// os terminais e o que a tela mandou. O custo é o do histograma do Node, de somas e de contagens: nada de serializar o estado de novo.
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { type EventLoopUtilization, monitorEventLoopDelay, performance } from 'node:perf_hooks'
@@ -67,6 +68,7 @@ export function criarDesempenho(opcoes: OpcoesDoDesempenho) {
   let medidas = new Map<Parte, Medida>()
   let ganchos = 0
   let bytesDoEstado: number | null = null
+  let bytesNaJanela = 0
   let tela: RelatoDaTela | null = null
   let relogio: ReturnType<typeof setInterval> | null = null
 
@@ -95,12 +97,14 @@ export function criarDesempenho(opcoes: OpcoesDoDesempenho) {
       utilizacao: umaCasa(elu.utilization * 100),
       partes,
       bytesDoEstado,
+      bytesNaJanela,
       ganchos,
       ...(opcoes.terminais ? { terminais: opcoes.terminais() } : {}),
       tela
     }
     atraso.reset()
     medidas = new Map()
+    bytesNaJanela = 0
     ganchos = 0
     tela = null
     return resultado
@@ -130,9 +134,13 @@ export function criarDesempenho(opcoes: OpcoesDoDesempenho) {
     },
     /** Uma vez da `parte`, com o tempo já medido por quem chamou (partes com espera no meio, como as ligações). */
     somar,
-    /** Tamanho do último estado emitido (o texto que o motor já serializou para comparar). */
+    /**
+     * Um envio do estado à tela: o tamanho do que saiu (as partes que mudaram, ou o estado inteiro), somado dos textos
+     * que o motor já montou para comparar.
+     */
     estadoEmitido(tamanho: number): void {
       bytesDoEstado = tamanho
+      bytesNaJanela += tamanho
     },
     gancho(): void {
       ganchos += 1

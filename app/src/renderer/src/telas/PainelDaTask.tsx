@@ -30,6 +30,7 @@ import { SecaoDoPainel } from '../componentes/SecaoDoPainel'
 import { SituacaoDaRetomada } from '../componentes/SituacaoDaRetomada'
 import { Lampada } from '../componentes/basicos'
 import { mensagemDeErro, useAgora, useOrq } from '../estado'
+import { useHistoricoDaTask } from '../historicoDaTask'
 import { ROTULO_DO_ANDAMENTO, ROTULO_DO_ESTADO, estadoVisivel, rotuloDoWorker, tasksDaSessao, tempoDeIso } from '../util'
 
 const TIPO_DO_EVENTO: Record<string, string> = {
@@ -369,6 +370,8 @@ function ConsumoDoWorkerNaLista({ worker, consumo }: { worker: WorkerDaTask; con
 export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCartao; mostrarCartoes?: boolean }) {
   const { estado, irPara } = useOrq()
   const agora = useAgora()
+  // Os eventos não vêm no estado (S2 d): o painel pede os desta task, e de novo quando a versão do histórico muda.
+  const historico = useHistoricoDaTask(task)
   const pendentes = task.decisoes.filter((d) => !d.resposta && !d.erro)
   const respondidas = task.decisoes.filter((d) => d.resposta)
   const comAvisoPendente = respondidas.filter((d) => !d.avisadaEm)
@@ -540,9 +543,9 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
         </SecaoDoPainel>
       )}
 
-      <SecaoDoPainel secao="eventos" titulo="Histórico" resumo={task.eventos.length}>
+      <SecaoDoPainel secao="eventos" titulo="Histórico" resumo={task.historico.quantos}>
         <ol className="eventos">
-          {[...task.eventos]
+          {[...historico]
             .reverse()
             .slice(0, 14)
             .map((e, i) => (

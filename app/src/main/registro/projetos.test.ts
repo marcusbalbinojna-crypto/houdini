@@ -18,7 +18,20 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
-import { type ConversaLida, etiquetaDe, filaDoCartao, indexarSessoes, lerProjeto, montarTasks, relerProjeto, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
+import {
+  type ConversaLida,
+  etiquetaDe,
+  filaDoCartao,
+  historicoDaTask,
+  indexarSessoes,
+  lerProjeto,
+  montarTasks,
+  paraEvento,
+  relerProjeto,
+  resumoDoAgora,
+  sessaoDaConversa,
+  workersDaTask
+} from './projetos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -255,6 +268,55 @@ describe('workersDaTask (Decisão 8)', () => {
 })
 
 describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
+  it('o cartão não leva os eventos, só quantos são e a versão; o histórico tem os mesmos que o cartão levava (S2 d)', () => {
+    const projeto = projetoTemporario()
+    const { task } = proporTask(projeto.caminho, { titulo: 'Longa', pedido: 'p' })
+    const { task: vazia } = proporTask(projeto.caminho, { titulo: 'Sem eventos', pedido: 'p' })
+    const pasta = pastaTask(projeto.caminho, task.id)
+    for (let i = 0; i < 230; i += 1) acrescentarEvento(pasta, { tipo: i % 3 ? 'nota' : 'worker-iniciado', ator: 'orquestrador', agente: 'codex', resumo: `passo ${i}`, workerApp: `T-${String(i).padStart(8, '0')}` })
+    writeFileSync(join(pastaTask(projeto.caminho, vazia.id), 'eventos.jsonl'), '')
+    const leituras = [lerProjeto(projeto)]
+    const { tasks } = montarTasks(leituras, [], semDispatch)
+    const cartao = tasks.find((t) => t.id === task.id)
+    expect(cartao).not.toHaveProperty('eventos')
+    expect(JSON.stringify(tasks)).not.toContain('passo 229')
+    // Os mesmos 200 últimos de antes, já no formato da tela, e a contagem que o "Histórico" recolhido mostra.
+    const lida = leituras[0].tasks.find((t) => 'task' in t && t.task.id === task.id)
+    const esperado = lida && 'task' in lida ? lida.eventos.map(paraEvento) : []
+    expect(esperado).toHaveLength(200)
+    const historico = historicoDaTask(leituras, 'r1', task.id)
+    expect(historico?.eventos).toEqual(esperado)
+    expect(historico?.eventos.at(-1)?.texto).toBe('passo 229')
+    expect(cartao?.historico).toEqual({ quantos: 200, versao: historico?.versao })
+    // Os workers continuam vindo dos eventos (os de `worker-iniciado` entre os 200).
+    expect(cartao?.workers.length).toBe(esperado.filter((e) => e.tipo === 'worker-iniciado').length)
+    // Task sem eventos: nenhum, versão vazia.
+    expect(tasks.find((t) => t.id === vazia.id)?.historico).toEqual({ quantos: 0, versao: '' })
+    expect(historicoDaTask(leituras, 'r1', vazia.id)).toEqual({ versao: '', eventos: [] })
+    // Fora das leituras: nulo.
+    expect(historicoDaTask(leituras, 'r1', 'nao-existe')).toBeNull()
+    expect(historicoDaTask(leituras, 'r2', task.id)).toBeNull()
+  })
+
+  it('a versão do histórico só muda quando os eventos mudam; cada leitura é traduzida uma vez (S2 d)', () => {
+    const projeto = projetoTemporario()
+    const { task: a } = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'p' })
+    const { task: b } = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'p' })
+    const leitura = lerProjeto(projeto)
+    const versaoDe = (l: typeof leitura, id: string) => montarTasks([l], [], semDispatch).tasks.find((t) => t.id === id)?.historico.versao
+    const antes = versaoDe(leitura, a.id)
+    // Reler tudo do zero (leituras novas) dá a mesma versão: ela vem do conteúdo, não da leitura.
+    expect(versaoDe(lerProjeto(projeto), a.id)).toBe(antes)
+    // A mesma leitura em dois retratos: os mesmos eventos, sem traduzir de novo.
+    expect(historicoDaTask([leitura], 'r1', a.id)?.eventos).toBe(historicoDaTask([leitura], 'r1', a.id)?.eventos)
+    // O evento novo muda a versão da Alfa; a Beta, relida junto e sem mudança, fica com a dela.
+    acrescentarEvento(pastaTask(projeto.caminho, a.id), { tipo: 'nota', ator: 'orquestrador', resumo: 'nova' })
+    const { leitura: depois } = relerProjeto(projeto, leitura, { tasks: new Set([a.id, b.id]), conversas: false })
+    expect(versaoDe(depois, a.id)).not.toBe(antes)
+    expect(versaoDe(depois, b.id)).toBe(versaoDe(leitura, b.id))
+    expect(historicoDaTask([depois], 'r1', a.id)?.eventos.at(-1)?.texto).toBe('nova')
+  })
+
   it('a task do plugin aparece com estratégia, workers, decisões e eventos, sem conversão (AT-017, SC9)', () => {
     const projeto = projetoTemporario()
     registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', sessionId: 'id-do-plugin', terminalId: 'term_orq' })
@@ -266,7 +328,8 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     criarDecisao(projeto.caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir notas canceladas?', opcoes: ['Sim', 'Não'] })
 
     const sessoes = [sessao('orq', { terminal: 'term_orq', estado: 'done', titulo: 'Conversa C-9879cc orq' }), sessao('w1', { terminal: 'term_w1', agente: 'codex', estado: 'working' })]
-    const { tasks, vinculos, orquestradores } = montarTasks([lerProjeto(projeto)], sessoes, (d) => (d === 'ctx_1' ? 'term_w1' : null))
+    const leituras = [lerProjeto(projeto)]
+    const { tasks, vinculos, orquestradores } = montarTasks(leituras, sessoes, (d) => (d === 'ctx_1' ? 'term_w1' : null))
 
     expect(tasks).toHaveLength(1)
     const t = tasks[0]
@@ -277,7 +340,9 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
       ['D-002', 'decisao', null]
     ])
     expect(t.workers.map((w) => [w.sessao, w.estado])).toEqual([['w1', 'working']])
-    expect(t.eventos.map((e) => e.tipo)).toEqual(['task-proposta', 'decisao-criada', 'decisao-respondida', 'task-confirmada', 'estrategia', 'worker-iniciado', 'decisao-criada'])
+    // Os eventos vêm pelo histórico (o painel pede); o cartão leva quantos são e a versão (S2 d).
+    expect(historicoDaTask(leituras, t.projetoId, t.id)?.eventos.map((e) => e.tipo)).toEqual(['task-proposta', 'decisao-criada', 'decisao-respondida', 'task-confirmada', 'estrategia', 'worker-iniciado', 'decisao-criada'])
+    expect(t.historico).toEqual({ quantos: 7, versao: expect.stringMatching(/^[0-9a-f]{12}$/) })
     expect(vinculos.get('orq')).toMatchObject({ papel: 'orquestrador', conversa: 'C-9879cc', tasks: [{ id: task.id }] })
     expect(vinculos.get('w1')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
     expect(orquestradores.get('r1/C-9879cc')).toBe('orq')
@@ -295,12 +360,13 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     acrescentarEvento(pastaAntiga, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', para: nova.id, resumo: `passou para a task ${nova.id}: Corrigir o aviso` })
 
     const worker = sessao('T-1b50ef1f', { origem: 'app', papelNoApp: 'worker', estado: 'done', titulo: 'Corrigir o aviso' })
-    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [worker], semDispatch)
+    const leituras = [lerProjeto(projeto)]
+    const { tasks, vinculos } = montarTasks(leituras, [worker], semDispatch)
     const porId = new Map(tasks.map((t) => [t.id, t]))
     expect(porId.get(antiga.id)?.workers).toEqual([])
     expect(porId.get(nova.id)?.workers.map((w) => [w.sessao, w.resumo, w.modelo?.motivo])).toEqual([['T-1b50ef1f', 'Corrigir o aviso', 'bug']])
     expect(vinculos.get('T-1b50ef1f')).toMatchObject({ papel: 'worker', tasks: [{ id: nova.id }] })
-    expect(porId.get(antiga.id)?.eventos.at(-1)).toMatchObject({ tipo: 'worker-movido', texto: `passou para a task ${nova.id}: Corrigir o aviso` })
+    expect(historicoDaTask(leituras, 'r1', antiga.id)?.eventos.at(-1)).toMatchObject({ tipo: 'worker-movido', texto: `passou para a task ${nova.id}: Corrigir o aviso` })
   })
 
   it('depois de fechar e reabrir o app, o orquestrador encerrado segue orquestrador e o worker segue ligado a ele', () => {
@@ -361,10 +427,11 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     proporTask(projeto.caminho, { titulo: 'Sem resumo', pedido: 'b' })
     definirAgora(projeto.caminho, com.id, 'Lendo o pedido.')
     const gravada = definirAgora(projeto.caminho, com.id, 'Worker codex nos testes.')
-    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const leituras = [lerProjeto(projeto)]
+    const { tasks } = montarTasks(leituras, [], semDispatch)
     const cartao = tasks.find((t) => t.id === com.id)
     expect(cartao?.resumoDoAgora).toEqual({ texto: 'Worker codex nos testes.', em: gravada.agora.em })
-    expect(cartao?.eventos.filter((e) => e.tipo === 'agora').map((e) => e.texto)).toEqual(['Lendo o pedido.', 'Worker codex nos testes.'])
+    expect(historicoDaTask(leituras, 'r1', com.id)?.eventos.filter((e) => e.tipo === 'agora').map((e) => e.texto)).toEqual(['Lendo o pedido.', 'Worker codex nos testes.'])
     expect(tasks.find((t) => t.id === 'sem-resumo')?.resumoDoAgora).toBeNull()
   })
 
