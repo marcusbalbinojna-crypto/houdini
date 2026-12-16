@@ -8,6 +8,7 @@
 import { ChevronRight } from 'lucide-react'
 import { memo, useId, useMemo, useState } from 'react'
 import { APARENCIA_DO_SUBAGENTE, type SubagenteDaSessao, subagentesNaLista } from '@shared/subagentes'
+import { iguais } from '../../iguais'
 import { Lampada } from '../basicos'
 
 type Props = {
@@ -22,6 +23,7 @@ type Props = {
   aoEscolher(id: string): void
 }
 
+// Memo pelo conteúdo (iguais): a lista de subagentes chega nova a cada retrato, e por referência o memo nunca segurava.
 export const SubagentesDaSessao = memo(function SubagentesDaSessao({ sessao, nome, subagentes, nivel, comWorkers, aoEscolher }: Props) {
   const id = useId()
   const [escolha, setEscolha] = useState<boolean | null>(null)
@@ -79,4 +81,4 @@ export const SubagentesDaSessao = memo(function SubagentesDaSessao({ sessao, nom
       </ul>
     </div>
   )
-})
+}, iguais)

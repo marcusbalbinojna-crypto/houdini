@@ -29,6 +29,16 @@ describe('iguais (conteúdo, não referência)', () => {
     expect(iguais([], {})).toBe(false)
   })
 
+  it('props da linha da lista vindas de dois retratos com o mesmo conteúdo (o IPC sempre entrega objetos novos): iguais; a sessão mudou: não', () => {
+    const aoEscolher = () => undefined
+    const retrato = { id: 'T-1', estado: 'working', titulo: 'Worker', vinculo: { papel: 'worker', tasks: [{ chave: 'p/t', titulo: 'T' }] }, subagentes: [{ id: 's', fim: null }] }
+    const props = (sessao: unknown) => ({ sessao, exibicao: { estado: 'working', rotulo: 'trabalhando', viaWorkers: false }, tempo: 'há 3 min', atual: false, aoEscolher })
+    const ipc = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
+    expect(iguais(props(ipc(retrato)), props(ipc(retrato)))).toBe(true)
+    expect(iguais(props(ipc(retrato)), props({ ...ipc(retrato), estado: 'waiting' }))).toBe(false)
+    expect(iguais(props(ipc(retrato)), { ...props(ipc(retrato)), aoEscolher: () => undefined })).toBe(false)
+  })
+
   it('função, Set, Map e Date só são iguais a si mesmos', () => {
     const f = () => 1
     expect(iguais({ f }, { f })).toBe(true)
