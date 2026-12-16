@@ -88,6 +88,7 @@ import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
 import { type LeituraDoProjeto, lerProjeto, montarTasks } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
+import { alvoDoVigia } from './registro/vigia'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
 import * as kanban from './kanban'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from '@shared/kanban'
@@ -420,9 +421,10 @@ export function criarMotor(deps: DepsDoMotor) {
     for (const pasta of pastas) {
       if (vigias.has(pasta)) continue
       try {
-        // Gravar o kanban não muda o registro: o evento dentro de `kanban/` não faz reler nada (Decisão 124).
-        const vigia = watch(pasta, { recursive: true }, (_evento, nome) => {
-          if (kanban.ehDoKanban(nome)) return
+        // Só o que `lerProjeto` lê faz reler (S1 do mapa dos travamentos): o kanban (Decisão 124) e os artefatos dos
+        // workers dentro das tasks (logs, imagens, benches, `historico/**/.git`) não.
+        const vigia = watch(pasta, { recursive: true }, (evento, nome) => {
+          if (alvoDoVigia(evento, nome).tipo === 'nada') return
           registroSujo = true
         })
         vigia.on('error', () => {

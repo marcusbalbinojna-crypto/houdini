@@ -6,7 +6,7 @@ import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, p
 import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
-import { criarMotor, semRepetidos } from './estado'
+import { type DepsDoMotor, criarMotor, semRepetidos } from './estado'
 import { INTERVALO_DE_REAVISO_MS } from './registro/decisoes'
 import { avisoDeGasto } from './registro/gasto'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 /** Orca falso: o teste muda agentes e terminais entre um ciclo e outro. */
-function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso } = {}) {
+function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempenho?: DepsDoMotor['desempenho'] } = {}) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-motor-'))
   pastas.push(caminho)
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
@@ -85,6 +85,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso } = {}) 
     notificar: (a) => avisos.push(a),
     projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
     uso: opcoes.uso,
+    desempenho: opcoes.desempenho,
     agora: () => tempo
   })
   const ciclo = async (ms = 2_100) => {
@@ -258,6 +259,51 @@ describe('motor', () => {
         await c.ciclo(10)
       }
       expect(c.motor.estado().tasks.map((t) => t.titulo).sort()).toEqual(['Primeira', 'Segunda'])
+    } finally {
+      c.motor.parar()
+    }
+  })
+
+  it('o vigia não relê o registro pelos artefatos dos workers dentro da task, só pelo que o motor lê (S1 do mapa dos travamentos)', async () => {
+    const releituras: string[] = []
+    const desempenho: DepsDoMotor['desempenho'] = {
+      medir: (parte, fn) => {
+        if (parte === 'lerProjeto') releituras.push(parte)
+        return fn()
+      },
+      estadoEmitido: () => undefined
+    }
+    const c = cenario({ guardarProjeto: true, desempenho })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    const pasta = join(c.projeto.caminho, '.claude', 'orq', 'tasks', task.id)
+    c.orca.aberto = false
+    c.motor.iniciar()
+    const esperarEventos = async () => {
+      // O relógio do motor anda 10 ms por ciclo: a varredura de segurança não chega; só o vigia faz reler.
+      for (let i = 0; i < 8; i += 1) {
+        await new Promise((r) => setTimeout(r, 50))
+        await c.ciclo(10)
+      }
+    }
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      await c.ciclo(10)
+      const antes = releituras.length
+      writeFileSync(join(pasta, 'check.log'), 'saída do worker')
+      writeFileSync(join(pasta, 'depois.png'), 'png')
+      mkdirSync(join(pasta, 'bench'), { recursive: true })
+      writeFileSync(join(pasta, 'bench', '01.mjs'), '// bench')
+      mkdirSync(join(pasta, 'historico', '.git'), { recursive: true })
+      writeFileSync(join(pasta, 'historico', '.git', 'HEAD'), 'ref: refs/heads/main')
+      await esperarEventos()
+      expect(releituras.length).toBe(antes)
+      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(false)
+
+      appendFileSync(join(pasta, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: 'nota do worker' })}\n`)
+      const inicio = Date.now()
+      while (!c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker') && Date.now() - inicio < 3_000) await esperarEventos()
+      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(true)
+      expect(releituras.length).toBeGreaterThan(antes)
     } finally {
       c.motor.parar()
     }
