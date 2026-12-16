@@ -177,6 +177,12 @@ export type DepsDoMotor = {
   diarioDosAvisos?: (entrada: EntradaDoDiarioDosAvisos) => void
   /** Contadores de desempenho (`desempenho.jsonl` em userData): o tempo do retrato, da leitura do registro e da emissão. */
   desempenho?: Pick<Desempenho, 'medir' | 'estadoEmitido'>
+  /**
+   * Ritmo da emissão do estado (S2 do mapa dos travamentos). O que muda no ciclo (ganchos, lista do Orca, registro)
+   * sai no máximo uma vez a cada `intervaloMs`; uma ação do Marcus sai na hora. Com a janela escondida ou minimizada,
+   * nada sai; o último estado vai quando ela volta (`aoMudarVisibilidade`). Sem ele, cada retrato que mudou sai na hora.
+   */
+  emissao?: { intervaloMs: number }
 }
 
 /** O Orca pode listar a mesma sessão duas vezes por um instante: fica uma entrada por id. */
@@ -243,6 +249,9 @@ export function criarMotor(deps: DepsDoMotor) {
   let semBase = true
   let estadoAtual: Estado = vazio()
   let ultimoEnviado = ''
+  /** O retrato mudou desde a última emissão e ainda não saiu (ritmo da emissão ou janela escondida). */
+  let emissaoPendente = false
+  let emitidoEm = Number.NEGATIVE_INFINITY
   let ultimaConversaEnviada = ''
 
   let situacaoDoOrca: Estado['orca'] = { aberto: false, versao: null, motivo: 'Consultando o Orca…' }
@@ -541,8 +550,36 @@ export function criarMotor(deps: DepsDoMotor) {
     })
   }
 
-  function recalcular(): void {
+  /**
+   * Refaz o retrato e o emite. `doCiclo`: a mudança veio do ciclo (ganchos, Orca, registro, uso) e segue o ritmo da
+   * emissão; sem ele, é uma ação do Marcus, que sai na hora.
+   */
+  function recalcular(doCiclo = false): void {
     medir('recalcular', refazerRetrato)
+    emitir(doCiclo)
+  }
+
+  function emitir(doCiclo: boolean): void {
+    emissaoPendente = true
+    const ritmoDaEmissao = deps.emissao
+    if (!ritmoDaEmissao) return enviarEstado()
+    if (!deps.janelaVisivel()) return
+    if (doCiclo && agora() - emitidoEm < ritmoDaEmissao.intervaloMs) return
+    enviarEstado()
+  }
+
+  /** Manda o estado à tela se mudou desde o último envio. O texto da comparação só é montado aqui, uma vez por envio. */
+  function enviarEstado(): void {
+    emissaoPendente = false
+    medir('emitirEstado', () => {
+      const { agora: _agora, ...semRelogio } = estadoAtual
+      const texto = JSON.stringify(semRelogio)
+      if (texto === ultimoEnviado) return
+      ultimoEnviado = texto
+      emitidoEm = agora()
+      deps.desempenho?.estadoEmitido(texto.length)
+      deps.emitirEstado(estadoAtual)
+    })
   }
 
   function refazerRetrato(): void {
@@ -615,14 +652,6 @@ export function criarMotor(deps: DepsDoMotor) {
       ...(deps.tarefas ? { tarefas: deps.tarefas() } : {}),
       ...(deps.computer ? { computer: deps.computer() } : {})
     }
-    medir('emitirEstado', () => {
-      const { agora: _agora, ...semRelogio } = estadoAtual
-      const texto = JSON.stringify(semRelogio)
-      if (texto === ultimoEnviado) return
-      ultimoEnviado = texto
-      deps.desempenho?.estadoEmitido(texto.length)
-      deps.emitirEstado(estadoAtual)
-    })
     if (!deps.janelaEmFoco()) for (const aviso of avisos) deps.notificar(aviso)
   }
 
@@ -816,27 +845,29 @@ export function criarMotor(deps: DepsDoMotor) {
       if (app && (await app.atualizarAproximados())) appSujo = true
       // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
       if (app?.atualizarSubagentes()) appSujo = true
-      if (mudou || registroMudou || registroSujo || sujos.size || appSujo) recalcular()
+      if (mudou || registroMudou || registroSujo || sujos.size || appSujo) recalcular(true)
       if (retrato && situacaoDoOrca.aberto) {
         const leuPedidos = await lerPedidosNovos(retrato.sessoes)
         const resolveu = await resolverDispatches(retrato.tasks)
-        if (leuPedidos || resolveu) recalcular()
+        if (leuPedidos || resolveu) recalcular(true)
       }
       // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado. Decisões respondidas e os
       // avisos guardados na pasta da task (worker parou, interrompido, estratégia) saem pelo mesmo laço, do disco.
       if (retrato) await decisoes.entregarPendentes(retrato.tasks)
       // Um aviso passou a esperar por outro motivo (ou saiu): o painel mostra já, sem esperar o próximo retrato.
-      if (decisoes.esperasMudaram()) recalcular()
+      if (decisoes.esperasMudaram()) recalcular(true)
       // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
       if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
         // O aviso entregue grava o `gastoAvisado` no arquivo da conversa.
         for (const p of projetos) marcar(p.id, { conversas: true })
-        recalcular()
+        recalcular(true)
       }
       if (conversaAberta && deps.janelaVisivel() && tempo >= proximos.conversa) {
         await atualizarConversa()
         proximos.conversa = tempo + ritmo('conversa')
       }
+      // O que o ritmo da emissão segurou num ciclo anterior sai quando o intervalo passa (no máximo um ciclo depois).
+      if (emissaoPendente) emitir(true)
     } catch (erro) {
       log(`ciclo: ${(erro as Error).stack ?? erro}`)
     } finally {
@@ -1010,6 +1041,8 @@ export function criarMotor(deps: DepsDoMotor) {
     sessao: (id: string): Sessao | null => sessoesPorId.get(id) ?? null,
     aoMudarVisibilidade(): void {
       proximos = { ...proximos, agentes: Math.min(proximos.agentes, agora() + ritmo('agentes')), conversa: 0 }
+      // A janela voltou: o último estado, que ficou guardado enquanto ela estava escondida, sai já.
+      if (emissaoPendente && deps.janelaVisivel()) enviarEstado()
     },
 
     async abrirConversa(id: string): Promise<Conversa> {

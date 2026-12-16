@@ -1098,6 +1098,8 @@ app.whenReady().then(async () => {
     raizDoRepo,
     janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
     janelaEmFoco: () => Boolean(janela && !janela.isDestroyed() && janela.isFocused()),
+    // S2 do mapa dos travamentos: o estado (5,7 MB) sai no máximo 2 vezes por segundo, e nada com a janela escondida.
+    emissao: { intervaloMs: 500 },
     emitirEstado: (estado) => {
       if (!primeiroRetrato && estado.orca.aberto) {
         primeiroRetrato = true

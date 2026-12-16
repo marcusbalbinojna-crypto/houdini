@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 /** Orca falso: o teste muda agentes e terminais entre um ciclo e outro. */
-function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempenho?: DepsDoMotor['desempenho'] } = {}) {
+function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempenho?: DepsDoMotor['desempenho']; emissao?: DepsDoMotor['emissao'] } = {}) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-motor-'))
   pastas.push(caminho)
   const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }
@@ -60,6 +60,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
   const emitidos: Estado[] = []
   const avisos: Aviso[] = []
   let emFoco = false
+  let visivel = true
   let guardados: Projeto[] = opcoes.guardarProjeto ? [projeto] : []
   const motor = criarMotor({
     orca: async <T,>(args: string[]): Promise<T> => {
@@ -78,7 +79,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
       throw new Error(`chamada inesperada: ${args.join(' ')}`)
     },
     raizDoRepo,
-    janelaVisivel: () => true,
+    janelaVisivel: () => visivel,
     janelaEmFoco: () => emFoco,
     emitirEstado: (e) => emitidos.push(e),
     emitirConversa: () => undefined,
@@ -86,6 +87,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     projetosGuardados: { ler: () => guardados, gravar: (p) => (guardados = p) },
     uso: opcoes.uso,
     desempenho: opcoes.desempenho,
+    emissao: opcoes.emissao,
     agora: () => tempo
   })
   const ciclo = async (ms = 2_100) => {
@@ -102,6 +104,7 @@ function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempe
     emitidos,
     avisos,
     focar: (v: boolean) => (emFoco = v),
+    mostrar: (v: boolean) => (visivel = v),
     guardados: () => guardados
   }
 }
@@ -338,6 +341,61 @@ describe('motor', () => {
     }
     await c.ciclo(10_100)
     expect(c.motor.estado().tasks.every((t) => t.eventos.some((e) => e.texto === `nota ${t.id}`))).toBe(true)
+  })
+
+  it('o que muda no ciclo sai no máximo uma vez a cada 500 ms; a ação do Marcus sai na hora (S2 do mapa dos travamentos)', async () => {
+    const c = cenario({ emissao: { intervaloMs: 500 } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    await c.ciclo()
+    const antes = c.emitidos.length
+    expect(antes).toBeGreaterThan(0)
+    // Um evento novo a cada 100 ms: cada ciclo refaz o retrato, mas só sai o de 500 ms.
+    for (let i = 1; i <= 9; i += 1) {
+      c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: `nota ${i}` })
+      await c.ciclo(100)
+      expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe(`nota ${i}`)
+    }
+    expect(c.emitidos.length - antes).toBe(1)
+    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 5')
+    // Parou de mudar: o que ficou segurado sai no ciclo em que o intervalo passa, e é o último.
+    await c.ciclo(100)
+    expect(c.emitidos.length - antes).toBe(2)
+    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 9')
+    // Nada mudou: nada sai.
+    await c.ciclo(500)
+    expect(c.emitidos.length - antes).toBe(2)
+
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'nota 11' })
+    await c.ciclo(100)
+    const depoisDoCiclo = c.emitidos.length
+    // A ação do Marcus logo depois de um envio não espera o intervalo.
+    expect(c.motor.renomearProjeto('r1', 'Projeto renomeado').ok).toBe(true)
+    expect(c.emitidos.length).toBe(depoisDoCiclo + 1)
+    expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Projeto renomeado')
+  })
+
+  it('com a janela escondida, o estado não sai; o último sai quando ela volta (S2 do mapa dos travamentos)', async () => {
+    const c = cenario({ emissao: { intervaloMs: 500 } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    await c.ciclo()
+    const antes = c.emitidos.length
+    c.mostrar(false)
+    for (let i = 1; i <= 3; i += 1) {
+      c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: `nota ${i}` })
+      await c.ciclo(1_000)
+    }
+    expect(c.motor.renomearProjeto('r1', 'Escondido').ok).toBe(true)
+    expect(c.emitidos.length).toBe(antes)
+    // O retrato continua em dia para quem pergunta (a tela que recarrega pede com `estado.obter`).
+    expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+
+    c.mostrar(true)
+    c.motor.aoMudarVisibilidade()
+    expect(c.emitidos.length).toBe(antes + 1)
+    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+    expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Escondido')
+    c.motor.aoMudarVisibilidade()
+    expect(c.emitidos.length).toBe(antes + 1)
   })
 
   it('antes de escrever, relê a lista: se a sessão abriu um pedido, a mensagem não sai', async () => {
