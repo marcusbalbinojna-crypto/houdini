@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { homedir, uptime, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, powerMonitor, safeStorage, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, ipcMain, powerMonitor, safeStorage, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import type { EstadoDoEscritorio } from '@shared/escritorio'
@@ -26,6 +26,7 @@ import { criarEstadoEmDisco } from './computer/estadoEmDisco'
 import { criarPastaDoServidor } from './computer/pasta'
 import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
+import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
 import { TIPOS_DO_LOGO } from './projetos/logo'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
@@ -97,6 +98,8 @@ if (!primeiraInstancia) app.quit()
 
 let janela: BrowserWindow | null = null
 let primeiroRetrato = false
+/** Contadores de desempenho (`desempenho.jsonl` em userData): criados na abertura, antes do motor e dos terminais. */
+let desempenho: Desempenho | null = null
 const notificacoes = new Set<Notification>()
 
 function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
@@ -410,6 +413,7 @@ async function criarTerminais(
     aoParar: (claudeSessionId) => uso.marcar(claudeSessionId),
     // O mesmo retrato que o painel da task lê (estado.ts): o `task concluir` grava o consumo que o painel mostra (U2).
     retratoDoUso: () => uso.retrato(),
+    aoReceberGancho: () => desempenho?.gancho(),
     emitirDados: (sessao, dados) => janela?.webContents.send('terminal.dados', { sessao, dados }),
     aoMudar: () => {
       motor().marcarApp()
@@ -470,6 +474,18 @@ app.whenReady().then(async () => {
   /** U2: o "Preparar este PC", criado depois do painel Ferramentas; quem lê antes (o retrato do escritório) recebe nulo. */
   let trava: Trava | null = null
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
+  // Antes de tudo que eles medem. O log() vai só ao console, que o app instalado não tem: o desempenho vai ao disco.
+  desempenho = criarDesempenho({
+    arquivo: join(app.getPath('userData'), ARQUIVO_DO_DESEMPENHO),
+    terminais: () => ({ vivos: terminais?.quantosVivos() ?? 0, trabalhando: terminais?.trabalhando() ?? 0 })
+  })
+  desempenho.iniciar()
+  const medidas = desempenho
+  // A tela manda a soma dela a cada 10 s; vai na próxima linha do arquivo. Forma estranha é descartada.
+  ipcMain.on('desempenho.tela', (_evento, relato: unknown) => {
+    const valido = relatoValido(relato)
+    if (valido) medidas.daTela(valido)
+  })
   const node = localizarNode()
   const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
 
@@ -1055,6 +1071,7 @@ app.whenReady().then(async () => {
     fable: { buscar: (url, init) => fetch(url, init) },
     // Cota do Antigravity: `agy --version` e `agy -p /usage` a cada 15 min, como o Orca (exceção ao M14, ver servico.ts).
     agy: { comando: comandoCurto, localizar: () => localizarAgente('agy') },
+    desempenho: medidas,
     log
   })
   // Modo escritório (Decisão 131): nulo com o modo desligado, e então nada dele aparece nem roda.
@@ -1109,7 +1126,8 @@ app.whenReady().then(async () => {
     discoDoEscritorio,
     log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
     // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
-    diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS))
+    diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS)),
+    desempenho: medidas
   })
   motorCriado = motor
   try {

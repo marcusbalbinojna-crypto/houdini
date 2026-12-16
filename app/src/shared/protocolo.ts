@@ -755,4 +755,12 @@ export type PonteOrq = {
   appsAbertos(): Promise<AppAberto[]>
   /** A resposta do Marcus no cartão "Permitir *X* nesta conversa?" (C5, C6). Recusa com o motivo, e o cartão fica. */
   responderCartaoDoComputer(id: string, resposta: RespostaDoCartao): Promise<{ ok: boolean; motivo: string | null }>
+  /**
+   * Contadores de desempenho da tela, a cada 10 s: as tarefas longas somadas pela tela. O preload junta os eventos
+   * `estado` e `conversa` recebidos e o tempo até o quadro, e manda ao main, que grava em `desempenho.jsonl`.
+   */
+  relatarDesempenho(relato: DesempenhoDaTela): void
 }
+
+/** O que a tela soma das tarefas longas (PerformanceObserver de `longtask`) numa janela de 10 s. */
+export type DesempenhoDaTela = { longtasks: number; msLongtasks: number; maiorLongtask: number }

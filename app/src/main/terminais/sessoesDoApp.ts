@@ -244,6 +244,8 @@ export type DepsDasSessoesDoApp = {
    * hora do `task concluir` (U2 de AJUSTES_ORQUESTRACAO, Decisão 6). Ausente: o comando recusa e a conclusão segue sem ele.
    */
   retratoDoUso?(): UsoNoRetrato
+  /** Cada gancho que chega, do canal do app ou do serviço (contadores de desempenho). */
+  aoReceberGancho?(): void
   agora?: () => number
   log?: (mensagem: string) => void
   /** Modelos que o Codex, o agy ou o OpenCode instalados aceitam (`modelosDosAgentes.ts`). Ausente: a lista fixa de `@shared/modelos`. */
@@ -592,6 +594,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // Computer use (Decisão 128): a linha de ação e os pedidos do servidor vão à central antes do resto.
   const aoGanchoDoCanal = (terminal: string, evento: Record<string, unknown>): void => {
+    deps.aoReceberGancho?.()
     if (evento.hook_event_name === 'HoudiniComputer') {
       deps.computer?.linha(terminal, evento.linha)
       return
@@ -2439,6 +2442,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     sessoes: (): Sessao[] => catalogo.lista().map(paraSessao),
     vivo: (id: string): boolean => gerente.vivo(id),
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
+    /** Terminais com processo vivo agora (contadores de desempenho). */
+    quantosVivos: (): number => vivos.size,
     /** Agentes trabalhando em terminais de dentro do app (modo "app"): morrem se o app reiniciar. */
     trabalhandoDentroDoApp: (): number => [...vivos].filter(([id, v]) => v.estado === 'working' && !gerente.remoto(id)).length,
     /**

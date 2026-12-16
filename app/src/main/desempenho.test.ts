@@ -1,0 +1,86 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ARQUIVO_DO_DESEMPENHO, criarDesempenho, relatoValido } from './desempenho'
+
+const pastas: string[] = []
+afterEach(() => {
+  vi.useRealTimers()
+  for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true })
+})
+
+function pasta(): string {
+  const p = mkdtempSync(join(tmpdir(), 'orq-desempenho-'))
+  pastas.push(p)
+  return p
+}
+
+describe('contadores de desempenho do main', () => {
+  it('a linha soma vezes e ms de cada parte, leva o tamanho do estado, os ganchos, os terminais e a tela, e zera para a próxima', () => {
+    const d = criarDesempenho({ arquivo: null, terminais: () => ({ vivos: 5, trabalhando: 2 }), agora: () => Date.parse('2026-12-16T12:00:00Z') })
+    expect(d.medir('recalcular', () => 42)).toBe(42)
+    d.medir('recalcular', () => undefined)
+    d.somar('atualizarLigacoes', 12.34)
+    d.estadoEmitido(5_000_000)
+    d.gancho()
+    d.gancho()
+    d.daTela({ longtasks: 3, msLongtasks: 210, maiorLongtask: 120, estados: 20, conversas: 4, msAteOQuadro: 80 })
+    const linha = d.linha() as Record<string, any>
+    expect(linha.em).toBe('2026-12-16T12:00:00.000Z')
+    expect(linha.partes.recalcular.vezes).toBe(2)
+    expect(linha.partes.atualizarLigacoes).toEqual({ vezes: 1, ms: 12.3 })
+    expect(linha.partes.lerProjeto).toEqual({ vezes: 0, ms: 0 })
+    expect(linha.partes.emitirEstado).toEqual({ vezes: 0, ms: 0 })
+    expect(linha).toMatchObject({ bytesDoEstado: 5_000_000, ganchos: 2, terminais: { vivos: 5, trabalhando: 2 }, tela: { longtasks: 3, estados: 20 } })
+    expect(linha.atraso).toEqual({ p50: expect.any(Number), p99: expect.any(Number), max: expect.any(Number) })
+    expect(typeof linha.utilizacao).toBe('number')
+
+    const seguinte = d.linha() as Record<string, any>
+    expect(seguinte.partes.recalcular).toEqual({ vezes: 0, ms: 0 })
+    expect(seguinte.ganchos).toBe(0)
+    expect(seguinte.tela).toBeNull()
+    // O tamanho do estado é o do último emitido: continua até o próximo.
+    expect(seguinte.bytesDoEstado).toBe(5_000_000)
+  })
+
+  it('a parte que lança também conta, e o erro sobe como estava', () => {
+    const d = criarDesempenho({ arquivo: null })
+    expect(() =>
+      d.medir('lerProjeto', () => {
+        throw new Error('disco')
+      })
+    ).toThrow('disco')
+    expect((d.linha() as Record<string, any>).partes.lerProjeto.vezes).toBe(1)
+  })
+
+  it('a cada intervalo grava uma linha JSON no arquivo, que roda para .1 ao passar do limite', () => {
+    vi.useFakeTimers()
+    const arquivo = join(pasta(), ARQUIVO_DO_DESEMPENHO)
+    writeFileSync(arquivo, `${'x'.repeat(5_000)}\n`)
+    const d = criarDesempenho({ arquivo, limite: 4_000, intervaloMs: 1_000 })
+    d.iniciar()
+    d.gancho()
+    vi.advanceTimersByTime(1_000)
+    expect(existsSync(`${arquivo}.1`)).toBe(true)
+    const linhas = readFileSync(arquivo, 'utf8').trim().split('\n')
+    expect(linhas).toHaveLength(1)
+    expect(JSON.parse(linhas[0])).toMatchObject({ ganchos: 1 })
+    vi.advanceTimersByTime(1_000)
+    expect(readFileSync(arquivo, 'utf8').trim().split('\n')).toHaveLength(2)
+    d.parar()
+    vi.advanceTimersByTime(5_000)
+    expect(readFileSync(arquivo, 'utf8').trim().split('\n')).toHaveLength(2)
+  })
+
+  it('o relato da tela só passa com números finitos e não negativos, com teto', () => {
+    const bom = { longtasks: 1, msLongtasks: 60, maiorLongtask: 60, estados: 2, conversas: 0, msAteOQuadro: 5 }
+    expect(relatoValido(bom)).toEqual(bom)
+    expect(relatoValido({ ...bom, estados: 1e12 })?.estados).toBe(10_000_000)
+    expect(relatoValido({ ...bom, estados: -1 })).toBeNull()
+    expect(relatoValido({ ...bom, msLongtasks: Number.NaN })).toBeNull()
+    expect(relatoValido({ ...bom, conversas: '3' })).toBeNull()
+    expect(relatoValido(null)).toBeNull()
+    expect(relatoValido('x')).toBeNull()
+  })
+})

@@ -2,7 +2,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { LinhaDeAcao } from '@shared/computer'
 import type { RetratoDasFerramentas } from '@shared/ferramentas'
-import type { Conversa, DadosDoTerminal, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
+import type { Conversa, DadosDoTerminal, DesempenhoDaTela, Estado, Navegacao, PonteOrq } from '@shared/protocolo'
 
 function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
   const repassar = (_: unknown, valor: T) => ouvinte(valor)
@@ -10,6 +10,34 @@ function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
   return () => {
     ipcRenderer.removeListener(canal, repassar)
   }
+}
+
+// Contadores de desempenho (mapa dos travamentos, seção 3.2): os eventos são contados aqui, onde chegam uma vez só,
+// sem outra cópia do estado pela ponte. O tempo até o quadro vai da chegada do `estado` (antes da cópia para a tela e
+// do render do React) ao próximo quadro. A tela soma as tarefas longas e chama `relatarDesempenho` a cada 10 s.
+const contagem = { estados: 0, conversas: 0, msAteOQuadro: 0 }
+ipcRenderer.on('estado', () => {
+  contagem.estados += 1
+  const inicio = performance.now()
+  requestAnimationFrame(() => {
+    contagem.msAteOQuadro += performance.now() - inicio
+  })
+})
+ipcRenderer.on('conversa', () => {
+  contagem.conversas += 1
+})
+const numero = (valor: unknown): number => (typeof valor === 'number' && Number.isFinite(valor) && valor >= 0 ? valor : 0)
+
+function relatarDesempenho(relato: DesempenhoDaTela): void {
+  ipcRenderer.send('desempenho.tela', {
+    longtasks: numero(relato?.longtasks),
+    msLongtasks: numero(relato?.msLongtasks),
+    maiorLongtask: numero(relato?.maiorLongtask),
+    ...contagem
+  })
+  contagem.estados = 0
+  contagem.conversas = 0
+  contagem.msAteOQuadro = 0
 }
 
 const ponte: PonteOrq = {
@@ -107,7 +135,8 @@ const ponte: PonteOrq = {
   salvarSemprePermitidos: (lista) => ipcRenderer.invoke('computer.semprePermitidos', lista),
   responderPendenteDoComputer: (id, permitir) => ipcRenderer.invoke('computer.pendente', { id, permitir }),
   appsAbertos: () => ipcRenderer.invoke('computer.appsAbertos'),
-  responderCartaoDoComputer: (id, resposta) => ipcRenderer.invoke('computer.responder', { id, resposta })
+  responderCartaoDoComputer: (id, resposta) => ipcRenderer.invoke('computer.responder', { id, resposta }),
+  relatarDesempenho
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

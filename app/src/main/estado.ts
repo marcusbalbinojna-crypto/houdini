@@ -91,6 +91,7 @@ import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './r
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
 import * as kanban from './kanban'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from '@shared/kanban'
+import type { Desempenho, Parte } from './desempenho'
 
 /** Ritmos da Decisão 3, em ms: [janela visível, janela em segundo plano]. */
 export const RITMOS = {
@@ -173,6 +174,8 @@ export type DepsDoMotor = {
   log?: (mensagem: string) => void
   /** Diário em disco das esperas dos avisos ao orquestrador (`avisos-recusados.jsonl` em userData). */
   diarioDosAvisos?: (entrada: EntradaDoDiarioDosAvisos) => void
+  /** Contadores de desempenho (`desempenho.jsonl` em userData): o tempo do retrato, da leitura do registro e da emissão. */
+  desempenho?: Pick<Desempenho, 'medir' | 'estadoEmitido'>
 }
 
 /** O Orca pode listar a mesma sessão duas vezes por um instante: fica uma entrada por id. */
@@ -188,6 +191,7 @@ export function criarMotor(deps: DepsDoMotor) {
   const log = deps.log ?? (() => undefined)
   const orca = deps.orca
   const origem = origemDaSkill(deps.raizDoRepo)
+  const medir = <T,>(parte: Parte, fn: () => T): T => (deps.desempenho ? deps.desempenho.medir(parte, fn) : fn())
 
   const sistema = deps.sistema ?? sistemaReal
   let projetos: ProjetoGuardado[] = migrarProjetosAntigos(deps.projetosGuardados.ler())
@@ -450,13 +454,17 @@ export function criarMotor(deps: DepsDoMotor) {
   }
 
   function recalcular(): void {
+    medir('recalcular', refazerRetrato)
+  }
+
+  function refazerRetrato(): void {
     const tempo = agora()
     if (registroSujo) {
       const anteriores = new Map(leituras.map((l) => [l.projeto.id, l]))
       // Pasta que sumiu (renomeada, disco desligado): as tasks já lidas ficam como estavam (S1).
       leituras = projetos.map((p) => {
         const anterior = anteriores.get(p.id)
-        return anterior && !sistema.ehPasta(p.caminho) ? { ...anterior, projeto: p } : lerProjeto(p)
+        return anterior && !sistema.ehPasta(p.caminho) ? { ...anterior, projeto: p } : medir('lerProjeto', () => lerProjeto(p))
       })
       registroSujo = false
     }
@@ -527,12 +535,14 @@ export function criarMotor(deps: DepsDoMotor) {
       ...(deps.tarefas ? { tarefas: deps.tarefas() } : {}),
       ...(deps.computer ? { computer: deps.computer() } : {})
     }
-    const { agora: _agora, ...semRelogio } = estadoAtual
-    const texto = JSON.stringify(semRelogio)
-    if (texto !== ultimoEnviado) {
+    medir('emitirEstado', () => {
+      const { agora: _agora, ...semRelogio } = estadoAtual
+      const texto = JSON.stringify(semRelogio)
+      if (texto === ultimoEnviado) return
       ultimoEnviado = texto
+      deps.desempenho?.estadoEmitido(texto.length)
       deps.emitirEstado(estadoAtual)
-    }
+    })
     if (!deps.janelaEmFoco()) for (const aviso of avisos) deps.notificar(aviso)
   }
 

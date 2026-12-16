@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { ProvedorDeEstado } from './estado'
 import './estilo.css'
+import './desempenho'
 
 createRoot(document.getElementById('raiz') as HTMLElement).render(
   <StrictMode>

@@ -42,6 +42,7 @@ import {
   zero
 } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
+import type { Desempenho } from '../desempenho'
 import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
 import { anotarFormato, aoMudarFormato, formatosNaoReconhecidos, versaoDosFormatos } from './formatos'
 import { LINHA_MAXIMA, type LeituraFeita } from './leitor'
@@ -130,6 +131,8 @@ export type DepsDoUso = {
   fable?: { buscar: Buscar; pasta?: string }
   /** Cota do agy pelo próprio CLI (`agy.ts`). Sem isto, nenhum processo é rodado (os testes do serviço). */
   agy?: { comando: ComandoCurto; localizar: () => string | null }
+  /** Contadores de desempenho: o tempo das ligações no main, sem a espera da thread. */
+  desempenho?: Pick<Desempenho, 'somar'>
 }
 
 type Bruto = Record<string, unknown>
@@ -275,6 +278,9 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   }
 
   async function atualizarLigacoes(tempo: number): Promise<void> {
+    // Só o tempo na linha principal conta para os contadores: a espera da thread não segura o main.
+    let inicio = performance.now()
+    let noMain = 0
     const projetos = deps.projetos()
     registro = projetos.map((p) => lerRegistro(p))
     const catalogo = deps.catalogo()
@@ -310,6 +316,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       }
     }
     if (pedirCitacao.length || pedirMeta.length) {
+      noMain += performance.now() - inicio
       const resultados = await lerNaThread([...pedirCitacao.map((caminho) => ({ tipo: 'citacao' as const, caminho })), ...pedirMeta.map((caminho) => ({ tipo: 'meta' as const, caminho }))])
       for (const r of resultados ?? []) {
         // Recém-aberto, ainda sem o primeiro pedido: tenta de novo na próxima vez.
@@ -318,6 +325,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         if (r.tipo === 'meta' && r.meta && definitivo(r.meta)) g.metas[r.caminho] = r.meta
         sujoParaGravar = true
       }
+      inicio = performance.now()
       for (const lista of transcricoes.values()) for (const t of lista) t.citacao ??= g.citacoes[t.caminho] ?? null
       for (const r of rollouts) r.meta ??= g.metas[r.caminho] ?? null
     }
@@ -331,6 +339,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     cache = null
     mudou = true
     catalogoSujo = false
+    deps.desempenho?.somar('atualizarLigacoes', noMain + performance.now() - inicio)
   }
 
   /** Ligações de antes continuam enquanto a task (ou a conversa) existir: o catálogo esquece, o tracker não (Decisão 51). */
