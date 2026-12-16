@@ -288,13 +288,12 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     return p.conversas.some((c) => !c.claudeSessionId) || p.tasks.some((t) => t.eventos.some((e) => e.tipo === 'worker-iniciado' && !/^T-[0-9a-f]{8}$/.test(String(e.workerApp ?? ''))))
   }
 
-  async function atualizarLigacoes(tempo: number): Promise<void> {
+  async function atualizarLigacoes(tempo: number, catalogo: RegistroDeSessao[]): Promise<void> {
     // Só o tempo na linha principal conta para os contadores: a espera da thread não segura o main.
     let inicio = performance.now()
     let noMain = 0
     const projetos = deps.projetos()
     registro = projetos.map((p) => lerRegistro(p))
-    const catalogo = deps.catalogo()
     catalogoDasLigacoes = assinaturaDoCatalogo(catalogo)
     // Começo das transcrições das pastas do projeto (só onde há conversa ou worker do Orca para ligar).
     const transcricoes = new Map<string, TranscricaoConhecida[]>()
@@ -542,10 +541,11 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   async function executar(tempo: number, marcadas: Set<string>): Promise<void> {
     // S4 do mapa dos travamentos: o motor avisa a cada mudança das sessões do app (estado, mensagem, subagente); as
     // ligações só mudam quando muda um campo do catálogo que elas usam (sessão nova, /clear, transcrição).
-    const catalogoNovo = catalogoSujo && assinaturaDoCatalogo(deps.catalogo()) !== catalogoDasLigacoes
+    const catalogo = catalogoSujo || tempo >= proximoRegistro ? deps.catalogo() : null
+    const catalogoNovo = catalogoSujo && catalogo !== null && assinaturaDoCatalogo(catalogo) !== catalogoDasLigacoes
     catalogoSujo = false
-    if (catalogoNovo || tempo >= proximoRegistro) {
-      await atualizarLigacoes(tempo)
+    if (catalogo && (catalogoNovo || tempo >= proximoRegistro)) {
+      await atualizarLigacoes(tempo, catalogo)
       proximoRegistro = tempo + RELER_REGISTRO_MS
     }
     const acompanhados = alvos(tempo, marcadas)
