@@ -11,9 +11,12 @@ import { ContextoDoMapa, Degrau, Etapa, LEGENDA, type NoDoMapa } from '../compon
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO } from '../util'
+import { reaproveitar } from './mapaEstavel'
 
 const tiposDeNode = { etapa: Etapa }
 const tiposDeSeta = { degrau: Degrau }
+const SEM_NODES: NoDoMapa[] = []
+const SEM_SETAS: Edge[] = []
 
 const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1.1 }
 
@@ -46,20 +49,25 @@ export function Fluxo() {
   }, [nav.task])
 
   // O mapa só muda quando o retrato muda; o relógio (`agora`) entra só na dica, pelo contexto, sem refazer posições.
+  // O retrato chega inteiro a cada evento, com objetos novos: o node e a seta que não mudaram voltam como eram (pela
+  // chave estável, o id), e o React Flow não refaz nada deles; sem mudança nenhuma, as próprias listas de antes.
+  const mapaAnterior = useRef<{ nodes: NoDoMapa[]; edges: Edge[] }>({ nodes: [], edges: [] })
   const { nodes, edges } = useMemo(() => {
-    if (!task) return { nodes: [] as NoDoMapa[], edges: [] as Edge[] }
+    if (!task) return { nodes: SEM_NODES, edges: SEM_SETAS }
     const fluxo = posicionar(montarFluxo(task, sessoes, Date.now(), consumo))
     const doNode = new Map(fluxo.nodes.map((n) => [n.id, n]))
-    return {
-      nodes: fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false })),
-      edges: fluxo.setas.map((s): Edge => {
-        const de = doNode.get(s.de)
-        const para = doNode.get(s.para)
-        const ligacao = de && para ? ligacaoDaSeta(de.tipo, para.tipo) : { de: 'baixo', para: 'topo' }
-        return { id: s.id, source: s.de, target: s.para, sourceHandle: ligacao.de, targetHandle: ligacao.para, type: 'degrau', animated: para?.estado === 'trabalhando', focusable: false }
-      })
-    }
+    const novos = fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false }))
+    const novas = fluxo.setas.map((s): Edge => {
+      const de = doNode.get(s.de)
+      const para = doNode.get(s.para)
+      const ligacao = de && para ? ligacaoDaSeta(de.tipo, para.tipo) : { de: 'baixo', para: 'topo' }
+      return { id: s.id, source: s.de, target: s.para, sourceHandle: ligacao.de, targetHandle: ligacao.para, type: 'degrau', animated: para?.estado === 'trabalhando', focusable: false }
+    })
+    return { nodes: reaproveitar(mapaAnterior.current.nodes, novos), edges: reaproveitar(mapaAnterior.current.edges, novas) }
   }, [task, sessoes, consumo])
+  useEffect(() => {
+    mapaAnterior.current = { nodes, edges }
+  }, [nodes, edges])
 
   const abrir = useCallback((alvo: NonNullable<AlvoDoNode>) => irPara({ tela: 'conversas', sessao: alvo.sessao }), [irPara])
   const contexto = useMemo(() => ({ abrir, agora }), [abrir, agora])
