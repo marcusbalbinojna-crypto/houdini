@@ -184,6 +184,54 @@ test('linha de evento cortada é ignorada; tipo desconhecido é recusado', () =>
   assert.throws(() => acrescentarEvento(pasta, { tipo: 'qualquer' }), /tipo de evento desconhecido/)
 })
 
+test('lerEventos com limite lê só a cauda e devolve o mesmo que ler o arquivo inteiro e cortar (S1 do mapa dos travamentos)', () => {
+  const { task } = novaTask()
+  const pasta = pastaTask(projeto, task.id)
+  // O jeito de antes: o arquivo inteiro, linha a linha, e os últimos `limite`.
+  const inteiro = (limite) => {
+    const eventos = []
+    for (const linha of readFileSync(join(pasta, 'eventos.jsonl'), 'utf8').split('\n')) {
+      if (!linha.trim()) continue
+      try {
+        eventos.push(JSON.parse(linha))
+      } catch {
+        // cortada
+      }
+    }
+    return eventos.slice(-limite)
+  }
+  // Gerador determinístico: linhas boas (com acentos e emoji, que viram vários bytes), cortadas, em branco, com \r\n,
+  // longas (maiores que o pedaço) e o literal null; com e sem \n no fim do arquivo.
+  let semente = 7
+  const sorteio = (n) => {
+    semente = (semente * 1103515245 + 12345) % 2 ** 31
+    return semente % n
+  }
+  const linha = (i) => {
+    const tipo = sorteio(10)
+    if (tipo === 0) return ''
+    if (tipo === 1) return '   '
+    if (tipo === 2) return `{"v":1,"tipo":"nota","resumo":"cort`
+    if (tipo === 3) return `${JSON.stringify({ v: 1, tipo: 'nota', resumo: `ação ${i} 🚀` })}\r`
+    if (tipo === 4) return JSON.stringify({ v: 1, tipo: 'nota', resumo: `longa ${i} ${'é'.repeat(300 + sorteio(500))}` })
+    if (tipo === 5) return 'null'
+    return JSON.stringify({ v: 1, tipo: 'nota', resumo: `evento ${i} — ${'ç'.repeat(sorteio(40))}` })
+  }
+  for (let arquivo = 0; arquivo < 20; arquivo += 1) {
+    const linhas = Array.from({ length: sorteio(120) }, (_, i) => linha(i))
+    writeFileSync(join(pasta, 'eventos.jsonl'), linhas.join('\n') + (sorteio(2) ? '\n' : ''), 'utf8')
+    for (const limite of [1, 2, 5, 37, 200, 10_000]) {
+      for (const pedaco of [17, 64, 333, 65_536]) {
+        assert.deepEqual(lerEventos(pasta, limite, pedaco), inteiro(limite), `arquivo ${arquivo}, limite ${limite}, pedaço ${pedaco}`)
+      }
+    }
+  }
+  // Sem limite útil, como antes: o arquivo inteiro.
+  for (const limite of [Infinity, 0, Number.NaN, 2.5, -3]) assert.deepEqual(lerEventos(pasta, limite), inteiro(limite), `limite ${limite}`)
+  writeFileSync(join(pasta, 'eventos.jsonl'), '', 'utf8')
+  assert.deepEqual(lerEventos(pasta, 200), [])
+})
+
 test('id de task não pode sair da pasta', () => {
   assert.throws(() => pastaTask(projeto, '../fora'), /id de task inválido/)
 })

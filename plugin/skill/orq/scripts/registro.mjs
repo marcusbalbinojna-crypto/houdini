@@ -3,14 +3,19 @@
 import { execFileSync } from 'node:child_process'
 import {
   appendFileSync,
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,
   rmdirSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
@@ -209,19 +214,93 @@ export function acrescentarEvento(pasta, evento) {
   appendFileSync(join(pasta, 'eventos.jsonl'), linha, { encoding: 'utf8', flag: 'a' })
 }
 
-export function lerEventos(pasta, limite = 200) {
-  const arquivo = join(pasta, 'eventos.jsonl')
-  if (!existsSync(arquivo)) return []
-  const eventos = []
-  for (const linha of readFileSync(arquivo, 'utf8').split('\n')) {
-    if (!linha.trim()) continue
-    try {
-      eventos.push(JSON.parse(linha))
-    } catch {
-      // linha cortada por uma escrita interrompida: ignora e segue
-    }
+/** Bytes lidos de cada vez, do fim do `eventos.jsonl` para o começo, até juntar os eventos pedidos. */
+export const PEDACO_DOS_EVENTOS = 64 * 1024
+
+/** Uma linha do `eventos.jsonl`: em branco ou cortada por uma escrita interrompida não conta (fica nula). */
+function eventoDaLinha(linha) {
+  if (!linha.trim()) return null
+  try {
+    return { evento: JSON.parse(linha) }
+  } catch {
+    return null
   }
-  return eventos.slice(-limite)
+}
+
+/**
+ * Os últimos `limite` eventos da task, na ordem em que foram gravados. Com um limite inteiro positivo, só as linhas
+ * necessárias passam pelo parse, de trás para frente, e o arquivo maior que um pedaço é lido só pela cauda: o app relê
+ * as tasks muitas vezes e o arquivo só cresce. Linha em branco ou cortada é pulada, como antes, e não conta no limite.
+ * Sem limite (`Infinity`, zero ou outro valor), lê o arquivo inteiro e devolve como o `slice(-limite)` de sempre.
+ * @param {string} pasta
+ * @param {number} [limite]
+ * @param {number} [pedaco] bytes por leitura (os testes usam pedaços pequenos para cruzar as bordas)
+ */
+export function lerEventos(pasta, limite = 200, pedaco = PEDACO_DOS_EVENTOS) {
+  const arquivo = join(pasta, 'eventos.jsonl')
+  const info = statSync(arquivo, { throwIfNoEntry: false })
+  if (!info) return []
+  const bytesPorLeitura = Math.max(1, Math.floor(pedaco))
+  const comLimite = Number.isInteger(limite) && limite > 0
+  // Arquivo que cabe num pedaço: uma leitura só (o caminho rápido do Node), com o parse do fim até o limite.
+  if (comLimite && info.size > bytesPorLeitura) return cauda(arquivo, limite, bytesPorLeitura)
+  const linhas = readFileSync(arquivo, 'utf8').split('\n')
+  if (!comLimite) {
+    const eventos = []
+    for (const linha of linhas) {
+      const lido = eventoDaLinha(linha)
+      if (lido) eventos.push(lido.evento)
+    }
+    return eventos.slice(-limite)
+  }
+  const achados = []
+  for (let i = linhas.length - 1; i >= 0 && achados.length < limite; i -= 1) {
+    const lido = eventoDaLinha(linhas[i])
+    if (lido) achados.push(lido.evento)
+  }
+  return achados.reverse()
+}
+
+/**
+ * Lê de trás para frente. O `\n` nunca faz parte de um caractere UTF-8 de vários bytes, então cada linha é decodificada
+ * inteira, como no arquivo lido de uma vez. A linha que começa antes do pedaço lido fica guardada até o pedaço de antes.
+ */
+function cauda(arquivo, limite, pedaco) {
+  const achados = []
+  const fd = openSync(arquivo, 'r')
+  try {
+    let fim = fstatSync(fd).size
+    let sobra = Buffer.alloc(0)
+    while (fim > 0 && achados.length < limite) {
+      const inicio = Math.max(0, fim - pedaco)
+      const lido = Buffer.alloc(fim - inicio)
+      let n = 0
+      while (n < lido.length) {
+        const r = readSync(fd, lido, n, lido.length - n, inicio + n)
+        if (r <= 0) break
+        n += r
+      }
+      const bloco = sobra.length ? Buffer.concat([lido.subarray(0, n), sobra]) : lido.subarray(0, n)
+      let ate = bloco.length
+      let quebra = ate > 0 ? bloco.lastIndexOf(0x0a, ate - 1) : -1
+      while (quebra !== -1 && achados.length < limite) {
+        const lidoDaLinha = eventoDaLinha(bloco.subarray(quebra + 1, ate).toString('utf8'))
+        if (lidoDaLinha) achados.push(lidoDaLinha.evento)
+        ate = quebra
+        quebra = ate > 0 ? bloco.lastIndexOf(0x0a, ate - 1) : -1
+      }
+      sobra = bloco.subarray(0, ate)
+      fim = inicio
+    }
+    // A primeira linha do arquivo não tem `\n` antes dela.
+    if (fim === 0 && achados.length < limite) {
+      const lidoDaLinha = eventoDaLinha(sobra.toString('utf8'))
+      if (lidoDaLinha) achados.push(lidoDaLinha.evento)
+    }
+  } finally {
+    closeSync(fd)
+  }
+  return achados.reverse()
 }
 
 export function lerTask(projeto, id) {
