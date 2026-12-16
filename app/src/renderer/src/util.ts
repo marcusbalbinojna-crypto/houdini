@@ -386,6 +386,36 @@ export function emBlocos(entradas: EntradaDaConversa[]): BlocoDaConversa[] {
   return blocos
 }
 
+/** FNV-1a de 32 bits: resumo curto do texto para a chave do bloco (não é segurança, só identidade). */
+function resumoDoTexto(texto: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < texto.length; i += 1) {
+    h ^= texto.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
+
+/**
+ * A chave de cada bloco do chat pelo conteúdo, não pela posição. O chat mostra as últimas 60 entradas: com a chave
+ * pela posição, cada entrada nova empurrava todas uma casa e o React refazia o Markdown de todas as mensagens. Pelo
+ * conteúdo, só a nova (ou a que mudou) é refeita. Conteúdo repetido ganha `#1`, `#2`…: as chaves nunca se repetem.
+ */
+export function chavesDosBlocos(blocos: readonly BlocoDaConversa[]): string[] {
+  const vistas = new Map<string, number>()
+  return blocos.map((bloco) => {
+    const base =
+      bloco.tipo === 'mensagem'
+        ? `m:${bloco.entrada.papel}:${bloco.entrada.texto.length}:${resumoDoTexto(bloco.entrada.texto)}`
+        : bloco.tipo === 'evento'
+          ? `e:${bloco.evento.tipo}:${bloco.texto.length}:${resumoDoTexto(`${bloco.evento.resumo}\n${bloco.texto}`)}`
+          : `f:${resumoDoTexto(bloco.nomes.join('\n'))}`
+    const vez = vistas.get(base) ?? 0
+    vistas.set(base, vez + 1)
+    return vez ? `${base}#${vez}` : base
+  })
+}
+
 /** A mesma ferramenta seguida conta uma vez só, com quantas vezes. */
 export function contarFerramentas(nomes: string[]): { nome: string; vezes: number }[] {
   const lista: { nome: string; vezes: number }[] = []

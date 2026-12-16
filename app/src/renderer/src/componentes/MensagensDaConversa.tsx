@@ -1,19 +1,23 @@
 // As mensagens da conversa, ao vivo, coladas no fim enquanto o Marcus não rola para cima. Serve aos dois centros:
 // a sessão do Orca (AreaDaConversa) e o chat da sessão do app (ConversaNoTerminal).
 import { TriangleAlert, Wrench } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { type Agente, ROTULO_DO_AGENTE } from '@shared/modelos'
-import type { Conversa, Sessao } from '@shared/protocolo'
-import { contarFerramentas, emBlocos } from '../util'
+import type { Conversa, EntradaDaConversa, Sessao } from '@shared/protocolo'
+import { chavesDosBlocos, contarFerramentas, emBlocos } from '../util'
 import { Lampada, Markdown } from './basicos'
 import { LinhaDeEvento } from './LinhaDeEvento'
+
+const SEM_ENTRADAS: EntradaDaConversa[] = []
 
 export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conversa: Conversa | null }) {
   const rolagem = useRef<HTMLDivElement>(null)
   const colado = useRef(true)
   const daSessao = conversa?.sessao === sessao.id ? conversa : null
-  const entradas = daSessao?.entradas ?? []
-  const blocos = emBlocos(entradas)
+  const entradas = daSessao?.entradas ?? SEM_ENTRADAS
+  // A conversa só troca de objeto quando o motor manda uma leitura nova; os retratos do estado no meio não refazem nada.
+  const blocos = useMemo(() => emBlocos(entradas), [entradas])
+  const chaves = useMemo(() => chavesDosBlocos(blocos), [blocos])
 
   useEffect(() => {
     colado.current = true
@@ -42,11 +46,12 @@ export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conv
       )}
       {entradas.length >= 60 && <span className="nota-limite">mostrando as últimas 60 entradas</span>}
       {!entradas.length && !daSessao?.erro && <div className="vazio">{daSessao ? 'Nenhuma mensagem nesta conversa ainda.' : 'Lendo a conversa…'}</div>}
+      {/* Chave pelo conteúdo (chavesDosBlocos): a entrada nova não empurra as outras, e o Markdown delas não é refeito. */}
       {blocos.map((bloco, i) =>
         bloco.tipo === 'evento' ? (
-          <LinhaDeEvento key={i} evento={bloco.evento} texto={bloco.texto} />
+          <LinhaDeEvento key={chaves[i]} evento={bloco.evento} texto={bloco.texto} />
         ) : bloco.tipo === 'ferramentas' ? (
-          <div key={i} className="ferramentas" aria-label="Ferramentas usadas">
+          <div key={chaves[i]} className="ferramentas" aria-label="Ferramentas usadas">
             <Wrench size={12} aria-hidden />
             {contarFerramentas(bloco.nomes).map((f, j) => (
               <span key={j} className="ferramenta">
@@ -56,7 +61,7 @@ export function MensagensDaConversa({ sessao, conversa }: { sessao: Sessao; conv
             ))}
           </div>
         ) : (
-          <Fragment key={i}>
+          <Fragment key={chaves[i]}>
             {bloco.entrada.papel === 'user' ? (
               <div className="msg marcus">
                 <span className="rotulo quem">Você</span>

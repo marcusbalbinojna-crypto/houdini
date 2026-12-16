@@ -220,12 +220,40 @@ button:disabled {
 .h-marca[data-estado='esperando'] .h-ponta {
   filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
 }
-.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+/* O pulso da marca do topo (P4): ia do halo largo ao curto e voltava animando o drop-shadow da ponta, o que redesenhava
+   o filtro a cada quadro. Agora cada halo mora num brilho, uma cópia da ponta atrás dela, e os dois se cruzam só por
+   opacidade: o largo some enquanto o curto aparece, e as pontas do ciclo ficam iguais às de antes. A ponta fica sem
+   filtro. Os brilhos são 2 mais finos que ela, para a borda deles ficar coberta pela ponta. Fora do topo trabalhando,
+   os brilhos não aparecem. */
+.h-brilho {
+  display: none;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-brilho {
+  display: inline;
+  stroke: var(--marca-sinal);
+  stroke-width: 24;
+  stroke-linecap: round;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-brilho-largo {
+  filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
   animation: pulso-ponta 2.4s ease-in-out infinite;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-brilho-curto {
+  opacity: 0;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
+  animation: pulso-ponta-curto 2.4s ease-in-out infinite;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+  filter: none;
 }
 @keyframes pulso-ponta {
   50% {
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
+    opacity: 0;
+  }
+}
+@keyframes pulso-ponta-curto {
+  50% {
+    opacity: 1;
   }
 }
 /* Conectando: o coelho balança a cartola enquanto espera. */
@@ -244,9 +272,21 @@ button:disabled {
 }
 @media (prefers-reduced-motion: reduce) {
   .balanca .h-marca,
-  .topo .h-marca .h-ponta {
+  .topo .h-marca .h-brilho {
     animation: none;
   }
+}
+
+/* Janela sem foco ou escondida (pausaDasAnimacoes.ts): as animações que nunca terminam param onde estão (P4). As que
+   terminam sozinhas (a entrada de um aviso ou de um diálogo) seguem, para nada ficar parado invisível. O cursor do
+   xterm já só pisca com o terminal em foco; a regra cobre a classe dele por garantia. */
+html[data-sem-foco] .h-brilho,
+html[data-sem-foco] .balanca .h-marca,
+html[data-sem-foco] .lampada::after,
+html[data-sem-foco] .girando,
+html[data-sem-foco] .react-flow__edge.animated path,
+html[data-sem-foco] .xterm-cursor-blink {
+  animation-play-state: paused !important;
 }
 
 .abas {

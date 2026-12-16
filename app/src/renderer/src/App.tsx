@@ -17,6 +17,7 @@ import { PrepararEstePc } from './componentes/PrepararEstePc'
 import { PrimeiroUso } from './componentes/PrimeiroUso'
 import { Projetos } from './componentes/Projetos'
 import { TELAS, mensagemDeErro, useAgora, useOrq } from './estado'
+import { vigiarFocoDaJanela } from './pausaDasAnimacoes'
 import { Conversas } from './telas/Conversas'
 import { Fluxo } from './telas/Fluxo'
 import { Historico } from './telas/Historico'
@@ -384,6 +385,8 @@ function useAvisoDeAtualizado(): void {
 export function App() {
   const { estado, nav, irPara, novaConversaAberta, abrirNovaConversa, projetosAbertos, historicoAberto, ferramentasAbertas, ajustesAbertos } = useOrq()
   useAvisoDeAtualizado()
+  // Janela sem foco ou escondida: as animações infinitas param (P4, pausaDasAnimacoes.ts).
+  useEffect(() => vigiarFocoDaJanela(window, document), [])
 
   useEffect(() => {
     const atalho = (e: KeyboardEvent) => {

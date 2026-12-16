@@ -126,6 +126,8 @@ export function ListaDeSessoes() {
   )
 
   // Foco itinerante: só um item da lista fica no Tab (o último focado, senão a sessão aberta, senão o primeiro).
+  // Refeito quando muda o que a lista desenha (as linhas, os grupos recolhidos e a sessão aberta), não a cada render:
+  // a conversa, os avisos e o relógio re-renderizam a lista sem mexer nos itens, e a varredura do DOM era à toa.
   const rolagem = useRef<HTMLDivElement>(null)
   const foco = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -142,8 +144,12 @@ export function ListaDeSessoes() {
     }
     const ativo = (foco.current && itens.includes(foco.current) ? foco.current : null) ?? itens.find((el) => el.getAttribute('aria-current') === 'true') ?? itens[0]
     // Também os de dentro de um grupo recolhido: ao abrir, não ganham uma parada no Tab cada um.
-    for (const el of rolagem.current?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) el.tabIndex = el === ativo ? 0 : -1
-  })
+    // Só escreve o que muda: regravar o mesmo valor em todas as linhas também conta como mudança no DOM.
+    for (const el of rolagem.current?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) {
+      const tab = el === ativo ? 0 : -1
+      if (el.tabIndex !== tab) el.tabIndex = tab
+    }
+  }, [precisam, nosFixados, gruposAtivos, recolhidos, lista.fixadas, lista.orquestradoresRecolhidos, nav.sessao])
 
   const aoFocar = useCallback((e: FocusEvent<HTMLDivElement>) => {
     const alvo = e.target

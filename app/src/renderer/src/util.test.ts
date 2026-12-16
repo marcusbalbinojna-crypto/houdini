@@ -7,6 +7,7 @@ import {
   MINIMO_PARA_RECOLHER_WORKERS,
   agruparPorProjeto,
   ordemDeCriacao,
+  chavesDosBlocos,
   contarFerramentas,
   emBlocos,
   alternarRecolhido,
@@ -548,6 +549,41 @@ describe('chat da conversa', () => {
     // Sem chat (Codex, Orca): terminal, qualquer que seja a padrão.
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {}, 'chat')).toBe('terminal')
     expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {}, 'chat')).toBe('terminal')
+  })
+
+  describe('chave estável dos blocos (S3: não refazer o Markdown de todas a cada entrada nova)', () => {
+    const evento = (resumo: string, texto: string) => ({ papel: 'outro' as const, texto, ferramentas: [], evento: { tipo: 'aviso' as const, resumo } })
+
+    it('a janela das últimas 60 andando uma entrada: as que ficaram mantêm a chave, só a nova ganha uma', () => {
+      const todas = Array.from({ length: 61 }, (_, i) => msg(i % 2 ? 'assistant' : 'user', `mensagem ${i}`))
+      const antes = chavesDosBlocos(emBlocos(todas.slice(0, 60)))
+      const depois = chavesDosBlocos(emBlocos(todas.slice(1, 61)))
+      expect(depois.slice(0, 59)).toEqual(antes.slice(1))
+      expect(antes).not.toContain(depois[59])
+    })
+
+    it('o mesmo conteúdo dá a mesma chave em leituras diferentes; texto, papel, evento e ferramentas diferentes dão outra', () => {
+      const lista = [msg('user', 'oi'), msg('assistant', 'oi'), msg('assistant', 'olá', ['Bash']), evento('Aviso do app', 'oi')]
+      expect(chavesDosBlocos(emBlocos(lista.map((e) => ({ ...e }))))).toEqual(chavesDosBlocos(emBlocos(lista)))
+      const chaves = chavesDosBlocos(emBlocos(lista))
+      expect(new Set(chaves).size).toBe(chaves.length)
+      expect(chavesDosBlocos(emBlocos([msg('assistant', 'olá!')]))[0]).not.toBe(chaves[2])
+    })
+
+    it('conteúdo repetido nunca repete a chave: a segunda vez ganha #1, a terceira #2', () => {
+      const blocos = emBlocos([msg('user', 'ok'), msg('assistant', 'feito', ['Read']), msg('user', 'ok'), msg('assistant', '', ['Read']), msg('user', 'ok')])
+      // ok, feito, [Read], ok, [Read], ok
+      expect(blocos.map((b) => b.tipo)).toEqual(['mensagem', 'mensagem', 'ferramentas', 'mensagem', 'ferramentas', 'mensagem'])
+      const chaves = chavesDosBlocos(blocos)
+      expect(new Set(chaves).size).toBe(chaves.length)
+      expect(chaves[3]).toBe(`${chaves[0]}#1`)
+      expect(chaves[5]).toBe(`${chaves[0]}#2`)
+      expect(chaves[4]).toBe(`${chaves[2]}#1`)
+    })
+
+    it('sem blocos, sem chaves', () => {
+      expect(chavesDosBlocos([])).toEqual([])
+    })
   })
 })
 

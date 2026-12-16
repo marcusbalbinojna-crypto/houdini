@@ -3,17 +3,21 @@
 import { Background, BackgroundVariant, Controls, type Edge, ReactFlow } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type AlvoDoNode, type ItemDaFaixa, alvoDoOrquestrador, faixaDaTask, ligacaoDaSeta, montarFluxo, posicionar } from '@shared/fluxo'
+import type { Andamento } from '@shared/protocolo'
 import { CartaoDeDecisao, DecisaoRespondida } from '../componentes/CartaoDeDecisao'
 import { MarcaHoudini } from '../componentes/MarcaHoudini'
 import { ContextoDoMapa, Degrau, Etapa, LEGENDA, type NoDoMapa } from '../componentes/NodeDoFluxo'
 import { Lampada } from '../componentes/basicos'
 import { useAgora, useOrq } from '../estado'
 import { ROTULO_DO_ANDAMENTO } from '../util'
+import { reaproveitar } from './mapaEstavel'
 
 const tiposDeNode = { etapa: Etapa }
 const tiposDeSeta = { degrau: Degrau }
+const SEM_NODES: NoDoMapa[] = []
+const SEM_SETAS: Edge[] = []
 
 const ENQUADRAMENTO = { padding: 0.2, maxZoom: 1.1 }
 
@@ -23,6 +27,36 @@ const ROTULOS_DO_MAPA = {
   'controls.zoomOut.ariaLabel': 'Afastar',
   'controls.fitView.ariaLabel': 'Enquadrar o mapa'
 }
+
+/**
+ * Uma task da lista ao lado do mapa. Só textos e o estado, sem o cartão (que chega novo a cada retrato): com centenas
+ * de tasks, o memo deixa de refazer a lista inteira a cada evento do motor.
+ */
+const ItemDaTask = memo(function ItemDaTask({
+  chave,
+  titulo,
+  projeto,
+  andamento,
+  atual,
+  aoEscolher
+}: {
+  chave: string
+  titulo: string
+  projeto: string
+  andamento: Andamento
+  atual: boolean
+  aoEscolher(chave: string): void
+}) {
+  return (
+    <button type="button" className="item-task" aria-current={atual} onClick={() => aoEscolher(chave)}>
+      <Lampada estado={andamento === 'esperando' || andamento === 'a-confirmar' ? 'esperando' : andamento === 'em-andamento' ? 'trabalhando' : andamento === 'concluida' ? 'feito' : 'parado'} />
+      <span className="t">{titulo}</span>
+      <span className="m">
+        {projeto} · {ROTULO_DO_ANDAMENTO[andamento]}
+      </span>
+    </button>
+  )
+})
 
 export function Fluxo() {
   const { estado, nav, irPara } = useOrq()
@@ -46,22 +80,28 @@ export function Fluxo() {
   }, [nav.task])
 
   // O mapa só muda quando o retrato muda; o relógio (`agora`) entra só na dica, pelo contexto, sem refazer posições.
+  // O retrato chega inteiro a cada evento, com objetos novos: o node e a seta que não mudaram voltam como eram (pela
+  // chave estável, o id), e o React Flow não refaz nada deles; sem mudança nenhuma, as próprias listas de antes.
+  const mapaAnterior = useRef<{ nodes: NoDoMapa[]; edges: Edge[] }>({ nodes: [], edges: [] })
   const { nodes, edges } = useMemo(() => {
-    if (!task) return { nodes: [] as NoDoMapa[], edges: [] as Edge[] }
+    if (!task) return { nodes: SEM_NODES, edges: SEM_SETAS }
     const fluxo = posicionar(montarFluxo(task, sessoes, Date.now(), consumo))
     const doNode = new Map(fluxo.nodes.map((n) => [n.id, n]))
-    return {
-      nodes: fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false })),
-      edges: fluxo.setas.map((s): Edge => {
-        const de = doNode.get(s.de)
-        const para = doNode.get(s.para)
-        const ligacao = de && para ? ligacaoDaSeta(de.tipo, para.tipo) : { de: 'baixo', para: 'topo' }
-        return { id: s.id, source: s.de, target: s.para, sourceHandle: ligacao.de, targetHandle: ligacao.para, type: 'degrau', animated: para?.estado === 'trabalhando', focusable: false }
-      })
-    }
+    const novos = fluxo.nodes.map((n): NoDoMapa => ({ id: n.id, type: 'etapa', position: fluxo.posicoes[n.id], data: n, draggable: false, connectable: false }))
+    const novas = fluxo.setas.map((s): Edge => {
+      const de = doNode.get(s.de)
+      const para = doNode.get(s.para)
+      const ligacao = de && para ? ligacaoDaSeta(de.tipo, para.tipo) : { de: 'baixo', para: 'topo' }
+      return { id: s.id, source: s.de, target: s.para, sourceHandle: ligacao.de, targetHandle: ligacao.para, type: 'degrau', animated: para?.estado === 'trabalhando', focusable: false }
+    })
+    return { nodes: reaproveitar(mapaAnterior.current.nodes, novos), edges: reaproveitar(mapaAnterior.current.edges, novas) }
   }, [task, sessoes, consumo])
+  useEffect(() => {
+    mapaAnterior.current = { nodes, edges }
+  }, [nodes, edges])
 
   const abrir = useCallback((alvo: NonNullable<AlvoDoNode>) => irPara({ tela: 'conversas', sessao: alvo.sessao }), [irPara])
+  const escolherTask = useCallback((chave: string) => irPara({ task: chave }), [irPara])
   const contexto = useMemo(() => ({ abrir, agora }), [abrir, agora])
 
   const faixa = task ? faixaDaTask(task, alvoDoOrquestrador(task, sessoes)) : { esperando: [], respondidas: [] }
@@ -117,13 +157,7 @@ export function Fluxo() {
             </div>
           )}
           {tasks.map((t) => (
-            <button key={t.chave} type="button" className="item-task" aria-current={t.chave === nav.task} onClick={() => irPara({ task: t.chave })}>
-              <Lampada estado={t.andamento === 'esperando' || t.andamento === 'a-confirmar' ? 'esperando' : t.andamento === 'em-andamento' ? 'trabalhando' : t.andamento === 'concluida' ? 'feito' : 'parado'} />
-              <span className="t">{t.titulo}</span>
-              <span className="m">
-                {t.projeto} · {ROTULO_DO_ANDAMENTO[t.andamento]}
-              </span>
-            </button>
+            <ItemDaTask key={t.chave} chave={t.chave} titulo={t.titulo} projeto={t.projeto} andamento={t.andamento} atual={t.chave === nav.task} aoEscolher={escolherTask} />
           ))}
         </div>
       </aside>

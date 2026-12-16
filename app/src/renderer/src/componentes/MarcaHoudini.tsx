@@ -43,6 +43,11 @@ export function MarcaHoudini({ estado, altura, rotulo }: Props) {
       aria-hidden={rotulo ? undefined : true}
     >
       <image href={arte} x="0" y="0" width="685" height="735.4" />
+      {/* Brilhos do pulso da marca do topo: duas cópias da ponta atrás dela, uma com o halo largo e outra com o curto,
+          que se cruzam só por opacidade (P4: animar o drop-shadow redesenhava o filtro a cada quadro). Fora do topo
+          trabalhando, não aparecem. */}
+      <line className="h-brilho h-brilho-largo" x1="670.4" y1="172" x2="638.3" y2="242" />
+      <line className="h-brilho h-brilho-curto" x1="670.4" y1="172" x2="638.3" y2="242" />
       {/* Ponta da varinha, no mesmo eixo da haste da arte (cápsula de 26 de largura). */}
       <line className="h-ponta" x1="670.4" y1="172" x2="638.3" y2="242" />
     </svg>

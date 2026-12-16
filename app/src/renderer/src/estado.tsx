@@ -14,6 +14,7 @@ import {
   VISTA_PADRAO,
   type VistaDaConversa
 } from '@shared/protocolo'
+import { chatAVista, leituraDaConversa } from './leituraDaConversa'
 import { alternarSecaoDoPainel } from './util'
 
 /** `acao`: o aviso leva um botão; "ferramentas" abre o painel Ferramentas (recusa por CLI ausente). */
@@ -165,20 +166,41 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const sessaoConhecida = Boolean(nav.sessao && estado?.sessoes.some((s) => s.id === nav.sessao))
+  const sessaoAberta = nav.sessao ? estado?.sessoes.find((s) => s.id === nav.sessao) : undefined
+  const sessaoConhecida = Boolean(sessaoAberta)
+  const comChat = sessaoAberta ? chatAVista(sessaoAberta, vistas, vistaPadrao) : false
+  // Cada pedido novo invalida o anterior: o "marcar" que ainda não voltou não fecha a conversa que o chat abriu depois.
+  const pedidoDaConversa = useRef(0)
 
-  // A conversa só é lida enquanto a tela de Conversas está aberta com uma sessão que o motor conhece.
-  // Antes do primeiro retrato, espera; a sessão escolhida da última vez pode nem estar mais aberta.
+  // A conversa só é lida (com a releitura de 1,5 s do motor) enquanto o chat está à vista na tela de Conversas, numa
+  // sessão que o motor conhece. Na vista Terminal, só abre e fecha: é o que dá a sessão como vista (leituraDaConversa).
   useEffect(() => {
-    const alvo = nav.tela === 'conversas' ? nav.sessao : null
-    if (alvo && !sessaoConhecida) return
-    sessaoAtual.current = alvo
-    if (!alvo) {
+    const leitura = leituraDaConversa({ tela: nav.tela, sessao: nav.sessao, conhecida: sessaoConhecida, comChat })
+    if (leitura.acao === 'esperar') return
+    const vez = ++pedidoDaConversa.current
+    if (leitura.acao === 'fechar') {
+      sessaoAtual.current = null
       setConversa(null)
       void window.orq.fecharConversa()
       return
     }
+    const alvo = leitura.sessao
+    // A conversa desta sessão já lida fica: voltar ao chat mostra ela na hora, enquanto a leitura nova não chega.
     setConversa((atual) => (atual?.sessao === alvo ? atual : null))
+    if (leitura.acao === 'marcar') {
+      sessaoAtual.current = null
+      window.orq
+        .abrirConversa(alvo)
+        .then((c) => {
+          if (pedidoDaConversa.current === vez) setConversa(c)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (pedidoDaConversa.current === vez) void window.orq.fecharConversa()
+        })
+      return
+    }
+    sessaoAtual.current = alvo
     window.orq
       .abrirConversa(alvo)
       .then((c) => {
@@ -187,7 +209,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       .catch((erro) => {
         if (sessaoAtual.current === alvo) setConversa({ sessao: alvo, entradas: [], estado: null, lidaEm: Date.now(), erro: mensagemDeErro(erro) })
       })
-  }, [nav.tela, nav.sessao, sessaoConhecida])
+  }, [nav.tela, nav.sessao, sessaoConhecida, comChat])
 
   useEffect(() => {
     if (!carregouPreferencias.current) return

@@ -4,10 +4,12 @@
 // estado escrito e tasks ficam na dica e no painel; o estado se lê pela cor da lâmpada. Ao lado, o botão de fixar no
 // topo, que aparece no hover (pelo teclado, a tecla F na linha). O botão direito (ou Shift+F10) abre o menu da sessão,
 // que a ListaDeSessoes monta (MenuDaSessao). No grupo Fixadas, o logo do projeto antes do título e o nome dele na
-// dica. Memoizada: só refaz quando a sessão, o tempo ou a seleção mudam.
+// dica. Memoizada pelo conteúdo (iguais): só refaz quando a sessão, o tempo ou a seleção mudam de fato; o retrato chega
+// inteiro a cada evento, com a sessão e a exibição em objetos novos, e por referência o memo nunca segurava.
 import { BellRing, CalendarClock, CheckCheck, Hourglass, Pin, PinOff } from 'lucide-react'
 import { memo } from 'react'
 import type { MarcaDaSessao, Sessao } from '@shared/protocolo'
+import { iguais } from '../../iguais'
 import { type Exibicao, type PapelNaLista, papelDaSessao } from '../../util'
 import { Lampada } from '../basicos'
 import { EtiquetaDoGasto } from '../Gasto'
@@ -183,4 +185,4 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
       </button>
     </div>
   )
-})
+}, iguais)
