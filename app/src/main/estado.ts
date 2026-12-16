@@ -110,6 +110,11 @@ const FALHAS_PARA_FAIXA = 3
 const LIMITE_DE_FECHADAS = 20
 const TENTATIVAS_DE_DISPATCH = 3
 const RELEITURA_DO_PEDIDO_MS = 3_000
+/**
+ * Com o Orca fechado, o `agent list` recua: o ritmo, o dobro, o quádruplo, até este teto (P3 do mapa dos travamentos).
+ * Mostrar a janela e as ações do Marcus perguntam de novo na hora, como antes.
+ */
+const RECUO_MAXIMO_DO_ORCA_MS = 30_000
 const LIMITE_DE_TRAZIDAS = 200
 
 const NAO_GRAVOU = 'A mudança vale agora, mas não foi gravada no disco: pode não sobreviver a reiniciar o app.'
@@ -825,9 +830,14 @@ export function criarMotor(deps: DepsDoMotor) {
         mudou = true
       }
       if (tempo >= proximos.agentes) {
+        const situacaoAntes = JSON.stringify(situacaoDoOrca)
         await atualizarAgentes()
-        proximos.agentes = tempo + ritmo('agentes')
-        mudou = true
+        // P3: com o Orca fechado, cada `agent list` abre um processo que só confirma que ele segue fechado; o retrato
+        // só é refeito quando a situação muda, e a próxima pergunta recua até 30 s.
+        const fechado = !situacaoDoOrca.aberto
+        const recuo = fechado ? Math.min(RECUO_MAXIMO_DO_ORCA_MS, ritmo('agentes') * 2 ** Math.max(0, falhasSeguidas - 1)) : ritmo('agentes')
+        proximos.agentes = tempo + recuo
+        if (!fechado || JSON.stringify(situacaoDoOrca) !== situacaoAntes) mudou = true
       }
       if (situacaoDoOrca.aberto && (precisaTerminais || tempo >= proximos.terminais)) {
         precisaTerminais = false

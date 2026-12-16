@@ -236,6 +236,43 @@ describe('motor', () => {
     expect(c.avisos).toEqual([])
   })
 
+  it('com o Orca fechado, o agent list recua até 30 s e o retrato só é refeito quando algo muda (P3 do mapa dos travamentos)', async () => {
+    const retratos: string[] = []
+    const desempenho: DepsDoMotor['desempenho'] = {
+      medir: (parte, fn) => {
+        if (parte === 'recalcular') retratos.push(parte)
+        return fn()
+      },
+      estadoEmitido: () => undefined
+    }
+    const c = cenario({ guardarProjeto: true, desempenho })
+    c.orca.aberto = false
+    await c.ciclo()
+    expect(c.motor.estado().orca.aberto).toBe(false)
+    const perguntas = () => c.orca.chamadas.filter((a) => a[0] === 'agent' && a[1] === 'list').length
+    const antes = { perguntas: perguntas(), retratos: retratos.length }
+    // 2 minutos com o relógio andando 1 s por ciclo: o intervalo dobra a cada falha até 30 s (antes, 60 perguntas, uma a cada 2 s).
+    const instantes: number[] = []
+    for (let segundo = 1; segundo <= 120; segundo += 1) {
+      const n = perguntas()
+      await c.ciclo(1_000)
+      if (perguntas() > n) instantes.push(segundo)
+    }
+    const intervalos = instantes.map((s, i) => s - (instantes[i - 1] ?? 0))
+    expect(intervalos.slice(1).every((d, i) => d >= intervalos[i])).toBe(true)
+    expect(Math.max(...intervalos)).toBe(30)
+    expect(intervalos.at(-1)).toBe(30)
+    expect(perguntas() - antes.perguntas).toBeLessThanOrEqual(8)
+    // Nada mudou: o retrato não foi refeito por perguntar ao Orca (só pelo ciclo dos repos, a cada 60 s).
+    expect(retratos.length - antes.retratos).toBeLessThanOrEqual(2)
+
+    // A janela voltou a aparecer: pergunta no ritmo de novo, e o Orca aberto entra no retrato.
+    c.orca.aberto = true
+    c.motor.aoMudarVisibilidade()
+    await c.ciclo(2_000)
+    expect(c.motor.estado().orca.aberto).toBe(true)
+  })
+
   it('com o Orca fechado desde a abertura, as tasks aparecem pelos projetos guardados', async () => {
     const c = cenario({ guardarProjeto: true })
     proporTask(c.projeto.caminho, { titulo: 'Guardada', pedido: 'x' })
