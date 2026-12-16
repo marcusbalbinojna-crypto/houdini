@@ -64,6 +64,23 @@ describe('U4: as telas inteiras depois de atualizar', () => {
   })
 })
 
+describe('o estado lido na janela do app', () => {
+  it('lê o estado inteiro de dentro do `{ versao, estado }` que o window.orq.estado() devolve', async () => {
+    const estado = {
+      agora: 1,
+      atualizacao: { situacao: 'pronta' },
+      servico: { situacao: 'ligado' },
+      sessoes: [{ id: 'T-1', estado: 'working', encerrada: false, claudeSessionId: 'c-1', retomada: null, titulo: 'fica de fora' }]
+    }
+    const janela = { orq: { estado: async () => ({ versao: 7, estado }) } }
+    const lido = await new Function('window', `return ${ensaio.LER_ESTADO_NA_JANELA}`)(janela)
+    assert.deepEqual(lido.atualizacao, { situacao: 'pronta' })
+    assert.deepEqual(lido.servico, { situacao: 'ligado' })
+    assert.deepEqual(lido.sessoes, [{ id: 'T-1', estado: 'working', encerrada: false, claudeSessionId: 'c-1', retomada: null }])
+    assert.equal(lido.json, JSON.stringify(estado))
+  })
+})
+
 describe('U4: o script do orquestrador de ensaio', () => {
   it('é um módulo válido (só roda dentro do agente de ensaio)', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
