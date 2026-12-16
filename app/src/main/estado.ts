@@ -72,7 +72,7 @@ import {
   situacaoDaPasta,
   removerProjeto as tirarDaLista
 } from './projetos/lista'
-import { type DiscoDoLogo, type LogoResolvido, criarResolvedorDeLogo, motivoParaRecusarLogo } from './projetos/logo'
+import { type DiscoDoLogo, type LogoResolvido, criarResolvedorDeLogo, enderecoDoLogo, motivoParaRecusarLogo } from './projetos/logo'
 import {
   type DiscoDoEscritorio,
   RecusaDoEscritorio,
@@ -214,6 +214,8 @@ export function criarMotor(deps: DepsDoMotor) {
   /** Logo de cada projeto, resolvido junto da situação da pasta: no ciclo de 60 s e quando a lista muda. */
   const resolvedorDeLogo = criarResolvedorDeLogo(deps.discoDoLogo)
   let logos = new Map<string, LogoResolvido | null>()
+  /** O endereço do logo de cada projeto na tela, refeito só quando a imagem muda (o hash custa o tamanho dela). */
+  const enderecos = new Map<string, { dados: string; endereco: string }>()
   /** Sessões do Orca sendo trazidas agora: um segundo clique não começa outro fechamento. */
   const emTrazer = new Set<string>()
   /** Trazidas que reapareceram com terminal no Orca: o log registra uma vez. */
@@ -332,6 +334,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function atualizarSituacoes(): void {
     for (const id of [...situacoes.keys()]) if (!projetos.some((p) => p.id === id)) situacoes.delete(id)
+    for (const id of [...enderecos.keys()]) if (!projetos.some((p) => p.id === id)) enderecos.delete(id)
     for (const p of projetos) situacoes.set(p.id, situacaoDaPasta(p.caminho, sistema))
     logos = resolvedorDeLogo.logosDe(projetos)
   }
@@ -662,7 +665,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function naTela(p: ProjetoGuardado): ProjetoNaTela {
     const situacao = situacoes.get(p.id) ?? situacaoDaPasta(p.caminho, sistema)
-    const logo = logos.has(p.id) ? logos.get(p.id) : resolvedorDeLogo.logoDe(p)
+    const logo = logoResolvido(p)
     return {
       id: p.id,
       nome: p.nome,
@@ -671,10 +674,22 @@ export function criarMotor(deps: DepsDoMotor) {
       pastaExiste: situacao.pastaExiste,
       git: situacao.git,
       skillsLiberadas: p.skillsLiberadas,
-      logo: logo?.dados ?? null,
+      logo: logo ? enderecoDe(p.id, logo.dados) : null,
       origemDoLogo: logo?.origem ?? null,
       logoEscolhido: Boolean(p.logo)
     }
+  }
+
+  function logoResolvido(p: ProjetoGuardado): LogoResolvido | null | undefined {
+    return logos.has(p.id) ? logos.get(p.id) : resolvedorDeLogo.logoDe(p)
+  }
+
+  function enderecoDe(id: string, dados: string): string {
+    const guardado = enderecos.get(id)
+    if (guardado?.dados === dados) return guardado.endereco
+    const endereco = enderecoDoLogo(id, dados)
+    enderecos.set(id, { dados, endereco })
+    return endereco
   }
 
   /**
@@ -1049,6 +1064,11 @@ export function criarMotor(deps: DepsDoMotor) {
     /** Um ciclo, esperado até o fim. O relógio do iniciar() chama o mesmo; os testes chamam direto. */
     ciclo: tick,
     estado: (): Estado => estadoAtual,
+    /** O logo atual do projeto (data URL), para o protocolo `houdini-logo:`. Nulo: sem logo ou fora da lista. */
+    logoDoProjeto(id: string): string | null {
+      const p = projetos.find((x) => x.id === id)
+      return p ? (logoResolvido(p)?.dados ?? null) : null
+    },
     projetos: (): Projeto[] => projetos,
     sessao: (id: string): Sessao | null => sessoesPorId.get(id) ?? null,
     aoMudarVisibilidade(): void {

@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs'
 import { homedir, uptime, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { BrowserWindow, Notification, app, dialog, ipcMain, powerMonitor, safeStorage, shell } from 'electron'
+import { BrowserWindow, Notification, app, dialog, ipcMain, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import * as pty from 'node-pty'
 import type { EstadoDoServico, Navegacao } from '@shared/protocolo'
 import type { EstadoDoEscritorio } from '@shared/escritorio'
@@ -29,7 +29,7 @@ import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
 import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
-import { TIPOS_DO_LOGO } from './projetos/logo'
+import { ESQUEMA_DO_LOGO, TIPOS_DO_LOGO, respostaDoLogo } from './projetos/logo'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
 import {
   gravarSettings,
@@ -96,6 +96,10 @@ const fontesDoServico = (): Fontes => ({
  */
 const primeiraInstancia = app.requestSingleInstanceLock()
 if (!primeiraInstancia) app.quit()
+
+// Os logos dos projetos vão à tela por este protocolo, não dentro do estado (S2 c do mapa dos travamentos). Esquema
+// padrão e seguro: o `<img>` o aceita como qualquer endereço; a CSP da tela o libera só em `img-src`. Só antes do ready.
+protocol.registerSchemesAsPrivileged([{ scheme: ESQUEMA_DO_LOGO, privileges: { standard: true, secure: true } }])
 
 let janela: BrowserWindow | null = null
 let primeiroRetrato = false
@@ -1135,6 +1139,8 @@ app.whenReady().then(async () => {
     desempenho: medidas
   })
   motorCriado = motor
+  // Serve só o logo resolvido de um projeto da lista, pelo id: a tela nunca manda um caminho.
+  protocol.handle(ESQUEMA_DO_LOGO, (pedido) => respostaDoLogo(pedido.url, (id) => motor.logoDoProjeto(id)))
   try {
     // A conferência com o serviço roda aqui dentro: reanexa o que está vivo antes do primeiro retrato (Decisão 94).
     terminais = await criarTerminais(guarda, () => motorCriado as Motor, catalogo, node, uso, { servico: servicoDasSessoes, ondeRodam, conferencia }, () => {

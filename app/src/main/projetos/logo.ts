@@ -1,5 +1,8 @@
-// O logo de cada projeto no Quadro e no diálogo de Projetos. Resolvido aqui, no processo principal, e entregue às telas
-// como data URL (a CSP aceita `img-src data:`), para a tela nunca ler arquivo nem receber caminho para abrir.
+// O logo de cada projeto no Quadro e no diálogo de Projetos. Resolvido aqui, no processo principal. A tela recebe só um
+// endereço do protocolo `houdini-logo:` com o id do projeto e a versão da imagem (a CSP aceita `img-src houdini-logo:`),
+// e o main serve os bytes pelo id: a tela nunca lê arquivo nem recebe caminho para abrir. Antes a imagem ia inteira,
+// em data URL, em cada estado mandado à tela (S2 c do mapa dos travamentos).
+import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join } from 'node:path'
 import type { OrigemDoLogo } from '@shared/protocolo'
@@ -136,3 +139,57 @@ export function criarResolvedorDeLogo(disco: DiscoDoLogo = discoReal) {
 }
 
 export type ResolvedorDeLogo = ReturnType<typeof criarResolvedorDeLogo>
+
+// ---- o protocolo que serve os logos à tela ----
+
+/** O esquema do protocolo, registrado como privilegiado antes do `ready` e atendido por `respostaDoLogo`. */
+export const ESQUEMA_DO_LOGO = 'houdini-logo'
+/** O "host" fixo dos endereços. Num esquema padrão o host vira minúsculo: o id do projeto vai no caminho. */
+const HOST_DO_LOGO = 'logo'
+
+/**
+ * O endereço do logo na tela: o id do projeto e a versão da imagem (os 12 primeiros dígitos do SHA-1 do data URL).
+ * Imagem trocada muda o endereço, e o `<img>` busca de novo; a mesma imagem mantém o endereço e o navegador reaproveita.
+ */
+export function enderecoDoLogo(id: string, dados: string): string {
+  const versao = createHash('sha1').update(dados).digest('hex').slice(0, 12)
+  return `${ESQUEMA_DO_LOGO}://${HOST_DO_LOGO}/${encodeURIComponent(id)}?v=${versao}`
+}
+
+/** O id do projeto pedido num endereço do protocolo; nulo para qualquer outro formato. */
+export function projetoDoEndereco(endereco: string): string | null {
+  let url: URL
+  try {
+    url = new URL(endereco)
+  } catch {
+    return null
+  }
+  if (url.protocol !== `${ESQUEMA_DO_LOGO}:` || url.hostname !== HOST_DO_LOGO) return null
+  const partes = url.pathname.split('/').filter(Boolean)
+  if (partes.length !== 1) return null
+  try {
+    return decodeURIComponent(partes[0]) || null
+  } catch {
+    return null
+  }
+}
+
+/** Os bytes e o tipo de um data URL em base64, como o resolvedor monta; nulo para outro formato. */
+export function bytesDoLogo(dados: string): { tipo: string; bytes: Buffer } | null {
+  const casou = /^data:([^;,]+);base64,(.*)$/s.exec(dados)
+  return casou ? { tipo: casou[1], bytes: Buffer.from(casou[2], 'base64') } : null
+}
+
+/**
+ * A resposta a um pedido do protocolo. `logoDe` dá o data URL do logo atual do projeto (nulo: sem logo ou projeto
+ * desconhecido). Só serve o logo resolvido de um projeto da lista: nunca abre caminho vindo da tela.
+ */
+export function respostaDoLogo(endereco: string, logoDe: (id: string) => string | null): Response {
+  const id = projetoDoEndereco(endereco)
+  const logo = id ? bytesDoLogo(logoDe(id) ?? '') : null
+  if (!logo) return new Response(null, { status: 404 })
+  return new Response(new Uint8Array(logo.bytes), {
+    // O endereço muda com a imagem: o que veio por um endereço não muda mais.
+    headers: { 'content-type': logo.tipo, 'cache-control': 'max-age=31536000, immutable', 'x-content-type-options': 'nosniff' }
+  })
+}

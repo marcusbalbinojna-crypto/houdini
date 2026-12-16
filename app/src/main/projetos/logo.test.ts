@@ -2,7 +2,17 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { CANDIDATAS_DE_LOGO, type DiscoDoLogo, LIMITE_DO_LOGO, criarResolvedorDeLogo, motivoParaRecusarLogo } from './logo'
+import {
+  CANDIDATAS_DE_LOGO,
+  type DiscoDoLogo,
+  LIMITE_DO_LOGO,
+  bytesDoLogo,
+  criarResolvedorDeLogo,
+  enderecoDoLogo,
+  motivoParaRecusarLogo,
+  projetoDoEndereco,
+  respostaDoLogo
+} from './logo'
 import { normalizarCaminho } from './lista'
 
 const PASTA = 'C:\\Projetos\\exemplo'
@@ -144,5 +154,61 @@ describe('o próprio repositório do orquestrador', () => {
     const logo = criarResolvedorDeLogo().logoDe({ caminho: raiz })
     expect(logo?.origem).toBe('repositorio')
     expect(logo?.dados).toBe(`data:image/png;base64,${readFileSync(join(raiz, 'app/resources/icone.png')).toString('base64')}`)
+  })
+})
+
+describe('o protocolo houdini-logo (S2 c do mapa dos travamentos)', () => {
+  const svg = `data:image/svg+xml;base64,${b64('<svg/>')}`
+  const png = `data:image/png;base64,${b64('png')}`
+
+  it('o endereço leva o id e a versão da imagem, nunca o caminho; a mesma imagem dá o mesmo endereço', () => {
+    const endereco = enderecoDoLogo('P-AbC 1', svg)
+    expect(endereco).toMatch(/^houdini-logo:\/\/logo\/P-AbC%201\?v=[0-9a-f]{12}$/)
+    expect(enderecoDoLogo('P-AbC 1', svg)).toBe(endereco)
+    expect(enderecoDoLogo('P-AbC 1', png)).not.toBe(endereco)
+    expect(endereco.length).toBeLessThan(60)
+    // O id volta inteiro, com maiúsculas e espaço (o host de um esquema padrão vira minúsculo; o caminho, não).
+    expect(projetoDoEndereco(endereco)).toBe('P-AbC 1')
+  })
+
+  it('endereço fora do formato não aponta projeto nenhum', () => {
+    for (const ruim of [
+      'houdini-logo://outro/P-1',
+      'houdini-logo://logo/',
+      'houdini-logo://logo/a/b',
+      'houdini-logo://logo/%E0%A4%A',
+      'file:///C:/Projetos/exemplo/favicon.ico',
+      'https://logo/P-1',
+      'não é endereço'
+    ])
+      expect(projetoDoEndereco(ruim), ruim).toBeNull()
+    // O `..` é resolvido pelo próprio URL: sobra um id, procurado só na lista de projetos, nunca no disco.
+    expect(projetoDoEndereco('houdini-logo://logo/P-1/../segredo')).toBe('segredo')
+  })
+
+  it('bytes do data URL do resolvedor; outro formato é nulo', () => {
+    expect(bytesDoLogo(png)).toEqual({ tipo: 'image/png', bytes: Buffer.from('png') })
+    expect(bytesDoLogo('C:\\Imagens\\marca.png')).toBeNull()
+    expect(bytesDoLogo('data:image/png,cru')).toBeNull()
+  })
+
+  it('a resposta serve os bytes e o tipo do logo do projeto; sem logo, projeto desconhecido ou endereço ruim, 404', async () => {
+    const logos: Record<string, string> = { 'P-1': svg }
+    const logoDe = (id: string) => logos[id] ?? null
+    const pedidos: string[] = []
+    const r = respostaDoLogo(enderecoDoLogo('P-1', svg), (id) => {
+      pedidos.push(id)
+      return logoDe(id)
+    })
+    expect(r.status).toBe(200)
+    expect(r.headers.get('content-type')).toBe('image/svg+xml')
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(Buffer.from(await r.arrayBuffer()).toString()).toBe('<svg/>')
+    expect(pedidos).toEqual(['P-1'])
+    expect(respostaDoLogo(enderecoDoLogo('P-2', svg), logoDe).status).toBe(404)
+    expect(respostaDoLogo('houdini-logo://logo/a/b', logoDe).status).toBe(404)
+    // Imagem trocada depois do retrato: o endereço velho recebe a imagem de agora (o próximo retrato traz o novo).
+    logos['P-1'] = png
+    expect(Buffer.from(await respostaDoLogo(enderecoDoLogo('P-1', svg), logoDe).arrayBuffer()).toString()).toBe('png')
   })
 })

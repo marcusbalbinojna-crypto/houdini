@@ -1026,7 +1026,13 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     mkdirSync(join(c.caminho, 'public'), { recursive: true })
     writeFileSync(join(c.caminho, 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
     await c.ciclo(61_000)
-    expect(c.motor().estado().projetos[0]).toMatchObject({ logo: expect.stringMatching(/^data:image\/svg\+xml;base64,/), origemDoLogo: 'repositorio' })
+    // S2 c: o retrato leva só o endereço do protocolo (id e versão); a imagem vem pelo protocolo, servida pelo id.
+    const doRepositorio = c.motor().estado().projetos[0].logo
+    expect(doRepositorio).toMatch(/^houdini-logo:\/\/logo\/r1\?v=[0-9a-f]{12}$/)
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio' })
+    expect(c.motor().logoDoProjeto('r1')).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(c.motor().logoDoProjeto('r-nao')).toBeNull()
+    expect(JSON.stringify(c.motor().estado())).not.toContain('data:image')
     // Escolhida: precisa ser um formato aceito; grava no orquestrador.json e vale na hora.
     const fora = mkdtempSync(join(tmpdir(), 'teste-orq-logo-'))
     pastas.push(fora)
@@ -1036,7 +1042,11 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     const escolhida = join(fora, 'marca.png')
     writeFileSync(escolhida, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     c.escolherImagem(escolhida)
-    expect(await c.motor().escolherLogo('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'escolhido', logoEscolhido: true, logo: 'data:image/png;base64,iVBORw==' } })
+    const comEscolhida = await c.motor().escolherLogo('r1')
+    expect(comEscolhida).toMatchObject({ ok: true, projeto: { origemDoLogo: 'escolhido', logoEscolhido: true, logo: expect.stringMatching(/^houdini-logo:\/\/logo\/r1\?v=/) } })
+    // A imagem nova muda o endereço (o `<img>` busca de novo) e é a que o protocolo serve.
+    expect(comEscolhida.projeto?.logo).not.toBe(doRepositorio)
+    expect(c.motor().logoDoProjeto('r1')).toBe('data:image/png;base64,iVBORw==')
     expect(c.guardados()[0]).toMatchObject({ id: 'r1', logo: escolhida })
     c.reabrir()
     await c.ciclo()
@@ -1047,7 +1057,7 @@ describe('lista de projetos do app (Decisões 23 a 25)', () => {
     // A imagem escolhida sumiu do disco: cai para o automático, sem erro; a escolha continua gravada.
     rmSync(escolhida)
     await c.ciclo(61_000)
-    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio', logoEscolhido: true })
+    expect(c.motor().estado().projetos[0]).toMatchObject({ origemDoLogo: 'repositorio', logoEscolhido: true, logo: doRepositorio })
     // "Voltar ao automático" esquece a escolha.
     expect(c.motor().logoAutomatico('r1')).toMatchObject({ ok: true, projeto: { origemDoLogo: 'repositorio', logoEscolhido: false } })
     expect(c.guardados()[0]).not.toHaveProperty('logo')
