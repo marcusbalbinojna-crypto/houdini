@@ -1,7 +1,6 @@
 // Estado das telas: o retrato que o motor empurra, a conversa aberta, a navegação e os avisos rápidos.
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { type RetratoDasFerramentas, pedeFerramentas } from '@shared/ferramentas'
-import { type EstadoNaTela, juntarMudanca } from '@shared/partesDoEstado'
 import {
   type Conversa,
   type Estado,
@@ -16,6 +15,7 @@ import {
   type VistaDaConversa
 } from '@shared/protocolo'
 import { chatAVista, leituraDaConversa } from './leituraDaConversa'
+import { criarRecepcaoDoEstado } from './recepcaoDoEstado'
 import { alternarSecaoDoPainel } from './util'
 
 /** `acao`: o aviso leva um botão; "ferramentas" abre o painel Ferramentas (recusa por CLI ausente). */
@@ -117,10 +117,6 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   const [ajustesAbertos, abrirAjustes] = useState(false)
   const [kanbanProjeto, escolherProjetoDoKanban] = useState<string | null>(null)
   const carregouPreferencias = useRef(false)
-  /** O estado com a versão a que corresponde: os envios do motor trazem só o que mudou e são juntados nele (S2 b). */
-  const naTela = useRef<EstadoNaTela | null>(null)
-  /** Um pedido do estado inteiro por vez. */
-  const pedindoInteiro = useRef(false)
   const proximoToast = useRef(1)
   const sessaoAtual = useRef<string | null>(null)
 
@@ -140,24 +136,10 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    // O estado inteiro chega na abertura e quando falta uma versão no meio dos envios; um mais velho que o que a tela já
-    // tem (pedido que demorou) não volta atrás.
-    const pedirInteiro = () => {
-      if (pedindoInteiro.current) return
-      pedindoInteiro.current = true
-      window.orq
-        .estado()
-        .then((inteiro) => {
-          if (naTela.current && inteiro.versao <= naTela.current.versao) return
-          naTela.current = inteiro
-          setEstado(inteiro.estado)
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          pedindoInteiro.current = false
-        })
-    }
-    pedirInteiro()
+    // O estado inteiro chega na abertura e quando falta uma versão; as mudanças do motor são juntadas nele (S2 b), e as
+    // que chegam com o inteiro a caminho esperam a resposta em vez de se perderem.
+    const recepcao = criarRecepcaoDoEstado(() => window.orq.estado(), setEstado)
+    recepcao.pedirInteiro()
     void window.orq.preferencias().then((p) => {
       carregouPreferencias.current = true
       setLista(p.lista)
@@ -170,13 +152,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       // A última tela só volta se nada navegou antes (uma notificação clicada, por exemplo).
       if (!navegou.current) setNav({ tela: p.tela, sessao: p.sessao, task: p.task })
     })
-    const pararEstado = window.orq.aoMudar((mudanca) => {
-      const junta = juntarMudanca(naTela.current, mudanca)
-      if (junta === 'ignorar') return
-      if (junta === 'pedir-inteiro') return pedirInteiro()
-      naTela.current = junta
-      setEstado(junta.estado)
-    })
+    const pararEstado = window.orq.aoMudar(recepcao.receber)
     void window.orq.ferramentas().then(setFerramentas)
     const pararFerramentas = window.orq.aoMudarFerramentas(setFerramentas)
     const pararConversa = window.orq.aoMudarConversa((c) => {
@@ -187,6 +163,7 @@ export function ProvedorDeEstado({ children }: { children: ReactNode }) {
       setNav((atual) => ({ tela: n.tela, sessao: n.sessao ?? atual.sessao, task: n.task ?? atual.task, programada: n.programada ?? null, disparo: n.disparo ?? null }))
     })
     return () => {
+      recepcao.parar()
       pararEstado()
       pararFerramentas()
       pararConversa()
