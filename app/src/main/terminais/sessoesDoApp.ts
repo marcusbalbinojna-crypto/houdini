@@ -494,6 +494,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   const subagentesLidos = new Map<string, SubagenteDaSessao[]>()
   /** O "fazendo agora" de cada worker vivo, da cauda da transcrição (frente título e resumo dos workers). */
   const leitorDoAgora = criarLeitorDoAgora({ agora })
+  /** O `fazendoAgora` que o último retrato levou, por worker: o ciclo do motor confere se a frase mudou (S2). */
+  const agoraNoRetrato = new Map<string, string | null>()
   /** Última conferência da reserva do fim, por terminal. */
   const conferidoEm = new Map<string, number>()
   /** Pedido aberto por um subagente, por terminal: a próxima ferramenta dele encerra a espera (Decisão 44). */
@@ -787,10 +789,20 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     return novo
   }
 
+  /**
+   * O que um gancho pode mudar e alguém lê: a sessão como o retrato a mostra (menos o `fazendoAgora`, que o ciclo do
+   * motor confere à parte), a transcrição (ligações do tracker de uso) e o "digitou" da Tarefa (o olhar das execuções).
+   */
+  function assinaturaDoGancho(id: string): string {
+    const r = catalogo.obter(id)
+    return r ? JSON.stringify([paraSessao(r, false), r.transcricao ?? null, digitadoNaTarefa.has(id)]) : ''
+  }
+
   function aplicarGancho(id: string, evento: EventoDeGancho): void {
     const vivo = vivos.get(id)
     const registro = catalogo.obter(id)
     if (!vivo || !registro) return
+    const antes = assinaturaDoGancho(id)
     vivo.ganchos = true
     marcarDigitadoNaTarefa(registro, evento)
     const efeito = efeitoDoGancho(evento, vivo.estado)
@@ -824,7 +836,9 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       vivo.divergenteDesde = null
       vivo.divergente = null
     }
-    deps.aoMudar()
+    // S2 do mapa dos travamentos: o PreToolUse e o PostToolUse de um worker trabalhando não mudam nada do que se vê, e
+    // cada aoMudar refazia o retrato inteiro. A mudança de estado já avisou pelo mudarEstado.
+    if (assinaturaDoGancho(id) !== antes) deps.aoMudar()
   }
 
   // ---- subagentes ----
@@ -1583,7 +1597,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     const final = textoComAnexos(texto, validarAnexos(anexos))
     if (!final) throw new RecusaDoApp('escreva a mensagem ou anexe um arquivo')
     const naoEntregue = (motivo: string): Recibo => ({ situacao: 'nao-entregue', motivo })
-    const pode = podeEnviarNoApp(paraSessao(exigirRegistro(id)))
+    const pode = podeEnviarNoApp(paraSessao(exigirRegistro(id), false))
     if (!pode.ok) return naoEntregue(pode.motivo)
     const vivo = vivos.get(id)
     if (!vivo) return naoEntregue('o terminal desta sessão não está aberto no app')
@@ -2251,7 +2265,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   // ---- sessões para o retrato ----
 
-  function paraSessao(r: RegistroDeSessao): Sessao {
+  /** `comAgora`: lê o `fazendoAgora` da transcrição (o retrato); sem ele, a sessão sai sem a frase (assinatura do gancho). */
+  function paraSessao(r: RegistroDeSessao, comAgora = true): Sessao {
     const vivo = vivos.get(r.id)
     // Como o processo do orquestrador abriu (Decisão 78); registro de antes da feature: tudo nulo, padrão do Claude Code.
     const abertura = r.papel === 'orquestrador' ? { gasto: ehGasto(r.gasto) ? r.gasto : null, modelo: r.modelo ?? null, effort: r.effort ?? null } : null
@@ -2289,7 +2304,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       subagentes: subagentesDe(r, Boolean(vivo)),
       abertura,
       retomada: situacoes.get(r.id) ?? null,
-      ...(r.papel === 'worker' && vivo ? { fazendoAgora: fazendoAgoraDe(r.id) } : {}),
+      ...(r.papel === 'worker' && vivo && comAgora ? { fazendoAgora: lembrarDoAgora(r.id) } : {}),
       ...(contexto ? { contexto } : {}),
       ...(computer ? { computer } : {})
     }
@@ -2299,6 +2314,27 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   function fazendoAgoraDe(id: string): string | null {
     const caminho = transcricaoDe(id)
     return caminho ? leitorDoAgora.ler(caminho) : null
+  }
+
+  function lembrarDoAgora(id: string): string | null {
+    const frase = fazendoAgoraDe(id)
+    agoraNoRetrato.set(id, frase)
+    return frase
+  }
+
+  /**
+   * A frase de algum worker vivo mudou desde o último retrato? Antes, cada gancho refazia o retrato e trazia a frase
+   * nova de carona; agora o ciclo do motor pergunta aqui (o leitor relê cada transcrição no máximo a cada 2 s, só o
+   * que entrou nela).
+   */
+  function atualizarFazendoAgora(): boolean {
+    let mudou = false
+    for (const id of [...agoraNoRetrato.keys()]) if (!vivos.has(id)) agoraNoRetrato.delete(id)
+    for (const id of vivos.keys()) {
+      if (catalogo.obter(id)?.papel !== 'worker') continue
+      if (fazendoAgoraDe(id) !== (agoraNoRetrato.get(id) ?? null)) mudou = true
+    }
+    return mudou
   }
 
   function exigirRegistro(id: string): RegistroDeSessao {
@@ -2439,7 +2475,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   return {
     canal: canal.caminho,
-    sessoes: (): Sessao[] => catalogo.lista().map(paraSessao),
+    sessoes: (): Sessao[] => catalogo.lista().map((r) => paraSessao(r)),
     vivo: (id: string): boolean => gerente.vivo(id),
     trabalhando: (): number => [...vivos.values()].filter((v) => v.estado === 'working').length,
     /** Terminais com processo vivo agora (contadores de desempenho). */
@@ -2475,6 +2511,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       catalogo.gravarAgora()
     },
     atualizarAproximados,
+    atualizarFazendoAgora,
     atualizarSubagentes,
     digitarAviso,
 

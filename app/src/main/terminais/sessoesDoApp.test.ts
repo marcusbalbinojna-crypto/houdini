@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { lerConversa, listarAvisos, pastaTask, proporTask, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { INSTALACAO_ALTERADA, SO_NO_CLAUDE } from '@shared/computer'
@@ -291,6 +291,55 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0].claudeSessionId).toBe('sessao-nova')
     expect(inicial).not.toBe('sessao-nova')
     expect(m.mudancas()).toBeGreaterThan(0)
+  })
+
+  it('o gancho só avisa a tela quando muda algo que ela mostra: o PreToolUse e o PostToolUse de quem já trabalha não (S2)', async () => {
+    const m = await montar()
+    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    await gancho(m.app, sessao, { hook_event_name: 'UserPromptSubmit', prompt: 'x' })
+    expect(m.app.sessoes()[0].estado).toBe('working')
+    const antes = m.mudancas()
+    for (let i = 0; i < 5; i += 1) {
+      await gancho(m.app, sessao, { hook_event_name: 'PreToolUse', tool_name: 'Bash' })
+      await gancho(m.app, sessao, { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+    }
+    expect(m.mudancas()).toBe(antes)
+    // Pedido de permissão: o estado muda e a tela é avisada.
+    await gancho(m.app, sessao, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
+    expect(m.mudancas()).toBeGreaterThan(antes)
+    // Subagente novo: a lista da sessão muda, mesmo sem mudar o estado dela.
+    await gancho(m.app, sessao, { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+    const comSubagente = m.mudancas()
+    await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    expect(m.app.sessoes()[0].subagentes?.length).toBe(1)
+    expect(m.mudancas()).toBeGreaterThan(comSubagente)
+    // A última mensagem do Stop.
+    const antesDoStop = m.mudancas()
+    await gancho(m.app, sessao, { hook_event_name: 'Stop', last_assistant_message: 'feito' })
+    expect(m.app.sessoes()[0]).toMatchObject({ estado: 'done', ultimaMensagem: 'feito' })
+    expect(m.mudancas()).toBeGreaterThan(antesDoStop)
+  })
+
+  it('a frase do que o worker está fazendo vem pela conferência do ciclo, sem gancho (S2)', async () => {
+    let tempo = 1_000_000
+    const casa = mkdtempSync(join(tmpdir(), 'orq-app-casa-'))
+    pastas.push(casa)
+    const m = await comWorker(() => tempo, { casaDoClaude: casa })
+    const worker = () => m.app.sessoes().find((s) => s.id === m.w)!
+    const transcricao = m.app.transcricaoDe(m.w)!
+    expect(transcricao.startsWith(casa)).toBe(true)
+    const agente = (t: string) => `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: t }] } })}\n`
+    mkdirSync(dirname(transcricao), { recursive: true })
+    writeFileSync(transcricao, agente('Lendo os arquivos do módulo.'))
+    expect(worker().fazendoAgora).toBe('Lendo os arquivos do módulo.')
+    expect(m.app.atualizarFazendoAgora()).toBe(false)
+    appendFileSync(transcricao, agente('Rodando os testes agora.'))
+    // O leitor confere a transcrição no máximo a cada 2 s.
+    expect(m.app.atualizarFazendoAgora()).toBe(false)
+    tempo += 2_000
+    expect(m.app.atualizarFazendoAgora()).toBe(true)
+    expect(worker().fazendoAgora).toBe('Rodando os testes agora.')
+    expect(m.app.atualizarFazendoAgora()).toBe(false)
   })
 
   it('tracker de uso: a statusline do terminal vai ao serviço com a sessão do Claude Code; Stop e SubagentStop pedem releitura', async () => {

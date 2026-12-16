@@ -1721,6 +1721,7 @@ describe('kanban do projeto (DESIGN_KANBAN_DE_PROJETOS, U1)', () => {
       {
         sessoes: () => [],
         atualizarAproximados: async () => false,
+        atualizarFazendoAgora: () => false,
         atualizarSubagentes: () => false,
         entregarAvisosPendentes: async () => undefined,
         trabalhando: () => 0

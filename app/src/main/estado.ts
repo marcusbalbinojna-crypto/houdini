@@ -843,6 +843,8 @@ export function criarMotor(deps: DepsDoMotor) {
       if (deps.uso?.mudou()) appSujo = true
       const app = deps.app?.() ?? null
       if (app && (await app.atualizarAproximados())) appSujo = true
+      // A frase do que cada worker está fazendo (S2): os ganchos que não mudam nada não refazem mais o retrato.
+      if (app?.atualizarFazendoAgora?.()) appSujo = true
       // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
       if (app?.atualizarSubagentes()) appSujo = true
       if (mudou || registroMudou || registroSujo || sujos.size || appSujo) recalcular(true)
