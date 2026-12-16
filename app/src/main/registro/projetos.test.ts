@@ -446,21 +446,35 @@ describe('relerProjeto: só o que o vigia apontou (S1 do mapa dos travamentos)',
     expect(relerProjeto(projeto, anterior, nada)).toEqual({ leitura: anterior, mudou: false })
   })
 
-  it('task nova e task apagada entram e saem pela lista das pastas, mesmo sem ser apontadas', () => {
+  it('task nova e task apagada entram e saem quando o vigia aponta a pasta delas', () => {
     const projeto = projetoTemporario()
     const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
     const anterior = lerProjeto(projeto)
     const b = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'b' }).task
-    const comNova = relerProjeto(projeto, anterior, nada)
+    const comNova = relerProjeto(projeto, anterior, { tasks: new Set([b.id]), conversas: false })
     expect(comNova.mudou).toBe(true)
     expect(comNova.leitura.pastas).toEqual([a.id, b.id])
     expect(JSON.stringify(comNova.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
 
     rmSync(pastaTask(projeto.caminho, a.id), { recursive: true, force: true })
-    const semAlfa = relerProjeto(projeto, comNova.leitura, nada)
+    const semAlfa = relerProjeto(projeto, comNova.leitura, { tasks: new Set([a.id]), conversas: false })
     expect(semAlfa.mudou).toBe(true)
     expect(semAlfa.leitura.pastas).toEqual([b.id])
     expect(JSON.stringify(semAlfa.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
+  })
+
+  it('task nova e task apagada que o vigia perdeu entram e saem na vez das conversas (a varredura), não antes', () => {
+    const projeto = projetoTemporario()
+    const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
+    const anterior = lerProjeto(projeto)
+    const b = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'b' }).task
+    rmSync(pastaTask(projeto.caminho, a.id), { recursive: true, force: true })
+    // Uma fatia da varredura com outra task (aqui, nenhuma): a lista não é relida.
+    expect(relerProjeto(projeto, anterior, nada)).toEqual({ leitura: anterior, mudou: false })
+    const naVolta = relerProjeto(projeto, anterior, { tasks: new Set(), conversas: true })
+    expect(naVolta.mudou).toBe(true)
+    expect(naVolta.leitura.pastas).toEqual([b.id])
+    expect(JSON.stringify(naVolta.leitura)).toBe(JSON.stringify(lerProjeto(projeto)))
   })
 
   it('as conversas só são relidas quando pedidas', () => {

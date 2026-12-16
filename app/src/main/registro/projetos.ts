@@ -1,5 +1,6 @@
 // Tasks, decisões, eventos e conversas dos projetos, lidos pelo registro do plugin (fonte única do formato),
 // e a ligação de cada uma com as sessões que o Orca lista.
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ESTRATEGIAS,
@@ -179,31 +180,60 @@ export function lerProjeto(projeto: Projeto): LeituraDoProjeto {
 /** O que reler de um projeto já lido: as pastas das tasks tocadas e, se pedidas, as conversas. */
 export type Releitura = { tasks: ReadonlySet<string>; conversas: boolean }
 
+/** O texto de comparação de cada leitura (uma task, a lista das conversas), montado uma vez por objeto lido. */
+const textos = new WeakMap<object, string>()
+function textoDe(valor: object): string {
+  let texto = textos.get(valor)
+  if (texto === undefined) {
+    texto = JSON.stringify(valor)
+    textos.set(valor, texto)
+  }
+  return texto
+}
+
 /**
- * Relê só o que mudou num projeto já lido (S1 do mapa dos travamentos): a lista das pastas das tasks (uma chamada ao
- * disco, para achar as tasks novas e as apagadas), as tasks pedidas e as que apareceram, e as conversas se pedidas. O
- * resto vem da leitura anterior. `mudou` diz se a leitura ficou diferente: a releitura da varredura de segurança que
- * não achou nada não refaz o retrato. Sem leitura anterior boa, lê o projeto inteiro.
+ * Relê só o que mudou num projeto já lido (S1 do mapa dos travamentos): as tasks pedidas e, se pedidas, as conversas;
+ * o resto vem da leitura anterior. A lista das pastas das tasks só é relida quando pode ter mudado: uma task pedida é
+ * nova ou sumiu (o vigia aponta a pasta criada ou apagada), ou vieram as conversas (a varredura de segurança passa por
+ * elas uma vez por volta em cada projeto, e é aí que acha a task que o vigia perdeu). `mudou` diz se a leitura ficou
+ * diferente: a releitura da varredura que não achou nada não refaz o retrato. Sem leitura anterior boa, lê o projeto
+ * inteiro.
  */
 export function relerProjeto(projeto: Projeto, anterior: LeituraDoProjeto | undefined, releitura: Releitura): { leitura: LeituraDoProjeto; mudou: boolean } {
   const pastasAntes = anterior?.pastas
   if (!anterior || anterior.erro || !pastasAntes || pastasAntes.length !== anterior.tasks.length) return { leitura: lerProjeto(projeto), mudou: true }
   try {
     const antes = new Map(pastasAntes.map((nome, i) => [nome, anterior.tasks[i]]))
-    const pastas = pastasDasTasks(projeto.caminho) as string[]
-    let mudou = pastas.length !== pastasAntes.length || pastas.some((nome, i) => nome !== pastasAntes[i])
+    const raiz = join(pastaOrq(projeto.caminho), 'tasks')
+    let listar = releitura.conversas
+    const relidas = new Map<string, TaskLida>()
+    for (const nome of releitura.tasks) {
+      if (!antes.has(nome)) {
+        listar = true
+        continue
+      }
+      const nova = lerUmaTask(projeto, nome)
+      // Não leu e a pasta não existe mais: a task foi apagada (ou renomeada), e a lista diz o que ficou.
+      if ('erro' in nova && !existsSync(join(raiz, nome))) {
+        listar = true
+        continue
+      }
+      relidas.set(nome, nova)
+    }
+    const pastas = listar ? (pastasDasTasks(projeto.caminho) as string[]) : pastasAntes
+    let mudou = pastas !== pastasAntes && (pastas.length !== pastasAntes.length || pastas.some((nome, i) => nome !== pastasAntes[i]))
     const tasks = pastas.map((nome) => {
       const velha = antes.get(nome)
-      if (velha && !releitura.tasks.has(nome)) return velha
-      const nova = lerUmaTask(projeto, nome)
-      if (velha && JSON.stringify(velha) === JSON.stringify(nova)) return velha
+      const nova = relidas.get(nome) ?? (velha ? null : lerUmaTask(projeto, nome))
+      if (!nova) return velha as TaskLida
+      if (velha && textoDe(velha) === textoDe(nova)) return velha
       mudou = true
       return nova
     })
     let conversas = anterior.conversas
     if (releitura.conversas) {
       const novas = lerConversas(projeto)
-      if (JSON.stringify(novas) !== JSON.stringify(conversas)) {
+      if (textoDe(novas) !== textoDe(conversas)) {
         conversas = novas
         mudou = true
       }
