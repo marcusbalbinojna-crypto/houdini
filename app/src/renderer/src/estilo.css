@@ -221,30 +221,35 @@ button:disabled {
   filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
 }
 /* O pulso da marca do topo (P4): ia do halo largo ao curto e voltava animando o drop-shadow da ponta, o que redesenhava
-   o filtro a cada quadro. Agora cada halo mora num brilho, uma cópia da ponta atrás dela, e os dois se cruzam só por
-   opacidade: o largo some enquanto o curto aparece, e as pontas do ciclo ficam iguais às de antes. A ponta fica sem
-   filtro. Os brilhos são 2 mais finos que ela, para a borda deles ficar coberta pela ponta. Fora do topo trabalhando,
-   os brilhos não aparecem. */
+   o filtro a cada quadro. Agora cada halo mora numa cópia da ponta atrás dela, com um filtro que desenha só o halo, sem
+   o corpo da linha (MarcaHoudini.tsx), e os dois se cruzam só por opacidade: o largo some enquanto o curto aparece, e as
+   pontas do ciclo ficam iguais às de antes. Fora do topo trabalhando, os halos não aparecem. */
 .h-brilho {
   display: none;
 }
 .topo .h-marca[data-estado='trabalhando'] .h-brilho {
   display: inline;
+}
+.h-halo {
   stroke: var(--marca-sinal);
-  stroke-width: 24;
+  stroke-width: 26;
   stroke-linecap: round;
 }
+.h-halo-cor {
+  flood-color: var(--marca-sinal);
+}
 .topo .h-marca[data-estado='trabalhando'] .h-brilho-largo {
-  filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
   animation: pulso-ponta 2.4s ease-in-out infinite;
 }
 .topo .h-marca[data-estado='trabalhando'] .h-brilho-curto {
   opacity: 0;
-  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
   animation: pulso-ponta-curto 2.4s ease-in-out infinite;
 }
+/* A ponta sem filtro, mas numa camada própria, como ficava com o filtro animado: é a camada que suaviza a borda dela
+   do mesmo jeito. Sem ela, a ponta sai mais nítida e mais clara que antes no tamanho real. */
 .topo .h-marca[data-estado='trabalhando'] .h-ponta {
   filter: none;
+  will-change: filter;
 }
 @keyframes pulso-ponta {
   50% {
