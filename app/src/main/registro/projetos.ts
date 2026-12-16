@@ -336,15 +336,43 @@ const modeloDoEvento = (e: EventoTask): NonNullable<WorkerDaTask['modelo']> => (
 
 const ID_DO_APP = /^T-[0-9a-f]{8}$/
 
+/**
+ * As sessões indexadas do jeito que `workersDaTask` procura: pelo terminal, os terminais do app pelo id, e pela etiqueta
+ * `[task]` do título, por projeto. Montado uma vez por `montarTasks`, não uma vez por task (S2 do mapa dos travamentos).
+ */
+export type IndiceDeSessoes = {
+  porTerminal: Map<string, Sessao>
+  doApp: Map<string, Sessao>
+  /** `projetoId\ntaskId` → as sessões com a etiqueta, na ordem da lista. */
+  porEtiqueta: Map<string, Sessao[]>
+}
+
+export function indexarSessoes(sessoes: Sessao[]): IndiceDeSessoes {
+  const porTerminal = new Map<string, Sessao>()
+  const doApp = new Map<string, Sessao>()
+  const porEtiqueta = new Map<string, Sessao[]>()
+  for (const s of sessoes) {
+    if (s.terminal) porTerminal.set(s.terminal, s)
+    if (s.origem === 'app') doApp.set(s.id, s)
+    const etiqueta = etiquetaDe(s.titulo)
+    if (!etiqueta) continue
+    const chave = `${s.projetoId}\n${etiqueta}`
+    const lista = porEtiqueta.get(chave)
+    if (lista) lista.push(s)
+    else porEtiqueta.set(chave, [s])
+  }
+  return { porTerminal, doApp, porEtiqueta }
+}
+
 export function workersDaTask(
   taskId: string,
   eventos: EventoTask[],
   sessoes: Sessao[],
   projetoId: string,
-  terminalDoDispatch: (dispatch: string) => string | null
+  terminalDoDispatch: (dispatch: string) => string | null,
+  indice: IndiceDeSessoes = indexarSessoes(sessoes)
 ): WorkerDaTask[] {
-  const porTerminal = new Map(sessoes.filter((s) => s.terminal).map((s) => [s.terminal as string, s]))
-  const doApp = new Map(sessoes.filter((s) => s.origem === 'app').map((s) => [s.id, s]))
+  const { porTerminal, doApp } = indice
   const chaves = new Set<string>()
   /** Workers do app que saíram desta task: a etiqueta no título não os traz de volta. */
   const saidos = new Set<string>()
@@ -416,8 +444,8 @@ export function workersDaTask(
   })
 
   const usadas = new Set(workers.map((w) => w.sessao).filter((s): s is string => s !== null))
-  for (const s of sessoes) {
-    if (usadas.has(s.id) || saidos.has(s.id) || s.projetoId !== projetoId || etiquetaDe(s.titulo) !== taskId) continue
+  for (const s of indice.porEtiqueta.get(`${projetoId}\n${taskId}`) ?? []) {
+    if (usadas.has(s.id) || saidos.has(s.id)) continue
     const livre = workers.find((w) => !w.sessao && w.agente === s.agente)
     if (livre) {
       livre.sessao = s.id
@@ -455,6 +483,7 @@ export function montarTasks(
   /** conversa (projeto/C-xxxx) → orcaSessionId do orquestrador, para o motor gravar a pista forte. */
   const orquestradores = new Map<string, string>()
   const porId = new Map(sessoes.map((s) => [s.id, s]))
+  const indice = indexarSessoes(sessoes)
 
   for (const { projeto, tasks: lidas, conversas: conversasLidas } of leituras) {
     const sessaoDe = new Map<string, Sessao | null>()
@@ -497,7 +526,7 @@ export function montarTasks(
       const lidaDaConversa = conversa ? conversaPorId.get(conversa) : undefined
       const retomavel = Boolean(lidaDaConversa && (lidaDaConversa.claudeSessionId || comOrquestradorNoOpencode(lidaDaConversa)))
       const eventos = lida.eventos.map(paraEvento)
-      const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch)
+      const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch, indice)
       const decisoes = lida.decisoes.map(paraDecisao)
       const pendentes = avisosPendentes(lida.avisos)
       const estrategia = t.estrategia as { nome?: string; motivo?: string } | null

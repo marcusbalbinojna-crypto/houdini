@@ -18,7 +18,7 @@ import {
   responderDecisao
 } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
-import { type ConversaLida, etiquetaDe, filaDoCartao, lerProjeto, montarTasks, relerProjeto, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
+import { type ConversaLida, etiquetaDe, filaDoCartao, indexarSessoes, lerProjeto, montarTasks, relerProjeto, resumoDoAgora, sessaoDaConversa, workersDaTask } from './projetos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -109,6 +109,29 @@ describe('workersDaTask (Decisão 8)', () => {
       ['ctx_a', 'sa', 'done', 'DONE'],
       ['ctx_b', 'sb', 'working', null]
     ])
+  })
+
+  it('com o índice montado uma vez para todas as tasks, dá o mesmo que sem ele (S2 do mapa dos travamentos)', () => {
+    const eventos = [
+      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }, 'mapear'),
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-1a2b3c4d' }, 'revisar'),
+      evento('worker-iniciado', { agente: 'claude' }, 'testar')
+    ]
+    const sessoes = [
+      sessao('sa', { terminal: 'term_a', agente: 'codex', estado: 'done' }),
+      sessao('T-1a2b3c4d', { origem: 'app', estado: 'working' }),
+      sessao('se', { titulo: 'worker [orq:t]', agente: 'claude', estado: 'waiting' }),
+      sessao('sf', { titulo: 'outro [orq:t]', agente: 'codex', estado: 'working' }),
+      sessao('so', { titulo: 'de outro projeto [orq:t]', projetoId: 'r2' }),
+      sessao('sx', { titulo: 'outra task [orq:u]' })
+    ]
+    const dispatch = (d: string) => (d === 'ctx_a' ? 'term_a' : null)
+    const indice = indexarSessoes(sessoes)
+    for (const task of ['t', 'u', 'v']) {
+      expect(workersDaTask(task, eventos, sessoes, 'r1', dispatch, indice)).toEqual(workersDaTask(task, eventos, sessoes, 'r1', dispatch))
+    }
+    expect(workersDaTask('t', eventos, sessoes, 'r1', dispatch, indice).map((w) => w.sessao)).toEqual(['sa', 'T-1a2b3c4d', 'se', 'sf'])
+    expect(indice.porEtiqueta.get('r1\nt')?.map((s) => s.id)).toEqual(['se', 'sf'])
   })
 
   it('terminal gravado no evento vale; terminal que sumiu = fechada; sem pista = desconhecido', () => {
