@@ -12,6 +12,7 @@ import { INSTALACAO_ALTERADA } from '@shared/computer'
 import { caminhosProtegidos } from '../../scripts/houdini-computer/travas.mjs'
 import { pastaBaseDoServico, pastaDaGeracao } from '../servico/endereco'
 import type { TerminalNoServico, VivoJson } from '../servico/protocolo'
+import { adiar } from './adiar'
 import { oQueFecha, perguntaAntesDeAtualizar } from './atualizacao/antes'
 import { ARQUIVO_LOCAL, lerLocal, resolverFeed } from './atualizacao/config'
 import { DONO, REPOSITORIO } from './atualizacao/feed'
@@ -135,9 +136,11 @@ function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
     const { x, y, width, height } = nova.getNormalBounds()
     guarda.salvarJanela({ x, y, width, height, maximizada: nova.isMaximized() })
   }
-  nova.on('resize', guardarJanela)
-  nova.on('move', guardarJanela)
-  nova.on('close', guardarJanela)
+  // P5 do mapa dos travamentos: o arrasto grava uma vez, 500 ms depois do último evento; o close grava sempre, na hora.
+  const guardar = adiar(guardarJanela, 500)
+  nova.on('resize', guardar.chamar)
+  nova.on('move', guardar.chamar)
+  nova.on('close', guardar.agora)
 
   // Nada navega dentro da janela: links de texto de agente abrem fora, e só http/https.
   nova.webContents.setWindowOpenHandler(({ url }) => {
