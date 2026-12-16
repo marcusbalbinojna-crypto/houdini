@@ -502,7 +502,7 @@ export function criarMotor(deps: DepsDoMotor) {
       const item = filaDaVarredura.shift()
       if (!item) break
       creditoDaVarredura -= 1
-      // As conversas vão junto com a lista das pastas das tasks (toda releitura de um projeto confere a lista).
+      // A vez do projeto relê as conversas e a lista das pastas das tasks: é aí que entra (ou sai) a task que o vigia perdeu.
       marcar(item.projetoId, item.pasta === null ? { conversas: true } : { task: item.pasta })
     }
   }
