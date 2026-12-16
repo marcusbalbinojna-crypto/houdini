@@ -473,13 +473,54 @@ describe('motor', () => {
     expect(c.mudancas.at(-1)?.listas.projetos?.itens).toEqual([expect.objectContaining({ id: 'r1', nome: 'Renomeado' })])
     juntar()
     expect(tela.estado).toEqual(c.motor.estado())
-    // A tela que recarrega pede de novo: as mudanças seguintes partem da versão nova.
+    // A tela que recarrega pede de novo: nada estava pendente, o inteiro vem na versão em que a tela já estava, e as
+    // mudanças seguintes partem dela.
     const recarregou: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
-    expect(recarregou.versao).toBeGreaterThan(tela.versao)
+    expect(recarregou.versao).toBe(tela.versao)
+    expect(recarregou.estado).toEqual(tela.estado)
     tela = recarregou
     c.orca.agentes = [c.agente('s1', 'done', 't1:l1')]
     await c.ciclo(1_000)
     expect(c.mudancas.at(-1)?.desde).toBe(recarregou.versao)
+    juntar()
+    expect(tela.estado).toEqual(c.motor.estado())
+  })
+
+  it('o estado.obter manda antes o que estava segurado: outro chamador não deixa a tela sem a mudança nem fora de sequência (S2 b)', async () => {
+    const c = cenario({ emissao: { intervaloMs: 500 } })
+    const { task } = proporTask(c.projeto.caminho, { titulo: 'Primeira', pedido: 'x' })
+    await c.ciclo()
+    await c.ciclo(1_000)
+    // A tela em dia.
+    let tela: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    c.mudancas.splice(0)
+    const juntar = () => {
+      for (const m of c.mudancas.splice(0)) {
+        const junta = juntarMudanca(tela, m)
+        if (junta === 'ignorar') continue
+        if (junta === 'pedir-inteiro') throw new Error(`a mudança ${m.versao} não fecha com a versão ${tela.versao}`)
+        tela = junta
+      }
+    }
+    // Com a janela escondida, um evento novo fica segurado.
+    c.mostrar(false)
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'segurada' })
+    await c.ciclo(1_000)
+    expect(c.mudancas).toHaveLength(0)
+    // Outro chamador (um script, a tela que recarrega) pede o inteiro: o segurado sai antes, para a tela que estava em dia.
+    const outro: EstadoNaTela = structuredClone(c.motor.estadoParaATela())
+    expect(c.mudancas).toHaveLength(1)
+    expect(c.mudancas[0].listas.tasks?.itens.map((t) => (t as { id: string }).id)).toEqual([task.id])
+    juntar()
+    expect(tela.versao).toBe(outro.versao)
+    expect(tela.estado).toEqual(c.motor.estado())
+    expect(outro.estado).toEqual(c.motor.estado())
+    expect(historicoDe(c.motor, tela.estado.tasks[0]).at(-1)?.texto).toBe('segurada')
+    // O que vem depois fecha com a tela, sem pedir o inteiro.
+    c.mostrar(true)
+    c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: 'depois' })
+    await c.ciclo(1_000)
+    expect(c.mudancas.at(-1)?.desde).toBe(outro.versao)
     juntar()
     expect(tela.estado).toEqual(c.motor.estado())
   })

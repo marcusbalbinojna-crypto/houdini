@@ -50,8 +50,8 @@ function usoSemConsumo(uso: unknown): unknown {
 
 /**
  * O lado do main: compara o estado com o último mandado e monta a mudança. `mudanca` grava o que devolve como mandado
- * (nulo: nada mudou fora o relógio, e nada sai). `inteiro` refaz a memória com o estado todo: é a base da tela que
- * abre ou recarrega (`estado.obter`), e os envios seguintes partem dele.
+ * (nulo: nada mudou fora o relógio, e nada sai). `inteiro` dá o estado todo na versão da memória, para quem pede a base
+ * (`estado.obter`), e devolve à parte o que ainda não tinha saído.
  */
 export function criarEnvioPorPartes() {
   let versao = 0
@@ -147,16 +147,27 @@ export function criarEnvioPorPartes() {
     return { mudanca: m, bytes }
   }
 
+  /** O tamanho aproximado do que a memória tem (o estado inteiro); as listas que foram inteiras não entram. */
+  function tamanho(): number {
+    let bytes = 0
+    for (const [k, texto] of campos) bytes += k.length + texto.length
+    for (const lista of listas.values()) for (const texto of lista?.itens.values() ?? []) bytes += texto.length
+    for (const [k, texto] of consumo) bytes += k.length + texto.length
+    return bytes
+  }
+
   return {
     mudanca,
-    /** O estado inteiro como a nova base: a memória passa a ser ele, e a versão anda. `bytes`: o tamanho dele. */
-    inteiro(estado: Estado): { naTela: EstadoNaTela; bytes: number } {
-      campos = new Map()
-      listas = new Map()
-      consumo = new Map()
-      const saida = mudanca(estado)
-      if (!saida) versao += 1
-      return { naTela: { versao, estado }, bytes: saida?.bytes ?? 0 }
+    /**
+     * O estado inteiro para quem pede a base (a tela que abre, recarrega ou achou um buraco na sequência). A memória não
+     * é zerada: o que mudou desde o último envio vem em `pendente`, que o chamador manda à tela ANTES de responder (a
+     * tela que já estava em dia recebe a mudança e segue na sequência), e o inteiro é a memória depois disso, na versão
+     * dela. Assim, um segundo chamador não deixa a tela sem a mudança nem a tira de sequência. `bytes`: o tamanho do
+     * inteiro.
+     */
+    inteiro(estado: Estado): { naTela: EstadoNaTela; pendente: { mudanca: MudancaDoEstado; bytes: number } | null; bytes: number } {
+      const pendente = mudanca(estado)
+      return { naTela: { versao, estado }, pendente, bytes: tamanho() }
     }
   }
 }

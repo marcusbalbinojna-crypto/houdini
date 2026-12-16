@@ -176,7 +176,7 @@ describe('o estado por partes (S2 b do mapa dos travamentos)', () => {
     expect(tela.estado).not.toHaveProperty('uso')
   })
 
-  it('versões: mudança velha é ignorada, buraco pede o estado inteiro, e o inteiro vira a base', () => {
+  it('versões: mudança velha é ignorada, buraco pede o estado inteiro, e o inteiro é a base na versão atual', () => {
     const envio = criarEnvioPorPartes()
     let e = estadoInicial()
     // Antes de a tela pedir nada, a primeira mudança traz tudo (desde 0) e serve sozinha.
@@ -196,9 +196,12 @@ describe('o estado por partes (S2 b do mapa dos travamentos)', () => {
     expect(juntarMudanca(tela, m3)).toBe('pedir-inteiro')
     // Sem nada, uma mudança que não é desde 0 também pede o inteiro.
     expect(juntarMudanca(null, m3)).toBe('pedir-inteiro')
-    // A tela pede o inteiro: as mudanças de antes dele chegam depois e são ignoradas.
-    const inteiro = structuredClone(envio.inteiro(e as unknown as Estado).naTela)
-    expect(inteiro.versao).toBeGreaterThan(m3.versao)
+    // A tela pede o inteiro: nada estava pendente, e ele vem na versão da última mudança; as mudanças de até ela
+    // chegam depois e são ignoradas.
+    const pedido = envio.inteiro(e as unknown as Estado)
+    expect(pedido.pendente).toBeNull()
+    const inteiro = structuredClone(pedido.naTela)
+    expect(inteiro.versao).toBe(m3.versao)
     expect(juntarMudanca(inteiro, m2)).toBe('ignorar')
     expect(juntarMudanca(inteiro, m3)).toBe('ignorar')
     const m5 = mudar1('cinco')
@@ -206,6 +209,34 @@ describe('o estado por partes (S2 b do mapa dos travamentos)', () => {
     const junta = juntarMudanca(inteiro, structuredClone(m5)) as EstadoNaTela
     expect((junta.estado.tasks[0] as unknown as Registro).titulo).toBe('cinco')
     expect(junta.estado).toEqual(e)
+  })
+
+  it('o inteiro não tira de sequência a tela que já está em dia: o pendente sai antes e fecha com ela', () => {
+    const envio = criarEnvioPorPartes()
+    let e = estadoInicial()
+    let tela = structuredClone(envio.inteiro(e as unknown as Estado).naTela)
+    // Uma mudança que ainda não saiu (o ritmo ou a janela escondida a segurou), e outro chamador pede o inteiro.
+    e = structuredClone(e)
+    ;(e.sessoes as Registro[])[0].estado = 'done'
+    const pedido = envio.inteiro(e as unknown as Estado)
+    expect(pedido.bytes).toBeGreaterThan(JSON.stringify(e).length / 2)
+    // O pendente fecha com a tela, que fica na mesma versão do inteiro, sem pedir nada.
+    expect(pedido.pendente?.mudanca.desde).toBe(tela.versao)
+    expect(pedido.pendente?.mudanca.listas).toEqual({ sessoes: { itens: [(e.sessoes as Registro[])[0]] } })
+    tela = juntarMudanca(tela, structuredClone(pedido.pendente!.mudanca)) as EstadoNaTela
+    expect(tela.estado).toEqual(e)
+    expect(tela.versao).toBe(pedido.naTela.versao)
+    const outro = structuredClone(pedido.naTela)
+    expect(outro.estado).toEqual(e)
+    // A mudança seguinte fecha com os dois.
+    e = structuredClone(e)
+    ;(e.tasks as Registro[])[1].titulo = 'depois'
+    const m = envio.mudanca(e as unknown as Estado)!.mudanca
+    for (const base of [tela, outro]) expect((juntarMudanca(base, structuredClone(m)) as EstadoNaTela).estado).toEqual(e)
+    // Pedir de novo sem nada mudado não manda nada nem muda a versão.
+    const deNovo = envio.inteiro(e as unknown as Estado)
+    expect(deNovo.pendente).toBeNull()
+    expect(deNovo.naTela.versao).toBe(m.versao)
   })
 
   it('a mudança que cita um item que a tela não tem pede o estado inteiro', () => {

@@ -591,11 +591,14 @@ export function criarMotor(deps: DepsDoMotor) {
     emissaoPendente = false
     medir('emitirEstado', () => {
       const saida = partes.mudanca(estadoAtual)
-      if (!saida) return
-      emitidoEm = agora()
-      deps.desempenho?.estadoEmitido(saida.bytes)
-      deps.emitirEstado(estadoAtual, saida.mudanca)
+      if (saida) mandar(saida)
     })
+  }
+
+  function mandar(saida: { mudanca: MudancaDoEstado; bytes: number }): void {
+    emitidoEm = agora()
+    deps.desempenho?.estadoEmitido(saida.bytes)
+    deps.emitirEstado(estadoAtual, saida.mudanca)
   }
 
   function refazerRetrato(): void {
@@ -1077,9 +1080,15 @@ export function criarMotor(deps: DepsDoMotor) {
      * por partes a partir dele.
      */
     estadoParaATela(): EstadoNaTela {
-      const { naTela, bytes } = partes.inteiro(estadoAtual)
-      deps.desempenho?.estadoEmitido(bytes)
-      return naTela
+      // O que o ritmo ou a janela escondida segurou sai antes da resposta: a tela que já estava em dia recebe a mudança
+      // (outro chamador, como um script, não a deixa sem ela), e o inteiro é o estado nessa mesma versão.
+      emissaoPendente = false
+      return medir('emitirEstado', () => {
+        const { naTela, pendente, bytes } = partes.inteiro(estadoAtual)
+        if (pendente) mandar(pendente)
+        deps.desempenho?.estadoEmitido(bytes)
+        return naTela
+      })
     },
     /**
      * Os eventos da task para o histórico do painel (S2 d): os da leitura em memória, que o vigia mantém em dia. Sem
