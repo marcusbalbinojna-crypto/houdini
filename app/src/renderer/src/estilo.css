@@ -220,12 +220,26 @@ button:disabled {
 .h-marca[data-estado='esperando'] .h-ponta {
   filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
 }
-.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+/* O pulso da marca do topo (P4): o halo largo mora no brilho, uma cópia da ponta atrás dela, e só a opacidade dele
+   anima; a ponta fica com o halo curto, que era o meio do pulso. Animar o drop-shadow redesenhava o filtro a cada
+   quadro. Fora do topo trabalhando, o brilho não aparece. */
+.h-brilho {
+  display: none;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-brilho {
+  display: inline;
+  stroke: var(--marca-sinal);
+  stroke-width: 26;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
   animation: pulso-ponta 2.4s ease-in-out infinite;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
 }
 @keyframes pulso-ponta {
   50% {
-    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
+    opacity: 0;
   }
 }
 /* Conectando: o coelho balança a cartola enquanto espera. */
@@ -244,9 +258,21 @@ button:disabled {
 }
 @media (prefers-reduced-motion: reduce) {
   .balanca .h-marca,
-  .topo .h-marca .h-ponta {
+  .topo .h-marca .h-brilho {
     animation: none;
   }
+}
+
+/* Janela sem foco ou escondida (pausaDasAnimacoes.ts): as animações que nunca terminam param onde estão (P4). As que
+   terminam sozinhas (a entrada de um aviso ou de um diálogo) seguem, para nada ficar parado invisível. O cursor do
+   xterm já só pisca com o terminal em foco; a regra cobre a classe dele por garantia. */
+html[data-sem-foco] .h-brilho,
+html[data-sem-foco] .balanca .h-marca,
+html[data-sem-foco] .lampada::after,
+html[data-sem-foco] .girando,
+html[data-sem-foco] .react-flow__edge.animated path,
+html[data-sem-foco] .xterm-cursor-blink {
+  animation-play-state: paused !important;
 }
 
 .abas {
