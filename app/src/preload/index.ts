@@ -42,6 +42,7 @@ function relatarDesempenho(relato: DesempenhoDaTela): void {
 
 const ponte: PonteOrq = {
   estado: () => ipcRenderer.invoke('estado.obter'),
+  eventosDaTask: (projetoId, task) => ipcRenderer.invoke('task.eventos', { projetoId, task }),
   aoMudar: (ouvinte) => ouvir<Estado>('estado', ouvinte),
   aoMudarConversa: (ouvinte) => ouvir<Conversa>('conversa', ouvinte),
   aoNavegar: (ouvinte) => ouvir<Navegacao>('navegar', ouvinte),

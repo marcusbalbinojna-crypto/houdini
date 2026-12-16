@@ -24,6 +24,7 @@ import type {
   Estado,
   EstadoDaAtualizacao,
   EstadoDoServico,
+  HistoricoDaTask,
   PedidoDoAgente,
   PodeTrazer,
   PreparoDoTrazer,
@@ -86,7 +87,7 @@ import {
 import { type AvisoNovo, criarDecisoes, descartarAvisoPendente } from './registro/decisoes'
 import { RecusaDaFila, criarFila } from './registro/fila'
 import { criarAvisosDeGasto } from './registro/gasto'
-import { type LeituraDoProjeto, lerProjeto, montarTasks, relerProjeto } from './registro/projetos'
+import { type LeituraDoProjeto, historicoDaTask, lerProjeto, montarTasks, relerProjeto } from './registro/projetos'
 import { AVISO_DA_SKILL, estadoDaSkill, instalarSkill, origemDaSkill } from './registro/skill'
 import { alvoDoVigia } from './registro/vigia'
 import { trabalhandoNaTela } from './terminais/sessoesDoApp'
@@ -1064,6 +1065,11 @@ export function criarMotor(deps: DepsDoMotor) {
     /** Um ciclo, esperado até o fim. O relógio do iniciar() chama o mesmo; os testes chamam direto. */
     ciclo: tick,
     estado: (): Estado => estadoAtual,
+    /**
+     * Os eventos da task para o histórico do painel (S2 d): os da leitura em memória, que o vigia mantém em dia. Sem
+     * disco: a versão é a mesma do `historico` do cartão no último retrato com essa leitura.
+     */
+    eventosDaTask: (projetoId: string, task: string): HistoricoDaTask | null => historicoDaTask(leituras, projetoId, task),
     /** O logo atual do projeto (data URL), para o protocolo `houdini-logo:`. Nulo: sem logo ou fora da lista. */
     logoDoProjeto(id: string): string | null {
       const p = projetos.find((x) => x.id === id)

@@ -27,6 +27,10 @@ afterEach(() => {
 })
 
 /** Orca falso: o teste muda agentes e terminais entre um ciclo e outro. */
+/** O histórico de uma task como o painel o pede (`task.eventos`, S2 d): os eventos não vêm mais no cartão. */
+const historicoDe = (motor: { eventosDaTask(projetoId: string, task: string): { eventos: { texto: string }[] } | null }, t: { projetoId: string; id: string }) =>
+  motor.eventosDaTask(t.projetoId, t.id)?.eventos ?? []
+
 function cenario(opcoes: { guardarProjeto?: boolean; uso?: ServicoDeUso; desempenho?: DepsDoMotor['desempenho']; emissao?: DepsDoMotor['emissao'] } = {}) {
   const caminho = mkdtempSync(join(tmpdir(), 'orq-app-motor-'))
   pastas.push(caminho)
@@ -337,12 +341,12 @@ describe('motor', () => {
       writeFileSync(join(pasta, 'historico', '.git', 'HEAD'), 'ref: refs/heads/main')
       await esperarEventos()
       expect(releituras.length).toBe(antes)
-      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(false)
+      expect(historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker')).toBe(false)
 
       appendFileSync(join(pasta, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: 'nota do worker' })}\n`)
       const inicio = Date.now()
-      while (!c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker') && Date.now() - inicio < 3_000) await esperarEventos()
-      expect(c.motor.estado().tasks[0].eventos.some((e) => e.texto === 'nota do worker')).toBe(true)
+      while (!historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker') && Date.now() - inicio < 3_000) await esperarEventos()
+      expect(historicoDe(c.motor, c.motor.estado().tasks[0]).some((e) => e.texto === 'nota do worker')).toBe(true)
       expect(releituras.length).toBeGreaterThan(antes)
     } finally {
       c.motor.parar()
@@ -361,7 +365,7 @@ describe('motor', () => {
     for (let segundo = 1; segundo <= 10; segundo += 1) {
       await c.ciclo(1_000)
       for (const t of c.motor.estado().tasks) {
-        if (!vistaEm.has(t.id) && t.eventos.some((e) => e.texto === `nota ${t.id}`)) vistaEm.set(t.id, segundo)
+        if (!vistaEm.has(t.id) && historicoDe(c.motor, t).some((e) => e.texto === `nota ${t.id}`)) vistaEm.set(t.id, segundo)
       }
     }
     expect([...vistaEm.keys()].sort()).toEqual([...ids].sort())
@@ -377,7 +381,7 @@ describe('motor', () => {
       appendFileSync(join(c.projeto.caminho, '.claude', 'orq', 'tasks', id, 'eventos.jsonl'), `${JSON.stringify({ v: 1, em: new Date().toISOString(), tipo: 'nota', ator: 'orquestrador', resumo: `nota ${id}` })}\n`)
     }
     await c.ciclo(10_100)
-    expect(c.motor.estado().tasks.every((t) => t.eventos.some((e) => e.texto === `nota ${t.id}`))).toBe(true)
+    expect(c.motor.estado().tasks.every((t) => historicoDe(c.motor, t).some((e) => e.texto === `nota ${t.id}`))).toBe(true)
   })
 
   it('o que muda no ciclo sai no máximo uma vez a cada 500 ms; a ação do Marcus sai na hora (S2 do mapa dos travamentos)', async () => {
@@ -386,18 +390,24 @@ describe('motor', () => {
     await c.ciclo()
     const antes = c.emitidos.length
     expect(antes).toBeGreaterThan(0)
-    // Um evento novo a cada 100 ms: cada ciclo refaz o retrato, mas só sai o de 500 ms.
+    // Um evento novo a cada 100 ms: cada ciclo refaz o retrato, mas só sai o de 500 ms. A versão do histórico no
+    // cartão identifica cada retrato (os eventos vêm pelo `eventosDaTask`, S2 d).
+    const versoes: string[] = []
     for (let i = 1; i <= 9; i += 1) {
       c.motor.registrarEvento(c.projeto.caminho, task.id, { tipo: 'nota', ator: 'orquestrador', resumo: `nota ${i}` })
       await c.ciclo(100)
-      expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe(`nota ${i}`)
+      const cartao = c.motor.estado().tasks[0]
+      expect(historicoDe(c.motor, cartao).at(-1)?.texto).toBe(`nota ${i}`)
+      expect(c.motor.eventosDaTask(cartao.projetoId, cartao.id)?.versao).toBe(cartao.historico.versao)
+      expect(versoes).not.toContain(cartao.historico.versao)
+      versoes[i] = cartao.historico.versao
     }
     expect(c.emitidos.length - antes).toBe(1)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 5')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versoes[5])
     // Parou de mudar: o que ficou segurado sai no ciclo em que o intervalo passa, e é o último.
     await c.ciclo(100)
     expect(c.emitidos.length - antes).toBe(2)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 9')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versoes[9])
     // Nada mudou: nada sai.
     await c.ciclo(500)
     expect(c.emitidos.length - antes).toBe(2)
@@ -424,12 +434,13 @@ describe('motor', () => {
     expect(c.motor.renomearProjeto('r1', 'Escondido').ok).toBe(true)
     expect(c.emitidos.length).toBe(antes)
     // O retrato continua em dia para quem pergunta (a tela que recarrega pede com `estado.obter`).
-    expect(c.motor.estado().tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+    expect(historicoDe(c.motor, c.motor.estado().tasks[0]).at(-1)?.texto).toBe('nota 3')
+    const versao = c.motor.estado().tasks[0].historico.versao
 
     c.mostrar(true)
     c.motor.aoMudarVisibilidade()
     expect(c.emitidos.length).toBe(antes + 1)
-    expect(c.emitidos.at(-1)?.tasks[0].eventos.at(-1)?.texto).toBe('nota 3')
+    expect(c.emitidos.at(-1)?.tasks[0].historico.versao).toBe(versao)
     expect(c.emitidos.at(-1)?.projetos[0].nome).toBe('Escondido')
     c.motor.aoMudarVisibilidade()
     expect(c.emitidos.length).toBe(antes + 1)
@@ -534,7 +545,8 @@ describe('motor', () => {
 
     const cartao = motor.estado().tasks.find((t) => t.id === direta.id)
     expect(cartao).toMatchObject({ estado: 'confirmada', andamento: 'em-andamento', orquestrador: 'T-0000000a', decisoes: [] })
-    expect(cartao?.eventos.map((e) => [e.tipo, e.texto])).toEqual([['task-confirmada', RESUMO_DA_TASK_CRIADA]])
+    expect(cartao && motor.eventosDaTask(cartao.projetoId, cartao.id)?.eventos.map((e) => [e.tipo, e.texto])).toEqual([['task-confirmada', RESUMO_DA_TASK_CRIADA]])
+    expect(cartao?.historico.quantos).toBe(1)
     // Só a proposta gera "Task para confirmar"; a criada já confirmada não gera aviso nenhum.
     expect(c.avisos.map((a) => [a.tipo, a.corpo])).toEqual([['proposta', 'Talvez relatório']])
     expect(motor.vinculoDoTerminal('T-0000000a', direta.id)).toMatchObject({ confirmada: true, concluida: false })

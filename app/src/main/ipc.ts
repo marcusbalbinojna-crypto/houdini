@@ -80,6 +80,15 @@ export function registrarPonte(
   computer: CentralDoComputer | null = null
 ): void {
   ipcMain.handle('estado.obter', tratar(() => motor.estado()))
+  // O histórico do painel da task (S2 d): só ids validados, procurados nas leituras do motor.
+  ipcMain.handle(
+    'task.eventos',
+    tratar((dados: { projetoId?: unknown; task?: unknown }) => {
+      exigir(typeof dados?.projetoId === 'string' && ID_DE_PROJETO.test(dados.projetoId), 'projeto inválido')
+      exigir(typeof dados?.task === 'string' && ID_DE_TASK.test(dados.task), 'task inválida')
+      return motor.eventosDaTask(dados.projetoId as string, dados.task as string)
+    })
+  )
   ipcMain.handle('conversa.abrir', tratar((sessao: unknown) => motor.abrirConversa(sessaoValida(motor, sessao))))
   ipcMain.handle('conversa.fechar', tratar(() => motor.fecharConversa()))
 

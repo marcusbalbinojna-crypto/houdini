@@ -252,6 +252,12 @@ export type EventoTask = {
   dados: Record<string, string>
 }
 
+/** O histórico da task no retrato: `quantos` eventos e a `versao` deles (vazia sem eventos). */
+export type ResumoDoHistorico = { quantos: number; versao: string }
+
+/** Os eventos de uma task, em ordem, como o painel os pede; `versao` é a do `historico` do cartão quando foram lidos. */
+export type HistoricoDaTask = { versao: string; eventos: EventoTask[] }
+
 export type EstadoDoWorker = EstadoSessao | 'fechada' | 'desconhecido'
 
 export type WorkerDaTask = {
@@ -346,7 +352,11 @@ export type TaskCartao = {
    * Opcional: cartão de formato antigo vale como sem avisos.
    */
   avisosPendentes?: AvisoGuardado[]
-  eventos: EventoTask[]
+  /**
+   * Quantos eventos a task tem (os últimos, até 200) e a versão deles. Os eventos não vêm no retrato (eram 3,7 MB dos
+   * 5,7 MB do estado, S2 d): o painel da task os pede com `eventosDaTask` e pede de novo quando a versão muda.
+   */
+  historico: ResumoDoHistorico
   /**
    * Tempo humano estimado pelo orquestrador no `task concluir` (`tempoHumano` do último `task-concluida`), com a hora
    * da conclusão. Nulo ou ausente: task aberta, concluída sem estimativa ou retrato antigo.
@@ -760,6 +770,8 @@ export type PonteOrq = {
    * `estado` e `conversa` recebidos e o tempo até o quadro, e manda ao main, que grava em `desempenho.jsonl`.
    */
   relatarDesempenho(relato: DesempenhoDaTela): void
+  /** Os eventos da task, para o histórico do painel (S2 d). Nulo: a task não está nas leituras do motor. */
+  eventosDaTask(projetoId: string, task: string): Promise<HistoricoDaTask | null>
 }
 
 /** O que a tela soma das tarefas longas (PerformanceObserver de `longtask`) numa janela de 10 s. */
