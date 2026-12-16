@@ -9,6 +9,7 @@ import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { teclaDeColarImagem, textoDeCaminhos, textoDoOsc52 } from '@shared/areaDeTransferencia'
 import type { AparenciaDoTerminal } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
+import { aparenciaDoTerminal } from './aparenciaDoTerminal'
 
 /** Tango Dark, como no Orca do Marcus. */
 const TANGO_DARK: ITheme = {
@@ -35,8 +36,6 @@ const TANGO_DARK: ITheme = {
   brightWhite: '#eeeeec'
 }
 
-const APARENCIA_PADRAO: AparenciaDoTerminal = { fonte: 'Cascadia Mono', tamanho: 14, tema: 'tango-dark' }
-
 /**
  * Por onde o xterm fala com o processo. Padrão: o terminal da sessão do app. O painel Ferramentas passa o dele (o
  * instalador ou o login), com a mesma tela, as mesmas teclas e a mesma área de transferência.
@@ -61,7 +60,8 @@ export function TerminalDaSessao({ sessao, somenteLeitura, ponte: outraPonte, ro
   const { avisar, estado } = useOrq()
   const ponte = useMemo(() => outraPonte ?? ponteDaSessao(sessao), [outraPonte, sessao])
   const caixa = useRef<HTMLDivElement>(null)
-  const [aparencia, setAparencia] = useState<AparenciaDoTerminal | null>(null)
+  // Já lida numa montagem anterior: o xterm nasce no primeiro efeito, sem a ida e volta ao processo principal.
+  const [aparencia, setAparencia] = useState<AparenciaDoTerminal | null>(() => aparenciaDoTerminal.agora())
   const [arrastando, setArrastando] = useState(false)
   const leitura = useRef(somenteLeitura)
   leitura.current = somenteLeitura
@@ -72,15 +72,13 @@ export function TerminalDaSessao({ sessao, somenteLeitura, ponte: outraPonte, ro
   const colarTexto = useRef<((texto: string) => void) | null>(null)
 
   useEffect(() => {
+    if (aparencia) return
     let vivo = true
-    window.orq
-      .aparencia()
-      .then((a) => vivo && setAparencia(a))
-      .catch(() => vivo && setAparencia(APARENCIA_PADRAO))
+    void aparenciaDoTerminal.obter().then((a) => vivo && setAparencia(a))
     return () => {
       vivo = false
     }
-  }, [])
+  }, [aparencia])
 
   useEffect(() => {
     const elemento = caixa.current
