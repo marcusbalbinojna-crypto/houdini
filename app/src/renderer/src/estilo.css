@@ -220,26 +220,40 @@ button:disabled {
 .h-marca[data-estado='esperando'] .h-ponta {
   filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
 }
-/* O pulso da marca do topo (P4): o halo largo mora no brilho, uma cópia da ponta atrás dela, e só a opacidade dele
-   anima; a ponta fica com o halo curto, que era o meio do pulso. Animar o drop-shadow redesenhava o filtro a cada
-   quadro. Fora do topo trabalhando, o brilho não aparece. */
+/* O pulso da marca do topo (P4): ia do halo largo ao curto e voltava animando o drop-shadow da ponta, o que redesenhava
+   o filtro a cada quadro. Agora cada halo mora num brilho, uma cópia da ponta atrás dela, e os dois se cruzam só por
+   opacidade: o largo some enquanto o curto aparece, e as pontas do ciclo ficam iguais às de antes. A ponta fica sem
+   filtro. Os brilhos são 2 mais finos que ela, para a borda deles ficar coberta pela ponta. Fora do topo trabalhando,
+   os brilhos não aparecem. */
 .h-brilho {
   display: none;
 }
 .topo .h-marca[data-estado='trabalhando'] .h-brilho {
   display: inline;
   stroke: var(--marca-sinal);
-  stroke-width: 26;
+  stroke-width: 24;
   stroke-linecap: round;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-brilho-largo {
   filter: drop-shadow(0 0 30px color-mix(in srgb, var(--marca-sinal) 70%, transparent));
   animation: pulso-ponta 2.4s ease-in-out infinite;
 }
-.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+.topo .h-marca[data-estado='trabalhando'] .h-brilho-curto {
+  opacity: 0;
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--marca-sinal) 35%, transparent));
+  animation: pulso-ponta-curto 2.4s ease-in-out infinite;
+}
+.topo .h-marca[data-estado='trabalhando'] .h-ponta {
+  filter: none;
 }
 @keyframes pulso-ponta {
   50% {
     opacity: 0;
+  }
+}
+@keyframes pulso-ponta-curto {
+  50% {
+    opacity: 1;
   }
 }
 /* Conectando: o coelho balança a cartola enquanto espera. */
