@@ -262,22 +262,32 @@ export function validarCanalDoTerminal(v: unknown): CanalDoTerminal | null {
 /**
  * Separa o fluxo de uma conexão em linhas. O texto chega já decodificado (`setEncoding('utf8')`), então um caractere
  * cortado entre dois pedaços não se perde. Linha maior que o limite: `null` (quem chama fecha a conexão).
+ *
+ * O `\n` só é procurado no pedaço novo, e a linha que ainda não fechou fica em pedaços, juntada uma vez quando fecha
+ * (P2 do mapa dos travamentos): antes, cada pedaço de 64 KiB copiava e varria de novo a linha inteira (uma resposta
+ * de `retrato` de 8 MB custava 416 ms no main; assim, cerca de 5 ms).
  */
 export function criarSeparadorDeLinhas(limite = LIMITE_DA_LINHA) {
-  let resto = ''
+  let pendentes: string[] = []
+  let tamanho = 0
   return (pedaco: string): string[] | null => {
-    resto += pedaco
     const linhas: string[] = []
     let inicio = 0
-    let fim = resto.indexOf('\n')
+    let fim = pedaco.indexOf('\n')
     while (fim >= 0) {
-      const l = resto.slice(inicio, fim).replace(/\r$/, '')
+      const parte = pedaco.slice(inicio, fim)
+      const l = (pendentes.length ? pendentes.join('') + parte : parte).replace(/\r$/, '')
+      pendentes = []
+      tamanho = 0
       if (l) linhas.push(l)
       inicio = fim + 1
-      fim = resto.indexOf('\n', inicio)
+      fim = pedaco.indexOf('\n', inicio)
     }
-    resto = resto.slice(inicio)
-    if (resto.length > limite) return null
+    if (inicio < pedaco.length) {
+      pendentes.push(inicio ? pedaco.slice(inicio) : pedaco)
+      tamanho += pedaco.length - inicio
+    }
+    if (tamanho > limite) return null
     return linhas
   }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CAPACIDADES,
   COMANDOS_DE_LEITURA,
+  LIMITE_DA_LINHA,
   MOTIVO_APP_REINICIOU,
   NUCLEO,
   PROTOCOLO,
@@ -45,6 +46,57 @@ describe('protocolo do serviço de terminais (Decisão 91)', () => {
     expect(separar('{"a":1}\n{"b"')).toEqual(['{"a":1}'])
     expect(separar(':2}\r\n\n')).toEqual(['{"b":2}'])
     expect(separar('x'.repeat(21))).toBeNull()
+  })
+
+  it('o separador em pedaços dá as mesmas linhas que o de antes, em qualquer corte do fluxo (P2 do mapa dos travamentos)', () => {
+    // O separador de antes, que juntava tudo num texto só e varria de novo a cada pedaço.
+    const deAntes = (limite: number) => {
+      let resto = ''
+      return (pedaco: string): string[] | null => {
+        resto += pedaco
+        const linhas: string[] = []
+        let inicio = 0
+        let fim = resto.indexOf('\n')
+        while (fim >= 0) {
+          const l = resto.slice(inicio, fim).replace(/\r$/, '')
+          if (l) linhas.push(l)
+          inicio = fim + 1
+          fim = resto.indexOf('\n', inicio)
+        }
+        resto = resto.slice(inicio)
+        if (resto.length > limite) return null
+        return linhas
+      }
+    }
+    let semente = 11
+    const sorteio = (n: number) => {
+      semente = (semente * 1103515245 + 12345) % 2 ** 31
+      return semente % n
+    }
+    const partes = ['{"a":1}', '\n', '\r\n', '\r', '', 'ação 🚀', 'x'.repeat(300), '\n\n', linha({ tipo: 'saida', dados: 'é\u001b[0m' })]
+    for (let fluxo = 0; fluxo < 200; fluxo += 1) {
+      const texto = Array.from({ length: sorteio(60) }, () => partes[sorteio(partes.length)]).join('')
+      const limite = [20, 400, LIMITE_DA_LINHA][sorteio(3)]
+      const novo = criarSeparadorDeLinhas(limite)
+      const velho = deAntes(limite)
+      for (let i = 0; i < texto.length; ) {
+        const n = 1 + sorteio(40)
+        const pedaco = texto.slice(i, i + n)
+        i += n
+        const esperado = velho(pedaco)
+        expect(novo(pedaco), `fluxo ${fluxo}, pedaço ${JSON.stringify(pedaco)}`).toEqual(esperado)
+        if (esperado === null) break
+      }
+    }
+  })
+
+  it('o separador junta uma linha de 8 MB que chega em pedaços de 64 KiB', () => {
+    const separar = criarSeparadorDeLinhas()
+    const grande = linha({ tipo: 'retrato', texto: 'x\u001b[38;5;1m'.repeat(700_000) })
+    const lidas: string[] = []
+    for (let i = 0; i < grande.length; i += 64 * 1024) lidas.push(...(separar(grande.slice(i, i + 64 * 1024)) ?? []))
+    expect(lidas).toHaveLength(1)
+    expect(lidas[0]).toBe(grande.slice(0, -1))
   })
 
   it('o separador não perde linha com muitas mensagens num pedaço só', () => {
