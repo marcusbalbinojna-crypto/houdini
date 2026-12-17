@@ -149,7 +149,8 @@ const ponte: PonteOrq = {
   responderPendenteDoComputer: (id, permitir) => ipcRenderer.invoke('computer.pendente', { id, permitir }),
   appsAbertos: () => ipcRenderer.invoke('computer.appsAbertos'),
   responderCartaoDoComputer: (id, resposta) => ipcRenderer.invoke('computer.responder', { id, resposta }),
-  relatarDesempenho
+  relatarDesempenho,
+  recarregarTela: (motivo) => ipcRenderer.send('tela.recarregar', typeof motivo === 'string' ? motivo.slice(0, 500) : '')
 }
 
 contextBridge.exposeInMainWorld('orq', ponte)

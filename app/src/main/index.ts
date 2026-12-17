@@ -540,6 +540,11 @@ app.whenReady().then(async () => {
     medidas.daTela(valido)
     if (janela && !janela.isDestroyed() && evento.sender === janela.webContents) vigia?.aoRelato(valido)
   })
+  // "Recarregar a tela" da tela de erro (`FalhaDaTela`): recarrega quem pediu; o main e os terminais seguem.
+  ipcMain.on('tela.recarregar', (evento, motivo: unknown) => {
+    diarioCriado.registrar('tela-recarregada', { motivo: typeof motivo === 'string' ? motivo.slice(0, 500) : null })
+    if (!evento.sender.isDestroyed()) evento.sender.reload()
+  })
   const node = localizarNode()
   const log = logar
 

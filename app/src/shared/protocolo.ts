@@ -773,6 +773,8 @@ export type PonteOrq = {
    * `estado` e `conversa` recebidos e o tempo até o quadro, e manda ao main, que grava em `desempenho.jsonl`.
    */
   relatarDesempenho(relato: DesempenhoDaTela): void
+  /** "Recarregar a tela" da tela de erro (mapa do congelamento, seção 6): o main faz `webContents.reload()`. */
+  recarregarTela(motivo: string): void
   /** Os eventos da task, para o histórico do painel (S2 d). Nulo: a task não está nas leituras do motor. */
   eventosDaTask(projetoId: string, task: string): Promise<HistoricoDaTask | null>
 }
