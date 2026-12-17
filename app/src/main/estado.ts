@@ -1249,7 +1249,7 @@ export function criarMotor(deps: DepsDoMotor) {
       if (computerUse && !app) throw new envio.Recusa('o computer use só abre nos terminais do app')
       if (app) {
         const orquestrador = orquestradorOpencode ? { modelo: await app.modeloDoOrquestradorNoOpencode() } : null
-        const aberta = app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador, computerUse)
+        const aberta = await app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador, computerUse)
         registroSujo = true
         recalcular()
         return aberta

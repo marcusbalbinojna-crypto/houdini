@@ -75,7 +75,7 @@ describe('conversa nova numa branch e worktree próprias', () => {
   it('repositório com branch: cria orq/conversa/<C> e a worktree em .claude/worktrees, abre nela e grava no registro', async () => {
     const p = repo()
     const m = await montar(p)
-    const { conversa } = m.app.novaConversa(m.projeto, 'Importar as notas')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'Importar as notas')
     const worktree = join(p, '.claude', 'worktrees', `conversa-${conversa}`)
     expect(existsSync(join(worktree, 'a.txt'))).toBe(true)
     expect(g(worktree, 'symbolic-ref', '--short', 'HEAD')).toBe(`orq/conversa/${conversa}`)
@@ -92,10 +92,26 @@ describe('conversa nova numa branch e worktree próprias', () => {
     expect(m.app.sessoes()[0].workspace).toBe(`orq/conversa/${conversa}`)
   })
 
+  it('o git da conversa nova não segura o main: o laço de eventos segue rodando enquanto a worktree é criada', async () => {
+    const p = repo()
+    const m = await montar(p)
+    // Com o `execFileSync`, os 5 comandos do git rodavam de uma vez só e nenhum timer disparava no meio
+    // (1,3 s de main parado às 16:57Z de 17/12, logo depois da conversa C-8b80ee).
+    let batidas = 0
+    const relogio = setInterval(() => (batidas += 1), 5)
+    try {
+      const { conversa } = await m.app.novaConversa(m.projeto, 'x')
+      expect(existsSync(join(p, '.claude', 'worktrees', `conversa-${conversa}`, 'a.txt'))).toBe(true)
+      expect(batidas).toBeGreaterThan(0)
+    } finally {
+      clearInterval(relogio)
+    }
+  })
+
   it('pasta sem git: abre na pasta do projeto, sem branch', async () => {
     const p = pastaTemporaria()
     const m = await montar(p)
-    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'x')
     mesma(m.processos[0].cwd, p)
     expect(m.registro(conversa).branch).toBeUndefined()
     expect(existsSync(join(p, '.claude', 'worktrees'))).toBe(false)
@@ -107,7 +123,7 @@ describe('conversa nova numa branch e worktree próprias', () => {
     const p = repo()
     g(p, 'checkout', '-q', '--detach')
     const m = await montar(p)
-    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'x')
     mesma(m.processos[0].cwd, p)
     expect(m.registro(conversa).branch).toBeUndefined()
     expect(g(p, 'branch', '--list', 'orq/*')).toBe('')
@@ -118,28 +134,28 @@ describe('conversa nova numa branch e worktree próprias', () => {
     mkdirSync(join(p, '.claude'))
     writeFileSync(join(p, '.claude', 'worktrees'), 'um arquivo no lugar da pasta')
     const m = await montar(p)
-    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'x')
     mesma(m.processos[0].cwd, p)
     expect(m.registro(conversa).branch).toBeUndefined()
     expect(m.logs.some((l) => l.includes(conversa) && l.includes('pasta do projeto'))).toBe(true)
   })
 
-  it('branch que já existe: não cria nada e cai no comportamento antigo', () => {
+  it('branch que já existe: não cria nada e cai no comportamento antigo', async () => {
     const p = repo()
     g(p, 'branch', 'orq/conversa/C-abc123')
     const logs: string[] = []
-    expect(criarConversaNaBranch(p, 'C-abc123', (l) => logs.push(l))).toBeNull()
+    expect(await criarConversaNaBranch(p, 'C-abc123', (l) => logs.push(l))).toBeNull()
     expect(logs).toHaveLength(1)
     expect(existsSync(join(p, '.claude', 'worktrees', 'conversa-C-abc123'))).toBe(false)
   })
 
-  it('projeto numa subpasta do repositório: comportamento antigo', () => {
+  it('projeto numa subpasta do repositório: comportamento antigo', async () => {
     const p = repo()
     mkdirSync(join(p, 'sub'))
-    expect(criarConversaNaBranch(join(p, 'sub'), 'C-abc123', () => undefined)).toBeNull()
+    expect(await criarConversaNaBranch(join(p, 'sub'), 'C-abc123', () => undefined)).toBeNull()
   })
 
-  it('git injetado que falha no worktree add: nulo e log', () => {
+  it('git injetado que falha no worktree add: nulo e log', async () => {
     const logs: string[] = []
     const git = (_: string, args: string[]) => {
       if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return 'C:/repo'
@@ -147,7 +163,7 @@ describe('conversa nova numa branch e worktree próprias', () => {
       if (args[0] === 'rev-parse') return 'C:/repo/.git'
       throw new Error('fatal: sem espaço')
     }
-    expect(criarConversaNaBranch('C:/repo', 'C-abc123', (l) => logs.push(l), git)).toBeNull()
+    expect(await criarConversaNaBranch('C:/repo', 'C-abc123', (l) => logs.push(l), git)).toBeNull()
     expect(logs[0]).toContain('fatal: sem espaço')
   })
 })
@@ -157,7 +173,7 @@ describe('retomar a conversa', () => {
   async function conversaEncerrada() {
     const p = repo()
     const m = await montar(p)
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x')
     const worktree = join(p, '.claude', 'worktrees', `conversa-${conversa}`)
     writeFileSync(join(worktree, 'da-conversa.txt'), 'c')
     g(worktree, 'add', '.')
@@ -313,7 +329,7 @@ describe('retomada ao abrir o app com a worktree da conversa removida', () => {
     const p = repo()
     const arquivo = join(pastaTemporaria(), 'sessoes.json')
     const m = await montar(p, criarCatalogo(arquivo))
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x')
     const worktree = join(p, '.claude', 'worktrees', `conversa-${conversa}`)
     const { task } = criarTask(p, { titulo: 'Tarefa', pedido: 'fazer', criterios: ['feito'], conversa }) as { task: { id: string } }
     if (concluida) concluirTask(p, task.id)
@@ -370,7 +386,7 @@ describe('pasta vazia da worktree da conversa', () => {
   it('o terminal do orquestrador encerra com a pasta vazia e sem .git: o app apaga a pasta', async () => {
     const p = repo()
     const m = await montar(p)
-    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'x')
     const worktree = join(p, '.claude', 'worktrees', `conversa-${conversa}`)
     g(p, 'worktree', 'remove', worktree)
     mkdirSync(worktree)
@@ -382,8 +398,8 @@ describe('pasta vazia da worktree da conversa', () => {
   it('pasta com conteúdo, ou ainda worktree, fica', async () => {
     const p = repo()
     const m = await montar(p)
-    const a = m.app.novaConversa(m.projeto, 'a').conversa
-    const b = m.app.novaConversa(m.projeto, 'b').conversa
+    const a = (await m.app.novaConversa(m.projeto, 'a')).conversa
+    const b = (await m.app.novaConversa(m.projeto, 'b')).conversa
     const comConteudo = join(p, '.claude', 'worktrees', `conversa-${a}`)
     const viva = join(p, '.claude', 'worktrees', `conversa-${b}`)
     g(p, 'worktree', 'remove', comConteudo)
@@ -487,7 +503,7 @@ describe('catálogo forjado', () => {
 })
 
 describe('submódulo', () => {
-  it('a conversa num submódulo fica em .claude/worktrees do submódulo, não em .git/modules', () => {
+  it('a conversa num submódulo fica em .claude/worktrees do submódulo, não em .git/modules', async () => {
     const base = pastaTemporaria()
     const origem = join(base, 'origem')
     mkdirSync(origem)
@@ -501,7 +517,7 @@ describe('submódulo', () => {
     const sub = join(sup, 'sub')
     g(sub, 'checkout', '-q', '-b', 'trabalho')
     mesma(raizPrincipal(sub), sub)
-    const c = criarConversaNaBranch(sub, 'C-abc123', () => undefined)
+    const c = await criarConversaNaBranch(sub, 'C-abc123', () => undefined)
     expect(c).not.toBeNull()
     mesma(c!.worktree, join(sub, '.claude', 'worktrees', 'conversa-C-abc123'))
     mesma(c!.catalogo.repo, sub)

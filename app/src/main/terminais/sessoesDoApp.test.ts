@@ -170,7 +170,7 @@ async function comWorker(agora?: () => number, deps?: Partial<DepsDasSessoesDoAp
   let orq = ''
   let vinculo: VinculoDoOrquestrador | null = null
   const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), agora, () => orq, { deps })
-  orq = m.app.novaConversa(m.projeto, 'x').sessao
+  orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
   vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
   proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
   mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
@@ -210,7 +210,7 @@ const telaSemTerm = (campo: string): string =>
 describe('sessões do app', () => {
   it('nova conversa: grava o pedido e a sessão do Claude Code na conversa; abre com --session-id, --settings e o pedido por último', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas do mês')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'Importar as notas do mês')
     const gravada = JSON.parse(readFileSync(join(m.projeto.caminho, '.claude', 'orq', 'conversas', `${conversa}.json`), 'utf8'))
     expect(gravada).toMatchObject({ origem: 'app', terminalApp: sessao })
     const args = m.processos[0].args
@@ -226,7 +226,7 @@ describe('sessões do app', () => {
     const m = await montar()
     const imagem = join(m.projeto.caminho, 'print.png')
     writeFileSync(imagem, Buffer.from([1, 2, 3]))
-    const { conversa } = m.app.novaConversa(m.projeto, 'Corrigir o menu', [imagem])
+    const { conversa } = await m.app.novaConversa(m.projeto, 'Corrigir o menu', [imagem])
     const pasta = join(m.projeto.caminho, '.claude', 'orq', 'conversas')
     const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
     expect(readFileSync(copia)).toEqual(Buffer.from([1, 2, 3]))
@@ -238,7 +238,7 @@ describe('sessões do app', () => {
     const m = await montar()
     const imagem = join(m.projeto.caminho, 'print.png')
     writeFileSync(imagem, Buffer.from([4, 5]))
-    const { conversa } = m.app.novaConversa(m.projeto, '  ', [imagem])
+    const { conversa } = await m.app.novaConversa(m.projeto, '  ', [imagem])
     const pasta = join(m.projeto.caminho, '.claude', 'orq', 'conversas')
     const copia = join(pasta, conversa, 'anexos', `1-${basename(imagem)}`)
     expect(readFileSync(copia)).toEqual(Buffer.from([4, 5]))
@@ -249,15 +249,15 @@ describe('sessões do app', () => {
 
   it('nova conversa sem texto e sem anexo: recusa e não grava nada', async () => {
     const m = await montar()
-    expect(() => m.app.novaConversa(m.projeto, '   ', [])).toThrow('escreva o pedido')
+    await expect(m.app.novaConversa(m.projeto, '   ', [])).rejects.toThrow('escreva o pedido')
     expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
     expect(m.app.sessoes()).toHaveLength(0)
   })
 
   it('nova conversa com anexo relativo ou inexistente: recusa e não grava conversa nem sessão', async () => {
     const m = await montar()
-    expect(() => m.app.novaConversa(m.projeto, 'x', ['relativo.png'])).toThrow('caminho de anexo inválido')
-    expect(() => m.app.novaConversa(m.projeto, 'x', [join(m.projeto.caminho, 'nao-existe.png')])).toThrow('anexo não encontrado')
+    await expect(m.app.novaConversa(m.projeto, 'x', ['relativo.png'])).rejects.toThrow('caminho de anexo inválido')
+    await expect(m.app.novaConversa(m.projeto, 'x', [join(m.projeto.caminho, 'nao-existe.png')])).rejects.toThrow('anexo não encontrado')
     expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
     expect(m.app.sessoes()).toHaveLength(0)
     expect(m.processos).toHaveLength(0)
@@ -265,7 +265,7 @@ describe('sessões do app', () => {
 
   it('a criação vem do catálogo: atividade não a muda e ela volta igual depois de reabrir o app (ordem estável da lista)', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const criada = m.app.sessoes()[0].criadaEm
     expect(criada).toBeGreaterThan(0)
     await new Promise((r) => setTimeout(r, 5))
@@ -281,7 +281,7 @@ describe('sessões do app', () => {
 
   it('ganchos mudam o estado; Stop guarda a última mensagem; /clear troca a sessão e guarda a anterior', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const inicial = m.app.sessoes()[0].claudeSessionId
     await gancho(m.app, sessao, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
     expect(m.app.sessoes()[0].estado).toBe('waiting')
@@ -295,7 +295,7 @@ describe('sessões do app', () => {
 
   it('o gancho só avisa a tela quando muda algo que ela mostra: o PreToolUse e o PostToolUse de quem já trabalha não (S2)', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'UserPromptSubmit', prompt: 'x' })
     expect(m.app.sessoes()[0].estado).toBe('working')
     const antes = m.mudancas()
@@ -346,7 +346,7 @@ describe('sessões do app', () => {
     const statuslines: [string, string | null, string, Record<string, unknown>][] = []
     const paradas: (string | null)[] = []
     const m = await montar(undefined, undefined, undefined, { deps: { aoStatusline: (t, s, conta, dados) => statuslines.push([t, s, conta, dados]), aoParar: (s) => paradas.push(s) } })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const claudeSessionId = m.app.sessoes()[0].claudeSessionId
     const env = m.app.ambienteDoTerminal(sessao)!
     const dados = { rate_limits: { seven_day: { used_percentage: 90, resets_at: 1795590000 } } }
@@ -362,7 +362,7 @@ describe('sessões do app', () => {
 
   it('contexto usado: o context_window da statusline chega à sessão; some com o /clear até a próxima e com o processo', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const env = m.app.ambienteDoTerminal(sessao)!
     const statusline = (dados: Record<string, unknown>) => enviar(env.ORQ_APP_CANAL, { tipo: 'statusline', terminal: sessao, ficha: env.ORQ_APP_FICHA, conta: '', dados })
     const daSessao = () => m.app.sessoes().find((s) => s.id === sessao)
@@ -393,7 +393,7 @@ describe('sessões do app', () => {
   it('permissão recusada com Esc (sem gancho): o pedido some da tela e a sessão volta a parada', async () => {
     let tempo = 1_000_000
     const m = await montar(undefined, () => tempo)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
     m.processos[0].produzir('Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No\r\nEsc to cancel')
     tempo += 5_000
@@ -412,8 +412,8 @@ describe('sessões do app', () => {
 
   it('gancho com ficha de outro terminal é recusado', async () => {
     const m = await montar()
-    const a = m.app.novaConversa(m.projeto, 'a').sessao
-    const b = m.app.novaConversa(m.projeto, 'b').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'a')).sessao
+    const b = (await m.app.novaConversa(m.projeto, 'b')).sessao
     const envA = m.app.ambienteDoTerminal(a)!
     const r = await enviar(envA.ORQ_APP_CANAL, { tipo: 'gancho', terminal: b, ficha: envA.ORQ_APP_FICHA, evento: { hook_event_name: 'Stop' } })
     expect(r.ok).toBe(false)
@@ -422,7 +422,7 @@ describe('sessões do app', () => {
 
   it('aviso fixo só com o terminal pronto, parado, sem pedido e sem rascunho na tela; depois dele conta como trabalhando', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/ainda está abrindo/)
     await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup' })
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/não está parado/)
@@ -444,7 +444,7 @@ describe('sessões do app', () => {
 
   it('Claude Code 2.1 aberto sem TERM desenha o campo com ">": o aviso sai; ">" solto na conversa não é o campo', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir(telaSemTerm('> [Pasted text #1 +20 lines]'))
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/sendo digitado.*anexo colado/)
@@ -457,7 +457,7 @@ describe('sessões do app', () => {
 
   it('rascunho do Marcus no campo (D-001): guarda, limpa, entrega o aviso e devolve o rascunho sem Enter', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('\x1b[2J\x1b[H────────────\r\n❯ meu rascunho\r\n────────────')
     m.processos[0].aoEscrever = (d) => {
@@ -470,7 +470,7 @@ describe('sessões do app', () => {
 
   it('rascunho que não sai ao limpar: nada é enviado e o orquestrador continua parado', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir(telaSemTerm('> meu rascunho'))
     await expect(m.app.digitarAviso(sessao, 'aviso')).rejects.toThrow(/não saiu ao limpar/)
@@ -480,7 +480,7 @@ describe('sessões do app', () => {
 
   it('sugestão apagada do Claude Code no campo não é rascunho: o aviso sai direto, sem limpar nada', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('\x1b[2J\x1b[H────\r\n❯ \x1b[2mvai com a opção 1\x1b[22m\r\n────')
     await m.app.digitarAviso(sessao, 'aviso')
@@ -589,7 +589,7 @@ describe('sessões do app', () => {
 
   it('responder uma decisão com o orquestrador parado no campo ">" entrega o aviso e marca a decisão como avisada', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir(telaSemTerm('> '))
     const { task } = proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
@@ -607,7 +607,7 @@ describe('sessões do app', () => {
 
   it('dois avisos ao mesmo tempo: só um é digitado', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('❯ ')
     const r = await Promise.allSettled([m.app.digitarAviso(sessao, 'A'), m.app.digitarAviso(sessao, 'B')])
@@ -618,7 +618,7 @@ describe('sessões do app', () => {
   it('anexar: o retrato traz a tela; os bytes seguintes vão uma vez só à janela', async () => {
     const m = await montar()
     const enviados = m.emitidos
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     m.processos[0].produzir('antes ')
     const retrato = m.app.anexar(sessao, 120, 32)
     m.processos[0].produzir('durante ')
@@ -634,7 +634,7 @@ describe('sessões do app', () => {
   it('reserva pela tela: permissão aprovada segue trabalhando enquanto o rodapé mostra "esc to interrupt"; sem rodapé, volta a parada', async () => {
     let tempo = 1_000_000
     const m = await montar(undefined, () => tempo)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' })
     m.processos[0].produzir('\x1b[2J\x1b[H✶ Running…\r\n❯ \r\n  ⏵⏵ auto mode on · esc to interrupt')
     await m.app.atualizarAproximados()
@@ -657,7 +657,7 @@ describe('sessões do app', () => {
   it('reserva pela tela: rodapé fora da tela, mas o spinner redesenhando, segue trabalhando', async () => {
     let tempo = 1_000_000
     const m = await montar(undefined, () => tempo)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'UserPromptSubmit' })
     for (let i = 0; i < 6; i += 1) {
       m.processos[0].produzir(`\x1b[H✶ Running… (${i}s)`)
@@ -669,8 +669,8 @@ describe('sessões do app', () => {
 
   it('/resume para a sessão de outro terminal aberto é ignorado; gancho que não é SessionStart não troca a sessão', async () => {
     const m = await montar()
-    const a = m.app.novaConversa(m.projeto, 'a').sessao
-    const b = m.app.novaConversa(m.projeto, 'b').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'a')).sessao
+    const b = (await m.app.novaConversa(m.projeto, 'b')).sessao
     const idA = m.app.sessoes().find((s) => s.id === a)?.claudeSessionId
     const idB = m.app.sessoes().find((s) => s.id === b)?.claudeSessionId
     await gancho(m.app, b, { hook_event_name: 'SessionStart', source: 'resume', session_id: idA })
@@ -684,8 +684,8 @@ describe('sessões do app', () => {
     let atual: string | null = null
     let vinculo: VinculoDoOrquestrador | null = null
     const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => atual)
-    orq = m.app.novaConversa(m.projeto, 'x').sessao
-    const outro = m.app.novaConversa(m.projeto, 'y').sessao
+    orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
+    const outro = (await m.app.novaConversa(m.projeto, 'y')).sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
     proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
@@ -712,7 +712,7 @@ describe('sessões do app', () => {
     let orq = ''
     let vinculo: VinculoDoOrquestrador | null = null
     const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq)
-    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
     proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
@@ -882,7 +882,7 @@ describe('sessões do app', () => {
     let orq = ''
     const vinculos = new Map<string, VinculoDoOrquestrador>()
     const m = await montar((t, k) => (t === orq ? (vinculos.get(k) ?? null) : null), undefined, () => orq)
-    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
     for (const task of ['importar', 'dividida']) vinculos.set(task, { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task, confirmada: true, concluida: false, pasta: m.projeto.caminho })
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
     writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
@@ -915,7 +915,7 @@ describe('sessões do app', () => {
 
   it('processo que sai: sessão encerrada; retomar abre com --resume a mesma sessão do Claude Code', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const claude = m.app.sessoes()[0].claudeSessionId as string
     m.processos[0].sair(0)
     expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true })
@@ -1165,7 +1165,7 @@ describe('skills desligadas por projeto nas sessões do app (P-4 da revisão de 
     expect(readFileSync(antes, 'utf8')).toBe(conteudoDeAntes)
     // Todas liberadas: nada a desligar, e a sessão abre com o settings de sempre.
     m.projeto.skillsLiberadas = [...SKILLS_DESLIGADAS_POR_PADRAO]
-    const nova = m.app.novaConversa(m.projeto, 'outra')
+    const nova = await m.app.novaConversa(m.projeto, 'outra')
     expect(nova.sessao).toBeTruthy()
     expect(settingsDe(ultimo(m.processos).args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
   })
@@ -1183,7 +1183,7 @@ describe('modelo e effort do worker na linha do claude (U1)', () => {
     let orq = ''
     let vinculo: VinculoDoOrquestrador | null = null
     const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, () => orq, { extras })
-    orq = m.app.novaConversa(m.projeto, 'x').sessao
+    orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
     mkdirSync(join(m.projeto.caminho, 'briefs'), { recursive: true })
     writeFileSync(join(m.projeto.caminho, 'briefs', 'b.md'), '# b')
@@ -1340,7 +1340,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
 
   it('SubagentStart cria o node trabalhando; o .meta.json corrige a descrição; SubagentStop termina; a sessão não muda (AT-S01, M2, M3)', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const sid = m.app.sessoes()[0].claudeSessionId as string
     const { transcricao, subagents } = transcricaoEm(m.projeto.caminho, sid)
     await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao })
@@ -1420,7 +1420,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
 
   it('a sessão sai com subagente trabalhando: fica interrompido; retomar mantém a lista e soma os novos (AT-S05, M6)', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'general-purpose' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'a2', agent_type: 'general-purpose' })
@@ -1483,7 +1483,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
   it('reserva do fim: sem SubagentStop, o "finished" do .meta.json termina o subagente depois de 10 s (M11, AT-S11)', async () => {
     let tempo = 1_000_000
     const m = await montar(undefined, () => tempo)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const sid = m.app.sessoes()[0].claudeSessionId as string
     const { transcricao, subagents } = transcricaoEm(m.projeto.caminho, sid)
     await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, transcript_path: transcricao })
@@ -1502,7 +1502,7 @@ describe('subagentes das sessões do app (frente 4)', () => {
 
   it('agentes internos (agent_type vazio) e SubagentStop sem início não criam nada (AT-S10, M8)', async () => {
     const m = await montar()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStart', agent_id: 'interno', agent_type: '' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'interno', agent_type: '' })
     await gancho(m.app, sessao, { hook_event_name: 'SubagentStop', agent_id: 'fantasma', agent_type: 'Explore' })
@@ -1519,7 +1519,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('abre em Econômico: grava gasto e gastoAvisado, abre com --model/--effort depois dos extras e antes do pedido, frase na linha, catálogo com os três (AT-G03)', async () => {
     const m = await montar(undefined, undefined, undefined, { extras: ['--verbose'] })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico')
     expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico', origem: 'app', terminalApp: sessao })
     const args = m.processos[0].args
     expect(args.slice(-5, -1)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
@@ -1531,16 +1531,16 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('Padrão, Máximo e All In: modelo, effort e frase de cada um (AT-G05)', async () => {
     const m = await montar()
-    const padrao = m.app.novaConversa(m.projeto, 'a', [], 'padrao')
+    const padrao = await m.app.novaConversa(m.projeto, 'a', [], 'padrao')
     expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
     expect(m.processos[0].args.at(-1)).toContain('Modo de gasto: Padrão (gasto=padrao).')
     expect(lerJsonDaConversa(m.projeto.caminho, padrao.conversa).gasto).toBe('padrao')
-    const maximo = m.app.novaConversa(m.projeto, 'b', [], 'maximo')
+    const maximo = await m.app.novaConversa(m.projeto, 'b', [], 'maximo')
     expect(fim(m.processos[1].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high'])
     expect(m.processos[1].args.at(-1)).toContain('Modo de gasto: Máximo (gasto=maximo).')
     expect(lerJsonDaConversa(m.projeto.caminho, maximo.conversa).gasto).toBe('maximo')
     expect(doCatalogo(m.projeto.caminho, maximo.sessao)).toMatchObject({ gasto: 'maximo', modelo: 'claude-opus-5-5', effort: 'high' })
-    const allIn = m.app.novaConversa(m.projeto, 'c', [], 'all-in')
+    const allIn = await m.app.novaConversa(m.projeto, 'c', [], 'all-in')
     expect(fim(m.processos[2].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'xhigh'])
     expect(m.processos[2].args.at(-1)).toContain('Modo de gasto: All In (gasto=all-in).')
     expect(lerJsonDaConversa(m.projeto.caminho, allIn.conversa)).toMatchObject({ gasto: 'all-in', gastoAvisado: 'all-in' })
@@ -1550,7 +1550,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('Ultra Econômico: o orquestrador abre fora do Opus, no Sonnet 5.5 medium (AT-G05)', async () => {
     const m = await montar(undefined, undefined, undefined, { extras: ['--verbose'] })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'ultra-economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'ultra-economico')
     const args = m.processos[0].args
     expect(args.slice(-5, -1)).toEqual(['--model', 'claude-sonnet-5-5', '--effort', 'medium'])
     expect(args.indexOf('--verbose')).toBeLessThan(args.indexOf('--model'))
@@ -1571,7 +1571,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     const imagem = join(m.projeto.caminho, 'print.png')
     writeFileSync(imagem, Buffer.from([1]))
     for (const gasto of ['economico ', 'ECONOMICO', 'ultra', 'modo', '', 42]) {
-      expect(() => m.app.novaConversa(m.projeto, 'x', [imagem], gasto)).toThrow('o modo de gasto aceita ultra-economico, economico, padrao, maximo, all-in')
+      await expect(m.app.novaConversa(m.projeto, 'x', [imagem], gasto)).rejects.toThrow('o modo de gasto aceita ultra-economico, economico, padrao, maximo, all-in')
     }
     expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
     expect(existsSync(join(m.projeto.caminho, 'dados', 'sessoes.json'))).toBe(false)
@@ -1581,16 +1581,16 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('Modo OpenCode: grava opencode true ao lado do gasto e diz na linha de abertura; o orquestrador continua no Claude, no perfil do gasto', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true)
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true)
     expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico', opencode: true, agente: 'claude' })
     expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
     expect(m.processos[0].args.at(-1)).toContain('Modo de gasto: Econômico (gasto=economico). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus')
     expect(doCatalogo(m.projeto.caminho, sessao)).toMatchObject({ agente: 'claude', papel: 'orquestrador' })
     // Desligado (ou chamada antiga): nem o campo, nem a frase.
-    const sem = m.app.novaConversa(m.projeto, 'x', [], 'economico', false)
+    const sem = await m.app.novaConversa(m.projeto, 'x', [], 'economico', false)
     expect(lerJsonDaConversa(m.projeto.caminho, sem.conversa)).not.toHaveProperty('opencode')
     expect(m.processos[1].args.at(-1)).not.toContain('Modo OpenCode')
-    expect(() => m.app.novaConversa(m.projeto, 'x', [], 'economico', 'true' as unknown as boolean)).toThrow('o Modo OpenCode aceita true ou false')
+    await expect(m.app.novaConversa(m.projeto, 'x', [], 'economico', 'true' as unknown as boolean)).rejects.toThrow('o Modo OpenCode aceita true ou false')
   })
 
   it('orquestrador no OpenCode (ensaio): abre sem claudeSessionId, em projeto com .env, digita a abertura e os avisos com o campo vazio, e retoma pela mesma sessão', async () => {
@@ -1627,12 +1627,12 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     catalogoDoOpencode = { ...semHy4, modelos: [] }
     await expect(m.app.modeloDoOrquestradorNoOpencode()).rejects.toThrow('o opencode instalado não oferece opencode-go/hy4 nem opencode-go/qwen4-max')
     // Modelo fora da linha do orquestrador: recusado antes de gravar qualquer coisa.
-    expect(() => m.app.novaConversa(m.projeto, 'x', [], 'padrao', false, { modelo: 'opencode-go/glm-5.3' })).toThrow('o orquestrador no OpenCode abre só com opencode-go/hy4 ou opencode-go/qwen4-max')
+    await expect(m.app.novaConversa(m.projeto, 'x', [], 'padrao', false, { modelo: 'opencode-go/glm-5.3' })).rejects.toThrow('o orquestrador no OpenCode abre só com opencode-go/hy4 ou opencode-go/qwen4-max')
     expect(existsSync(join(m.projeto.caminho, '.claude'))).toBe(false)
 
     // Projeto com .env (Hub e Flow): o orquestrador abre mesmo assim (decisão do Marcus); a config nega ler o .env.
     writeFileSync(join(m.projeto.caminho, '.env'), 'SEGREDO=1')
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true, { modelo: 'opencode-go/hy4' })
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'Importar as notas', [], 'economico', true, { modelo: 'opencode-go/hy4' })
     const doArquivo = lerJsonDaConversa(m.projeto.caminho, conversa)
     expect(doArquivo).toMatchObject({ agente: 'opencode', origem: 'app', claudeSessionId: null, terminalApp: sessao, orquestradorOpencode: true, opencode: true, gasto: 'economico', gastoAvisado: 'economico' })
     expect(doArquivo.sessaoDoAgente).toMatch(/^ses_[0-9A-Za-z]{26}$/)
@@ -1696,14 +1696,14 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('chamada sem gasto (antiga): abre em Padrão (AT-G07)', async () => {
     const m = await montar()
-    const { conversa } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'x')
     expect(lerJsonDaConversa(m.projeto.caminho, conversa)).toMatchObject({ gasto: 'padrao', gastoAvisado: 'padrao' })
     expect(fim(m.processos[0].args)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'medium'])
   })
 
   it('o --effort do modo vem depois do --effort da preferência (AT-G08)', async () => {
     const m = await montar(undefined, undefined, undefined, { extras: ['--effort', 'max'] })
-    m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     const args = m.processos[0].args
     expect(args.lastIndexOf('--effort')).toBeGreaterThan(args.indexOf('--effort'))
     expect(args[args.indexOf('--effort') + 1]).toBe('max')
@@ -1712,7 +1712,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('Retomar lê o modo atual da conversa e atualiza o catálogo; aviso ainda pendente não muda a linha (AT-G09, AT-G20)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     const claude = m.app.sessoes()[0].claudeSessionId as string
     m.app.encerrarTodos()
     m.app.retomar(sessao)
@@ -1731,7 +1731,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('arquivo da conversa sumiu: vale o modo do catálogo; arquivo sem modo vale mais que o catálogo (Decisão 75)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     m.app.encerrarTodos()
     const arquivo = join(pastaDasConversas(m.projeto.caminho), `${conversa}.json`)
     const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
@@ -1751,7 +1751,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
   it('a retomada que não abre o processo deixa no catálogo o perfil com que ele abriu da última vez (M7)', async () => {
     let falhar = false
     const m = await montar(undefined, undefined, undefined, { falharAbertura: () => falhar })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     const claude = m.app.sessoes()[0].claudeSessionId as string
     m.app.encerrarTodos()
     registrarConversa(m.projeto.caminho, conversa, { gasto: 'maximo', gastoAvisado: 'economico' })
@@ -1770,7 +1770,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('Retomar o orquestrador da task, pelo terminal antigo e por um novo: modo All In do arquivo (AT-G10)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'all-in')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'all-in')
     const claude = m.app.sessoes()[0].claudeSessionId as string
     m.app.encerrarTodos()
     expect(m.app.retomarConversa(m.projeto, conversa, claude)).toBe(sessao)
@@ -1841,7 +1841,7 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
 
   it('o app não põe variáveis CLAUDE_CODE_ no terminal do orquestrador (AT-G16)', async () => {
     const m = await montar()
-    m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     expect(Object.keys(m.processos[0].env).filter((k) => k.startsWith('CLAUDE_CODE_'))).toEqual([])
   })
 })
@@ -1861,7 +1861,7 @@ describe('troca do modo de gasto com o orquestrador vivo (U4 de MODOS_DE_GASTO)'
 
   it('o único texto digitado é a linha fixa; nenhum processo reabre e o orquestrador segue em medium (AT-G22, M19)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'padrao')
     await gancho(m.app, sessao, { hook_event_name: 'Stop' })
     m.processos[0].produzir('❯ ')
     const entrega = await avisosPara(m, sessao).trocar('r1', conversa, 'economico')
@@ -1875,7 +1875,7 @@ describe('troca do modo de gasto com o orquestrador vivo (U4 de MODOS_DE_GASTO)'
 
   it('conversa sem modo ganha Padrão pelo seletor: avisa e a retomada seguinte sai com --effort medium (AT-G23)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'economico')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'economico')
     // Conversa de antes da feature: o JSON não tem modo.
     const arquivo = join(pastaDasConversas(m.projeto.caminho), `${conversa}.json`)
     const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
@@ -1949,7 +1949,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     const d = daemonFalso()
     const notificacoes: { titulo: string; corpo: string; sessao: string }[] = []
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon, notificar: (a) => notificacoes.push(a) } })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x')
     const antigo = m.app.sessoes()[0].claudeSessionId as string
     const pastaDasTranscricoes = join(m.projeto.caminho, 'transcricoes')
     await gancho(m.app, sessao, { hook_event_name: 'SessionStart', source: 'startup', session_id: antigo, transcript_path: transcricao(pastaDasTranscricoes, antigo) })
@@ -2046,7 +2046,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
   it('Retomar com a conversa em segundo plano: claude stop antes do --resume; sem a lista do daemon, abre direto', async () => {
     const d = daemonFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const sid = m.app.sessoes()[0].claudeSessionId as string
     m.processos[0].sair(0)
     d.emSegundoPlano(sid, m.projeto.caminho)
@@ -2067,7 +2067,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
     d.daemon.agentes = () => new Promise((r) => (liberar = r))
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
     const gravada = (id: string) => (JSON.parse(readFileSync(join(m.projeto.caminho, 'dados', 'sessoes.json'), 'utf8')).sessoes as Record<string, unknown>[]).find((r) => r.id === id)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     m.processos[0].sair(0)
     expect(gravada(sessao)).toMatchObject({ viviaAoSair: false })
     const retomando = m.app.retomarConferindo(sessao)
@@ -2083,7 +2083,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
   it('retomado que sai logo com status 1: o painel diz que a conversa roda em segundo plano, com a tela, em vez de terminal mudo', async () => {
     const d = daemonFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     const sid = m.app.sessoes()[0].claudeSessionId as string
     m.processos[0].sair(0)
     // A lista não veio na hora de retomar (comando falhou): o --resume abre e o Claude Code recusa.
@@ -2182,9 +2182,9 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
 
   it('o app morre sem o "Sair" (kill do instalador, Gerenciador de Tarefas): ao abrir, os orquestradores vivos voltam; o encerrado com o app aberto, não (D-003)', async () => {
     const m = await montar()
-    const a = m.app.novaConversa(m.projeto, 'a', [], 'padrao').sessao
-    const b = m.app.novaConversa(m.projeto, 'b', [], 'padrao').sessao
-    const c = m.app.novaConversa(m.projeto, 'c', [], 'padrao').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'a', [], 'padrao')).sessao
+    const b = (await m.app.novaConversa(m.projeto, 'b', [], 'padrao')).sessao
+    const c = (await m.app.novaConversa(m.projeto, 'c', [], 'padrao')).sessao
     // O Marcus encerrou o terceiro com o app aberto (/exit): não é para voltar.
     m.processos[2].sair(0)
     // Sem encerrarTodos: o processo do app some sem before-quit. O que está no disco é o que a próxima abertura vê.
@@ -2486,7 +2486,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
 
   it('retomada ao abrir o app: o orquestrador volta no modo atual da conversa, não no de quando abriu (M8, D-003)', async () => {
     const m = await montar()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'padrao')
     // Trocado para Econômico com o app aberto; o aviso ainda não saiu quando o app fecha.
     registrarConversa(m.projeto.caminho, conversa, { gasto: 'economico' })
     m.app.encerrarTodos()
@@ -2512,7 +2512,7 @@ describe('segundo plano do Claude Code e retomada depois de reiniciar (D-002 a D
   it('"Retomar o orquestrador" conferindo o segundo plano: claude stop e abre no modo atual da conversa (M8, AT-G10)', async () => {
     const d = daemonFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { daemon: d.daemon } })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], 'padrao')
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], 'padrao')
     const sid = m.app.sessoes()[0].claudeSessionId as string
     m.processos[0].sair(0)
     registrarConversa(m.projeto.caminho, conversa, { gasto: 'maximo' })
@@ -2814,13 +2814,13 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     let modo: 'servico' | 'app' = 'servico'
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
-    const a = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'no serviço')).sessao
     expect(m.processos).toHaveLength(0)
     expect(s.abertos.map((c) => c.id)).toEqual([a])
     expect(s.abertos[0].args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
     expect(s.abertos[0].env).toMatchObject({ ORQ_APP_TERMINAL: a })
     modo = 'app'
-    const b = m.app.novaConversa(m.projeto, 'dentro do app').sessao
+    const b = (await m.app.novaConversa(m.projeto, 'dentro do app')).sessao
     expect(m.processos).toHaveLength(1)
     expect(m.processos[0].args).toContain(join(m.projeto.caminho, 'dados', 'ganchos.json'))
     expect(m.processos[0].env.ORQ_APP_TERMINAL).toBe(b)
@@ -3067,7 +3067,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('reanexar ao abrir: mesmo processo, sem spawn nem --resume; tela inteira; sem ligação; estado pela tela na primeira volta (AT-S01, AT-S16)', async () => {
     const antes = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { servico: antes.servico } })
-    const id = m.app.novaConversa(m.projeto, 'trabalho longo').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'trabalho longo')).sessao
     // O app morre sem preparar a saída (Finalizar tarefa): o terminal segue no serviço.
     const depois = servicoFalso({ telas: { [id]: 'linha escrita com o app fechado\r\n─────\r\n❯ \r\n─────' } })
     const reaberto = await montar(undefined, undefined, undefined, { caminho: m.projeto.caminho, deps: { servico: depois.servico, conferencia: { situacao: 'ligado', lista: [noServico(id)] } } })
@@ -3164,9 +3164,9 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     let modo: 'servico' | 'app' = 'servico'
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
-    const noServico = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    const noServico = (await m.app.novaConversa(m.projeto, 'no serviço')).sessao
     modo = 'app'
-    const dentro = m.app.novaConversa(m.projeto, 'dentro do app').sessao
+    const dentro = (await m.app.novaConversa(m.projeto, 'dentro do app')).sessao
     expect(m.app.terminaisVivos('servico').map((t) => t.id)).toEqual([noServico])
     expect(m.app.terminaisVivos('app')).toEqual([{ id: dentro, titulo: expect.any(String), trabalhando: true }])
     m.processos[0].sair(0)
@@ -3176,7 +3176,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('U4, "Trocar para o serviço novo": os terminais do serviço saem com a marca de retomada, sem aviso, e voltam por --resume no serviço novo', async () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => 'servico' } })
-    const a = m.app.novaConversa(m.projeto, 'no serviço anterior').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'no serviço anterior')).sessao
     const sid = m.app.sessoes().find((x) => x.id === a)?.claudeSessionId
     expect(m.app.prepararTroca()).toEqual([a])
     expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: true, estadoAoSair: 'working' })
@@ -3195,7 +3195,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('U4: a troca desfeita (o serviço anterior não saiu) deixa a saída do terminal como antes: encerrado de fato não volta sozinho', async () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => 'servico' } })
-    const a = m.app.novaConversa(m.projeto, 'no serviço anterior').sessao
+    const a = (await m.app.novaConversa(m.projeto, 'no serviço anterior')).sessao
     m.app.prepararTroca()
     m.app.desfazerTroca()
     expect(gravadas(m).find((r) => r.id === a)).toMatchObject({ viviaAoSair: true, estadoAoSair: null })
@@ -3235,9 +3235,9 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     let modo: 'servico' | 'app' = 'servico'
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
-    const remoto = m.app.novaConversa(m.projeto, 'no serviço').sessao
+    const remoto = (await m.app.novaConversa(m.projeto, 'no serviço')).sessao
     modo = 'app'
-    const local = m.app.novaConversa(m.projeto, 'no app').sessao
+    const local = (await m.app.novaConversa(m.projeto, 'no app')).sessao
     m.app.prepararSaida()
     expect(gravadas(m).filter((r) => r.viviaAoSair).map((r) => r.id).sort()).toEqual([remoto, local].sort())
     expect(s.controles.get(remoto)?.mortos).toBe(0)
@@ -3254,7 +3254,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     let modo: 'servico' | 'app' = 'servico'
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     const sid = m.app.sessoes()[0].claudeSessionId as string
     m.app.aoPerderContatoComOServico([id])
     expect(m.app.sessoes()[0]).toMatchObject({ encerrada: false, retomada: { tipo: 'falhou', texto: expect.stringMatching(/perdeu o contato/) } })
@@ -3298,10 +3298,10 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     const s = servicoFalso()
     let modo: 'servico' | 'app' = 'servico'
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico, ondeRodam: () => modo } })
-    m.app.novaConversa(m.projeto, 'no serviço')
+    await m.app.novaConversa(m.projeto, 'no serviço')
     expect([m.app.trabalhando(), m.app.trabalhandoDentroDoApp()]).toEqual([1, 0])
     modo = 'app'
-    m.app.novaConversa(m.projeto, 'dentro do app')
+    await m.app.novaConversa(m.projeto, 'dentro do app')
     expect([m.app.trabalhando(), m.app.trabalhandoDentroDoApp()]).toEqual([2, 1])
   })
 
@@ -3329,7 +3329,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('o serviço cai com o app aberto: a sessão fica encerrada com -1 e o motivo, sem retomar sozinha (pergunta 3 do DEFINE)', async () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     s.controles.get(id)?.sair(-1)
     m.app.aoCairOServico([id])
     expect(m.app.sessoes()[0]).toMatchObject({ encerrada: true, retomada: { tipo: 'falhou' } })
@@ -3351,7 +3351,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('terminal novo com o canal do serviço: ao abrir passa à ligação "servico", com o ambiente do serviço; a ficha do canal do app deixa de valer (Decisão 98, AT-S23)', async () => {
     const s = servicoFalso({ canal: true })
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     const c = s.controles.get(id) as Controle
     // No pedido vai o canal do app; o serviço com a capacidade põe o dele por cima (cliente.test e servidor.test).
     const doApp = m.app.ambienteDoTerminal(id) as Record<string, string>
@@ -3371,7 +3371,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('serviço sem a capacidade (onda 1) adotado pelo app da onda 2: o terminal novo fica com o canal do app (M22, AT-S25)', async () => {
     const s = servicoFalso()
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     s.controles.get(id)?.abrir()
     const env = m.app.ambienteDoTerminal(id) as Record<string, string>
     expect(env.ORQ_APP_CANAL).not.toBe(CANAL_DO_SERVICO)
@@ -3515,7 +3515,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('o serviço cai com o app aberto e o Retomar sobe outro, que numera do 1: os ganchos dele são aplicados e confirmados a ele (revisão da U2, achado 1)', async () => {
     const s = servicoFalso({ canal: true })
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     s.controles.get(id)?.abrir()
     // O serviço 1 numerou até 5.
     for (let i = 1; i <= 5; i += 1) s.emitir({ t: 'canal', seq: i, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'PreToolUse' } } })
@@ -3539,7 +3539,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
   it('um Stop pelo canal do serviço vai ao disco antes de ser confirmado: o serviço só descarta o que o catálogo já tem (revisão da U2, achado 4)', async () => {
     const s = servicoFalso({ canal: true })
     const m = await montar(undefined, undefined, undefined, { deps: { servico: s.servico } })
-    const id = m.app.novaConversa(m.projeto, 'x').sessao
+    const id = (await m.app.novaConversa(m.projeto, 'x')).sessao
     s.controles.get(id)?.abrir()
     s.emitir({ t: 'canal', seq: 1, terminal: id, tipo: 'gancho', corpo: { evento: { hook_event_name: 'Stop', last_assistant_message: 'turno concluído' } } })
     // A gravação comum do catálogo espera 500 ms; a confirmação sai na mesma volta, já com o arquivo gravado.
@@ -3686,18 +3686,18 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   const lerSettings = (arquivo: string) => readFileSync(arquivo, 'utf8')
 
   /** O projeto num repositório git de verdade, com a worktree de uma conversa criada como o app cria. */
-  function projetoComConversa() {
+  async function projetoComConversa() {
     const caminho = mkdtempSync(join(tmpdir(), 'orq-escritorio-linha-'))
     pastas.push(caminho)
     g(caminho, 'init', '-q', '-b', 'main')
     g(caminho, '-c', 'user.email=t@e.invalid', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'inicio')
-    const conversa = criarConversaNaBranch(caminho, 'C-abc123', () => undefined)
+    const conversa = await criarConversaNaBranch(caminho, 'C-abc123', () => undefined)
     if (!conversa) throw new Error('a worktree da conversa não foi criada')
     return { caminho, conversa }
   }
 
   /** Quatro sessões encerradas: orquestrador na worktree da conversa, orquestrador sem worktree, worker numa worktree e conversa. */
-  function registros(caminho: string, conversa: NonNullable<ReturnType<typeof criarConversaNaBranch>>) {
+  function registros(caminho: string, conversa: NonNullable<Awaited<ReturnType<typeof criarConversaNaBranch>>>) {
     const base = (id: string, n: number, mudanca: Record<string, unknown>) => ({
       id,
       agente: 'claude',
@@ -3731,7 +3731,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   const IDS = ['T-0000000a', 'T-0000000c', 'T-0000000b', 'T-0000000d']
 
   /** Abre o app no projeto e retoma as quatro sessões; devolve a linha de cada uma, na ordem de `IDS`. */
-  async function retomarTodas(caminho: string, conversa: NonNullable<ReturnType<typeof criarConversaNaBranch>>, deps: Partial<DepsDasSessoesDoApp> = {}, extras = EXTRAS) {
+  async function retomarTodas(caminho: string, conversa: NonNullable<Awaited<ReturnType<typeof criarConversaNaBranch>>>, deps: Partial<DepsDasSessoesDoApp> = {}, extras = EXTRAS) {
     const m = await montar(undefined, undefined, undefined, { caminho, extras, sessoesGravadas: (c) => registros(c, conversa), deps })
     for (const id of IDS) m.app.retomar(id)
     expect(m.processos).toHaveLength(IDS.length)
@@ -3751,7 +3751,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   }
 
   it('modo desligado: a linha com escritorioNaLinha nulo é igual à de sem a dep, extras inclusos; sem --add-dir e sem listar a pasta base (AT-ESC-01 parte 1, AT-U3-4)', async () => {
-    const { caminho, conversa } = projetoComConversa()
+    const { caminho, conversa } = await projetoComConversa()
     const hoje = (await retomarTodas(caminho, conversa)).linhas
     let listou = 0
     const desligado = (
@@ -3772,7 +3772,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   })
 
   it('PC preparado: --add-dir da raiz só nas sessões em worktree, depois do --disallowedTools e antes dos extras (AT-U3-2)', async () => {
-    const { caminho, conversa } = projetoComConversa()
+    const { caminho, conversa } = await projetoComConversa()
     const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a', 'pessoa-b'] })
     const [orquestrador, semWorktree, worker, conversaDoMarcus] = linhas
     const addDir = `--add-dir=${conversa.catalogo.repo}`
@@ -3786,7 +3786,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   })
 
   it('PC preparado: nenhuma linha tem o bypass nem --permission-mode; o que fica dos extras segue; o log diz o que foi ignorado (AT-U3-3, AT-U3-7)', async () => {
-    const { caminho, conversa } = projetoComConversa()
+    const { caminho, conversa } = await projetoComConversa()
     const log: string[] = []
     const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a'], log: (m) => log.push(m) })
     for (const linha of linhas) {
@@ -3801,7 +3801,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   })
 
   it('PC preparado: --settings= dos extras é ignorado; a linha tem um só --settings, o do app (AT-U3-9)', async () => {
-    const { caminho, conversa } = projetoComConversa()
+    const { caminho, conversa } = await projetoComConversa()
     const { m, linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a'] }, ['--settings=C:\\houdini-teste\\r3-1.json'])
     for (const linha of linhas) {
       expect(linha.filter((a) => a.startsWith('--settings'))).toEqual(['--settings'])
@@ -3811,7 +3811,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
   })
 
   it('PC preparado: o --settings de cada sessão nega a leitura da pasta de cada outra pessoa e não cita a da pessoa (AT-U3-5)', async () => {
-    const { caminho, conversa } = projetoComConversa()
+    const { caminho, conversa } = await projetoComConversa()
     const pedidos: (readonly string[])[] = []
     const { linhas } = await retomarTodas(caminho, conversa, { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => ['pessoa-a', 'pessoa-b'], ...comArquivos(pedidos) })
     expect(pedidos).toEqual(IDS.map(() => [REGRA_B]))
@@ -3831,11 +3831,11 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
     const m = await montar(undefined, undefined, undefined, {
       deps: { escritorioNaLinha: () => PREPARADO, listarSubpastas: () => subpastas, ...comArquivos() }
     })
-    m.app.novaConversa(m.projeto, 'primeira')
+    await m.app.novaConversa(m.projeto, 'primeira')
     const primeira = settingsDe(m.processos[0].args)
     const antes = lerSettings(primeira)
     subpastas = ['pessoa-a', 'pessoa-b', 'pessoa-c']
-    m.app.novaConversa(m.projeto, 'segunda')
+    await m.app.novaConversa(m.projeto, 'segunda')
     const segunda = settingsDe(m.processos[1].args)
     expect(segunda).not.toBe(primeira)
     expect(lerSettings(segunda)).toContain(REGRA_C)
@@ -3855,7 +3855,7 @@ describe('linha do claude no PC preparado do modo escritório (U3, Decisões 142
         ...comArquivos()
       }
     })
-    const { sessao } = m.app.novaConversa(m.projeto, 'oi')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'oi')
     expect(sessao).toBeTruthy()
     expect(m.processos).toHaveLength(1)
     expect(lerSettings(settingsDe(m.processos[0].args))).not.toContain('Read(')
@@ -3988,7 +3988,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('C2: nova conversa com computer use: --mcp-config= com "=", depois do --disallowedTools e antes dos extras, sem --strict-mcp-config; o --settings com as regras; as variáveis do gancho', async () => {
     const m = await comComputer({ extras: ['--verbose'] })
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'Somar na calculadora', [], undefined, false, null, true)
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'Somar na calculadora', [], undefined, false, null, true)
     const args = m.processos[0].args
     const negadas = args.findIndex((a) => a.startsWith('--disallowedTools='))
     expect(args[negadas + 1]).toBe(`--mcp-config=${MCP}`)
@@ -4007,7 +4007,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('SC3: sem computer use a linha, o --settings e o ambiente são os de sempre, e a central nem é chamada', async () => {
     const m = await comComputer()
-    const { conversa } = m.app.novaConversa(m.projeto, 'Sem computer use')
+    const { conversa } = await m.app.novaConversa(m.projeto, 'Sem computer use')
     const args = m.processos[0].args
     expect(args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
     expect(settingsDe(args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
@@ -4021,7 +4021,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('C1/C2: a retomada repete o --mcp-config e confere de novo; a troca da chave não reabre o processo e vale ao retomar', async () => {
     const m = await comComputer()
-    const { conversa, sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const { conversa, sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
     m.processos[0].sair(0)
     m.app.retomar(sessao)
     expect(m.processos[1].args[0]).toBe('--resume')
@@ -4047,7 +4047,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('C2: a cópia ou o --mcp-config falham ("instalação alterada"): abre sem --mcp-config, com o --settings de sempre, e o motivo vai ao retrato e à central', async () => {
     const m = await comComputer({ preparo: () => ({ motivo: INSTALACAO_ALTERADA }) })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
     const args = m.processos[0].args
     expect(args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
     expect(settingsDe(args)).toBe(join(m.projeto.caminho, 'dados', 'ganchos.json'))
@@ -4058,7 +4058,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('C2: o --settings com as regras não foi gravado: abre sem --mcp-config, com o motivo', async () => {
     const m = await comComputer({ semSettings: true })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
     expect(m.processos[0].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
     expect(m.chamadas.naoSubiu).toEqual([[sessao, 'o --settings com as travas do computer use não foi gravado']])
   })
@@ -4082,7 +4082,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
     }
     const central = centralFalsa()
     const m = await montar(undefined, undefined, undefined, { deps: { servico, computer: central.computer } })
-    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
     expect(pedidos).toEqual([true, undefined])
     expect(abertos[0].args.some((a) => a.startsWith('--mcp-config'))).toBe(false)
     expect(abertos[0].args).toContain('C:/Houdini/servico/abc/g1/ganchos-abcd1234.json')
@@ -4091,10 +4091,10 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('R10 e recusas: Modo OpenCode e indisponível recusam antes de gravar; worker e agente que não é o Claude Code não mudam a chave', async () => {
     const m = await comComputer({ indisponivel: 'precisa do Node.js instalado, como os ganchos' })
-    expect(() => m.app.novaConversa(m.projeto, 'x', [], undefined, true, null, true)).toThrow(SO_NO_CLAUDE)
-    expect(() => m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)).toThrow(/Node\.js/)
+    await expect(m.app.novaConversa(m.projeto, 'x', [], undefined, true, null, true)).rejects.toThrow(SO_NO_CLAUDE)
+    await expect(m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)).rejects.toThrow(/Node\.js/)
     expect(m.processos).toHaveLength(0)
-    const { sessao } = m.app.novaConversa(m.projeto, 'x')
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x')
     expect(() => m.app.mudarComputerUse(sessao, true)).toThrow(/Node\.js/)
     // Desligar sempre pode.
     expect(m.app.mudarComputerUse(sessao, false).ok).toBe(true)
@@ -4115,7 +4115,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
         }
       }
     })
-    const aberta = m.app.novaConversa(m.projeto, 'Preencher a planilha', [], undefined, false, null, ligado)
+    const aberta = await m.app.novaConversa(m.projeto, 'Preencher a planilha', [], undefined, false, null, ligado)
     orq = aberta.sessao
     vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
     proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
@@ -4189,7 +4189,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
   it('Decisão 128: o comando "computer" e a linha HoudiniComputer vão à central, antes dos workers e dos ganchos', async () => {
     const m = await comComputer()
-    const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+    const { sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
     const env = m.app.ambienteDoTerminal(sessao)!
     const r = await enviar(env.ORQ_APP_CANAL, { tipo: 'worker', terminal: sessao, ficha: env.ORQ_APP_FICHA, comando: 'computer', pedido: 'estado' })
     expect(r).toEqual({ ok: true, resultado: { hash: 'abc' } })
@@ -4278,7 +4278,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
     it('um --mcp-config= nos argumentos extras não liga o ORQ_APP_COMPUTER nem o computer use em vigor na central', async () => {
       const m = await comComputer({ extras: ['--mcp-config=C:\\agente\\mcp.json'] })
-      const { sessao } = m.app.novaConversa(m.projeto, 'x')
+      const { sessao } = await m.app.novaConversa(m.projeto, 'x')
       expect(m.processos[0].args).toContain('--mcp-config=C:\\agente\\mcp.json')
       expect(m.processos[0].env.ORQ_APP_COMPUTER).toBeUndefined()
       expect(m.processos[0].env.ORQ_APP_PROTEGIDOS).toBeUndefined()
@@ -4288,7 +4288,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
     it('a central recebe o terminal da conversa em vigor sem programada (a da Tarefa, no teste T11 abaixo)', async () => {
       const m = await comComputer()
-      const { sessao } = m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+      const { sessao } = await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
       expect(m.chamadas.abertos).toEqual([[sessao, { programada: null }]])
       expect(m.seladas.has(`sessao:${sessao}`)).toBe(true)
     })
@@ -4358,7 +4358,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
 
     it('--allowedTools só no papel tarefa: a conversa com computer use não o leva', async () => {
       const m = await comComputer()
-      m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
+      await m.app.novaConversa(m.projeto, 'x', [], undefined, false, null, true)
       expect(m.processos[0].args).toContain(`--mcp-config=${MCP}`)
       expect(m.processos[0].args.some((a) => a.startsWith('--allowedTools'))).toBe(false)
     })
@@ -4383,7 +4383,7 @@ describe('computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1)', ()
       let vinculo: VinculoDoOrquestrador | null = null
       const central = centralFalsa()
       const m = await montar((t, k) => (t === orq && k === 'importar' ? vinculo : null), undefined, undefined, { deps: { computer: central.computer } })
-      orq = m.app.novaConversa(m.projeto, 'x').sessao
+      orq = (await m.app.novaConversa(m.projeto, 'x')).sessao
       vinculo = { projetoId: 'r1', projetoCaminho: m.projeto.caminho, task: 'importar', confirmada: true, concluida: false, pasta: m.projeto.caminho }
       proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
       const env = m.app.ambienteDoTerminal(orq)!

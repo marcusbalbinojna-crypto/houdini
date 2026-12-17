@@ -271,7 +271,7 @@ describe('título na conversa nova do app', () => {
       executarTitulo
     })
     try {
-      const { conversa } = app.novaConversa(projeto, 'Importar as notas do mês')
+      const { conversa } = await app.novaConversa(projeto, 'Importar as notas do mês')
       expect(app.sessoes()[0]).toMatchObject({ titulo: `Conversa ${conversa} · Importar as notas do mês`, conversa })
       for (let i = 0; i < 50 && !pedidos.length; i += 1) await new Promise((r) => setTimeout(r, 10))
       expect(pedidos[0]).toContain('Importar as notas do mês')

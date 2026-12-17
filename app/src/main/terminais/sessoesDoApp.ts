@@ -2398,7 +2398,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * quando a tela mostra o modelo, como no worker. O modo de gasto vai na linha (os workers do Claude o seguem), mas
    * não decide o modelo do orquestrador.
    */
-  function novaConversaNoOpencode(projeto: Projeto, validado: ReturnType<typeof validarPedido>, gasto: Gasto, opencode: boolean, modelo: string): { conversa: string; sessao: string } {
+  async function novaConversaNoOpencode(projeto: Projeto, validado: ReturnType<typeof validarPedido>, gasto: Gasto, opencode: boolean, modelo: string): Promise<{ conversa: string; sessao: string }> {
     if (modelo !== ORQUESTRADOR_DO_MODO_OPENCODE.principal && modelo !== ORQUESTRADOR_DO_MODO_OPENCODE.reserva) {
       throw new RecusaDoApp(`o orquestrador no OpenCode abre só com ${ORQUESTRADOR_DO_MODO_OPENCODE.principal} ou ${ORQUESTRADOR_DO_MODO_OPENCODE.reserva}`)
     }
@@ -2410,7 +2410,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
     gravarPedido(projeto.caminho, conversa, validado)
     const id = novoId()
     const sessaoDoAgente = novoIdDeSessaoDoOpencode(agora())
-    const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
+    const naBranch = await criarConversaNaBranch(projeto.caminho, conversa, log)
     registrarConversa(projeto.caminho, conversa, {
       agente: 'opencode',
       origem: 'app',
@@ -2585,7 +2585,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
      * modelo e effort do modo de gasto escolhido (M3 a M7). Sem `gasto`, vale o Padrão. `opencode`: o Modo OpenCode,
      * gravado como `opencode: true` e dito na linha de abertura; o orquestrador continua no Claude.
      */
-    novaConversa(
+    async novaConversa(
       projeto: Projeto,
       pedido: string,
       anexos: string[] = [],
@@ -2593,7 +2593,7 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       opencode = false,
       orquestrador: { modelo: string } | null = null,
       computerUse = false
-    ): { conversa: string; sessao: string } {
+    ): Promise<{ conversa: string; sessao: string }> {
       // Pedido, anexos e modo conferidos antes de tudo: com qualquer recusa, nada é gravado (M4).
       const validado = validarPedido(pedido, anexos)
       if (!ehGasto(gasto)) throw new RecusaDoApp(MENSAGEM_DO_GASTO)
@@ -2613,7 +2613,8 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       gravarPedido(projeto.caminho, conversa, validado)
       const id = novoId()
       const claudeSessionId = randomUUID()
-      const naBranch = criarConversaNaBranch(projeto.caminho, conversa, log)
+      // O git da branch e da worktree roda sem segurar o main (`gitAssincrono`).
+      const naBranch = await criarConversaNaBranch(projeto.caminho, conversa, log)
       // O modo entra já avisado: a linha de abertura diz qual é (Decisão 81).
       registrarConversa(projeto.caminho, conversa, {
         agente: 'claude',
