@@ -30,6 +30,7 @@ import { type AvisoNovo, descartarAvisoPendente } from '../registro/decisoes'
 import { destinoDaSkill } from '../registro/skill'
 import { type Catalogo, type PapelNoApp, type RegistroDeSessao, type WorktreeDoWorker } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, camposDoRegistro, conversaTemTaskAberta, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, worktreeDaConversaSumiu } from './conversaNaBranch'
+import { emCurso } from '../paradas/marcador'
 import { criarMemoriaDeDigitados } from './eventosDoChat'
 import { criarLeitorDoAgora } from './fazendoAgora'
 import { type Gerente, type Reanexo, type Spawn, argumentosDoAgenteExterno, criarGerente, localizarAgente } from './gerente'
@@ -567,6 +568,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
 
   /** Statusline de um terminal vivo, pelo canal do app ou pelo do serviço (tracker de uso, Decisão 55). */
   function aoStatuslineDoTerminal(terminal: string, conta: string, dados: Record<string, unknown>): void {
+    emCurso('statusline', () => statuslineDoTerminal(terminal, conta, dados))
+  }
+
+  function statuslineDoTerminal(terminal: string, conta: string, dados: Record<string, unknown>): void {
     const registro = catalogo.obter(terminal)
     if (!registro || !vivos.has(terminal)) return
     guardarContexto(terminal, dados)
@@ -595,21 +600,23 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
   }
 
   // Computer use (Decisão 128): a linha de ação e os pedidos do servidor vão à central antes do resto.
-  const aoGanchoDoCanal = (terminal: string, evento: Record<string, unknown>): void => {
-    deps.aoReceberGancho?.()
-    if (evento.hook_event_name === 'HoudiniComputer') {
-      deps.computer?.linha(terminal, evento.linha)
-      return
-    }
-    aplicarGancho(terminal, evento as EventoDeGancho)
-  }
-  const aoComandoDoCanal = (terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown> => {
-    if (mensagem.comando === 'computer') {
-      if (!deps.computer) return Promise.reject(new Error('o computer use não está ligado neste Houdini'))
-      return deps.computer.atender(terminal, mensagem, sinal, quemPede(terminal))
-    }
-    return workers.executar(terminal, mensagem, sinal)
-  }
+  const aoGanchoDoCanal = (terminal: string, evento: Record<string, unknown>): void =>
+    emCurso(`gancho ${String(evento.hook_event_name ?? '?').slice(0, 40)}`, () => {
+      deps.aoReceberGancho?.()
+      if (evento.hook_event_name === 'HoudiniComputer') {
+        deps.computer?.linha(terminal, evento.linha)
+        return
+      }
+      aplicarGancho(terminal, evento as EventoDeGancho)
+    })
+  const aoComandoDoCanal = (terminal: string, mensagem: MensagemDoCanal, sinal: AbortSignal): Promise<unknown> =>
+    emCurso(`canal ${String(mensagem.comando ?? '?').slice(0, 40)}`, () => {
+      if (mensagem.comando === 'computer') {
+        if (!deps.computer) return Promise.reject(new Error('o computer use não está ligado neste Houdini'))
+        return deps.computer.atender(terminal, mensagem, sinal, quemPede(terminal))
+      }
+      return workers.executar(terminal, mensagem, sinal)
+    })
   const canal = criarCanal(
     {
       aoGancho: aoGanchoDoCanal,
@@ -707,6 +714,10 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
    * worker que não tinha parado.
    */
   function processarSaida(id: string, codigo: number, antes: EstadoSessao | null | undefined, quando: number): void {
+    emCurso('saída de terminal', () => saidaDeTerminal(id, codigo, antes, quando))
+  }
+
+  function saidaDeTerminal(id: string, codigo: number, antes: EstadoSessao | null | undefined, quando: number): void {
     // Encerrado pela troca de serviço (U4): sai como num reinício, com a marca para voltar e sem aviso de parada.
     const naTroca = emTroca.delete(id)
     const semAviso = saidasSemAviso.delete(id) || naTroca

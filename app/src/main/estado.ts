@@ -95,6 +95,7 @@ import { trabalhandoNaTela } from './terminais/sessoesDoApp'
 import * as kanban from './kanban'
 import type { Kanban, LeituraDoKanban, OperacaoDoKanban } from '@shared/kanban'
 import type { Desempenho, Parte } from './desempenho'
+import { emCurso } from './paradas/marcador'
 
 /** Ritmos da Decisão 3, em ms: [janela visível, janela em segundo plano]. */
 export const RITMOS = {
@@ -476,9 +477,9 @@ export function criarMotor(deps: DepsDoMotor) {
       if (anterior && !sistema.ehPasta(p.caminho)) return { ...anterior, projeto: p }
       if (todos || !anterior || !s || s.tudo) {
         mudou = true
-        return medir('lerProjeto', () => lerProjeto(p))
+        return medir('lerProjeto', () => emCurso(`lerProjeto ${p.nome}`, () => lerProjeto(p)))
       }
-      const r = medir('lerProjeto', () => relerProjeto(p, anterior, { tasks: s.tasks, conversas: s.conversas }))
+      const r = medir('lerProjeto', () => emCurso(`relerProjeto ${p.nome}`, () => relerProjeto(p, anterior, { tasks: s.tasks, conversas: s.conversas })))
       mudou ||= r.mudou
       return r.leitura
     })
@@ -850,14 +851,14 @@ export function criarMotor(deps: DepsDoMotor) {
       const tempo = agora()
       let mudou = false
       if (tempo >= proximos.repos) {
-        atualizarSituacoes()
-        await atualizarRepos()
+        emCurso('ciclo: situações', atualizarSituacoes)
+        await emCurso('ciclo: repos', atualizarRepos)
         proximos.repos = tempo + ritmo('repos')
         mudou = true
       }
       if (tempo >= proximos.agentes) {
         const situacaoAntes = JSON.stringify(situacaoDoOrca)
-        await atualizarAgentes()
+        await emCurso('ciclo: agentes do Orca', atualizarAgentes)
         // P3: com o Orca fechado, cada `agent list` abre um processo que só confirma que ele segue fechado; o retrato
         // só é refeito quando a situação muda, e a próxima pergunta recua até 30 s.
         const fechado = !situacaoDoOrca.aberto
@@ -867,45 +868,48 @@ export function criarMotor(deps: DepsDoMotor) {
       }
       if (situacaoDoOrca.aberto && (precisaTerminais || tempo >= proximos.terminais)) {
         precisaTerminais = false
-        await atualizarTerminais()
+        await emCurso('ciclo: terminais do Orca', atualizarTerminais)
         proximos.terminais = tempo + ritmo('terminais')
         mudou = true
       }
-      varrer(tempo)
+      emCurso('ciclo: varrer', () => varrer(tempo))
       // O que o vigia, os terminais do app e a varredura marcaram: o retrato só é refeito se a leitura mudou de fato.
-      const registroMudou = lerRegistro()
+      const registroMudou = emCurso('ciclo: ler registro', lerRegistro)
       // Tracker de uso (Decisão 59): o serviço só trabalha no ritmo dele, e a leitura vai à thread.
-      deps.uso?.passo(deps.janelaVisivel())
+      emCurso('ciclo: uso', () => deps.uso?.passo(deps.janelaVisivel()))
       if (deps.uso?.mudou()) appSujo = true
       const app = deps.app?.() ?? null
-      if (app && (await app.atualizarAproximados())) appSujo = true
+      if (app && (await emCurso('ciclo: aproximados', () => app.atualizarAproximados()))) appSujo = true
       // A frase do que cada worker está fazendo (S2): os ganchos que não mudam nada não refazem mais o retrato.
-      if (app?.atualizarFazendoAgora?.()) appSujo = true
+      if (emCurso('ciclo: fazendo agora', () => app?.atualizarFazendoAgora?.())) appSujo = true
       // Reserva do fim dos subagentes (M11): SubagentStop que não chegou fecha pelo .meta.json.
-      if (app?.atualizarSubagentes()) appSujo = true
-      if (mudou || registroMudou || registroSujo || sujos.size || appSujo) recalcular(true)
+      if (emCurso('ciclo: subagentes', () => app?.atualizarSubagentes())) appSujo = true
+      if (mudou || registroMudou || registroSujo || sujos.size || appSujo) emCurso('ciclo: recalcular', () => recalcular(true))
       if (retrato && situacaoDoOrca.aberto) {
-        const leuPedidos = await lerPedidosNovos(retrato.sessoes)
-        const resolveu = await resolverDispatches(retrato.tasks)
+        const sessoes = retrato.sessoes
+        const tasks = retrato.tasks
+        const leuPedidos = await emCurso('ciclo: pedidos novos', () => lerPedidosNovos(sessoes))
+        const resolveu = await emCurso('ciclo: dispatches', () => resolverDispatches(tasks))
         if (leuPedidos || resolveu) recalcular(true)
       }
       // Avisos fixos não dependem do Orca: os orquestradores do app recebem com ele fechado. Decisões respondidas e os
       // avisos guardados na pasta da task (worker parou, interrompido, estratégia) saem pelo mesmo laço, do disco.
-      if (retrato) await decisoes.entregarPendentes(retrato.tasks)
+      const tasksDoRetrato = retrato?.tasks
+      if (tasksDoRetrato) await emCurso('ciclo: decisões pendentes', () => decisoes.entregarPendentes(tasksDoRetrato))
       // Um aviso passou a esperar por outro motivo (ou saiu): o painel mostra já, sem esperar o próximo retrato.
       if (decisoes.esperasMudaram()) recalcular(true)
       // Troca de modo de gasto ainda não avisada (Decisão 81): só os orquestradores do app recebem.
-      if (app && (await avisosDeGasto.entregarPendentes(pendentesDeGasto()))) {
+      if (app && (await emCurso('ciclo: avisos de gasto', () => avisosDeGasto.entregarPendentes(pendentesDeGasto())))) {
         // O aviso entregue grava o `gastoAvisado` no arquivo da conversa.
         for (const p of projetos) marcar(p.id, { conversas: true })
         recalcular(true)
       }
       if (conversaAberta && deps.janelaVisivel() && tempo >= proximos.conversa) {
-        await atualizarConversa()
+        await emCurso('ciclo: conversa aberta', atualizarConversa)
         proximos.conversa = tempo + ritmo('conversa')
       }
       // O que o ritmo da emissão segurou num ciclo anterior sai quando o intervalo passa (no máximo um ciclo depois).
-      if (emissaoPendente) emitir(true)
+      if (emissaoPendente) emCurso('ciclo: emitir', () => emitir(true))
     } catch (erro) {
       log(`ciclo: ${(erro as Error).stack ?? erro}`)
     } finally {

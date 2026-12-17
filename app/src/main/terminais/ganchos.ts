@@ -17,13 +17,14 @@ import { dirname, join } from 'node:path'
 import { INSTALACAO_ALTERADA } from '@shared/computer'
 import { GANCHOS_DO_APP } from '@shared/estadoPorGancho'
 import { arquivoNaRegra, caminhoNaRegra } from '../escritorio/caminhoNaRegra'
+import { emCurso } from '../paradas/marcador'
 
 /** Caminhos com barra normal: o Claude Code roda o comando do gancho num shell que aceita os dois formatos. */
 const barra = (caminho: string) => caminho.replace(/\\/g, '/')
 
 export function localizarNode(): string | null {
   try {
-    return execFileSync('where', ['node'], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).find((l) => /node\.exe$/i.test(l.trim()))?.trim() ?? null
+    return emCurso('where node', () => execFileSync('where', ['node'], { encoding: 'utf8', windowsHide: true })).split(/\r?\n/).find((l) => /node\.exe$/i.test(l.trim()))?.trim() ?? null
   } catch {
     return null
   }

@@ -7,6 +7,7 @@ import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { lerConversa, listarTasks } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { mesmaPasta, raizDasLeituras } from '../canal/worktrees'
+import { emCurso } from '../paradas/marcador'
 import type { RegistroDeSessao, WorktreeDoWorker } from './catalogo'
 
 /** Os campos que vão para o registro da conversa (`.claude/orq/conversas/<C>.json`) e para o pedido de abertura. */
@@ -18,7 +19,9 @@ export type ConversaNaBranch = BranchDaConversa & { catalogo: WorktreeDoWorker }
 export type GitSincrono = (pasta: string, args: string[]) => string
 
 export const gitSincrono: GitSincrono = (pasta, args) =>
-  execFileSync('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  emCurso(`git ${args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' ')} em ${pasta}`, () =>
+    execFileSync('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  )
 
 /** Raiz do repositório principal, também quando `pasta` é uma worktree dele ou um submódulo (`raizDasLeituras`). */
 export function raizPrincipal(pasta: string, git: GitSincrono = gitSincrono): string {

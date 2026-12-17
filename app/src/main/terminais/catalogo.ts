@@ -2,6 +2,7 @@
 // listar e retomar depois que o processo terminou (o app saiu, travou ou o computador reiniciou).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { emCurso } from '../paradas/marcador'
 import type { Gasto } from '@shared/gasto'
 import type { Agente } from '@shared/modelos'
 import type { EstadoSessao } from '@shared/protocolo'
@@ -119,6 +120,10 @@ export function criarCatalogo(arquivo: string, agora: () => Date = () => new Dat
   let gravacao: ReturnType<typeof setTimeout> | null = null
 
   function gravarAgora(): void {
+    emCurso('catálogo: gravar sessoes.json', gravarSessoes)
+  }
+
+  function gravarSessoes(): void {
     if (gravacao) clearTimeout(gravacao)
     gravacao = null
     const lista = podarTarefas([...registros.values()].sort((a, b) => (b.atualizadaEm > a.atualizadaEm ? 1 : -1))).slice(0, LIMITE_DO_CATALOGO)

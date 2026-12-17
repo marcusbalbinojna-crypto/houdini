@@ -1,6 +1,6 @@
 // A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao Orca ou ao disco.
 // Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
-import { clipboard, ipcMain, shell } from 'electron'
+import { clipboard, ipcMain as ipcDoElectron, shell } from 'electron'
 import type { AlvoDeDecisao, Resultado } from '@shared/protocolo'
 import type { ViuNoStatus } from '@shared/escritorio'
 import { TECLAS_ESPECIAIS } from '@shared/protocolo'
@@ -16,6 +16,19 @@ import type { Ferramentas } from './ferramentas/servico'
 import type { Trava } from './escritorio/servicoDaTrava'
 import type { CentralDoComputer } from './computer/central'
 import type { RespostaDoCartao } from '@shared/computer'
+import { emCurso } from './paradas/marcador'
+
+type Ouvinte = Parameters<typeof ipcDoElectron.handle>[1]
+
+/**
+ * Cada pedido da tela roda marcado para o vigia do main (`paradas/`): uma parada dentro de um canal sai com o nome
+ * dele no `paradas.jsonl`. Vale a parte síncrona do pedido, que é a que pode segurar o main.
+ */
+const ipcMain = {
+  handle(canal: string, ouvinte: Ouvinte): void {
+    ipcDoElectron.handle(canal, (evento, ...args) => emCurso(`ipc ${canal}`, () => ouvinte(evento, ...args)))
+  }
+}
 
 const ID_DE_SESSAO = /^[A-Za-z0-9_-]{6,120}$/
 const ID_DE_PROJETO = /^[A-Za-z0-9_-]{1,120}$/

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { Agente } from '@shared/modelos'
 import { type Espelho, type RetratoComPosicao, criarEspelho } from './espelho'
 import { argumentosDoOpencode } from './opencode'
+import { emCurso } from '../paradas/marcador'
 
 /**
  * O processo de um terminal: o do `node-pty` (modo "app") ou o processo remoto do serviço de terminais (Decisão 93),
@@ -78,7 +79,7 @@ export function localizarAgente(agente: Agente): string | null {
     if (existsSync(nativo)) return nativo
   }
   try {
-    const achados = execFileSync('where', [agente], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).filter(Boolean)
+    const achados = emCurso(`where ${agente}`, () => execFileSync('where', [agente], { encoding: 'utf8', windowsHide: true })).split(/\r?\n/).filter(Boolean)
     return achados.find((a) => /\.exe$/i.test(a)) ?? achados.find((a) => /\.(cmd|bat)$/i.test(a)) ?? achados[0] ?? null
   } catch {
     return null
