@@ -86,4 +86,28 @@ describe('contadores de desempenho do main', () => {
     expect(relatoValido(null)).toBeNull()
     expect(relatoValido('x')).toBeNull()
   })
+
+  it('o relato novo leva a visibilidade e os quadros (mapa do congelamento, seção 5 A), e o antigo continua valendo', () => {
+    const antigo = { longtasks: 0, msLongtasks: 0, maiorLongtask: 0, estados: 5, conversas: 0, msAteOQuadro: 0 }
+    // O antigo, sem os campos novos, passa como estava e não ganha campos inventados.
+    expect(relatoValido(antigo)).toEqual(antigo)
+    expect(relatoValido(antigo)).not.toHaveProperty('visibilidade')
+    expect(relatoValido(antigo)).not.toHaveProperty('quadros')
+
+    const novo = { ...antigo, visibilidade: 'visible', quadros: 0 }
+    expect(relatoValido(novo)).toEqual(novo)
+    expect(relatoValido({ ...novo, visibilidade: 'hidden', quadros: 4 })).toMatchObject({ visibilidade: 'hidden', quadros: 4 })
+    expect(relatoValido({ ...novo, quadros: 1e12 })?.quadros).toBe(10_000_000)
+    // Presentes com a forma errada, descartam o relato inteiro, como os outros campos.
+    expect(relatoValido({ ...novo, visibilidade: 'prerender' })).toBeNull()
+    expect(relatoValido({ ...novo, visibilidade: 1 })).toBeNull()
+    expect(relatoValido({ ...novo, quadros: -1 })).toBeNull()
+    expect(relatoValido({ ...novo, quadros: '2' })).toBeNull()
+    expect(relatoValido({ ...novo, quadros: Number.POSITIVE_INFINITY })).toBeNull()
+
+    // E a linha do arquivo leva o relato como veio.
+    const d = criarDesempenho({ arquivo: null })
+    d.daTela(relatoValido(novo) as NonNullable<ReturnType<typeof relatoValido>>)
+    expect((d.linha() as Record<string, any>).tela).toMatchObject({ visibilidade: 'visible', quadros: 0, estados: 5 })
+  })
 })

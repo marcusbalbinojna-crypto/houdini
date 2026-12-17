@@ -26,21 +26,47 @@ export type RelatoDaTela = {
   conversas: number
   /** Soma do tempo entre a chegada de um `estado` e o próximo quadro pintado (cópia da ponte, render do React e pintura). */
   msAteOQuadro: number
+  /**
+   * Mapa do congelamento, seção 5 A: o `document.visibilityState` da tela na hora do relato. Ausente no relato antigo
+   * (preload de antes desta versão).
+   */
+  visibilidade?: VisibilidadeDaTela
+  /**
+   * Quadros pintados no intervalo, entre os pedidos a cada `estado` (o tempo zero confundia "nenhum pedido" com
+   * "nenhum quadro"). Ausente no relato antigo.
+   */
+  quadros?: number
 }
 
-const CAMPOS_DA_TELA: (keyof RelatoDaTela)[] = ['longtasks', 'msLongtasks', 'maiorLongtask', 'estados', 'conversas', 'msAteOQuadro']
+export type VisibilidadeDaTela = 'visible' | 'hidden'
+const VISIBILIDADES: readonly string[] = ['visible', 'hidden'] satisfies VisibilidadeDaTela[]
+
+const CAMPOS_DA_TELA = ['longtasks', 'msLongtasks', 'maiorLongtask', 'estados', 'conversas', 'msAteOQuadro'] as const
 /** Teto de cada número que a tela manda: o relato vem de fora do main e não pode virar uma linha absurda. */
 const TETO_DA_TELA = 10_000_000
 
-/** Relato da tela conferido: números finitos, não negativos e com teto. Qualquer outra forma vira nulo (descartado). */
+const numeroValido = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+
+/**
+ * Relato da tela conferido: números finitos, não negativos e com teto. A visibilidade e os quadros são opcionais (o
+ * relato antigo não os tem), mas, presentes, têm de ter a forma certa. Qualquer outra forma vira nulo (descartado).
+ */
 export function relatoValido(valor: unknown): RelatoDaTela | null {
   if (!valor || typeof valor !== 'object') return null
   const v = valor as Record<string, unknown>
   const relato = {} as RelatoDaTela
   for (const campo of CAMPOS_DA_TELA) {
     const n = v[campo]
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return null
+    if (!numeroValido(n)) return null
     relato[campo] = Math.min(n, TETO_DA_TELA)
+  }
+  if (v.visibilidade !== undefined) {
+    if (typeof v.visibilidade !== 'string' || !VISIBILIDADES.includes(v.visibilidade)) return null
+    relato.visibilidade = v.visibilidade as VisibilidadeDaTela
+  }
+  if (v.quadros !== undefined) {
+    if (!numeroValido(v.quadros)) return null
+    relato.quadros = Math.min(v.quadros, TETO_DA_TELA)
   }
   return relato
 }

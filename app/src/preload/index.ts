@@ -16,12 +16,20 @@ function ouvir<T>(canal: string, ouvinte: (valor: T) => void): () => void {
 // Contadores de desempenho (mapa dos travamentos, seção 3.2): os eventos são contados aqui, onde chegam uma vez só,
 // sem outra cópia do estado pela ponte. O tempo até o quadro vai da chegada do `estado` (antes da cópia para a tela e
 // do render do React) ao próximo quadro. A tela soma as tarefas longas e chama `relatarDesempenho` a cada 10 s.
-const contagem = { estados: 0, conversas: 0, msAteOQuadro: 0 }
+// Mapa do congelamento (seção 5 A): `quadros` conta os quadros pintados que atenderam esses pedidos, um por quadro (os
+// pedidos servidos no mesmo quadro recebem a mesma hora do quadro), e o relato leva a visibilidade da página. Estados
+// chegando, página visível e nenhum quadro é a tela que não pinta, que o vigia de quadros do main procura.
+const contagem = { estados: 0, conversas: 0, msAteOQuadro: 0, quadros: 0 }
+let ultimoQuadro = -1
 ipcRenderer.on('estado', () => {
   contagem.estados += 1
   const inicio = performance.now()
-  requestAnimationFrame(() => {
+  requestAnimationFrame((horaDoQuadro) => {
     contagem.msAteOQuadro += performance.now() - inicio
+    if (horaDoQuadro !== ultimoQuadro) {
+      ultimoQuadro = horaDoQuadro
+      contagem.quadros += 1
+    }
   })
 })
 ipcRenderer.on('conversa', () => {
@@ -34,11 +42,13 @@ function relatarDesempenho(relato: DesempenhoDaTela): void {
     longtasks: numero(relato?.longtasks),
     msLongtasks: numero(relato?.msLongtasks),
     maiorLongtask: numero(relato?.maiorLongtask),
-    ...contagem
+    ...contagem,
+    visibilidade: document.visibilityState === 'visible' ? 'visible' : 'hidden'
   })
   contagem.estados = 0
   contagem.conversas = 0
   contagem.msAteOQuadro = 0
+  contagem.quadros = 0
 }
 
 const ponte: PonteOrq = {
