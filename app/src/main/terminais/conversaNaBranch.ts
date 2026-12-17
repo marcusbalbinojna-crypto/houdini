@@ -2,11 +2,12 @@
 // do repositório principal (regra do Marcus: nada de pasta irmã). O trabalho só volta para a branch base no fim, com o
 // ok do Marcus (skill orq, "Fechar"). Sem git, com HEAD destacado ou com falha do git, a conversa abre como antes, na
 // pasta do projeto.
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { lerConversa, listarTasks } from '../../../../plugin/skill/orq/scripts/registro.mjs'
 import { mesmaPasta, raizDasLeituras } from '../canal/worktrees'
+import { emCurso } from '../paradas/marcador'
 import type { RegistroDeSessao, WorktreeDoWorker } from './catalogo'
 
 /** Os campos que vão para o registro da conversa (`.claude/orq/conversas/<C>.json`) e para o pedido de abertura. */
@@ -18,7 +19,37 @@ export type ConversaNaBranch = BranchDaConversa & { catalogo: WorktreeDoWorker }
 export type GitSincrono = (pasta: string, args: string[]) => string
 
 export const gitSincrono: GitSincrono = (pasta, args) =>
-  execFileSync('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  emCurso(`git ${args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' ')} em ${pasta}`, () =>
+    execFileSync('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  )
+
+/**
+ * O git num processo filho sem segurar o main: a conversa nova roda 5 comandos (o `worktree add` faz o checkout do
+ * repositório inteiro), e com o `execFileSync` o main ficava parado esse tempo todo (1,3 s às 16:57Z de 17/12, logo
+ * depois da conversa C-8b80ee; até 30 s por comando com o git preso). Aceita resposta síncrona (os testes injetam).
+ */
+export type GitAssincrono = (pasta: string, args: string[]) => string | Promise<string>
+
+export const gitAssincrono: GitAssincrono = (pasta, args) =>
+  new Promise((resolve, reject) => {
+    execFile('git', ['-C', pasta, ...args], { windowsHide: true, encoding: 'utf8', timeout: 30_000 }, (erro, stdout) => {
+      if (erro) reject(erro)
+      else resolve(String(stdout).trim())
+    })
+  })
+
+/** `raizPrincipal` com o git assíncrono. */
+export async function raizPrincipalSemTravar(pasta: string, git: GitAssincrono = gitAssincrono): Promise<string> {
+  const diretorioComum = await git(pasta, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const listaPorcelain = await git(pasta, ['worktree', 'list', '--porcelain'])
+  let core: string | null = null
+  try {
+    core = (await git(pasta, [`--git-dir=${diretorioComum}`, 'config', '--get', 'core.worktree'])) || null
+  } catch {
+    core = null
+  }
+  return raizDasLeituras({ listaPorcelain, diretorioComum, coreWorktree: () => core })
+}
 
 /** Raiz do repositório principal, também quando `pasta` é uma worktree dele ou um submódulo (`raizDasLeituras`). */
 export function raizPrincipal(pasta: string, git: GitSincrono = gitSincrono): string {
@@ -49,27 +80,27 @@ export function ehPastaDeConversa(caminho: string, raiz: string | null | undefin
  * Cria a branch da conversa a partir do HEAD da pasta do projeto e a worktree dela. Nulo, sem tocar em nada: o
  * projeto não é a raiz de um repositório git, ou o HEAD está destacado. Nulo com uma linha no log: o git falhou.
  */
-export function criarConversaNaBranch(pastaDoProjeto: string, conversa: string, log: (m: string) => void, git: GitSincrono = gitSincrono): ConversaNaBranch | null {
+export async function criarConversaNaBranch(pastaDoProjeto: string, conversa: string, log: (m: string) => void, git: GitAssincrono = gitAssincrono): Promise<ConversaNaBranch | null> {
   let topo: string
   let branchBase: string
   try {
-    topo = git(pastaDoProjeto, ['rev-parse', '--show-toplevel'])
+    topo = await git(pastaDoProjeto, ['rev-parse', '--show-toplevel'])
   } catch {
     return null
   }
   // Projeto numa subpasta do repositório: a worktree não teria a pasta do projeto na raiz; fica como antes.
   if (!mesmaPasta(topo, pastaDoProjeto)) return null
   try {
-    branchBase = git(pastaDoProjeto, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+    branchBase = await git(pastaDoProjeto, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   } catch {
     return null
   }
   const branch = `orq/conversa/${conversa}`
   try {
-    const raiz = raizPrincipal(pastaDoProjeto, git)
+    const raiz = await raizPrincipalSemTravar(pastaDoProjeto, git)
     const worktree = join(raiz, '.claude', 'worktrees', `conversa-${conversa}`)
     if (existsSync(worktree)) throw new Error(`já existe ${worktree}`)
-    git(pastaDoProjeto, ['worktree', 'add', worktree, '-b', branch, 'HEAD'])
+    await git(pastaDoProjeto, ['worktree', 'add', worktree, '-b', branch, 'HEAD'])
     return { branch, worktree, branchBase, catalogo: { caminho: worktree, branch, repo: raiz } }
   } catch (erro) {
     log(`conversa ${conversa}: não criei a branch e a worktree próprias, abre na pasta do projeto (${String((erro as Error).message).split(/\r?\n/)[0]})`)

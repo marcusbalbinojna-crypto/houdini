@@ -51,6 +51,7 @@ import { type LeitorDoAgy, criarLeitorDoAgy } from './agy'
 import { type Buscar, type LeitorDoFable, criarLeitorDoFable } from './oauth'
 import { type Ligacao, type ProjetoDoTracker, type TaskDoTracker, type TranscricaoConhecida, fimDaTask, montarLigacoes } from './ligacoes'
 import type { PedidoDaThread, ResultadoDaThread } from './varredura'
+import { emCurso as marcarEmCurso } from '../paradas/marcador'
 
 export const VERSAO_DO_USO = 1
 /** Ritmo da Decisão 59, em ms: [janela visível, segundo plano]. */
@@ -243,7 +244,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   const contaCodex = contaDoCodex(deps.casaDoCodex ?? process.env.CODEX_HOME, casa)
   const lerRegistro = deps.lerRegistro ?? criarLeitorDeRegistro()
 
-  const g = carregar(deps.arquivo, log)
+  const g = marcarEmCurso('uso: carregar uso.json', () => carregar(deps.arquivo, log))
   /** Hashes contados por algum arquivo: a mesma resposta em outro arquivo não conta de novo (AT-U02). */
   const contadas = new Set<string>()
   for (const a of Object.values(g.arquivos)) for (const h of a.chaves) contadas.add(h)
@@ -767,6 +768,10 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   // ---- gravação ----
 
   function gravar(): void {
+    marcarEmCurso('uso: gravar uso.json', gravarUso)
+  }
+
+  function gravarUso(): void {
     try {
       mkdirSync(dirname(deps.arquivo), { recursive: true })
       const temporario = `${deps.arquivo}.${process.pid}.tmp`

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { FERRAMENTAS, type IdDaFerramenta, type SituacaoDaFerramenta, versaoDaSaida } from '@shared/ferramentas'
 import type { ComandoCurto } from '../comandoCurto'
+import { emCurso } from '../paradas/marcador'
 
 export type DepsDaDeteccao = {
   localizarAgente(agente: 'claude' | 'codex'): string | null
@@ -13,7 +14,7 @@ export type DepsDaDeteccao = {
 /** O executável no PATH pelo `where`: .exe primeiro, depois .cmd. Nulo quando não acha. */
 export function localizarNoPath(nome: string): string | null {
   try {
-    const achados = execFileSync('where', [nome], { encoding: 'utf8', windowsHide: true }).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    const achados = emCurso(`where ${nome}`, () => execFileSync('where', [nome], { encoding: 'utf8', windowsHide: true })).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     return achados.find((a) => /\.exe$/i.test(a)) ?? achados.find((a) => /\.(cmd|bat)$/i.test(a)) ?? null
   } catch {
     return null
