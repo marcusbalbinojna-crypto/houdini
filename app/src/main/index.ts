@@ -30,6 +30,8 @@ import { type Motor, criarMotor } from './estado'
 import { type ModoDoUltimoRecurso, type VigiaDeQuadros, criarUltimoRecurso, criarVigiaDeQuadros } from './vigiaDeQuadros'
 import { ARQUIVO_DO_DIARIO_DO_APP, type DiarioDoApp, criarDiarioDoApp } from './diarioDoApp'
 import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
+import { marcador } from './paradas/marcador'
+import { ARQUIVO_DAS_PARADAS, iniciarVigiaDoMain } from './paradas/iniciar'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
 import { ESQUEMA_DO_LOGO, TIPOS_DO_LOGO, respostaDoLogo } from './projetos/logo'
 import { type Catalogo, criarCatalogo } from './terminais/catalogo'
@@ -526,9 +528,14 @@ app.whenReady().then(async () => {
   // Antes de tudo que eles medem. O log() vai só ao console, que o app instalado não tem: o desempenho vai ao disco.
   desempenho = criarDesempenho({
     arquivo: join(app.getPath('userData'), ARQUIVO_DO_DESEMPENHO),
-    terminais: () => ({ vivos: terminais?.quantosVivos() ?? 0, trabalhando: terminais?.trabalhando() ?? 0 })
+    terminais: () => ({ vivos: terminais?.quantosVivos() ?? 0, trabalhando: terminais?.trabalhando() ?? 0 }),
+    // As operações marcadas (paradas/marcador.ts) que passaram de 1 s na janela.
+    lentas: () => marcador.tomarLentas()
   })
   desempenho.iniciar()
+  // O vigia do main (paradas/): uma thread que grava em `paradas.jsonl` a operação em curso quando o main some por
+  // mais de 2 s, com a CPU do processo e as pausas dela mesma. Grava da thread: sobra rastro com o main parado.
+  const vigiaDoMain = iniciarVigiaDoMain(join(app.getPath('userData'), ARQUIVO_DAS_PARADAS), logar)
   const medidas = desempenho
   /** Vigia de quadros: criado com a janela e a bandeja, mais abaixo. */
   let vigia: VigiaDeQuadros | null = null
@@ -1445,6 +1452,7 @@ app.whenReady().then(async () => {
     cliente.fechar()
     uso.fechar()
     thread.fechar()
+    vigiaDoMain.parar()
   })
 })
 

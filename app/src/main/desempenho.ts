@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { type EventLoopUtilization, monitorEventLoopDelay, performance } from 'node:perf_hooks'
+import type { Lenta } from './paradas/marcador'
 
 export const ARQUIVO_DO_DESEMPENHO = 'desempenho.jsonl'
 /** Passou disto: o antigo vira `.1` (um só), como o diário dos avisos. Uma linha tem cerca de 600 bytes: ~18 h por arquivo. */
@@ -80,12 +81,21 @@ export type OpcoesDoDesempenho = {
   arquivo: string | null
   /** Terminais vivos e trabalhando agora. Sem ela, a linha não leva os terminais. */
   terminais?: () => { vivos: number; trabalhando: number }
+  /**
+   * As operações marcadas do main (`paradas/marcador.ts`) que passaram de 1 s na janela, as maiores primeiro; quem
+   * chama zera a lista ao entregar. A linha só leva o campo quando há alguma: o normal é não ter.
+   */
+  lentas?: () => Lenta[]
   limite?: number
   intervaloMs?: number
   agora?: () => number
 }
 
 export function criarDesempenho(opcoes: OpcoesDoDesempenho) {
+  function lentasDaJanela(): { lentas?: Lenta[] } {
+    const lentas = opcoes.lentas?.() ?? []
+    return lentas.length ? { lentas: [...lentas].sort((a, b) => b.ms - a.ms) } : {}
+  }
   const limite = opcoes.limite ?? LIMITE_DO_DESEMPENHO
   const intervalo = opcoes.intervaloMs ?? INTERVALO_DO_DESEMPENHO_MS
   const agora = opcoes.agora ?? Date.now
@@ -126,6 +136,7 @@ export function criarDesempenho(opcoes: OpcoesDoDesempenho) {
       bytesNaJanela,
       ganchos,
       ...(opcoes.terminais ? { terminais: opcoes.terminais() } : {}),
+      ...lentasDaJanela(),
       tela
     }
     atraso.reset()

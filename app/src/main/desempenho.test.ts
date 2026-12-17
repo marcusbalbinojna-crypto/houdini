@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ARQUIVO_DO_DESEMPENHO, criarDesempenho, relatoValido } from './desempenho'
+import { criarMarcador } from './paradas/marcador'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -45,6 +46,38 @@ describe('contadores de desempenho do main', () => {
     expect(seguinte.bytesDoEstado).toBe(5_000_000)
     // A soma é da janela: zera.
     expect(seguinte.bytesNaJanela).toBe(0)
+  })
+
+  it('as operações lentas do marcador vão na linha, as maiores primeiro, e só quando há alguma', () => {
+    let lentas = [
+      { nome: 'git worktree em C:/p', ms: 1_300 },
+      { nome: 'uso: gravar uso.json', ms: 36_700.4 }
+    ]
+    const d = criarDesempenho({
+      arquivo: null,
+      lentas: () => {
+        const r = lentas
+        lentas = []
+        return r
+      }
+    })
+    const linha = d.linha() as Record<string, any>
+    expect(linha.lentas).toEqual([
+      { nome: 'uso: gravar uso.json', ms: 36_700.4 },
+      { nome: 'git worktree em C:/p', ms: 1_300 }
+    ])
+    // Janela sem operação lenta: a linha não leva o campo.
+    expect('lentas' in (d.linha() as Record<string, any>)).toBe(false)
+    // Sem a opção, também não.
+    expect('lentas' in (criarDesempenho({ arquivo: null }).linha() as Record<string, any>)).toBe(false)
+  })
+
+  it('com o marcador de verdade: a operação marcada que passou do limite sai na linha uma vez', () => {
+    const marcador = criarMarcador({ limiteDeLentaMs: 0 })
+    const d = criarDesempenho({ arquivo: null, lentas: () => marcador.tomarLentas() })
+    marcador.emCurso('where codex', () => undefined)
+    expect(((d.linha() as Record<string, any>).lentas as { nome: string }[]).map((l) => l.nome)).toEqual(['where codex'])
+    expect('lentas' in (d.linha() as Record<string, any>)).toBe(false)
   })
 
   it('a parte que lança também conta, e o erro sobe como estava', () => {
