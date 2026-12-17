@@ -27,6 +27,7 @@ import { criarEstadoEmDisco } from './computer/estadoEmDisco'
 import { criarPastaDoServidor } from './computer/pasta'
 import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
+import { ARQUIVO_DO_DIARIO_DO_APP, type DiarioDoApp, criarDiarioDoApp } from './diarioDoApp'
 import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
 import { ESQUEMA_DO_LOGO, TIPOS_DO_LOGO, respostaDoLogo } from './projetos/logo'
@@ -105,7 +106,26 @@ let janela: BrowserWindow | null = null
 let primeiroRetrato = false
 /** Contadores de desempenho (`desempenho.jsonl` em userData): criados na abertura, antes do motor e dos terminais. */
 let desempenho: Desempenho | null = null
+/** Diário do main em disco (`diario-do-app.jsonl` em userData): criado na abertura, antes de tudo que loga. */
+let diarioDoApp: DiarioDoApp | null = null
 const notificacoes = new Set<Notification>()
+
+/** O log() do main: o console (o `npm run dev`) e o diário em disco (o app instalado, que não tem console). */
+function logar(mensagem: string): void {
+  console.log(`[orquestrador] ${mensagem}`)
+  diarioDoApp?.log(mensagem)
+}
+
+/**
+ * Os eventos da janela que o mapa do congelamento não tinha como ver (seção 4): a tela que caiu e a que parou de
+ * responder. Só gravam: a recuperação da tela que não pinta é do vigia de quadros.
+ */
+function ligarDiarioNaJanela(alvo: BrowserWindow): void {
+  const id = alvo.id
+  alvo.webContents.on('render-process-gone', (_evento, detalhes) => diarioDoApp?.registrar('render-process-gone', { janela: id, reason: detalhes.reason, exitCode: detalhes.exitCode }))
+  alvo.on('unresponsive', () => diarioDoApp?.registrar('unresponsive', { janela: id }))
+  alvo.on('responsive', () => diarioDoApp?.registrar('responsive', { janela: id }))
+}
 
 function criarJanela(guarda: ReturnType<typeof criarGuarda>): BrowserWindow {
   const salva = guarda.janela()
@@ -444,7 +464,7 @@ async function criarTerminais(
     logsDoAgy: join(dados, 'agy'),
     // A última resposta de um worker OpenCode, que não tem ganchos: lida do export da sessão quando ele para.
     exportarDoOpencode: criarExportadorDoOpencode(comandoCurto, () => localizarAgente('opencode')),
-    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`)
+    log: logar
   })
 }
 
@@ -481,6 +501,21 @@ app.whenReady().then(async () => {
   /** U2: o "Preparar este PC", criado depois do painel Ferramentas; quem lê antes (o retrato do escritório) recebe nulo. */
   let trava: Trava | null = null
   const catalogo = criarCatalogo(join(app.getPath('userData'), 'sessoes.json'))
+  diarioDoApp = criarDiarioDoApp(join(app.getPath('userData'), ARQUIVO_DO_DIARIO_DO_APP))
+  const diarioCriado = diarioDoApp
+  diarioCriado.registrar('abriu', { versao: app.getVersion(), gpu: app.getGPUFeatureStatus() })
+  // O processo de GPU (ou outro filho do Chromium) que caiu: a causa provável do congelamento (mapa, seção 2). Com a
+  // GPU, o estado dela depois da queda diz se a composição caiu para software.
+  app.on('child-process-gone', (_evento, detalhes) => {
+    diarioCriado.registrar('child-process-gone', {
+      type: detalhes.type,
+      reason: detalhes.reason,
+      exitCode: detalhes.exitCode,
+      ...(detalhes.serviceName ? { serviceName: detalhes.serviceName } : {}),
+      ...(detalhes.name ? { name: detalhes.name } : {}),
+      ...(detalhes.type === 'GPU' ? { gpu: app.getGPUFeatureStatus() } : {})
+    })
+  })
   // Antes de tudo que eles medem. O log() vai só ao console, que o app instalado não tem: o desempenho vai ao disco.
   desempenho = criarDesempenho({
     arquivo: join(app.getPath('userData'), ARQUIVO_DO_DESEMPENHO),
@@ -494,7 +529,7 @@ app.whenReady().then(async () => {
     if (valido) medidas.daTela(valido)
   })
   const node = localizarNode()
-  const log = (mensagem: string) => console.log(`[orquestrador] ${mensagem}`)
+  const log = logar
 
   // ---- serviço de terminais (Decisões 87 a 102) ----
   const dados = app.getPath('userData')
@@ -1134,7 +1169,8 @@ app.whenReady().then(async () => {
     guardaDoEscritorio: guarda,
     computer: () => computer.retrato(),
     discoDoEscritorio,
-    log: (mensagem) => console.log(`[orquestrador] ${mensagem}`),
+    // Os erros do ciclo (`ciclo:`) e o resto do motor vão também ao diário em disco.
+    log: logar,
     // O log() vai só ao console, que o app instalado não tem: as esperas dos avisos vão também ao disco.
     diarioDosAvisos: criarDiarioDosAvisos(join(dados, ARQUIVO_DO_DIARIO_DOS_AVISOS)),
     desempenho: medidas
@@ -1149,7 +1185,7 @@ app.whenReady().then(async () => {
       tarefas?.aoMudarSessoes()
     }, computer)
   } catch (erro) {
-    console.error(`[orquestrador] terminais do app indisponíveis: ${(erro as Error).message}`)
+    logar(`terminais do app indisponíveis: ${(erro as Error).message}`)
   }
   // Computer use (Decisão 151): o estado da abertura vem do selo, com os terminais vivos já reanexados; antes dos
   // comandos guardados e da retomada. O vigia do "Sempre permitir" liga em seguida (Decisão 147, barreira 4).
@@ -1233,6 +1269,7 @@ app.whenReady().then(async () => {
   acompanharATrava()
   registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava, computer)
   janela = criarJanela(guarda)
+  ligarDiarioNaJanela(janela)
   for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
     janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
   }
@@ -1307,7 +1344,7 @@ app.whenReady().then(async () => {
       servicoLigado: servico.situacao === 'ligado',
       semTerminaisNoApp: () => sessoes.terminaisVivos('servico').length === 0,
       retomar: () => sessoes.retomarOQueEstavaAberto()
-    }).catch((erro) => console.error(`[orquestrador] retomada ao abrir: ${(erro as Error).message}`))
+    }).catch((erro) => logar(`retomada ao abrir: ${(erro as Error).message}`))
   }
   void caixasDoServico().catch((erro) => log(`serviço de terminais: ${(erro as Error).message}`))
   // U4: serviço anterior (ou de outra versão) sem nenhum terminal: troca sozinho para o desta versão, sem perder nada.
