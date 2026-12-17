@@ -243,12 +243,15 @@ describe('último recurso do vigia (degrau 3)', () => {
     expect(diario).toContainEqual({ tipo: 'vigia', acao: 'reiniciar', origem: 'automatico' })
   })
 
-  it('modo automático com agente trabalhando dentro do app: avisa em vez de reiniciar', () => {
-    const { recurso, avisos, reinicios, diario } = montar('automatico', 1)
+  it('modo automático com agente trabalhando dentro do app: avisa em vez de reiniciar; o clique reinicia com a pergunta', () => {
+    const { recurso, avisos, cliques, reinicios, diario } = montar('automatico', 1)
     expect(recurso()).toBe('aviso')
     expect(avisos).toEqual([AVISO_DA_TELA_PARADA])
     expect(reinicios).toEqual([])
     expect(diario).toContainEqual({ tipo: 'vigia', acao: 'aviso', modo: 'automatico', trabalhandoDentroDoApp: 1, mostrou: true })
+    // O clique segue o "Reiniciar o Houdini" da bandeja, que pergunta antes de derrubar os agentes de dentro do app.
+    cliques[0]()
+    expect(reinicios).toEqual([false])
   })
 
   it('o reinício desistido (Cancelar na pergunta) vai ao diário', async () => {

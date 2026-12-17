@@ -103,12 +103,12 @@ export function criarVigiaDeQuadros(deps: DepsDoVigia) {
 export type VigiaDeQuadros = ReturnType<typeof criarVigiaDeQuadros>
 
 /**
- * O que o degrau 3 faz. Decisão aberta com o Marcus: `aviso` (padrão) mostra a notificação e só reinicia no clique,
- * pelo mesmo caminho do "Reiniciar o Houdini" da bandeja (com a pergunta dele); `automatico` reinicia sem perguntar
- * quando nenhum agente trabalha em terminal de dentro do app (esses morrem no reinício) e, havendo algum, avisa.
+ * O que o degrau 3 faz. `aviso` mostra a notificação e só reinicia no clique, pelo mesmo caminho do "Reiniciar o
+ * Houdini" da bandeja (com a pergunta dele); `automatico` reinicia sem perguntar quando nenhum agente trabalha em
+ * terminal de dentro do app (esses morrem no reinício) e, havendo algum, avisa. O app usa `automatico` (D-001 do
+ * Marcus, `MODO_DO_ULTIMO_RECURSO` em `index.ts`).
  */
 export type ModoDoUltimoRecurso = 'aviso' | 'automatico'
-export const MODO_PADRAO_DO_ULTIMO_RECURSO: ModoDoUltimoRecurso = 'aviso'
 export const AVISO_DA_TELA_PARADA = { titulo: 'Houdini', corpo: 'A tela do Houdini parou de desenhar. Clique para reiniciar.' }
 
 export type DepsDoUltimoRecurso = {

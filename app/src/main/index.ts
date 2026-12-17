@@ -27,7 +27,7 @@ import { criarEstadoEmDisco } from './computer/estadoEmDisco'
 import { criarPastaDoServidor } from './computer/pasta'
 import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
-import { MODO_PADRAO_DO_ULTIMO_RECURSO, type ModoDoUltimoRecurso, type VigiaDeQuadros, criarUltimoRecurso, criarVigiaDeQuadros } from './vigiaDeQuadros'
+import { type ModoDoUltimoRecurso, type VigiaDeQuadros, criarUltimoRecurso, criarVigiaDeQuadros } from './vigiaDeQuadros'
 import { ARQUIVO_DO_DIARIO_DO_APP, type DiarioDoApp, criarDiarioDoApp } from './diarioDoApp'
 import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
@@ -111,11 +111,11 @@ let desempenho: Desempenho | null = null
 let diarioDoApp: DiarioDoApp | null = null
 const notificacoes = new Set<Notification>()
 /**
- * O degrau 3 do vigia de quadros (mapa do congelamento, seção 5 B): `aviso` mostra a notificação e reinicia no clique;
- * `automatico` reinicia sozinho quando nenhum agente trabalha em terminal de dentro do app. Decisão aberta com o
- * Marcus: `aviso` até ele escolher.
+ * O degrau 3 do vigia de quadros (mapa do congelamento, seção 5 B). Decisão D-001 do Marcus (17/12/2026): `automatico`,
+ * que reinicia sozinho quando nenhum agente trabalha em terminal de dentro do app e, havendo algum, mostra o aviso
+ * (o clique reinicia pela bandeja, com a pergunta). `aviso` só avisaria, sempre.
  */
-const MODO_DO_ULTIMO_RECURSO: ModoDoUltimoRecurso = MODO_PADRAO_DO_ULTIMO_RECURSO
+const MODO_DO_ULTIMO_RECURSO: ModoDoUltimoRecurso = 'automatico'
 
 /** O log() do main: o console (o `npm run dev`) e o diário em disco (o app instalado, que não tem console). */
 function logar(mensagem: string): void {
