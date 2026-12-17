@@ -27,6 +27,7 @@ import { criarEstadoEmDisco } from './computer/estadoEmDisco'
 import { criarPastaDoServidor } from './computer/pasta'
 import { criarSelo } from './computer/selo'
 import { type Motor, criarMotor } from './estado'
+import { MODO_PADRAO_DO_ULTIMO_RECURSO, type ModoDoUltimoRecurso, type VigiaDeQuadros, criarUltimoRecurso, criarVigiaDeQuadros } from './vigiaDeQuadros'
 import { ARQUIVO_DO_DIARIO_DO_APP, type DiarioDoApp, criarDiarioDoApp } from './diarioDoApp'
 import { ARQUIVO_DO_DESEMPENHO, type Desempenho, criarDesempenho, relatoValido } from './desempenho'
 import { discoReal as discoDoEscritorio, estadoDaPessoa } from './escritorio/pasta'
@@ -109,6 +110,12 @@ let desempenho: Desempenho | null = null
 /** Diário do main em disco (`diario-do-app.jsonl` em userData): criado na abertura, antes de tudo que loga. */
 let diarioDoApp: DiarioDoApp | null = null
 const notificacoes = new Set<Notification>()
+/**
+ * O degrau 3 do vigia de quadros (mapa do congelamento, seção 5 B): `aviso` mostra a notificação e reinicia no clique;
+ * `automatico` reinicia sozinho quando nenhum agente trabalha em terminal de dentro do app. Decisão aberta com o
+ * Marcus: `aviso` até ele escolher.
+ */
+const MODO_DO_ULTIMO_RECURSO: ModoDoUltimoRecurso = MODO_PADRAO_DO_ULTIMO_RECURSO
 
 /** O log() do main: o console (o `npm run dev`) e o diário em disco (o app instalado, que não tem console). */
 function logar(mensagem: string): void {
@@ -523,10 +530,15 @@ app.whenReady().then(async () => {
   })
   desempenho.iniciar()
   const medidas = desempenho
-  // A tela manda a soma dela a cada 10 s; vai na próxima linha do arquivo. Forma estranha é descartada.
-  ipcMain.on('desempenho.tela', (_evento, relato: unknown) => {
+  /** Vigia de quadros: criado com a janela e a bandeja, mais abaixo. */
+  let vigia: VigiaDeQuadros | null = null
+  // A tela manda a soma dela a cada 10 s; vai na próxima linha do arquivo. Forma estranha é descartada. O vigia só
+  // olha o relato da janela atual (uma janela que acabou de ser trocada ainda pode mandar o último).
+  ipcMain.on('desempenho.tela', (evento, relato: unknown) => {
     const valido = relatoValido(relato)
-    if (valido) medidas.daTela(valido)
+    if (!valido) return
+    medidas.daTela(valido)
+    if (janela && !janela.isDestroyed() && evento.sender === janela.webContents) vigia?.aoRelato(valido)
   })
   const node = localizarNode()
   const log = logar
@@ -1268,11 +1280,15 @@ app.whenReady().then(async () => {
   }
   acompanharATrava()
   registrarPonte(motor, guarda, atualizacao, () => troca.trocar(), ferramentas, trava, computer)
-  janela = criarJanela(guarda)
-  ligarDiarioNaJanela(janela)
-  for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
-    janela.on(evento as 'show', () => motor.aoMudarVisibilidade())
+  /** O que toda janela recebe ao nascer: o diário e a visibilidade para o motor (a saída vem depois da bandeja). */
+  const ligarJanela = (alvo: BrowserWindow): void => {
+    ligarDiarioNaJanela(alvo)
+    for (const evento of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) {
+      alvo.on(evento as 'show', () => motor.aoMudarVisibilidade())
+    }
   }
+  janela = criarJanela(guarda)
+  ligarJanela(janela)
   const bandeja = criarBandeja({
     janela: () => janela,
     trabalhando: () => motor.trabalhandoNoApp(),
@@ -1319,11 +1335,60 @@ app.whenReady().then(async () => {
   })
   bandejaCriada = bandeja
   bandejaDoComputer = bandeja
-  // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" encerra; "Reiniciar o Houdini" mantém.
-  janela.on('close', (evento) => janela && bandeja.aoFecharJanela(evento, janela))
-  // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura (D-003). O Windows leva o
-  // serviço junto; na volta, as sessões retomam por --resume.
-  janela.on('session-end', () => saida.prepararSaida('manter'))
+  const ligarSaidaNaJanela = (alvo: BrowserWindow): void => {
+    // Fechar a janela esconde o app; os terminais seguem (M4). Só "Sair" encerra; "Reiniciar o Houdini" mantém.
+    alvo.on('close', (evento) => bandeja.aoFecharJanela(evento, alvo))
+    // Windows desligando ou reiniciando: marca quem está vivo para voltar na próxima abertura (D-003). O Windows leva o
+    // serviço junto; na volta, as sessões retomam por --resume.
+    alvo.on('session-end', () => saida.prepararSaida('manter'))
+  }
+  ligarSaidaNaJanela(janela)
+  /**
+   * Degrau 2 do vigia: uma janela nova no lugar da que não pinta (renderer e superfície da GPU novos; o main, o motor e
+   * os terminais seguem). A velha é destruída sem o `close`, que só a esconderia. A tela nova pede o estado inteiro ao
+   * abrir, como depois de um reinício.
+   */
+  const recriarJanela = (): void => {
+    const velha = janela
+    const nova = criarJanela(guarda)
+    ligarJanela(nova)
+    ligarSaidaNaJanela(nova)
+    // O vigia só sobe com a janela visível: a nova aparece mesmo com o app aberto pelo login (que nasce na bandeja).
+    nova.once('ready-to-show', () => {
+      if (!nova.isDestroyed()) nova.show()
+    })
+    janela = nova
+    if (velha && !velha.isDestroyed()) velha.destroy()
+    motor.aoMudarVisibilidade()
+  }
+  const ultimoRecurso = criarUltimoRecurso({
+    modo: () => MODO_DO_ULTIMO_RECURSO,
+    trabalhandoDentroDoApp: () => terminais?.trabalhandoDentroDoApp() ?? 0,
+    avisar: (aviso, aoClicar) => {
+      if (!Notification.isSupported()) return false
+      const n = new Notification({ title: aviso.titulo, body: aviso.corpo })
+      notificacoes.add(n)
+      n.on('click', () => {
+        notificacoes.delete(n)
+        aoClicar()
+      })
+      n.on('close', () => notificacoes.delete(n))
+      n.show()
+      return true
+    },
+    // O mesmo "Reiniciar o Houdini" do menu da bandeja (D-006 opção a).
+    reiniciar: (jaConfirmado) => bandeja.reiniciar('reabrir', jaConfirmado),
+    registrar: diarioCriado.registrar
+  })
+  vigia = criarVigiaDeQuadros({
+    janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
+    invalidar: () => {
+      if (janela && !janela.isDestroyed()) janela.webContents.invalidate()
+    },
+    recriarJanela,
+    ultimoRecurso: () => void ultimoRecurso(),
+    registrar: diarioCriado.registrar
+  })
   motor.iniciar()
   // T6: o relógio das Tarefas confere já e a cada minuto, com a janela aberta ou na bandeja.
   tarefasCriadas.iniciar()
