@@ -6,6 +6,8 @@ node_modules/
 .claude/orq/conversas/
 # Kanban do projeto: fica só nesta máquina (D-001 do kanban)
 .claude/orq/kanban/
+# Quadro antigo do Orca: pode ainda existir nas máquinas e não deve ir para o git.
+.claude/orq/quadro.orqboard
 
 # --- Fora do repositório público, de propósito (os arquivos continuam no disco) ---
 # O que fica versionado em .claude/ é o kit SDD (comandos workflow, os agentes que

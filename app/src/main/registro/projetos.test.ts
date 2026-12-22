@@ -170,6 +170,17 @@ describe('workersDaTask (Decisão 8)', () => {
     expect(comEntrega[0].entrega).toMatchObject({ status: 'DONE', resumo: 'revisado' })
   })
 
+  it('task mista: com um worker antigo já entregue, a entrega gravada sem workerApp fica sem dono (Decisão 160)', () => {
+    const antigo = evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_1' }, 'mapear')
+    const entregaDoAntigo = evento('worker-entrega', { dispatch: 'ctx_1', status: 'DONE' }, 'mapeado')
+    const doApp = evento('worker-iniciado', { agente: 'claude', workerApp: 'T-0000000a' }, 'revisar')
+    const semWorkerApp = evento('worker-entrega', { agente: 'claude', status: 'DONE' }, 'revisado')
+    const workers = workersDaTask([antigo, entregaDoAntigo, doApp, semWorkerApp], [])
+    expect(workers.map((w) => [w.workerApp, w.entrega])).toEqual([['T-0000000a', null]])
+    // Sem o worker antigo, a mesma entrega iria para o único candidato.
+    expect(workersDaTask([doApp, semWorkerApp], [])[0].entrega).toMatchObject({ status: 'DONE', resumo: 'revisado' })
+  })
+
   it('worker-movido: com para, o worker do app sai desta task (nem a etiqueta o traz de volta); com de, entra com modelo e motivo', () => {
     const app = sessao('T-00000001', { papelNoApp: 'worker', estado: 'working', titulo: '[orq:antiga] Corrigir' })
     const naAntiga = [

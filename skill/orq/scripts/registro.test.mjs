@@ -487,6 +487,19 @@ test('worker-movido: o app grava pelo registro, mas o script não aceita como ev
   assert.match(pelaLinha.stderr, /não pode ser gravado pelo script/)
 })
 
+test('evento worker-iniciado: sem --workerApp do app é recusado; com ele, grava', () => {
+  const { task } = proporTask(projeto, { titulo: 'Abrir', pedido: 'p', criterios: [] })
+  const orq = (...args) => spawnSync(process.execPath, [ORQ, 'evento', '--task', task.id, '--tipo', 'worker-iniciado', '--resumo', 'w', ...args, '--projeto', projeto], { encoding: 'utf8' })
+  for (const extra of [[], ['--workerApp', 'ctx_1'], ['--workerApp', '']]) {
+    const recusado = orq(...extra)
+    assert.equal(recusado.status, 1, extra.join(' '))
+    assert.match(recusado.stderr, /worker-iniciado exige --workerApp T-xxxxxxxx .*worker abrir/)
+  }
+  assert.equal(lerEventos(pastaTask(projeto, task.id)).some((e) => e.tipo === 'worker-iniciado'), false)
+  assert.equal(orq('--workerApp', 'T-0000000a').status, 0)
+  assert.equal(lerEventos(pastaTask(projeto, task.id)).at(-1).workerApp, 'T-0000000a')
+})
+
 // ---- fila de tasks por sessão (frente 5) ----
 
 const CONVERSA = 'C-fila01'
@@ -1438,6 +1451,8 @@ test('fila arquivos: branch orq/<task>/* explica o evento sem branch; worker que
   // Um worker que passou por B e foi para outra task sai da conta de B.
   acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000c' })
   acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-0000000c', para: a.id })
+  // Worker antigo, sem o id do terminal do app: não conta, igual ao app (Decisão 160).
+  acrescentarEvento(pastaTask(projeto, b.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', dispatch: 'ctx_1', resumo: 'antigo' })
 
   const [deA, deB] = arquivosOk('--conversa', CONVERSA_DO_MERGE).tasks
   assert.deepEqual(deA, { id: 'a', titulo: 'a', workers: 1, branches: [{ branch: wa, arquivos: ['a1.txt'] }], arquivos: ['a1.txt'] })

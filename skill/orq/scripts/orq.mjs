@@ -360,20 +360,24 @@ function juntoNoMerge(projeto, opcoes) {
 
 const nomesSeparadosPorNulo = (saida) => String(saida ?? '').split('\0').filter(Boolean)
 
+/** Id do terminal do app gravado no evento do worker (o mesmo formato que o app aceita em registro/projetos.ts). */
+const ID_DO_APP = /^T-[0-9a-f]{8}$/
+
 /**
  * Workers da task pelo registro: cada `worker-iniciado` e cada `worker-movido` de chegada entra; o `worker-movido` de
- * saída tira o worker. A chave é o `workerApp`; evento sem ele (gravado à mão) conta como um worker. Fica a branch
- * que o evento trouxe, que o app só grava quando o worker tem worktree.
+ * saída tira o worker. A chave é o `workerApp`; evento sem ele (worker de antes dos terminais do app) não conta, igual
+ * ao app (Decisão 160). Fica a branch que o evento trouxe, que o app só grava quando o worker tem worktree.
  */
 function workersDoRegistro(projeto, id) {
   const workers = new Map()
-  lerEventos(pastaTask(projeto, id), Infinity).forEach((e, i) => {
-    const chave = typeof e.workerApp === 'string' && e.workerApp ? e.workerApp : `evento-${i + 1}`
+  for (const e of lerEventos(pastaTask(projeto, id), Infinity)) {
+    if (typeof e.workerApp !== 'string' || !ID_DO_APP.test(e.workerApp)) continue
+    const chave = e.workerApp
     if (e.tipo === 'worker-movido' && typeof e.para === 'string') workers.delete(chave)
     else if (e.tipo === 'worker-iniciado' || (e.tipo === 'worker-movido' && typeof e.de === 'string')) {
       workers.set(chave, typeof e.branch === 'string' && e.branch.trim() ? e.branch.trim() : null)
     }
-  })
+  }
   return workers
 }
 
@@ -642,6 +646,12 @@ async function executar(posicionais, opcoes) {
     const { task, tipo, projeto: _projeto, ator: _ator, v: _v, em: _em, ...resto } = opcoes
     if (!TIPOS_DO_ORQUESTRADOR.includes(tipo)) {
       throw new ErroRegistro(`evento ${tipo} não pode ser gravado pelo script. Use: ${TIPOS_DO_ORQUESTRADOR.join(', ')}`)
+    }
+    // Sem o id do terminal do app, o worker não aparece no app nem na fila: quem grava o `worker-iniciado` é o `worker abrir`.
+    if (tipo === 'worker-iniciado' && !(typeof resto.workerApp === 'string' && ID_DO_APP.test(resto.workerApp))) {
+      throw new ErroRegistro(
+        'evento worker-iniciado exige --workerApp T-xxxxxxxx (o id do terminal do app). Abra o worker com orq.mjs worker abrir: o app grava o worker-iniciado sozinho'
+      )
     }
     lerTask(projeto, task)
     acrescentarEvento(pastaTask(projeto, task), { ...resto, tipo, ator: 'orquestrador' })
