@@ -34,10 +34,6 @@ describe('acoesDaSessao', () => {
     expect(retomar(app({ encerrada: true }), { ocupado: true })?.desabilitada).toBe(true)
   })
 
-  it('sessão do Orca: sem encerrar nem retomar (as chamadas são só das sessões do app)', () => {
-    expect(ids({ origem: 'orca', encerrada: false, retomada: null, conversa: null })).toEqual(['abrir', 'fixar'])
-  })
-
   it('fixada: Desafixar; aberta no centro: sem Abrir; com código: Copiar', () => {
     const acoes = acoesDaSessao(app({ conversa: 'C-123abc' }), { ...normal, fixada: true, atual: true })
     expect(acoes.map((a) => a.id)).toEqual(['fixar', 'copiar-codigo', 'encerrar'])

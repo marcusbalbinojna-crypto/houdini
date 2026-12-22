@@ -5,7 +5,7 @@ import { type ClipboardEvent, type CSSProperties, type DragEvent, useCallback, u
 import { mensagemDeErro, useOrq } from '../estado'
 import { nomeDoArquivo } from '../util'
 
-/** O mesmo limite que o motor aplica (LIMITE_DE_ANEXOS em main/orca/envio.ts). */
+/** O mesmo limite que o motor aplica (LIMITE_DE_ANEXOS em main/pedido.ts). */
 export const LIMITE_DE_ANEXOS = 10
 
 export function useAnexos() {

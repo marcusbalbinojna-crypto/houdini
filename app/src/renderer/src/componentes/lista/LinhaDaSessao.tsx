@@ -110,13 +110,12 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   const titulo = tituloDoWorker || sessao.titulo || `${sessao.agente} sem título`
   const inteiro = tituloInteiroDoWorker || titulo
   // O que saiu da linha vai para a dica: papel, modelo/agente, código, estado, tasks e o resumo inteiro.
-  const estado = [rotulo, sessao.adormecida && 'workspace adormecido'].filter(Boolean).join(' · ')
   const dica = [
     sessao.conversa ? `${inteiro} · ${sessao.conversa}` : inteiro,
     projeto && `Projeto: ${projeto}`,
     sessao.papelNoApp === 'tarefa' ? 'Tarefa programada: aberta pelo relógio das Tarefas, sem task nem branch' : DICA_DO_PAPEL[papel],
     detalheDoWorker || [sessao.agente, modeloDoWorker].filter(Boolean).join(' · '),
-    estado,
+    rotulo,
     nivel === 0 && tasks.length > 0 ? `Task: ${tasks.map((t) => t.titulo).join(', ')}` : '',
     resumoDoWorker
   ]
@@ -127,7 +126,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
   // O Modo OpenCode aparece sempre que ligado, como a etiqueta do gasto fora do Padrão.
   const opencode = papel === 'orquestrador' && sessao.vinculo?.opencode === true
   const semTask = papel === 'orquestrador' && !tasks.length
-  const temMeta = Boolean(sessao.marca || totalDeWorkers > 0 || semTask || gasto || opencode || sessao.origem === 'orca')
+  const temMeta = Boolean(sessao.marca || totalDeWorkers > 0 || semTask || gasto || opencode)
   const fixar = fixada ? 'Desafixar do topo' : 'Fixar no topo'
   return (
     <div className="linha" data-fixada={fixada || undefined}>
@@ -139,7 +138,6 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
         data-papel={papel}
         data-nivel={nivel}
         data-com-workers={comWorkers || undefined}
-        data-adormecida={(sessao.adormecida && !exibicao.viaWorkers) || undefined}
         data-travada={travada || undefined}
         data-marca={sessao.marca ?? undefined}
         data-tarefa={sessao.papelNoApp === 'tarefa' || undefined}
@@ -161,7 +159,7 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
           {travada && <span className="sr">, sem sinal novo, pode estar travada</span>}
         </span>
         {/* O estado escrito, só para o leitor de tela: na tela, a cor da lâmpada e a dica. */}
-        <span className="sr">, {estado}</span>
+        <span className="sr">, {rotulo}</span>
         {temMeta && (
           <span className="sessao-meta">
             {sessao.marca && <AvisoDaMarca marca={sessao.marca} />}
@@ -170,11 +168,6 @@ export const LinhaDaSessao = memo(function LinhaDaSessao({
             {/* O modo da conversa, só na linha do orquestrador dela (M11), e só quando não é o Padrão. */}
             <EtiquetaDoGasto gasto={gasto} />
             <EtiquetaDoOpencode ligado={opencode} />
-            {sessao.origem === 'orca' && (
-              <span className="origem-orca" title="Sessão aberta no Orca">
-                Orca
-              </span>
-            )}
           </span>
         )}
         {resumoDoWorker && <span className="sessao-resumo">{resumoDoWorker}</span>}

@@ -159,7 +159,7 @@ function RetomarOrquestrador({ task }: { task: TaskCartao }) {
 /** O que o app fez com o orquestrador da task que foi para o segundo plano ou não voltou ao reabrir (D-002, D-003). */
 function situacaoDoOrquestrador(task: TaskCartao, sessoes: Sessao[]) {
   if (!task.conversa) return null
-  return sessoes.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.projetoId === task.projetoId && s.conversa === task.conversa && s.retomada)?.retomada ?? null
+  return sessoes.find((s) => s.papelNoApp === 'orquestrador' && s.projetoId === task.projetoId && s.conversa === task.conversa && s.retomada)?.retomada ?? null
 }
 
 const horaCurta = (ms: number): string => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -233,7 +233,7 @@ function TempoHumanoNaLinha({ tempo }: { tempo: TempoHumanoDaTask }) {
 
 /**
  * Bloco "Consumo" do painel (M5, M6, S1): total com custo a preço de API, por papel (orquestrador, workers,
- * subagentes; "conversa, sem task" à parte), por modelo, e os workers do Orca. "lendo…" na primeira leitura;
+ * subagentes; "conversa, sem task" à parte) e por modelo. "lendo…" na primeira leitura;
  * "parcial" quando falta transcrição ou preço (Decisão 57). Com a estimativa da conclusão, "humano: ~X h" ao lado
  * do total e do resumo recolhido; task sem ela não mostra nada a mais.
  */
@@ -269,7 +269,6 @@ function BlocoDeConsumo({
     )
   }
   const { total } = consumo
-  const doOrca = Object.entries(consumo.porWorker).filter(([, w]) => w.origem === 'orca')
   const somaDasPartes = totalDeTokens(consumo.workers) + totalDeTokens(consumo.subagentes) + (consumo.orquestrador ? totalDeTokens(consumo.orquestrador.tokens) : 0)
   const linhaDoTotal = linhaDeConsumo({ ...total, parcial: false })
   // Recolhida: só o total em tokens e o custo; a linha inteira (saída, entrada, cache) fica dentro.
@@ -279,7 +278,7 @@ function BlocoDeConsumo({
       <span className="consumo-etiquetas">
         {consumo.lendo && <span className="etiqueta">lendo…</span>}
         {total.parcial && (
-          <span className="etiqueta atencao" title="Há parte sem transcrição achada (worker fora do catálogo, transcrição apagada ou worker do Orca sem a pasta da task no pedido).">
+          <span className="etiqueta atencao" title="Parte do consumo desta task não foi achada nas transcrições.">
             parcial
           </span>
         )}
@@ -307,7 +306,7 @@ function BlocoDeConsumo({
       </p>
       <ul className="consumo-lista" aria-label="Consumo por papel">
         {consumo.orquestrador ? (
-          <LinhaDoPapel nome={`orquestrador${consumo.orquestradorOrigem === 'orca' ? ' (Orca)' : ''}`} tokens={consumo.orquestrador.tokens} consumo={consumo.orquestrador} />
+          <LinhaDoPapel nome="orquestrador" tokens={consumo.orquestrador.tokens} consumo={consumo.orquestrador} />
         ) : (
           <li className="consumo-linha">
             <span className="consumo-nome">orquestrador</span>
@@ -328,16 +327,6 @@ function BlocoDeConsumo({
               <span className="consumo-valor">
                 {tokensCurtos(m.tokens)} · {m.custo === null ? <span className="consumo-nota">sem preço</span> : `≈ ${formatarCusto(m.custo)}`}
               </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {doOrca.length > 0 && (
-        <ul className="consumo-lista" aria-label="Workers do Orca">
-          {doOrca.map(([chave, w]) => (
-            <li key={chave} className="consumo-linha">
-              <span className="consumo-nome">{w.rotulo}</span>
-              <span className="consumo-valor">{w.semTranscricao ? 'sem transcrição' : `${tokensCurtos(w.tokens)}${w.custo !== null ? ` · ≈ ${formatarCusto(w.custo)}` : ''}`}</span>
             </li>
           ))}
         </ul>
@@ -492,7 +481,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
             const nome = (
               <span className={`worker-nome${ap.detalhe ? ' secundario' : ''}`}>
                 {w.agente}
-                {/* Modelo e effort do worker (Decisões 37 e 41); o id completo na dica (S2). Worker do Orca: nada. */}
+                {/* Modelo e effort do worker (Decisões 37 e 41); o id completo na dica (S2). Sem o modelo gravado: nada. */}
                 {w.modelo && (
                   <>
                     <span className="worker-modelo" title={w.modelo.id ?? 'o modelo da configuração do Claude Code'}>
@@ -501,7 +490,7 @@ export function DetalheDaTask({ task, mostrarCartoes = true }: { task: TaskCarta
                     <span className="worker-effort">{rotuloDoEffort(w.modelo.effort)}</span>
                   </>
                 )}
-                {/* Contexto usado pela sessão do worker, da statusline; sem dado (Orca, Codex, agy), nada. */}
+                {/* Contexto usado pela sessão do worker, da statusline; sem dado (Codex, agy), nada. */}
                 {ctx && (
                   <span className="worker-ctx" title={dicaDoContexto(ctx)}>
                     {rotuloDoContexto(ctx)}
@@ -586,7 +575,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
     ? taskEscolhida(daFila.abertas, daFila.recolhidas, escolhida)
     : (tasks.find((t) => t.chave === escolhida) ?? tasks.find((t) => t.estado !== 'concluida') ?? tasks[0])
   const conversaSemTask = sessao ? estado?.conversas.find((c) => c.sessao === sessao.id) : undefined
-  const orquestrador = sessao && !sessao.encerrada && !sessao.fechada ? sessao : null
+  const orquestrador = sessao && !sessao.encerrada ? sessao : null
 
   // Decisões que o painel mostraria em cartão (não as da conversa do orquestrador): a faixa recolhida avisa delas.
   const decisoesPendentes = sessao ? tasks.filter((t) => t.orquestrador !== sessao.id).reduce((n, t) => n + t.decisoes.filter((d) => !d.resposta && !d.erro).length, 0) : 0
@@ -675,7 +664,7 @@ export function PainelDaTask({ sessao }: { sessao: Sessao | null }) {
         {sessao && !atual && !conversaSemTask && (
           <div className="painel-task">
             <span className="rotulo">Sessão avulsa</span>
-            <p className="dica">Esta sessão não pertence a nenhuma task do registro. Ela foi aberta direto no Orca.</p>
+            <p className="dica">Esta sessão não pertence a nenhuma task do registro.</p>
             <div className="secao">
               <span className="rotulo">Detalhes</span>
               <p>

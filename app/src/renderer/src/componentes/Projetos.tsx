@@ -1,5 +1,5 @@
 // Projetos do app (Decisões 23 a 25): a lista própria, com a pasta de cada um. Adicionar abre o seletor do Windows
-// no processo de fundo; remover tira só da lista, sem apagar nada no disco nem no Orca. No modo escritório, "Novo
+// no processo de fundo; remover tira só da lista, sem apagar nada no disco. No modo escritório, "Novo
 // projeto" cria uma pasta dentro da pasta da pessoa (M4).
 import { Check, ChevronRight, EyeOff, FolderPlus, FolderX, ImagePlus, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
@@ -198,7 +198,6 @@ function LinhaDoProjeto({ projeto, ocupado, aoRenomear, aoRemover, aoLiberar, ao
           {projeto.caminho}
         </span>
         <span className="projeto-marcas">
-          <span className="etiqueta">{projeto.origem === 'orca' ? 'veio do Orca' : 'adicionado no app'}</span>
           {!projeto.pastaExiste && (
             <span className="etiqueta erro">
               <FolderX size={11} aria-hidden /> pasta não encontrada
@@ -324,7 +323,7 @@ export function Projetos() {
       }
       setRemocao(null)
       if (!r.ok) avisar(r.motivo ?? 'Não foi possível remover.', 'erro')
-      else avisar(r.aviso ?? `${alvo.nome} saiu da lista. Nada foi apagado no disco nem no Orca.`, r.aviso ? 'atencao' : 'ok')
+      else avisar(r.aviso ?? `${alvo.nome} saiu da lista. Nada foi apagado no disco.`, r.aviso ? 'atencao' : 'ok')
     } catch (erro) {
       avisar(mensagemDeErro(erro), 'erro')
     } finally {
@@ -343,7 +342,7 @@ export function Projetos() {
         </header>
         <div className="corpo">
           <p className="dica">
-            A lista é do app e fica gravada nele, com o Orca aberto ou não. Projetos registrados no Orca entram sozinhos; remover tira só daqui.
+            A lista é do app; remover tira só daqui.
           </p>
           {!projetos.length && <div className="vazio">Nenhum projeto. Adicione a pasta de um.</div>}
           <ul className="lista-projetos">
@@ -365,7 +364,7 @@ export function Projetos() {
               <p id="titulo-remocao">
                 {remocao.tasks
                   ? `${remocao.nome} tem ${remocao.tasks === 1 ? '1 task não concluída' : `${remocao.tasks} tasks não concluídas`}. Removido da lista, ${remocao.tasks === 1 ? 'ela sai' : 'elas saem'} do Quadro; os arquivos em .claude/orq continuam no disco.`
-                  : `Tirar ${remocao.nome} da lista do app? Nada é apagado no disco nem no Orca.`}
+                  : `Tirar ${remocao.nome} da lista do app? Nada é apagado no disco.`}
               </p>
               <div className="linha-acoes">
                 <button type="button" className="botao atencao pequeno" onClick={() => void remover(remocao, remocao.tasks !== null)} disabled={ocupado}>

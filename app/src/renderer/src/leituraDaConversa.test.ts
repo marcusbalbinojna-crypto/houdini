@@ -6,11 +6,6 @@ import { chatAVista, leituraDaConversa } from './leituraDaConversa'
 const sessao = (id: string, extra: Partial<Pick<Sessao, 'origem' | 'agente'>> = {}): Pick<Sessao, 'id' | 'origem' | 'agente'> => ({ id, origem: 'app', agente: 'claude', ...extra })
 
 describe('chatAVista', () => {
-  it('sessão do Orca: sempre o chat lido do Orca, qualquer que seja a vista guardada', () => {
-    expect(chatAVista(sessao('orca-1', { origem: 'orca' }), {}, 'terminal')).toBe(true)
-    expect(chatAVista(sessao('orca-1', { origem: 'orca' }), { 'orca-1': 'terminal' }, 'terminal')).toBe(true)
-  })
-
   it('sessão do app do Claude Code: a vista escolhida nela, senão a padrão de Ajustes', () => {
     expect(chatAVista(sessao('T-1'), {}, 'terminal')).toBe(false)
     expect(chatAVista(sessao('T-1'), {}, 'chat')).toBe(true)

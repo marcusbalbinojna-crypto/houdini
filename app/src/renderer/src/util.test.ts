@@ -90,14 +90,10 @@ const orq = (id: string, extra: Partial<Sessao> = {}) => sessao(id, { vinculo: v
 const worker = (id: string, extra: Partial<Sessao> = {}) => sessao(id, { vinculo: vinculo('worker', 't1'), ...extra })
 
 describe('estaInativa', () => {
-  it('encerrada, fechada e adormecida são inativas; parada não', () => {
+  it('encerrada é inativa; parada não', () => {
     expect(estaInativa(sessao('a', { encerrada: true, estado: 'working' }))).toBe(true)
-    expect(estaInativa(sessao('a', { fechada: true }))).toBe(true)
-    expect(estaInativa(sessao('a', { adormecida: true, estado: 'done' }))).toBe(true)
     expect(estaInativa(sessao('a', { estado: 'done' }))).toBe(false)
     expect(estaInativa(sessao('a', { estado: 'working' }))).toBe(false)
-    // adormecida com pedido aberto ainda espera o Marcus (estadoVisivel não a trata como adormecida)
-    expect(estaInativa(sessao('a', { adormecida: true, estado: 'waiting' }))).toBe(false)
   })
 })
 
@@ -128,8 +124,8 @@ describe('exibicaoDaSessao', () => {
     const o = orq('o')
     const todas = [o, worker('w', { estado: 'done' }), worker('w2', { estado: 'working', encerrada: true })]
     expect(exibicaoDaSessao(o, todas)).toEqual({ estado: 'done', rotulo: 'parada', viaWorkers: false })
-    const fechado = orq('f', { fechada: true })
-    expect(exibicaoDaSessao(fechado, [fechado])).toEqual({ estado: 'fechada', rotulo: 'fechada', viaWorkers: false })
+    const encerrado = orq('f', { encerrada: true })
+    expect(exibicaoDaSessao(encerrado, [encerrado])).toEqual({ estado: 'encerrada', rotulo: 'encerrada', viaWorkers: false })
   })
 
   it('ignora workers de outras tasks ou de outro projeto', () => {
@@ -158,15 +154,15 @@ const ids = (lista: Sessao[]) => lista.map((s) => s.id)
 const arvore = (sessoes: Sessao[]) => agruparPorProjeto(sessoes).map((g) => [g.projeto, g.total, g.nos.map((n) => [n.sessao.id, ids(n.workers)])])
 
 describe('seção "Inativas"', () => {
-  it('encerradas, fechadas e adormecidas vão para as inativas; parada fica entre as ativas', () => {
-    const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('fech', { fechada: true }), sessao('dorm', { adormecida: true })]
+  it('encerradas vão para as inativas; parada fica entre as ativas', () => {
+    const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('enc2', { encerrada: true })]
     const { ativas, inativas } = separarAtivas(todas, todas)
     expect(ids(ativas)).toEqual(['parada'])
-    expect(ids(inativas)).toEqual(['enc', 'fech', 'dorm'])
+    expect(ids(inativas)).toEqual(['enc', 'enc2'])
   })
 
   it('cada parte vira seus grupos por projeto, e o contador conta só o que está na parte', () => {
-    const todas = [sessao('a'), sessao('b', { encerrada: true }), sessao('c', { projeto: 'outro', fechada: true })]
+    const todas = [sessao('a'), sessao('b', { encerrada: true }), sessao('c', { projeto: 'outro', encerrada: true })]
     const { ativas, inativas } = separarAtivas(todas, todas)
     expect(arvore(ativas)).toEqual([['orquestrador', 1, [['a', []]]]])
     expect(arvore(inativas)).toEqual([
@@ -188,8 +184,8 @@ describe('seção "Inativas"', () => {
   })
 
   it('orquestrador inativo sem worker ativo vai com os workers para as inativas, ainda aninhados', () => {
-    const o = orq('o', { adormecida: true })
-    const todas = [o, worker('w', { fechada: true })]
+    const o = orq('o', { encerrada: true })
+    const todas = [o, worker('w', { encerrada: true })]
     const { ativas, inativas } = separarAtivas(todas, todas)
     expect(ativas).toEqual([])
     expect(arvore(inativas)).toEqual([['orquestrador', 2, [['o', ['w']]]]])
@@ -255,7 +251,6 @@ describe('papel na lista', () => {
     expect(papelDaSessao(sessao('t', { papelNoApp: 'worker' }))).toBe('worker')
     expect(papelDaSessao(sessao('t', { papelNoApp: 'orquestrador' }))).toBe('orquestrador')
     expect(papelDaSessao(sessao('t', { papelNoApp: 'conversa' }))).toBe('conversa')
-    expect(papelDaSessao(sessao('orca', { origem: 'orca' }))).toBe('conversa')
   })
 })
 
@@ -385,9 +380,9 @@ describe('fixadas inativas no fim do grupo', () => {
 
   it('cada parte mantém a ordem em que foi fixada', () => {
     const todas = [
-      sessao('i1', { fechada: true }),
+      sessao('i1', { encerrada: true }),
       sessao('a1'),
-      sessao('i2', { adormecida: true }),
+      sessao('i2', { encerrada: true }),
       sessao('a2', { estado: 'working' }),
       sessao('i3', { encerrada: true })
     ]
@@ -528,14 +523,13 @@ describe('chat da conversa', () => {
     ])
   })
 
-  it('sessão do app do Claude Code abre no terminal; a escolha fica por sessão; outro agente e o Orca, no terminal de sempre', () => {
+  it('sessão do Claude Code abre no terminal; a escolha fica por sessão; outro agente, no terminal de sempre', () => {
     const claude = sessao('T-00000001')
     expect(vistaDaSessao(claude, {})).toBe('terminal')
     expect(vistaDaSessao(claude, { 'T-00000001': 'chat' })).toBe('chat')
     expect(vistaDaSessao(claude, { 'T-00000001': 'terminal' })).toBe('terminal')
     expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'chat' })).toBe('terminal')
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {})).toBe('terminal')
-    expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {})).toBe('terminal')
   })
 
   it('a vista padrão de Ajustes vale para a sessão com chat sem escolha própria; a escolha da sessão continua por cima', () => {
@@ -546,9 +540,8 @@ describe('chat da conversa', () => {
     expect(vistaDaSessao(claude, { 'T-00000001': 'chat' }, 'terminal')).toBe('chat')
     // Outra sessão escolhida não conta: esta segue a padrão.
     expect(vistaDaSessao(sessao('T-00000002'), { 'T-00000001': 'terminal' }, 'chat')).toBe('chat')
-    // Sem chat (Codex, Orca): terminal, qualquer que seja a padrão.
+    // Sem chat (Codex): terminal, qualquer que seja a padrão.
     expect(vistaDaSessao(sessao('T-00000003', { agente: 'codex' }), {}, 'chat')).toBe('terminal')
-    expect(vistaDaSessao(sessao('orca-1', { origem: 'orca' }), {}, 'chat')).toBe('terminal')
   })
 
   describe('chave estável dos blocos (S3: não refazer o Markdown de todas a cada entrada nova)', () => {
@@ -625,8 +618,8 @@ describe('tela Histórico', () => {
   const DIA = 24 * 60 * 60_000
   const historico = [
     sessao('hoje-cedo', { encerrada: true, atualizadaEm: hora(10, 0, 0), titulo: 'Corrigir login' }),
-    sessao('ontem', { fechada: true, atualizadaEm: hora(9, 23, 59), titulo: 'Corrigir build' }),
-    sessao('flow-hoje', { adormecida: true, projeto: 'axion-flow', atualizadaEm: hora(10, 9), titulo: 'Corrigir login no Flow' }),
+    sessao('ontem', { encerrada: true, atualizadaEm: hora(9, 23, 59), titulo: 'Corrigir build' }),
+    sessao('flow-hoje', { encerrada: true, projeto: 'axion-flow', atualizadaEm: hora(10, 9), titulo: 'Corrigir login no Flow' }),
     sessao('semana', { encerrada: true, atualizadaEm: agora - 7 * DIA, titulo: 'Corrigir login antigo' }),
     sessao('mes', { encerrada: true, atualizadaEm: agora - 7 * DIA - 1, titulo: 'Tela nova' }),
     sessao('so-desde', { encerrada: true, atualizadaEm: 0, desde: agora - 40 * DIA, titulo: 'Corrigir relatório' }),
@@ -635,7 +628,7 @@ describe('tela Histórico', () => {
   const filtrar = (filtro: Partial<FiltroDoHistorico>) => ids(filtrarHistorico(historico, { busca: '', projeto: null, periodo: 'tudo', ...filtro }, agora))
 
   it('lista as que iam para "Inativas", menos as fixadas; a com marca entra, a parada não', () => {
-    const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('fixada', { fechada: true }), sessao('marcada', { adormecida: true, marca: 'decisao' })]
+    const todas = [sessao('parada'), sessao('enc', { encerrada: true }), sessao('fixada', { encerrada: true }), sessao('marcada', { encerrada: true, marca: 'decisao' })]
     expect(ids(sessoesDoHistorico(todas, ['fixada']))).toEqual(['enc', 'marcada'])
   })
 

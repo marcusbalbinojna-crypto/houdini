@@ -11,7 +11,7 @@ import type { AparenciaDoTerminal } from '@shared/protocolo'
 import { mensagemDeErro, useOrq } from '../estado'
 import { aparenciaDoTerminal } from './aparenciaDoTerminal'
 
-/** Tango Dark, como no Orca do Marcus. */
+/** Tema Tango Dark. */
 const TANGO_DARK: ITheme = {
   background: '#0b0c0e',
   foreground: '#d3d7cf',

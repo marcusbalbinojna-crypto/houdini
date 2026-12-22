@@ -98,7 +98,7 @@ export function Etapa({ data }: NodeProps<NoDoMapa>) {
           <Lampada estado={data.estado} />
         </div>
         {/* Contexto usado pela sessão, da statusline, na ponta da linha do título (a cabeça não tem espaço com "esperando
-            você"); sem dado (Orca, Codex, agy, antes da primeira resposta), o título fica sozinho, como antes. */}
+            você"); sem dado (Codex, agy, antes da primeira resposta), o título fica sozinho, como antes. */}
         {data.contexto ? (
           <div className="node-titulo">
             <h4>{data.titulo}</h4>

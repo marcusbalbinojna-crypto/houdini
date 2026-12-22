@@ -37,7 +37,7 @@ function ChipDoServico({ servico }: { servico: EstadoDoServico | null | undefine
 }
 
 /**
- * A versão e a atualização (Decisão 111, D-013): o último item da faixa de status do topo, onde aparece o Orca. Não
+ * A versão e a atualização (Decisão 111, D-013): o último item da faixa de status do topo. Não
  * encolhe nem some na janela estreita: a faixa corta pela esquerda, e o botão fica sempre à vista.
  */
 function ItemDaAtualizacao({ atualizacao }: { atualizacao: EstadoDaAtualizacao | null | undefined }) {
@@ -107,7 +107,7 @@ function FaixaDeStatus() {
 }
 
 /**
- * Recarregar a cota (como o do Orca): passada local na hora e consulta do Fable fora do ciclo de 15 min, sem furar
+ * Recarregar a cota: passada local na hora e consulta do Fable fora do ciclo de 15 min, sem furar
  * os limites (uma consulta por vez, nada durante a espera de um 429). Gira até a consulta terminar; clique durante
  * o giro não dispara nada novo.
  */
@@ -162,7 +162,7 @@ function BotaoDeRecarregar() {
   )
 }
 
-/** Barra fina do rodapé, em todas as telas, com os chips de cota à direita (como a status bar do Orca). */
+/** Barra fina do rodapé, em todas as telas, com os chips de cota à direita. */
 function Rodape() {
   return (
     <footer className="rodape" aria-label="Cota dos provedores">
