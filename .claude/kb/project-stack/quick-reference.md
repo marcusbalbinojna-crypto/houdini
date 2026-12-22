@@ -7,7 +7,7 @@
 
 | Repo | O que é |
 |------|---------|
-| este (`houdini`) | Um repo só, com duas partes: `app/` e `plugin/` |
+| este (`houdini`) | Um repo só, com duas partes: `app/` e `skill/orq/` |
 
 ## Camadas
 
@@ -19,11 +19,11 @@
 | Serviço de terminais (processo à parte) | `app/src/servico` | TypeScript (Node) |
 | Código compartilhado | `app/src/shared` | TypeScript |
 | Scripts de build, release e aceite | `app/scripts` | Node (`.mjs`) |
-| Plugin do Orca e skill `orq` | `plugin/` | TypeScript, Node (`.mjs`) |
+| Skill `orq` | `skill/orq/` | Node (`.mjs`) |
 
 Não há banco de dados: o registro das tasks são arquivos em `.claude/orq/` de
 cada projeto. "Schema impact" de uma feature é mudança no formato desses
-arquivos (`plugin/skill/orq/scripts/registro.mjs`).
+arquivos (`skill/orq/scripts/registro.mjs`).
 
 ## Verificação
 
@@ -48,5 +48,4 @@ arquivos (`plugin/skill/orq/scripts/registro.mjs`).
 
 ## Armadilhas medidas
 
-As armadilhas do Orca estão em `kb/orca-plugin/reference/armadilhas-confirmadas.md`.
-Acrescente aqui as do app, uma linha cada, com a data em que foi medida.
+Acrescente aqui as armadilhas do app, uma linha cada, com a data em que foi medida.

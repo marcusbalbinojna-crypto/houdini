@@ -69,7 +69,7 @@ versionados.
 O `/workflow:define` pergunta quais domínios da KB a feature usa, lendo a lista de
 `kb/_index.yaml`, e o `/workflow:design` carrega os padrões desses domínios. Os
 domínios genéricos (`data-modeling`, `prompt-engineering`, `supabase`, `shared`)
-são os que os especialistas leem. `orca-plugin` é do Houdini.
+são os que os especialistas leem. `project-stack` é do Houdini.
 
 `project-stack` é o único domínio que muda de projeto para projeto. Define,
 design, build e slice o leem antes de perguntar ou decidir sobre repo, camada,
@@ -78,7 +78,7 @@ nele as armadilhas medidas que valem além de uma feature.
 
 ## Com o orquestrador
 
-A skill `orq` (em `plugin/skill/orq/`) conduz tasks num quadro. Uma task pode ser
+A skill `orq` (em `skill/orq/`) conduz tasks num quadro. Uma task pode ser
 ligada a uma feature do SDD:
 
 ```bash
@@ -126,8 +126,7 @@ Claude Code.
 2. Crie as pastas vazias `sdd/features/`, `sdd/reports/` e `sdd/archive/`.
 3. Reescreva `kb/project-stack/quick-reference.md` com os fatos do projeto novo,
    mantendo as seções (Repos, Camadas, Verificação, Regras, Armadilhas medidas).
-4. Em `kb/_index.yaml`, tire `orca-plugin` (é do Houdini) e os domínios que você
-   não copiou.
+4. Em `kb/_index.yaml`, tire os domínios que você não copiou.
 5. Especialista que não serve ao projeto pode ser apagado: o `/workflow:design`
    descobre os agentes por `agents/**/*.md` e, sem especialista, o build faz o
    arquivo direto.

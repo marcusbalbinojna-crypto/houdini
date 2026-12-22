@@ -13,7 +13,6 @@
 | `commands/workflow/*`, `agents/workflow/*`, templates, `WORKFLOW_CONTRACTS.yaml` | Gates de build em TypeScript (`tsc`, eslint, vitest/jest, `deno check`); `/slice` como caminho leve; marcadores `[NEEDS CLARIFICATION]` com gate mecânico no `/build`; checagem cruzada antes do build; seção "Deviations from Design" obrigatória; `/ship` que registra deploy pendente sem bloquear |
 | Os mesmos arquivos | Os fatos de cada projeto (repos, camadas, onde mora o DDL, typecheck, ordem de deploy) saíram do texto e foram para `kb/project-stack/quick-reference.md` |
 | `kb/project-stack/` | Domínio novo, com os fatos do Houdini |
-| `kb/orca-plugin/` | Domínio do Houdini (API de plugins do Orca e armadilhas medidas); não vem do AgentSpec |
 | `sdd/templates/BRAINSTORM_TEMPLATE.md` | Seção nova "Quebra em unidades" (tabela de unidades, formato de cada unidade, premissas a conferir), entre "Features Removed (YAGNI)" e "Suggested Requirements for /define" |
 | `commands/workflow/brainstorm.md` | Passo novo "Break into Units" com as regras da quebra; quality gate com unidade testável com dado real, quebra sem ciclo e premissas conferidas por um leitor que não escreveu a quebra |
 | `agents/workflow/brainstorm-agent.md` | Capability 4 "Unit Breakdown" com as mesmas regras; mesmos itens no quality gate; dois anti-padrões novos |

@@ -21,8 +21,7 @@
 │   ├── _index.yaml   registry of the domains below
 │   ├── project-stack/  facts of THIS project: repos, layers, gates, rules, traps
 │   ├── shared/       anti-patterns referenced by the agents
-│   ├── data-modeling/ prompt-engineering/ supabase/   read by the specialists
-│   └── orca-plugin/  Houdini's own domain (Orca plugin API and traps)
+│   └── data-modeling/ prompt-engineering/ supabase/   read by the specialists
 └── sdd/
     ├── features/     working documents (BRAINSTORM, DEFINE, DESIGN, SLICE, HANDOFF)
     ├── reports/      BUILD_REPORT_* (not versioned in this repo)

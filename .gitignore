@@ -1,5 +1,4 @@
 node_modules/
-plugin/.orca/
 *.tmp
 .claude/orq/conversas/*/anexos/
 # Quadro do orquestrador: fica só nesta máquina, nunca vai para o GitHub (D-021)
@@ -52,7 +51,6 @@ plugin/.orca/
 !.claude/kb/data-modeling/
 !.claude/kb/prompt-engineering/
 !.claude/kb/supabase/
-!.claude/kb/orca-plugin/
 
 # Relatórios de build: registro interno de cada feature.
 .claude/sdd/reports/
@@ -64,6 +62,3 @@ plugin/.orca/
 .claude/sdd/features/BRAINSTORM_HOUDINI_PRIVADO.md
 .claude/sdd/features/DEFINE_HOUDINI_NO_ESCRITORIO.md
 .claude/sdd/features/DESIGN_HOUDINI_NO_ESCRITORIO.md
-
-# Quadro do orquestrador: guarda o id do projeto no Orca desta máquina; o plugin o recria.
-.claude/orq/quadro.orqboard

@@ -156,6 +156,9 @@ serviço de terminais (copia cerca de 260 MB para `%LOCALAPPDATA%\Houdini\servic
 **Instalar a skill**. Isso copia a skill do orquestrador para `~/.claude/skills/orq`. Até esse clique, o app não abre
 conversa nova.
 
+Depois de atualizar o Houdini para a 0.9.0, clique de novo em **Instalar a skill**: a cópia em `~/.claude/skills/orq` não
+atualiza sozinha e a faixa mostra "desatualizada" até esse clique.
+
 Depois, a pessoa cadastra os projetos: botão **Projetos**, **Adicionar pasta…**, e escolhe a pasta de um repositório
 git.
 
@@ -188,7 +191,6 @@ Só para quem for usar esses modos. O Houdini não lê as credenciais de nenhum 
 | Codex | Workers do Codex (`--agente codex`) e a cota dele no rodapé | `npm i -g @openai/codex` e depois `codex login` (manual, pela pessoa) |
 | Antigravity (`agy`) | Workers do Antigravity (`--agente agy`); a cota no rodapé pede a versão 1.1.11 ou mais nova | Pelo instalador oficial do Antigravity; o login é feito pela pessoa |
 | OpenCode | Workers do OpenCode (`--agente opencode`) e o Modo OpenCode da janela Nova conversa | `npm i -g @opencode/cli@2.4.3` e depois `opencode auth login opencode-go` (manual: a chave é digitada só pela pessoa, nunca pelo agente) |
-| Orca | As sessões abertas no Orca aparecem também no Houdini, como chat; e o plugin do quadro (congelado) | Pelo instalador do Orca; o plugin precisa deste repositório clonado (veja "Plugin do Orca") |
 | GitHub CLI (`gh`) | Só o download do passo 3 e a publicação de releases | `winget install --id GitHub.cli -e` |
 
 Depois de instalar um opcional, reabra o Houdini para ele achar o comando no PATH.
@@ -211,6 +213,11 @@ O que o app grava: `.claude/orq/` e `.claude/worktrees/` dentro de cada projeto;
 `%APPDATA%\orquestrador-app`; o serviço de terminais em `%LOCALAPPDATA%\Houdini\servico`; e, quando você pede,
 `~/.claude/skills/orq`. Do Claude Code ele só lê as transcrições, `~/.claude/jobs` e o token de acesso, para a
 consulta da cota.
+
+**Como voltar o `uso.json`.** Ao abrir pela primeira vez a 0.9.0, o app tira do `uso.json` o consumo antigo ligado a sessões
+do Orca e deixa o original ao lado, em `uso.json.antes-sem-orca`. Para voltar (só numa versão anterior; a 0.9.0 migraria
+de novo): feche o app, apague `uso.json` e renomeie `uso.json.antes-sem-orca` para `uso.json`, ambos em
+`%APPDATA%\orquestrador-app`.
 
 ### Rede
 
@@ -315,7 +322,7 @@ npm run dev:isolado                      # o app numa pasta de dados própria, e
 - Se você abrir o app de dentro de um terminal do Houdini (o de um agente, por exemplo), tire antes do ambiente
   `ORQ_APP_CANAL`, `ORQ_APP_TERMINAL`, `ORQ_APP_FICHA`, `CLAUDECODE` e `NO_COLOR`, para o app de teste não falar com o
   instalado.
-- Na primeira conversa, use **Instalar a skill**: no modo de desenvolvimento a skill vem de `plugin/skill/orq` deste
+- Na primeira conversa, use **Instalar a skill**: no modo de desenvolvimento a skill vem de `skill/orq` deste
   clone.
 
 Comandos, todos em `app/`:
@@ -335,8 +342,7 @@ npm run dist           # gera dist\Houdini-Setup-<versão>.exe, sem publicar
 | `app/src/shared` | O contrato e a lógica pura usados pelos dois lados |
 | `app/src/servico` | O serviço de terminais, um processo separado sem Electron |
 | `app/scripts` | Ganchos, statusline, release e testes de aceite |
-| `plugin/skill/orq` | A skill do orquestrador: fluxo, filtro de decisão, contrato do worker e as estratégias |
-| `plugin/` | O plugin do Orca (congelado) |
+| `skill/orq` | A skill do orquestrador: fluxo, filtro de decisão, contrato do worker e as estratégias |
 
 ### Publicar uma release (mantenedor)
 
@@ -352,18 +358,6 @@ npm run release -- --retomar   # continua uma release que parou no meio
 O comando confere tudo antes de mudar algo (árvore limpa, `main` sincronizada, versão nova, `npm run check`), publica
 a release como rascunho, confere os anexos pela API e só então cria a tag e a promove. Ele recusa um build que leve
 qualquer token dentro. Os Houdinis instalados acham a versão nova em até 6 h.
-
-## Plugin do Orca (congelado)
-
-O `plugin/` mostra um quadro por projeto dentro do Orca. Ele está congelado: o app
-cobre o que ele faz. Precisa do Orca 1.4.259 ou mais novo e deste repositório clonado:
-
-```powershell
-orca plugin dev load ./plugin --json     # mostra os acessos pedidos e um código; rode de novo com --approve <código>
-```
-
-Depois, na paleta do Orca, "Orquestrador: instalar ou atualizar a skill orq" e "Orquestrador: abrir o quadro deste
-projeto". Para remover: `orca plugin dev unload ./plugin`.
 
 ## Fluxo SDD
 

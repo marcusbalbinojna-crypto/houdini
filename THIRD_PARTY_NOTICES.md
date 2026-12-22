@@ -8,7 +8,7 @@ dependências npm do app trazem as próprias licenças dentro de `node_modules`;
 
 - Origem: <https://github.com/Kc1t/alethe-orchestrate-skill>
 - Uso: o contrato do worker e a nota do brief da skill `orq` foram adaptados dela
-  (`plugin/skill/orq/references/contrato-worker.md`).
+  (`skill/orq/references/contrato-worker.md`).
 - Licença: MIT.
 
 ```text
@@ -69,7 +69,7 @@ SOFTWARE.
 ## claude-cookbooks
 
 - Origem: <https://github.com/anthropics/claude-cookbooks>
-- Uso: as estratégias com workers da skill `orq` (`plugin/skill/orq/references/estrategias/`) partem dos notebooks de
+- Uso: as estratégias com workers da skill `orq` (`skill/orq/references/estrategias/`) partem dos notebooks de
   `managed_agents`, traduzidas para workers locais.
 - Licença: MIT.
 
