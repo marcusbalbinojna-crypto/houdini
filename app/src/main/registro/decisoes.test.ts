@@ -49,7 +49,7 @@ function montar(estadoDoOrquestrador: Sessao['estado'] | null) {
   })
   const arquivo = (id: string) => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', `${id}.json`), 'utf8'))
   const tasks = (): TaskCartao[] =>
-    montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
+    montarTasks([lerProjeto(projeto)], []).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
   return { projeto, task: task.id, decisoes, avisos, arquivo, tasks, sessao, avancar: (ms: number) => (tempo += ms) }
 }
 
@@ -157,7 +157,7 @@ describe('criarDecisoes', () => {
       agora: () => tempo
     })
     const tasks = (): TaskCartao[] =>
-      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
+      montarTasks([lerProjeto(projeto)], []).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
     const avisada = () => JSON.parse(readFileSync(join(caminho, '.claude', 'orq', 'tasks', task.id, 'decisoes', 'D-001.json'), 'utf8')).avisadaEm
 
     expect(await decisoes.entregarPendentes(tasks())).toBe(0)
@@ -240,7 +240,7 @@ describe('criarDecisoes', () => {
         agora: () => tempo
       })
     const tasks = (): TaskCartao[] =>
-      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
+      montarTasks([lerProjeto(projeto)], []).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
 
     // Orquestrador ausente (em segundo plano, encerrado): fora do laço, mas nada se perde e a task espera.
     expect(await abrirApp().entregarPendentes(tasks())).toBe(0)
@@ -295,7 +295,7 @@ describe('criarDecisoes', () => {
       agora: () => tempo
     })
     const tasks = (): TaskCartao[] =>
-      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
+      montarTasks([lerProjeto(projeto)], []).tasks.map((t) => ({ ...t, orquestrador: sessao?.id ?? null, orquestradorEstado: sessao?.estado ?? null }))
     const ciclo = (ms = INTERVALO_DE_REAVISO_MS) => {
       tempo += ms
       return decisoes.entregarPendentes(tasks())
@@ -401,7 +401,7 @@ describe('avisos em lote (P-5 da revisão de tokens)', () => {
       agora: () => tempo
     })
     const tasks = (): TaskCartao[] =>
-      montarTasks([lerProjeto(projeto)], [], () => null).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
+      montarTasks([lerProjeto(projeto)], []).tasks.map((t) => ({ ...t, orquestrador: sessao.id, orquestradorEstado: sessao.estado }))
     const parou = (w: string) =>
       criarAviso(caminho, task.id, { tipo: 'worker-parou', chave: `worker-parou:${w}`, texto: `Worker ${w} da task ${task.id} parou. Rode "orq.mjs worker ler --id ${w}" e continue.` })
     const interrompido = (w: string, texto = avisoDeWorkerInterrompido(w, task.id)) => criarAviso(caminho, task.id, { tipo: 'worker-interrompido', chave: `worker-interrompido:${w}`, texto })
@@ -582,7 +582,7 @@ describe('cartão "Confirmar a Tarefa" (T14, AT-T16)', () => {
 
   it('o retrato lê o tipo e a proposta para o cartão', () => {
     const m = montarProposta()
-    const [t] = montarTasks([lerProjeto(m.projeto)], [], () => null).tasks
+    const [t] = montarTasks([lerProjeto(m.projeto)], []).tasks
     const d = t.decisoes.find((x) => x.id === m.alvo.id)
     expect(d).toMatchObject({ tipo: 'confirmar-tarefa', tarefa: PROPOSTA, opcoes: ['Confirmar a Tarefa', 'Recusar'] })
   })
