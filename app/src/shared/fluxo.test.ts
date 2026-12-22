@@ -402,13 +402,12 @@ describe('consumo na dica do worker (tracker de uso, Q2 a)', () => {
   const consumo: ConsumoDaTask = {
     total: paraTela({ 'claude-haiku-5-5': t }),
     orquestrador: null,
-    orquestradorOrigem: null,
     workers: t,
     subagentes: { ...t, entrada: 0, saida: 0 },
     semTask: null,
     porWorker: {
-      a: { ...paraTela({ 'claude-haiku-5-5': t }), subagentes: { ...t, entrada: 0, saida: 0 }, origem: 'app', agente: 'claude', semTranscricao: false, rotulo: 'a' },
-      b: { ...paraTela({}), subagentes: { ...t, entrada: 0, saida: 0 }, origem: 'app', agente: 'claude', semTranscricao: true, rotulo: 'b' }
+      a: { ...paraTela({ 'claude-haiku-5-5': t }), subagentes: { ...t, entrada: 0, saida: 0 }, agente: 'claude', semTranscricao: false, rotulo: 'a' },
+      b: { ...paraTela({}), subagentes: { ...t, entrada: 0, saida: 0 }, agente: 'claude', semTranscricao: true, rotulo: 'b' }
     },
     lendo: false
   }

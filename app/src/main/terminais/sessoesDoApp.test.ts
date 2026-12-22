@@ -959,7 +959,6 @@ describe('consumo da task pelo canal, ligado ao retrato do tracker (U2 de AJUSTE
   const daTask = (extra: { parcial?: boolean; lendo?: boolean } = {}): ConsumoDaTask => ({
     total: paraTela({ 'claude-opus-5-5': tokens }, extra.parcial ?? false),
     orquestrador: null,
-    orquestradorOrigem: null,
     workers: zero(),
     subagentes: zero(),
     semTask: null,

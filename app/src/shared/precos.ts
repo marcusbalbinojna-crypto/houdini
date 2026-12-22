@@ -3,8 +3,8 @@
 //
 // Conferência em 24/11/2026:
 // - Anthropic: skill `claude-api` do Claude Code 2.1.331 (tabela de modelos e `shared/models.md`, em cache de
-//   03/11/2026), igual à tabela do Orca 1.4.271. Cache: gravação 5 min = 1,25 × entrada; 1 h = 2 × entrada.
-// - OpenAI: developers.openai.com/api/docs/pricing (contexto curto até 272 mil tokens de entrada), igual ao Orca.
+//   03/11/2026). Cache: gravação 5 min = 1,25 × entrada; 1 h = 2 × entrada.
+// - OpenAI: developers.openai.com/api/docs/pricing (contexto curto até 272 mil tokens de entrada).
 // Conferência em 21/12/2026 (Opus 5.6 e Sonnet 5.6): platform.claude.com/docs/en/about-claude/pricing, pela
 // ferramenta de docs da plataforma; mesmo preço do 5.5 (cache lido = 0,05 × entrada).
 // Modelo fora da tabela: "sem preço", e a soma em que ele entra fica "parcial" (Decisão 57).

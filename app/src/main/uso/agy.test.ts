@@ -96,7 +96,7 @@ function montar(opcoes: { versao?: string; usage?: Partial<SaidaDoComando>; semA
 }
 
 describe('leitor do agy', () => {
-  it('primeira consulta só depois de alguns segundos; versão e /usage com os argumentos do Orca; depois a cada 15 min', async () => {
+  it('primeira consulta só depois de alguns segundos; versão e /usage com os argumentos fixos; depois a cada 15 min', async () => {
     const m = montar()
     await m.andar(0)
     expect(m.chamadas).toEqual([])

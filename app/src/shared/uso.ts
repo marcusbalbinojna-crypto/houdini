@@ -235,9 +235,9 @@ export function dicaDoContexto(c: ContextoDaSessao): string {
   return `${Math.round(c.usadoPct)}%${janela} usados na resposta mais recente`
 }
 
-// ---- Antigravity (agy): cota pelo `agy -p /usage --output-format json`, como o Orca faz ----
+// ---- Antigravity (agy): cota pelo `agy -p /usage --output-format json` ----
 
-/** Abaixo disto o agy não tem o comando /usage no modo `-p` (o Orca exige o mesmo). */
+/** Abaixo disto o agy não tem o comando /usage no modo `-p`. */
 export const VERSAO_MINIMA_DO_AGY = '1.1.11'
 
 /** Por que a última consulta ao agy não trouxe a cota. Nulo quando deu certo. */
@@ -264,7 +264,7 @@ export function versaoAtende(versao: string, minima: string = VERSAO_MINIMA_DO_A
   return true
 }
 
-/** Saída do agy que diz "faça login" (as frases que o Orca reconhece). */
+/** Saída do agy que diz "faça login": sem login, credencial recusada ou HTTP 401/403. */
 const SEM_LOGIN_DO_AGY = /not logged in|agy login|authentication required|unauthenticated|permission_denied|\b401\b|\b403\b/i
 
 export type RespostaDoUsage = { tipo: 'cota'; cota: LeituraDeCota } | { tipo: 'erro'; motivo: Exclude<MotivoDoAgy, 'sem-agy' | 'agy-antigo'>; detalhe: string }
@@ -272,7 +272,7 @@ export type RespostaDoUsage = { tipo: 'cota'; cota: LeituraDeCota } | { tipo: 'e
 type BaldeDoAgy = { usadoPct: number; minutos: number; zeraEm: number }
 
 /**
- * A resposta do `agy -p /usage --output-format json` (formato que o parser do Orca espera): a primeira linha que
+ * A resposta do `agy -p /usage --output-format json` (amostra em `main/uso/__fixtures__/agy-usage.json`): a primeira linha que
  * começa com `{` e é JSON. `{ status: "SUCCESS", command: { name: "usage", data: { groups: [{ buckets: [{ id,
  * window: "5h" | "weekly", remaining_fraction, reset_time, disabled }] }] } } }`. Usado = (1 - remaining_fraction) * 100;
  * O /usage real (agy 1.5.16) traz `conversation_id: ""` e `num_turns: 0`: só vira prompt com id preenchido e sem `command`.
@@ -393,7 +393,7 @@ function janelaDoUso(j: unknown, agora: number): LeituraDeJanela | null {
 }
 
 /**
- * Janela semanal do Fable na resposta de /api/oauth/usage, na ordem do Orca 1.4.271: `limits[]` com
+ * Janela semanal do Fable na resposta de /api/oauth/usage, nesta ordem: `limits[]` com
  * `kind: "weekly_scoped"` e modelo "fable"; depois os nomes antigos `fable_weekly`, `fable_seven_day`, `seven_day_fable`.
  * Sem nenhum: "a conta não informou".
  */
@@ -607,7 +607,6 @@ export function paraTela(porModelo: PorModelo, parcial = false): ConsumoNaTela {
 export type ConsumoDoWorker = ConsumoNaTela & {
   /** Parte dos subagentes dentro de `tokens`. */
   subagentes: Tokens
-  origem: 'app' | 'orca'
   agente: 'claude' | 'codex'
   /** Nenhuma transcrição achada para este worker. */
   semTranscricao: boolean
@@ -619,14 +618,13 @@ export type ConsumoDaTask = {
   total: ConsumoNaTela
   /** Só as transcrições principais do orquestrador (a parte desta task). Nulo: orquestrador sem transcrição ligada. */
   orquestrador: ConsumoNaTela | null
-  orquestradorOrigem: 'app' | 'orca' | null
   /** Transcrições principais dos workers. */
   workers: Tokens
   /** Subagentes do orquestrador e dos workers. */
   subagentes: Tokens
   /** Respostas do orquestrador desta conversa antes de qualquer evento de task (não somam no total). */
   semTask: ConsumoNaTela | null
-  /** Por worker: `workerApp` (T-…) no app, `orca:<sessão>` no Orca. */
+  /** Por worker: o `workerApp` (T-…). */
   porWorker: Record<string, ConsumoDoWorker>
   /** Primeira leitura ainda não terminou. */
   lendo: boolean
@@ -733,7 +731,7 @@ export function consumoNaConclusao(c: ConsumoDaTask | undefined, agora: Date, fo
   }
 }
 
-/** Consumo de um worker da task: o do app pelo terminal (`dispatch` = `workerApp`); o do Orca não tem chave no evento. */
+/** Consumo de um worker da task, pelo terminal (`dispatch` = `workerApp`). Sem terminal, nulo. */
 export function consumoDoWorker(c: ConsumoDaTask | undefined, worker: { dispatch: string | null }): ConsumoDoWorker | null {
   if (!c || !worker.dispatch) return null
   return c.porWorker[worker.dispatch] ?? null

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { type LeituraDoFable, type MotivoDoFable, type ResultadoDoRecarregar, fableDoUso } from '@shared/uso'
 
 export const URL_DO_USO = 'https://api.anthropic.com/api/oauth/usage'
-/** Ritmo da consulta (o mesmo do Orca). */
+/** Ritmo da consulta: longe do limite de consultas do endpoint (429). */
 export const FABLE_A_CADA_MS = 15 * 60_000
 /** Primeira consulta depois de o serviço subir. */
 export const FABLE_PRIMEIRA_MS = 5_000
@@ -70,8 +70,8 @@ export function esperaDoLimite(valor: string | null, agora: number): number | nu
 export function criarLeitorDoFable(deps: DepsDoFable) {
   const log = deps.log ?? (() => undefined)
   let atual = deps.anterior && deps.anterior.conta === deps.conta ? deps.anterior : null
-  // Reabrir o app não gera consulta extra (o Orca consulta o mesmo endpoint): espera o ciclo da última tentativa e o
-  // limite de consultas. Sem login ou token vencido: 5 s, porque o login pode ter mudado com o app fechado.
+  // Reabrir o app não gera consulta extra (o endpoint limita as consultas da conta): espera o ciclo da última tentativa
+  // e o limite de consultas. Sem login ou token vencido: 5 s, porque o login pode ter mudado com o app fechado.
   const credencialMudou = atual?.motivo === 'sem-login' || atual?.motivo === 'token-vencido'
   let proxima =
     atual && !credencialMudou

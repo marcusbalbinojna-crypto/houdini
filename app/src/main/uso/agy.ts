@@ -1,4 +1,4 @@
-// Cota do Antigravity (agy), como o Orca lê: roda o próprio CLI, que usa o login e a rede dele. O app não lê nem envia
+// Cota do Antigravity (agy): roda o próprio CLI, que usa o login e a rede dele, para o app não ler nem enviar
 // credencial nenhuma. Exceção ao M14 limitada a dois comandos fixos, documentada no `servico.ts`:
 //   1. `agy --version` (5 s): abaixo de 1.1.11 o `/usage` não existe no `-p` e viraria um prompt (gasta cota);
 //   2. `agy -p /usage --output-format json --print-timeout 20s` (30 s, saída até 512 KB).
@@ -15,7 +15,7 @@ export const AGY_VERSAO_TEMPO_MS = 5_000
 export const AGY_USAGE_TEMPO_MS = 30_000
 export const AGY_USAGE_LIMITE_BYTES = 512 * 1024
 export const ARGUMENTOS_DO_USAGE = ['-p', '/usage', '--output-format', 'json', '--print-timeout', '20s'] as const
-/** O mesmo que o Orca põe: a consulta não dispara a atualização automática do agy. */
+/** A consulta não dispara a atualização automática do agy. */
 const AMBIENTE_DO_AGY = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
 
 export type DepsDoLeitorDoAgy = {

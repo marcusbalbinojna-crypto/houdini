@@ -3,9 +3,9 @@
 // as cotas por conta (Decisões 55 a 58), o ritmo (Decisão 59) e o `uso.json`. Sem rede e sem credencial (M14), com
 // uma exceção autorizada pelo Marcus na D-003: a semana do Fable, lida de /api/oauth/usage pelo `oauth.ts` com o token
 // do Claude Code, que nunca sai daquele módulo.
-// Segunda exceção ao M14 (task codex-e-antigravity-modelos-uso-e-reset, D-002 "veja como o Orca faz"): a cota do
-// Antigravity vem de rodar o próprio CLI, como o Orca: `agy --version` e `agy -p /usage --output-format json
-// --print-timeout 20s`, a cada 15 min, pelo `agy.ts`. A rede e o login são do agy; o app não lê nem envia credencial.
+// Segunda exceção ao M14 (task codex-e-antigravity-modelos-uso-e-reset, D-002): a cota do Antigravity vem de rodar o
+// próprio CLI: `agy --version` e `agy -p /usage --output-format json --print-timeout 20s`, a cada 15 min, pelo
+// `agy.ts`. A rede e o login são do agy; o app não lê nem envia credencial.
 // Limitada a esses dois comandos fixos: nenhum outro processo, nenhum prompt (a versão que trata /usage como prompt
 // é bloqueada).
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -50,6 +50,7 @@ import type { ComandoCurto } from '../comandoCurto'
 import { type LeitorDoAgy, criarLeitorDoAgy } from './agy'
 import { type Buscar, type LeitorDoFable, criarLeitorDoFable } from './oauth'
 import { type Ligacao, type ProjetoDoTracker, type TaskDoTracker, type TranscricaoConhecida, fimDaTask, montarLigacoes } from './ligacoes'
+import { SUFIXO_DA_COPIA, copiarAntes, semOrca } from './semOrca'
 import type { PedidoDaThread, ResultadoDaThread } from './varredura'
 import { emCurso as marcarEmCurso } from '../paradas/marcador'
 
@@ -196,8 +197,7 @@ export function criarLeitorDeRegistro() {
     try {
       conversas = (listarConversas(projeto.caminho) as Bruto[]).map((c) => ({
         id: String(c.id),
-        claudeSessionId: typeof c.claudeSessionId === 'string' && c.claudeSessionId ? c.claudeSessionId : null,
-        sessionId: typeof c.sessionId === 'string' && c.sessionId ? c.sessionId : null
+        claudeSessionId: typeof c.claudeSessionId === 'string' && c.claudeSessionId ? c.claudeSessionId : null
       }))
     } catch {
       conversas = []
@@ -277,6 +277,17 @@ export function criarServicoDeUso(deps: DepsDoUso) {
   let versaoDosFormatosNoRetrato = versaoDosFormatos()
   aoMudarFormato((aviso) => log(`uso: formato não reconhecido: ${textoDoAviso(aviso)} (${aviso.origem ?? 'origem desconhecida'})`))
 
+  // Decisão 161: o uso.json de antes da 0.9.0 perde as ligações antigas e o campo `origem`, uma vez só e depois de
+  // copiado ao lado. Aqui, e não logo depois de carregar, porque a gravação lê as cotas e o estado declarados acima.
+  const semAsAntigas = semOrca(g.ligacoes)
+  if (semAsAntigas) {
+    if (copiarAntes(deps.arquivo) === 'falhou') log(`uso: não copiou uso.json para uso.json${SUFIXO_DA_COPIA}; as ligações antigas ficam até a próxima abertura`)
+    else {
+      g.ligacoes = semAsAntigas
+      gravar()
+    }
+  }
+
   function marcarMudanca(): void {
     mudou = true
     sujoParaGravar = true
@@ -285,10 +296,6 @@ export function criarServicoDeUso(deps: DepsDoUso) {
 
   // ---- registro e ligações ----
 
-  function precisaDoOrca(p: ProjetoDoTracker): boolean {
-    return p.conversas.some((c) => !c.claudeSessionId) || p.tasks.some((t) => t.eventos.some((e) => e.tipo === 'worker-iniciado' && !/^T-[0-9a-f]{8}$/.test(String(e.workerApp ?? ''))))
-  }
-
   async function atualizarLigacoes(tempo: number, catalogo: RegistroDeSessao[]): Promise<void> {
     // Só o tempo na linha principal conta para os contadores: a espera da thread não segura o main.
     let inicio = performance.now()
@@ -296,21 +303,9 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     const projetos = deps.projetos()
     registro = projetos.map((p) => lerRegistro(p))
     catalogoDasLigacoes = assinaturaDoCatalogo(catalogo)
-    // Começo das transcrições das pastas do projeto (só onde há conversa ou worker do Orca para ligar).
+    // Transcrições das pastas do projeto: o caminho de cada sessão.
     const transcricoes = new Map<string, TranscricaoConhecida[]>()
-    const pedirCitacao: string[] = []
-    for (const p of registro) {
-      const lista = transcricoesDasPastas(pastasDoProjeto(p.caminho, casa))
-      const comOrca = precisaDoOrca(p)
-      transcricoes.set(
-        p.id,
-        lista.map((t) => {
-          const c = g.citacoes[t.caminho] ?? null
-          if (comOrca && !c) pedirCitacao.push(t.caminho)
-          return { ...t, citacao: c }
-        })
-      )
-    }
+    for (const p of registro) transcricoes.set(p.id, transcricoesDasPastas(pastasDoProjeto(p.caminho, casa)))
     // Arquivos de sessão do Codex dos dias em que os workers Codex do app abriram.
     const pedirMeta: string[] = []
     const rollouts: { caminho: string; meta: MetaDoRollout | null }[] = []
@@ -327,18 +322,16 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         rollouts.push({ caminho, meta })
       }
     }
-    if (pedirCitacao.length || pedirMeta.length) {
+    if (pedirMeta.length) {
       noMain += performance.now() - inicio
-      const resultados = await lerNaThread([...pedirCitacao.map((caminho) => ({ tipo: 'citacao' as const, caminho })), ...pedirMeta.map((caminho) => ({ tipo: 'meta' as const, caminho }))])
+      const resultados = await lerNaThread(pedirMeta.map((caminho) => ({ tipo: 'meta' as const, caminho })))
       for (const r of resultados ?? []) {
         // Recém-aberto, ainda sem o primeiro pedido: tenta de novo na próxima vez.
-        const definitivo = (c: { achou?: boolean; pedido?: string } | null) => Boolean(c && (c.achou || c.pedido)) || tempo - mtimeDe(r.caminho) > CITACAO_DEFINITIVA_MS
-        if (r.tipo === 'citacao' && r.citacao && definitivo(r.citacao)) g.citacoes[r.caminho] = r.citacao
+        const definitivo = (c: { pedido?: string } | null) => Boolean(c && c.pedido) || tempo - mtimeDe(r.caminho) > CITACAO_DEFINITIVA_MS
         if (r.tipo === 'meta' && r.meta && definitivo(r.meta)) g.metas[r.caminho] = r.meta
         sujoParaGravar = true
       }
       inicio = performance.now()
-      for (const lista of transcricoes.values()) for (const t of lista) t.citacao ??= g.citacoes[t.caminho] ?? null
       for (const r of rollouts) r.meta ??= g.metas[r.caminho] ?? null
     }
     const novas = montarLigacoes({ projetos: registro, catalogo, transcricoes, rollouts, casa })
@@ -605,10 +598,9 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     type Acumulado = {
       porModelo: PorModelo
       orquestrador: PorModelo | null
-      orquestradorOrigem: 'app' | 'orca' | null
       workers: Tokens
       subagentes: Tokens
-      porWorker: Map<string, { porModelo: PorModelo; subagentes: Tokens; origem: 'app' | 'orca'; agente: 'claude' | 'codex'; semTranscricao: boolean; parcial: boolean }>
+      porWorker: Map<string, { porModelo: PorModelo; subagentes: Tokens; agente: 'claude' | 'codex'; semTranscricao: boolean; parcial: boolean }>
       parcial: boolean
       lendo: boolean
     }
@@ -617,7 +609,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     const acumulado = (chave: string): Acumulado => {
       let a = tasks.get(chave)
       if (!a) {
-        a = { porModelo: {}, orquestrador: null, orquestradorOrigem: null, workers: zero(), subagentes: zero(), porWorker: new Map(), parcial: false, lendo: false }
+        a = { porModelo: {}, orquestrador: null, workers: zero(), subagentes: zero(), porWorker: new Map(), parcial: false, lendo: false }
         tasks.set(chave, a)
       }
       return a
@@ -647,10 +639,10 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       const projeto = registro.find((p) => p.id === l.projetoId)
 
       if (l.papel === 'worker') {
-        if (!l.task) continue
+        if (!l.task || !l.worker) continue
         const a = acumulado(`${l.projetoId}/${l.task}`)
-        const chave = l.worker ?? `orca:${l.sessao}`
-        const w = a.porWorker.get(chave) ?? { porModelo: {}, subagentes: zero(), origem: l.origem, agente: l.agente, semTranscricao: true, parcial: false }
+        const chave = l.worker
+        const w = a.porWorker.get(chave) ?? { porModelo: {}, subagentes: zero(), agente: l.agente, semTranscricao: true, parcial: false }
         w.porModelo = juntarModelos(juntarModelos(w.porModelo, doPrincipal), dosSubs)
         w.subagentes = somar(w.subagentes, totalDosModelos(dosSubs))
         // Um worker com várias sessões (/clear) só fica "sem transcrição" se nenhuma foi achada.
@@ -686,10 +678,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       }
       for (const t of daConversa) {
         const a = acumulado(`${l.projetoId}/${t.id}`)
-        if (!semTranscricao) {
-          a.orquestrador ??= {}
-          a.orquestradorOrigem = l.origem
-        }
+        if (!semTranscricao) a.orquestrador ??= {}
         if (falta) a.parcial = true
         if (lendo) a.lendo = true
       }
@@ -713,16 +702,11 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       }
     }
 
-    // Task com worker do Orca registrado e sem transcrição achada, ou com conversa sem orquestrador ligado: parcial.
+    // Task com conversa sem orquestrador ligado: parcial.
     for (const p of registro) {
       for (const t of p.tasks) {
         const a = tasks.get(`${p.id}/${t.id}`)
-        const doOrca = t.eventos.filter((e) => e.tipo === 'worker-iniciado' && !/^T-[0-9a-f]{8}$/.test(String(e.workerApp ?? ''))).length
-        if (!a && !doOrca) continue
-        const acc = a ?? acumulado(`${p.id}/${t.id}`)
-        const achados = [...acc.porWorker.values()].filter((w) => w.origem === 'orca').length
-        if (doOrca > achados) acc.parcial = true
-        if (t.conversa && acc.orquestrador === null) acc.parcial = true
+        if (a && t.conversa && a.orquestrador === null) a.parcial = true
       }
     }
 
@@ -736,16 +720,14 @@ export function criarServicoDeUso(deps: DepsDoUso) {
         porWorker[w] = {
           ...paraTela(d.porModelo, d.parcial),
           subagentes: d.subagentes,
-          origem: d.origem,
           agente: d.agente,
           semTranscricao: d.semTranscricao,
-          rotulo: w.startsWith('orca:') ? `worker do Orca ${w.slice(5, 13)}` : w
+          rotulo: w
         }
       }
       resultado[chave] = {
         total: paraTela(a.porModelo, a.parcial),
         orquestrador: a.orquestrador ? paraTela(a.orquestrador) : null,
-        orquestradorOrigem: a.orquestradorOrigem,
         workers: a.workers,
         subagentes: a.subagentes,
         semTask: sem && !ehZero(totalDosModelos(sem)) ? paraTela(sem) : null,
