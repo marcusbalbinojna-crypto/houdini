@@ -1,10 +1,18 @@
 // A conversa de uma sessão do app no chat: lida da transcrição que o próprio Claude Code grava em
-// ~/.claude/projects/<pasta>/<claudeSessionId>.jsonl. Sem `agent read` do Orca: a sessão é do app.
+// ~/.claude/projects/<pasta>/<claudeSessionId>.jsonl.
 // A leitura é incremental: na primeira vez só a cauda do arquivo, depois só os bytes novos desde a última leitura.
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { EntradaDaConversa } from '@shared/protocolo'
-import { LIMITE_DA_CONVERSA } from '../orca/conversa'
 import { type OrigemDe, eventoDoTexto } from './eventosDoChat'
+
+export const LIMITE_DA_CONVERSA = 60
+
+/** Pasta das transcrições do Claude Code para um workspace: o caminho com tudo que não é letra ou número virando "-". */
+export function pastaDasTranscricoes(caminhoDoWorkspace: string, casa: string = homedir()): string {
+  return join(casa, '.claude', 'projects', caminhoDoWorkspace.replace(/[^a-zA-Z0-9]/g, '-'))
+}
 
 /** Primeira leitura (e arquivo que cresceu muito entre duas): só o fim, como a do completador (transcricao.ts). */
 export const CAUDA_DO_CHAT = 3 * 1024 * 1024

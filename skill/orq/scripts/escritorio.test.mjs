@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SKILL = join(aqui, '..', 'SKILL.md')
 const CONTRATO = join(aqui, '..', 'references', 'contrato-worker.md')
-const README = join(aqui, '..', '..', '..', '..', 'README.md')
+const README = join(aqui, '..', '..', '..', 'README.md')
 
 const FRASE = 'nunca tente de novo por script, por shell nem por outro comando'
 const PARAGRAFO =

@@ -5,19 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Projeto, Sessao } from '@shared/protocolo'
 import { assinaturaDaTela, lerMenu } from '@shared/menu'
 import type { Cli } from './cli'
-import {
-  Recusa,
-  enviarAvisoFixo,
-  enviarMensagem,
-  gravarImagem,
-  novaConversa,
-  pedidoDeAbertura,
-  podeEnviar,
-  responderPedido,
-  sequenciaDaTecla,
-  textoComAnexos,
-  validarAnexos
-} from './envio'
+import { gravarImagem } from '../pedido'
+import { Recusa } from '../recusa'
+import { enviarAvisoFixo, enviarMensagem, novaConversa, podeEnviar, responderPedido, sequenciaDaTecla } from './envio'
 
 const sessao = (mudanca: Partial<Sessao> = {}): Sessao => ({
   id: 's1', origem: 'orca', papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
@@ -139,28 +129,6 @@ describe('enviarMensagem', () => {
     const { cli, chamadas } = falso((args) => (args[1] === 'read' ? telaLivre : { send: { accepted: true, prompt: { stages: ['turn_started'] } } }))
     await enviarMensagem(cli, sessao(), 'veja a tela', [imagem])
     expect(enviosDe(chamadas)[0][4]).toBe(`--text=veja a tela\n${imagem}`)
-  })
-})
-describe('anexos', () => {
-  it('grava imagem colada só dos tipos aceitos', () => {
-    const pasta = pastaTemporaria()
-    const arquivo = gravarImagem('../../fora.png', 'image/png', new Uint8Array([9]), pasta)
-    expect(arquivo.startsWith(pasta)).toBe(true)
-    expect(readFileSync(arquivo)).toEqual(Buffer.from([9]))
-    expect(() => gravarImagem('x.exe', 'application/x-msdownload', new Uint8Array([1]), pasta)).toThrow(Recusa)
-    expect(() => gravarImagem('x.png', 'image/png', new Uint8Array(), pasta)).toThrow(Recusa)
-  })
-
-  it('valida caminhos: absolutos, existentes, sem quebra de linha', () => {
-    const pasta = pastaTemporaria()
-    const ok = gravarImagem('a.png', 'image/png', new Uint8Array([1]), pasta)
-    expect(validarAnexos([ok])).toEqual([ok])
-    expect(() => validarAnexos(['relativo.png'])).toThrow(Recusa)
-    expect(() => validarAnexos([join(pasta, 'nao-existe.png')])).toThrow(Recusa)
-    expect(() => validarAnexos([`${ok}\nrm -rf`])).toThrow(Recusa)
-    expect(() => validarAnexos('x')).toThrow(Recusa)
-    expect(textoComAnexos('  oi ', [])).toBe('oi')
-    expect(textoComAnexos('', ['C:\\a.png'])).toBe('C:\\a.png')
   })
 })
 
@@ -296,45 +264,5 @@ describe('novaConversa', () => {
     await expect(novaConversa(cli, projeto, 'x', [join(caminho, 'nao-existe.png')])).rejects.toThrow(Recusa)
     expect(chamadas).toHaveLength(0)
     expect(existsSync(join(caminho, '.claude'))).toBe(false)
-  })
-})
-
-describe('pedidoDeAbertura', () => {
-  const projeto: Projeto = { id: 'r1', nome: 'p', caminho: 'C:\\Projetos\\p' }
-
-  it('sem branch: a linha de sempre, com o pedido relativo à pasta do projeto', () => {
-    expect(pedidoDeAbertura('C-abc123', projeto)).toBe(
-      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
-    )
-  })
-
-  it('com branch: "Projeto em" continua a pasta principal; diz a worktree, a branch e a base, e o pedido vai com caminho completo', () => {
-    const texto = pedidoDeAbertura('C-abc123', projeto, { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' })
-    expect(texto).toContain('Projeto em C:/Projetos/p.')
-    expect(texto).toContain('worktree C:/Projetos/p/.claude/worktrees/conversa-C-abc123')
-    expect(texto).toContain('branch orq/conversa/C-abc123')
-    expect(texto).toContain('branch base main')
-    expect(texto).toContain('C:/Projetos/p/.claude/orq/conversas/C-abc123.md')
-  })
-
-  it('com modo de gasto: a frase logo antes de "Leia o pedido", com e sem branch (AT-G03, AT-G05)', () => {
-    expect(pedidoDeAbertura('C-abc123', projeto, null, 'economico')).toBe(
-      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Modo de gasto: Econômico (gasto=economico). Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
-    )
-    const naBranch = { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' }
-    const comBranch = pedidoDeAbertura('C-abc123', projeto, naBranch, 'maximo')
-    expect(comBranch).toContain('Modo de gasto: Máximo (gasto=maximo). Leia o pedido do Marcus em C:/Projetos/p/.claude/orq/conversas/C-abc123.md')
-    expect(comBranch.indexOf('branch base main')).toBeLessThan(comBranch.indexOf('Modo de gasto'))
-    // Sem modo, byte a byte a linha de sempre (M12).
-    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, null)).toBe(pedidoDeAbertura('C-abc123', projeto, naBranch))
-  })
-
-  it('com o Modo OpenCode: a frase dele logo depois da do gasto, antes de "Leia o pedido"; desligado, nada muda', () => {
-    expect(pedidoDeAbertura('C-abc123', projeto, null, 'economico', true)).toBe(
-      'Use a skill orq. Conversa C-abc123. Projeto em C:/Projetos/p. Modo de gasto: Econômico (gasto=economico). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus em .claude/orq/conversas/C-abc123.md e siga a skill.'
-    )
-    const naBranch = { branch: 'orq/conversa/C-abc123', worktree: 'C:\\Projetos\\p\\.claude\\worktrees\\conversa-C-abc123', branchBase: 'main' }
-    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao', true)).toContain('Modo de gasto: Padrão (gasto=padrao). Modo OpenCode: ligado (opencode=true). Leia o pedido do Marcus em C:/Projetos/p/')
-    expect(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao', false)).toBe(pedidoDeAbertura('C-abc123', projeto, naBranch, 'padrao'))
   })
 })

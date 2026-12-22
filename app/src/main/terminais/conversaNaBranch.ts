@@ -5,7 +5,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { lerConversa, listarTasks } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerConversa, listarTasks } from '../../../../skill/orq/scripts/registro.mjs'
 import { mesmaPasta, raizDasLeituras } from '../canal/worktrees'
 import { emCurso } from '../paradas/marcador'
 import type { RegistroDeSessao, WorktreeDoWorker } from './catalogo'

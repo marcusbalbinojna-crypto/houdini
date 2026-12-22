@@ -904,7 +904,7 @@ async function ensaioB(tmp, build1, build2) {
 
 // ---------------------------------------------------------------- ensaio C (U4)
 
-const ORQ_MJS = join(raizDoRepo, 'plugin', 'skill', 'orq', 'scripts', 'orq.mjs')
+const ORQ_MJS = join(raizDoRepo, 'skill', 'orq', 'scripts', 'orq.mjs')
 const PEDIDO_DENTRO =
   'ENSAIO AUTOMÁTICO DA ATUALIZAÇÃO DO HOUDINI (U4). Não é trabalho de verdade: não proponha task, não abra worker, não crie nem altere arquivo e não rode comandos. Responda só "ok, ensaio" e pare.'
 const pedidoDoOrquestrador = (script) =>

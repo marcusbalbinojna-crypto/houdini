@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { RESUMO_DA_TASK_CRIADA, criarAviso, criarDecisao, criarTask, lerAviso, proporTask, registrarConversa } from '../../../skill/orq/scripts/registro.mjs'
 import type { Conversa, Estado, EstadoDaAtualizacao, EstadoDoServico, Projeto, Sessao } from '@shared/protocolo'
 import type { Aviso } from './avisos'
 import type { EntradaDoDiarioDosAvisos } from './terminais/diarioDosAvisos'
@@ -15,7 +15,7 @@ import type { ServicoDeUso } from './uso/servico'
 import type { UsoNoRetrato } from '@shared/uso'
 import { ErroDoOrca } from './orca/cli'
 import type { AgenteDoCli, TerminalDoCli } from './orca/sessoes'
-import { pastaDasTranscricoes } from './orca/transcricao'
+import { pastaDasTranscricoes } from './terminais/transcricaoDoApp'
 import { ESCRITORIO_PADRAO, type Escritorio } from '@shared/escritorio'
 import { estadoDaPessoa } from './escritorio/pasta'
 import { validarEscritorio } from './preferencias'
@@ -1401,7 +1401,7 @@ describe('modo de gasto na nova conversa (U1 de MODOS_DE_GASTO)', () => {
 
   /** Motor com ou sem os terminais do app; a skill "instalada" é a do próprio repositório (estado ok). */
   function motorDaConversa(comApp: boolean) {
-    process.env.ORQ_SKILL_DIR = join(raizDoRepo, 'plugin', 'skill', 'orq')
+    process.env.ORQ_SKILL_DIR = join(raizDoRepo, 'skill', 'orq')
     const caminho = mkdtempSync(join(tmpdir(), 'orq-app-gasto-'))
     pastas.push(caminho)
     const projeto: Projeto = { id: 'r1', nome: 'projeto', caminho }

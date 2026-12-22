@@ -16,7 +16,7 @@ import {
   pastaTask,
   pastasDasTasks,
   situacaoNaFila
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import { type Gasto, ehGasto } from '@shared/gasto'
 import { ehModoOpencode, ehOrquestradorNoOpencode } from '@shared/modoOpencode'

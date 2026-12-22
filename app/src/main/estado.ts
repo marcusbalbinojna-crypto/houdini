@@ -2,7 +2,7 @@
 // e empurra às telas só quando muda. Também é por aqui que passam as ações do Marcus.
 import { type FSWatcher, existsSync, watch } from 'node:fs'
 import { resolve } from 'node:path'
-import { ESTRATEGIAS, acrescentarEvento, criarAviso, pastaOrq, pastaTask, registrarConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { ESTRATEGIAS, acrescentarEvento, criarAviso, pastaOrq, pastaTask, registrarConversa } from '../../../skill/orq/scripts/registro.mjs'
 import type { VinculoDoOrquestrador } from './canal/workers'
 import type { SessoesDoApp } from './terminais/sessoesDoApp'
 import type { OrigemDaProgramada, RetratoDasTarefas, SalvamentoDaTarefa } from '@shared/tarefas'
@@ -56,7 +56,8 @@ import {
   paineisSemTerminal
 } from './orca/sessoes'
 import { MOTIVOS, type RelogioDoFechamento, fecharNoOrca, podeTrazer } from './orca/trazer'
-import { pastaDasTranscricoes } from './orca/transcricao'
+import { pastaDasTranscricoes } from './terminais/transcricaoDoApp'
+import { Recusa } from './recusa'
 import type { Trazida } from './preferencias'
 import {
   type ProjetoGuardado,
@@ -758,9 +759,9 @@ export function criarMotor(deps: DepsDoMotor) {
   /** Sessão fresca do Orca que pode vir agora; senão, a recusa com o motivo. Não fecha nada. */
   async function exigirTrazivel(id: string): Promise<Sessao> {
     const sessao = await sessaoFresca(id)
-    if (!sessao) throw new envio.Recusa('A sessão não está mais na lista do Orca.')
+    if (!sessao) throw new Recusa('A sessão não está mais na lista do Orca.')
     const pode = sessao.trazer ?? podeTrazerAgora(sessao, retrato?.tasks ?? [], sessoesPorId)
-    if (!pode.visivel || !pode.pode) throw new envio.Recusa(pode.motivo ?? 'esta sessão não pode vir para o app')
+    if (!pode.visivel || !pode.pode) throw new Recusa(pode.motivo ?? 'esta sessão não pode vir para o app')
     return sessao
   }
 
@@ -768,7 +769,7 @@ export function criarMotor(deps: DepsDoMotor) {
     const candidatas = await identificar(orca, sessao, pistaDe(sessao), { casa: deps.casaDoClaude })
     if (!candidatas.length) {
       const pasta = pastaDasTranscricoes(pastaDaSessao(sessao), deps.casaDoClaude)
-      throw new envio.Recusa(`não achei a transcrição desta sessão do Claude Code em ${pasta}; ela continua no Orca`)
+      throw new Recusa(`não achei a transcrição desta sessão do Claude Code em ${pasta}; ela continua no Orca`)
     }
     return candidatas
   }
@@ -931,7 +932,7 @@ export function criarMotor(deps: DepsDoMotor) {
 
   async function exigirSessao(id: string): Promise<Sessao> {
     const sessao = await sessaoFresca(id)
-    if (!sessao) throw new envio.Recusa('A sessão não está mais aberta no Orca.')
+    if (!sessao) throw new Recusa('A sessão não está mais aberta no Orca.')
     return sessao
   }
 
@@ -951,7 +952,7 @@ export function criarMotor(deps: DepsDoMotor) {
     avisar: (sessao, texto) => {
       const app = deps.app?.()
       if (sessao.origem === 'app') {
-        if (!app) throw new envio.Recusa('o terminal do orquestrador não está no app')
+        if (!app) throw new Recusa('o terminal do orquestrador não está no app')
         return app.digitarAviso(sessao.id, texto)
       }
       return envio.enviarAvisoFixo(orca, sessao, texto)
@@ -992,7 +993,7 @@ export function criarMotor(deps: DepsDoMotor) {
     try {
       return await acao()
     } catch (erro) {
-      if (erro instanceof RecusaDaFila) throw new envio.Recusa(erro.message)
+      if (erro instanceof RecusaDaFila) throw new Recusa(erro.message)
       throw erro
     } finally {
       registroSujo = true
@@ -1021,25 +1022,25 @@ export function criarMotor(deps: DepsDoMotor) {
 
   function exigirApp(): SessoesDoApp {
     const app = deps.app?.()
-    if (!app) throw new envio.Recusa('os terminais do app não estão disponíveis')
+    if (!app) throw new Recusa('os terminais do app não estão disponíveis')
     return app
   }
 
   function exigirSessaoDoApp(id: string): SessoesDoApp {
-    if (sessoesPorId.get(id)?.origem !== 'app') throw new envio.Recusa('esta sessão não é um terminal do app')
+    if (sessoesPorId.get(id)?.origem !== 'app') throw new Recusa('esta sessão não é um terminal do app')
     return exigirApp()
   }
 
   function projetoPorId(id: string): Projeto {
     const projeto = projetos.find((p) => p.id === id)
-    if (!projeto) throw new envio.Recusa('Este projeto não está na lista do app. Adicione a pasta dele em Projetos.')
+    if (!projeto) throw new Recusa('Este projeto não está na lista do app. Adicione a pasta dele em Projetos.')
     return projeto
   }
 
   /** O caminho do projeto da lista, só com a pasta no disco: o kanban nunca cria a pasta de um projeto que sumiu. */
   function pastaDoKanban(projetoId: string): string {
     const projeto = projetoPorId(projetoId)
-    if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
+    if (!sistema.ehPasta(projeto.caminho)) throw new Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
     return projeto.caminho
   }
 
@@ -1238,15 +1239,15 @@ export function criarMotor(deps: DepsDoMotor) {
       orquestradorOpencode = false,
       computerUse = false
     ): Promise<{ conversa: string; sessao?: string }> {
-      if (!ehGasto(gasto)) throw new envio.Recusa(MENSAGEM_DO_GASTO)
+      if (!ehGasto(gasto)) throw new Recusa(MENSAGEM_DO_GASTO)
       const projeto = projetoPorId(projetoId)
-      if (!sistema.ehPasta(projeto.caminho)) throw new envio.Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
+      if (!sistema.ehPasta(projeto.caminho)) throw new Recusa(`a pasta deste projeto não foi encontrada (${projeto.caminho})`)
       const skill = estadoDaSkillSeguro()
-      if (skill !== 'ok') throw new envio.Recusa(AVISO_DA_SKILL[skill])
+      if (skill !== 'ok') throw new Recusa(AVISO_DA_SKILL[skill])
       // Com os terminais do app, a conversa nova abre sempre no app (Decisão 21), com ou sem o Orca.
       const app = deps.app?.()
-      if (orquestradorOpencode && !app) throw new envio.Recusa('o orquestrador no OpenCode só abre nos terminais do app')
-      if (computerUse && !app) throw new envio.Recusa('o computer use só abre nos terminais do app')
+      if (orquestradorOpencode && !app) throw new Recusa('o orquestrador no OpenCode só abre nos terminais do app')
+      if (computerUse && !app) throw new Recusa('o computer use só abre nos terminais do app')
       if (app) {
         const orquestrador = orquestradorOpencode ? { modelo: await app.modeloDoOrquestradorNoOpencode() } : null
         const aberta = await app.novaConversa(projeto, pedido, anexos, gasto, opencode, orquestrador, computerUse)
@@ -1254,7 +1255,7 @@ export function criarMotor(deps: DepsDoMotor) {
         recalcular()
         return aberta
       }
-      if (!situacaoDoOrca.aberto) throw new envio.Recusa('O Orca não está aberto.')
+      if (!situacaoDoOrca.aberto) throw new Recusa('O Orca não está aberto.')
       const aberta = await envio.novaConversa(orca, projeto, pedido, anexos)
       if (aberta.terminal && aberta.painel) conhecidos.set(aberta.painel, { handle: aberta.terminal, paneKey: aberta.painel, em: agora() })
       registroSujo = true
@@ -1448,7 +1449,7 @@ export function criarMotor(deps: DepsDoMotor) {
      * antes do único passo irreversível (fechar no Orca), e o terminal do app só abre com o fechamento confirmado.
      */
     async trazer(id: string, claudeSessionId: string): Promise<{ sessao: string }> {
-      if (emTrazer.has(id)) throw new envio.Recusa('esta sessão já está sendo trazida')
+      if (emTrazer.has(id)) throw new Recusa('esta sessão já está sendo trazida')
       emTrazer.add(id)
       try {
         const app = exigirApp()
@@ -1460,19 +1461,19 @@ export function criarMotor(deps: DepsDoMotor) {
           try {
             linhas = (await lerTela(orca, sessao.terminal)).linhas
           } catch (erro) {
-            throw new envio.Recusa(`não consegui ler a tela da sessão no Orca (${(erro as Error).message}); nada foi fechado`)
+            throw new Recusa(`não consegui ler a tela da sessão no Orca (${(erro as Error).message}); nada foi fechado`)
           }
-          if (trabalhandoNaTela(linhas)) throw new envio.Recusa(MOTIVOS.trabalhando)
-          if (menuAberto(linhas)) throw new envio.Recusa(MOTIVOS.pedido)
+          if (trabalhandoNaTela(linhas)) throw new Recusa(MOTIVOS.trabalhando)
+          if (menuAberto(linhas)) throw new Recusa(MOTIVOS.pedido)
         }
         // 3. A transcrição escolhida ainda é desta sessão.
         const candidatas = await candidatasDe(sessao)
         if (!candidatas.some((c) => c.claudeSessionId === claudeSessionId)) {
-          throw new envio.Recusa('a transcrição escolhida não é mais a desta sessão; abra o "Trazer para o app" de novo')
+          throw new Recusa('a transcrição escolhida não é mais a desta sessão; abra o "Trazer para o app" de novo')
         }
         // 4. Ninguém no app com esta conversa, e o claude.exe existe: senão o Orca fecharia para nada abrir.
-        if (app.vivoComSessao(claudeSessionId)) throw new envio.Recusa('esta conversa já está aberta no app')
-        if (!app.claudeDisponivel()) throw new envio.Recusa(mensagemDeAgenteAusente('claude', 'nada foi fechado'))
+        if (app.vivoComSessao(claudeSessionId)) throw new Recusa('esta conversa já está aberta no app')
+        if (!app.claudeDisponivel()) throw new Recusa(mensagemDeAgenteAusente('claude', 'nada foi fechado'))
         const projeto = projetoPorId(sessao.projetoId ?? '')
         // 5 e 6. Fecha no Orca e espera a confirmação. Adormecida não tem terminal: não há o que fechar.
         if (sessao.terminal) {
@@ -1488,7 +1489,7 @@ export function criarMotor(deps: DepsDoMotor) {
           terminal = app.trazerDoOrca({ projeto, pasta: resolve(pastaDaSessao(sessao)), claudeSessionId, titulo: sessao.titulo, papel: conversa ? 'orquestrador' : 'conversa', conversa })
         } catch (erro) {
           const quem = sessao.terminal ? 'O Orca fechou a sessão, mas o terminal do app' : 'O terminal do app'
-          throw new envio.Recusa(`${quem} não abriu: ${(erro as Error).message}`)
+          throw new Recusa(`${quem} não abriu: ${(erro as Error).message}`)
         }
         // 8. A trazida sai da lista do Orca (Decisão 28); a conversa do orquestrador passa a apontar para o app (Decisão 29).
         const trazida: Trazida = { orcaSessionId: id, claudeSessionId, terminalApp: terminal, em: new Date(agora()).toISOString() }
@@ -1596,7 +1597,7 @@ export function criarMotor(deps: DepsDoMotor) {
         recalcular()
         return { sessao }
       }
-      if (!t?.orquestradorRetomavel || !conversa?.claudeSessionId) throw new envio.Recusa('esta task não tem conversa do app para retomar')
+      if (!t?.orquestradorRetomavel || !conversa?.claudeSessionId) throw new Recusa('esta task não tem conversa do app para retomar')
       const sessao = await exigirApp().retomarConversaConferindo(projeto, conversa.id, conversa.claudeSessionId)
       registroSujo = true
       recalcular()

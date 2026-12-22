@@ -8,7 +8,7 @@ import { criarCatalogo } from './catalogo'
 import { apagarPastaVaziaAoEncerrar, apagarPastaVaziaDaConversa, criarConversaNaBranch, mudancaParaReabrir, pastaDaConversa, raizPrincipal } from './conversaNaBranch'
 import type { ProcessoDeTerminal, Spawn } from './gerente'
 import { type DepsDasSessoesDoApp, type SessoesDoApp, criarSessoesDoApp } from './sessoesDoApp'
-import { concluirTask, criarTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { concluirTask, criarTask } from '../../../../skill/orq/scripts/registro.mjs'
 
 const pastas: string[] = []
 const abertos: SessoesDoApp[] = []

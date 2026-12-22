@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const aqui = dirname(fileURLToPath(import.meta.url))
-const raiz = join(aqui, '..', '..', '..', '..')
+const raiz = join(aqui, '..', '..', '..')
 const ARQUIVO_DO_GASTO = join(raiz, 'app', 'src', 'shared', 'gasto.ts')
 const ARQUIVO_DO_MODO_OPENCODE = join(raiz, 'app', 'src', 'shared', 'modoOpencode.ts')
 const ARQUIVO_DO_AVISO = join(raiz, 'app', 'src', 'main', 'registro', 'gasto.ts')
@@ -26,7 +26,7 @@ const semApp = !existsSync(ARQUIVO_DO_GASTO) && 'sem o app ao lado (cópia insta
  * deles o mínimo que `gasto.ts` usa na carga.
  */
 const SUBSTITUTOS_DO_AVISO = {
-  '../orca/envio': 'export class Recusa extends Error {}',
+  '../recusa': 'export class Recusa extends Error {}',
   './decisoes': 'export const INTERVALO_DE_REAVISO_MS = 15000'
 }
 

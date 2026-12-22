@@ -1,5 +1,6 @@
 // A conversa da sessão aberta na tela, lida da transcrição do agente (`agent read`), não da tela do terminal.
 import type { Conversa, EntradaDaConversa } from '@shared/protocolo'
+import { LIMITE_DA_CONVERSA } from '../terminais/transcricaoDoApp'
 import type { Cli } from './cli'
 
 export type LeituraDoCli = {
@@ -7,8 +8,6 @@ export type LeituraDoCli = {
   state?: string
   entries?: { kind?: string; role?: string; text?: string; tools?: { name?: string }[] }[]
 }
-
-export const LIMITE_DA_CONVERSA = 60
 
 export function paraConversa(sessao: string, leitura: LeituraDoCli, agora: number): Conversa {
   const entradas: EntradaDaConversa[] = (leitura.entries ?? []).map((e) => ({

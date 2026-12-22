@@ -19,7 +19,7 @@ import { OPCOES_DA_PROPOSTA, type PropostaDeTarefa, perguntaDaProposta, validarP
 import type { OpcoesDaValidacao } from '@shared/tarefas'
 import type { EstadoSessao } from '@shared/protocolo'
 import type { ConsumoNaConclusao } from '@shared/uso'
-import { criarDecisao } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { criarDecisao } from '../../../../skill/orq/scripts/registro.mjs'
 import type { WorktreeDoWorker } from '../terminais/catalogo'
 import type { MensagemDoCanal } from './servidor'
 

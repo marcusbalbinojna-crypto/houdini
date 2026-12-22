@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import * as pty from 'node-pty'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
-import { lerConversa } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerConversa } from '../../../skill/orq/scripts/registro.mjs'
 import type { Aviso } from '../../src/main/avisos'
 import { type Motor, criarMotor } from '../../src/main/estado'
 import { criarCli } from '../../src/main/orca/cli'
@@ -23,7 +23,7 @@ import { type SessoesDoApp, criarSessoesDoApp } from '../../src/main/terminais/s
 
 const NOME_DO_PROJETO = process.env.ORQ_ACEITE_PROJETO || 'orq-probe'
 const RAIZ = resolve(__dirname, '..', '..', '..')
-const ORQ = join(RAIZ, 'plugin', 'skill', 'orq', 'scripts', 'orq.mjs')
+const ORQ = join(RAIZ, 'skill', 'orq', 'scripts', 'orq.mjs')
 const dados = mkdtempSync(join(tmpdir(), 'orq-aceite-terminal-'))
 const avisos: Aviso[] = []
 const medicoes: Record<string, number> = {}

@@ -1,5 +1,4 @@
-// A skill orq que o orquestrador usa: a do repositório (plugin/skill/orq) e a instalada no Claude Code.
-// Portado do plugin; a origem passa a ser o repositório, não a pasta do plugin carregado no Orca.
+// A skill orq que o orquestrador usa: a do repositório (skill/orq) e a instalada no Claude Code.
 import { cpSync, existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +6,7 @@ import type { EstadoDaSkill } from '@shared/protocolo'
 
 const ARQUIVOS_CONFERIDOS = ['SKILL.md', join('scripts', 'orq.mjs'), join('scripts', 'registro.mjs')]
 
-export const origemDaSkill = (raizDoRepo: string): string => join(raizDoRepo, 'plugin', 'skill', 'orq')
+export const origemDaSkill = (raizDoRepo: string): string => join(raizDoRepo, 'skill', 'orq')
 
 /** `ORQ_SKILL_DIR` troca o destino; serve para instalar em outro lugar e para os testes. */
 export const destinoDaSkill = (): string => process.env.ORQ_SKILL_DIR || join(homedir(), '.claude', 'skills', 'orq')

@@ -12,7 +12,7 @@ import {
   marcarAvisoEntregue,
   proporTask,
   responderDecisao
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import { andamentoDe } from '@shared/andamento'
 import { OPCAO_CONFIRMAR_TAREFA, OPCAO_RECUSAR_TAREFA, OPCOES_DA_PROPOSTA, RESPOSTA_DA_RECUSA, respostaDaConfirmacao } from '@shared/propostaDeTarefa'
 import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'

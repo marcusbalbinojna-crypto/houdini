@@ -1,9 +1,9 @@
 // "Trazer para o app" (Decisões 27 e 30): quem pode vir do Orca, e o fechamento no Orca confirmado antes de abrir
 // qualquer coisa no app. Nunca dois processos na mesma sessão do Claude Code (M6).
 import type { PodeTrazer, Sessao } from '@shared/protocolo'
+import { Recusa } from '../recusa'
 import { etiquetaDe } from '../registro/projetos'
 import { type Cli, ErroDoOrca, orcaIndisponivel } from './cli'
-import { Recusa } from './envio'
 
 export const LIMITE_DO_FECHAMENTO_MS = 15_000
 const INTERVALO_DA_CONFIRMACAO_MS = 500

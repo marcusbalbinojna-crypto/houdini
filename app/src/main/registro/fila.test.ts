@@ -14,7 +14,7 @@ import {
   proximaDaFila,
   situacaoNaFila,
   tasksDaConversa
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
 import { avisoDeDecisao, avisoDeFila, criarDecisoes } from './decisoes'
 import { MOTIVO_DO_PAINEL, RESPOSTA_DO_CANCELAMENTO, criarFila } from './fila'
