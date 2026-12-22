@@ -1,9 +1,9 @@
-// Ligação sessão → worker → task (Decisão 51): de quem é cada transcrição. Cinco pistas, da mais forte para a mais
+// Ligação sessão → worker → task (Decisão 51): de quem é cada transcrição. Três pistas, da mais forte para a mais
 // fraca; uma sessão fica com a primeira pista que a liga e nunca entra em duas tasks. O serviço grava o resultado
 // em `uso.json`, para uma task antiga não perder o consumo quando o catálogo (200 sessões) a esquecer.
 import { basename, dirname, join } from 'node:path'
 import type { RegistroDeSessao } from '../terminais/catalogo'
-import { type Citacao, type MetaDoRollout, nomeDaPasta } from './arquivos'
+import { type MetaDoRollout, nomeDaPasta } from './arquivos'
 
 export type Ligacao = {
   /** Sessão do Claude Code ou id do arquivo de sessão do Codex; `registro:T-…` quando nem isso se sabe. */
@@ -15,9 +15,8 @@ export type Ligacao = {
   /** Worker: a task dele. Orquestrador: nula (cada resposta vai para a task em foco, Decisão 54). */
   task: string | null
   papel: 'orquestrador' | 'worker'
-  /** Worker do app: o terminal (`T-…`, o `workerApp` do evento). Worker do Orca: `orca:<sessão>`. */
+  /** Worker: o terminal (`T-…`, o `workerApp` do evento). Orquestrador: nulo. */
   worker: string | null
-  origem: 'app' | 'orca'
   agente: 'claude' | 'codex'
 }
 
@@ -25,16 +24,16 @@ export type EventoBruto = Record<string, unknown>
 
 export type TaskDoTracker = { id: string; conversa: string | null; criadaEm: number; fimEm: number | null; eventos: EventoBruto[] }
 
-export type ConversaDoTracker = { id: string; claudeSessionId: string | null; sessionId: string | null }
+export type ConversaDoTracker = { id: string; claudeSessionId: string | null }
 
 export type ProjetoDoTracker = { id: string; caminho: string; tasks: TaskDoTracker[]; conversas: ConversaDoTracker[] }
 
-export type TranscricaoConhecida = { caminho: string; sessao: string; citacao: Citacao | null }
+export type TranscricaoConhecida = { caminho: string; sessao: string }
 
 export type EntradaDasLigacoes = {
   projetos: ProjetoDoTracker[]
   catalogo: RegistroDeSessao[]
-  /** Por projeto: transcrições principais das pastas dele (e das worktrees dentro dele), com o que o começo cita. */
+  /** Por projeto: transcrições principais das pastas dele (e das worktrees dentro dele). */
   transcricoes: Map<string, TranscricaoConhecida[]>
   /** Arquivos de sessão do Codex candidatos, com o começo lido. */
   rollouts: { caminho: string; meta: MetaDoRollout | null }[]
@@ -42,7 +41,6 @@ export type EntradaDasLigacoes = {
 }
 
 const ID_DO_APP = /^T-[0-9a-f]{8}$/
-const UM_DIA_MS = 24 * 60 * 60 * 1000
 const CODEX_ANTES_MS = 10_000
 const CODEX_DEPOIS_MS = 120_000
 
@@ -95,7 +93,7 @@ export function ligarCodex(r: RegistroDeSessao, rollouts: { caminho: string; met
   return achado ? { caminho: achado.caminho, id: (achado.meta as MetaDoRollout).id || basename(achado.caminho, '.jsonl') } : null
 }
 
-/** Fim da task para a pista 5: o evento de conclusão (ou o último, se concluída sem ele). Nulo: aberta. */
+/** Fim da task: o evento de conclusão (ou o último, se concluída sem ele). Nulo: aberta. */
 export function fimDaTask(estado: string, eventos: EventoBruto[]): number | null {
   if (estado !== 'concluida' && estado !== 'cancelada') return null
   const fim = [...eventos].reverse().find((e) => e.tipo === 'task-concluida')
@@ -127,14 +125,14 @@ export function montarLigacoes(entrada: EntradaDasLigacoes): Ligacao[] {
       const sessoes = new Set<string>([c.claudeSessionId, ...registros.flatMap(sessoesDe)])
       for (const sessao of sessoes) {
         const r = registros.find((x) => sessoesDe(x).includes(sessao)) ?? null
-        ligar({ sessao, arquivo: caminhoDe(r, sessao), projetoId: projeto.id, conversa: c.id, task: null, papel: 'orquestrador', worker: null, origem: 'app', agente: 'claude' })
+        ligar({ sessao, arquivo: caminhoDe(r, sessao), projetoId: projeto.id, conversa: c.id, task: null, papel: 'orquestrador', worker: null, agente: 'claude' })
       }
     }
 
     // Pistas 2 e 3: workers do app, pelo `workerApp` dos eventos e o registro do catálogo.
     for (const [workerApp, task] of workersDoAppPorTask(projeto.tasks)) {
       const r = catalogo.find((x) => x.id === workerApp) ?? null
-      const base = { projetoId: projeto.id, conversa: null, task, papel: 'worker' as const, worker: workerApp, origem: 'app' as const }
+      const base = { projetoId: projeto.id, conversa: null, task, papel: 'worker' as const, worker: workerApp }
       if (!r) {
         // Fora do catálogo e nunca visto: fica "sem transcrição" (o serviço mantém a ligação gravada, se já houve).
         ligar({ ...base, sessao: `registro:${workerApp}`, arquivo: null, agente: 'claude' })
@@ -148,36 +146,6 @@ export function montarLigacoes(entrada: EntradaDasLigacoes): Ligacao[] {
       const sessoes = sessoesDe(r)
       if (!sessoes.length) ligar({ ...base, sessao: `registro:${workerApp}`, arquivo: null, agente: 'claude' })
       for (const sessao of sessoes) ligar({ ...base, sessao, arquivo: caminhoDe(r, sessao), agente: 'claude' })
-    }
-  }
-
-  // Pistas 4 e 5 (Orca) só depois de todas as do app: uma sessão do app nunca vira "do Orca".
-  for (const projeto of projetos) {
-    const conhecidas = transcricoes.get(projeto.id) ?? []
-    const livres = () => conhecidas.filter((t) => !usadas.has(t.sessao))
-
-    // Pista 4: orquestrador do Orca, pelo id gravado na conversa ou pelo primeiro pedido que cita a conversa.
-    for (const c of projeto.conversas) {
-      if (c.claudeSessionId) continue
-      const base = { projetoId: projeto.id, conversa: c.id, task: null, papel: 'orquestrador' as const, worker: null, origem: 'orca' as const, agente: 'claude' as const }
-      const pelaId = c.sessionId ? conhecidas.find((t) => t.sessao === c.sessionId) : undefined
-      if (pelaId) ligar({ ...base, sessao: pelaId.sessao, arquivo: pelaId.caminho })
-      for (const t of livres()) {
-        if (t.citacao?.conversas.includes(c.id) && !t.citacao.tasks.length) ligar({ ...base, sessao: t.sessao, arquivo: t.caminho })
-      }
-    }
-
-    // Pista 5: worker do Orca (worker-iniciado sem workerApp), pelo primeiro pedido que cita a task, no período dela.
-    for (const task of projeto.tasks) {
-      const doOrca = task.eventos.some((e) => e.tipo === 'worker-iniciado' && !ID_DO_APP.test(texto(e.workerApp)))
-      if (!doOrca) continue
-      const ate = (task.fimEm ?? Number.POSITIVE_INFINITY) + UM_DIA_MS
-      for (const t of livres()) {
-        const cit = t.citacao
-        if (!cit || cit.tasks[0] !== task.id) continue
-        if (cit.criadaEm < task.criadaEm - 60_000 || cit.criadaEm > ate) continue
-        ligar({ sessao: t.sessao, arquivo: t.caminho, projetoId: projeto.id, conversa: null, task: task.id, papel: 'worker', worker: `orca:${t.sessao}`, origem: 'orca', agente: 'claude' })
-      }
     }
   }
   return ligacoes

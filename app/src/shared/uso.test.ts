@@ -241,7 +241,6 @@ describe('consumo na conclusão (U2, Decisão 6, AT-C01, AT-C02)', () => {
   const daTask = (porModelo: Record<string, typeof t>, extra: { parcial?: boolean; lendo?: boolean } = {}): ConsumoDaTask => ({
     total: paraTela(porModelo, extra.parcial ?? false),
     orquestrador: null,
-    orquestradorOrigem: null,
     workers: zero(),
     subagentes: zero(),
     semTask: null,

@@ -40,7 +40,7 @@ function entrada(o: Partial<EntradaDasLigacoes>): EntradaDasLigacoes {
 describe('ligações do app (Decisão 51, pistas 1 a 3)', () => {
   it('orquestrador do app e dois workers; o worker com /clear soma as duas sessões (AT-U05, AT-U06)', () => {
     const p = projeto({
-      conversas: [{ id: 'C-aaaa01', claudeSessionId: S(1), sessionId: null }],
+      conversas: [{ id: 'C-aaaa01', claudeSessionId: S(1) }],
       tasks: [
         {
           id: 'importar',
@@ -60,11 +60,11 @@ describe('ligações do app (Decisão 51, pistas 1 a 3)', () => {
       registro({ id: 'T-0000000b', claudeSessionId: S(4) })
     ]
     const l = montarLigacoes(entrada({ projetos: [p], catalogo }))
-    expect(l.map((x) => [x.sessao, x.papel, x.worker, x.task, x.origem])).toEqual([
-      [S(1), 'orquestrador', null, null, 'app'],
-      [S(2), 'worker', 'T-0000000a', 'importar', 'app'],
-      [S(3), 'worker', 'T-0000000a', 'importar', 'app'],
-      [S(4), 'worker', 'T-0000000b', 'importar', 'app']
+    expect(l.map((x) => [x.sessao, x.papel, x.worker, x.task])).toEqual([
+      [S(1), 'orquestrador', null, null],
+      [S(2), 'worker', 'T-0000000a', 'importar'],
+      [S(3), 'worker', 'T-0000000a', 'importar'],
+      [S(4), 'worker', 'T-0000000b', 'importar']
     ])
     // A sessão de antes do /clear fica na mesma pasta da atual; sem transcrição gravada, a pasta do worker.
     expect(l[1].arquivo?.replace(/\\/g, '/')).toBe(`${PASTA_T}/${S(2)}.jsonl`)
@@ -82,7 +82,7 @@ describe('ligações do app (Decisão 51, pistas 1 a 3)', () => {
   it('worker fora do catálogo: ligação sem arquivo ("sem transcrição", AT-U21)', () => {
     const p = projeto({ tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [{ em: 'x', tipo: 'worker-iniciado', workerApp: 'T-0000000c' }] }] })
     expect(montarLigacoes(entrada({ projetos: [p] }))).toEqual([
-      { sessao: 'registro:T-0000000c', arquivo: null, projetoId: 'p1', conversa: null, task: 'importar', papel: 'worker', worker: 'T-0000000c', origem: 'app', agente: 'claude' }
+      { sessao: 'registro:T-0000000c', arquivo: null, projetoId: 'p1', conversa: null, task: 'importar', papel: 'worker', worker: 'T-0000000c', agente: 'claude' }
     ])
   })
 
@@ -107,44 +107,36 @@ describe('worker Codex do app (Decisão 56, AT-U16)', () => {
   })
 })
 
-describe('ligações do Orca (pistas 4 e 5, AT-U08)', () => {
-  const tasks = [
-    {
-      id: 'importar',
-      conversa: 'C-0rca01',
-      criadaEm: Date.parse('2026-11-20T10:00:00Z'),
-      fimEm: null,
-      eventos: [{ em: '2026-11-20T10:05:00Z', tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', dispatch: 'disp-1' }]
-    }
-  ]
-  const cit = (tasks: string[], conversas: string[], ts = '2026-11-20T10:06:00Z') => ({ criadaEm: Date.parse(ts), tasks, conversas, achou: true })
-
-  it('orquestrador pelo id da conversa; worker pelo pedido que cita a pasta da task; sessão do app não vira do Orca', () => {
-    const p = projeto({ tasks, conversas: [{ id: 'C-0rca01', claudeSessionId: null, sessionId: S(20) }] })
+describe('só as pistas do app (Decisão 161)', () => {
+  it('conversa sem claudeSessionId e worker-iniciado sem workerApp não ligam transcrição solta da pasta; o worker do app continua', () => {
+    // Conversa e worker antigos, sem a chave do app; as transcrições da pasta (uma delas citava a conversa e a task).
+    const p = projeto({
+      conversas: [{ id: 'C-antiga', claudeSessionId: null }],
+      tasks: [
+        {
+          id: 'importar',
+          conversa: 'C-antiga',
+          criadaEm: Date.parse('2026-11-20T10:00:00Z'),
+          fimEm: null,
+          eventos: [
+            { em: '2026-11-20T10:05:00Z', tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', dispatch: 'disp-1' },
+            { em: '2026-11-20T10:07:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000000e' }
+          ]
+        }
+      ]
+    })
     const transcricoes = new Map([
       [
         'p1',
         [
-          { caminho: `${PASTA_T}/${S(20)}.jsonl`, sessao: S(20), citacao: cit([], ['C-0rca01'], '2026-11-20T09:59:00Z') },
-          { caminho: `${PASTA_T}/${S(21)}.jsonl`, sessao: S(21), citacao: cit(['importar'], []) },
-          { caminho: `${PASTA_T}/${S(22)}.jsonl`, sessao: S(22), citacao: cit(['importar'], [], '2026-10-01T00:00:00Z') }, // antes da task
-          { caminho: `${PASTA_T}/${S(23)}.jsonl`, sessao: S(23), citacao: cit(['importar'], []) } // é do app
+          { caminho: `${PASTA_T}/${S(20)}.jsonl`, sessao: S(20) },
+          { caminho: `${PASTA_T}/${S(21)}.jsonl`, sessao: S(21) },
+          { caminho: `${PASTA_T}/${S(23)}.jsonl`, sessao: S(23) }
         ]
       ]
     ])
     const catalogo = [registro({ id: 'T-0000000e', claudeSessionId: S(23) })]
-    const p2 = { ...p, tasks: [{ ...tasks[0], eventos: [...tasks[0].eventos, { em: '2026-11-20T10:07:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000000e' }] }] }
-    const l = montarLigacoes(entrada({ projetos: [p2], catalogo, transcricoes }))
-    expect(l.map((x) => [x.sessao, x.papel, x.origem, x.worker])).toEqual([
-      [S(23), 'worker', 'app', 'T-0000000e'],
-      [S(20), 'orquestrador', 'orca', null],
-      [S(21), 'worker', 'orca', `orca:${S(21)}`]
-    ])
-  })
-
-  it('sem id gravado: o orquestrador do Orca pelo primeiro pedido que cita a conversa (e nenhuma task)', () => {
-    const p = projeto({ tasks: [], conversas: [{ id: 'C-0rca01', claudeSessionId: null, sessionId: null }] })
-    const transcricoes = new Map([['p1', [{ caminho: 'x', sessao: S(30), citacao: cit([], ['C-0rca01']) }, { caminho: 'y', sessao: S(31), citacao: cit(['t'], ['C-0rca01']) }]]])
-    expect(montarLigacoes(entrada({ projetos: [p], transcricoes })).map((x) => x.sessao)).toEqual([S(30)])
+    const l = montarLigacoes(entrada({ projetos: [p], catalogo, transcricoes }))
+    expect(l.map((x) => [x.sessao, x.papel, x.worker, x.arquivo])).toEqual([[S(23), 'worker', 'T-0000000e', `${PASTA_T}/${S(23)}.jsonl`]])
   })
 })
