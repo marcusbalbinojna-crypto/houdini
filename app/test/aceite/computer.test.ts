@@ -1,5 +1,5 @@
 // Aceite do computer use nas sessões do app (DESIGN_COMPUTER_USE_NO_APP, U1: AT-C01 a AT-C04; U2: AT-C09 e AT-C15)
-// contra o Claude Code real, num projeto de rascunho (padrão "orq-probe"). Abre conversas e um worker em terminais do
+// contra o Claude Code real, num projeto de rascunho da lista do app (padrão "orq-probe"). Abre conversas e um worker em terminais do
 // app e encerra tudo ao final. Gasta cota. Não usa o computer use de verdade: o `/mcp` só lista o servidor
 // (initialize e tools/list), e toda sessão sobe com o `runtime-falso.mjs` no lugar do runtime.ps1 e do tela.ps1
 // (`HOUDINI_COMPUTER_RUNTIME_CMD` e `HOUDINI_COMPUTER_TELA_CMD` no ambiente). A central roda com os dados numa pasta
@@ -23,7 +23,6 @@ import { criarEstadoEmDisco } from '../../src/main/computer/estadoEmDisco'
 import { criarPastaDoServidor } from '../../src/main/computer/pasta'
 import { type CifraDoSelo, criarSelo } from '../../src/main/computer/selo'
 import { type Motor, criarMotor } from '../../src/main/estado'
-import { criarCli } from '../../src/main/orca/cli'
 import { criarGuarda } from '../../src/main/preferencias'
 import { type Catalogo, criarCatalogo } from '../../src/main/terminais/catalogo'
 import { gravarSettings, gravarSettingsComSkills, localizarNode } from '../../src/main/terminais/ganchos'
@@ -32,9 +31,11 @@ import { type SessoesDoApp, criarSessoesDoApp } from '../../src/main/terminais/s
 
 const NOME_DO_PROJETO = process.env.ORQ_ACEITE_PROJETO || 'orq-probe'
 const RAIZ = resolve(__dirname, '..', '..', '..')
+/** A lista de projetos do app instalado (`orquestrador.json` em %APPDATA%\orquestrador-app), só lida: o motor grava na cópia em memória. */
+const DADOS_DO_APP = join(process.env.APPDATA || join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'orquestrador-app')
 const SCRIPTS = join(RAIZ, 'app', 'scripts')
 const dados = mkdtempSync(join(tmpdir(), 'orq-aceite-computer-'))
-let guardados: Projeto[] = []
+let guardados: Projeto[] = criarGuarda(DADOS_DO_APP).projetos()
 let terminais: SessoesDoApp | null = null
 let catalogo: Catalogo
 let motor: Motor
@@ -118,7 +119,6 @@ beforeAll(async () => {
     aoMudar: () => motor?.marcarApp()
   })
   motor = criarMotor({
-    orca: criarCli(),
     raizDoRepo: RAIZ,
     app: () => terminais,
     janelaVisivel: () => true,
@@ -162,7 +162,7 @@ beforeAll(async () => {
   await central.abrir(terminais.vivosAgora())
   await motor.ciclo()
   const achado = motor.projetos().find((p) => p.nome === NOME_DO_PROJETO)
-  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está registrado`)
+  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está na lista do app (${DADOS_DO_APP})`)
   projeto = achado
   const skill = motor.instalarSkill()
   if (!skill.ok) throw new Error(skill.mensagem)

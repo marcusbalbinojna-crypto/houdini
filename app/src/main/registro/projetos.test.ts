@@ -20,7 +20,6 @@ import {
 import type { Projeto, Sessao } from '@shared/protocolo'
 import {
   type ConversaLida,
-  etiquetaDe,
   filaDoCartao,
   historicoDaTask,
   indexarSessoes,
@@ -45,7 +44,7 @@ function projetoTemporario(id = 'r1'): Projeto {
 }
 
 const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
-  id, origem: 'orca', papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
+  id, origem: 'app', papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
   agente: 'claude',
   tipo: 'terminal',
   estado: 'done',
@@ -60,7 +59,7 @@ const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
   desde: 0,
   terminal: null,
   aceitaEscrita: false,
-  adormecida: true,
+  adormecida: false,
   fechada: false,
   vinculo: null,
   marca: null,
@@ -68,110 +67,78 @@ const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
   ...mudanca
 })
 
-const semDispatch = () => null
+/** O terminal do app aberto como orquestrador da conversa, com a sessão do Claude Code dela. */
+const orquestradorDoApp = (id: string, claudeSessionId: string, mudanca: Partial<Sessao> = {}): Sessao => sessao(id, { papelNoApp: 'orquestrador', claudeSessionId, ...mudanca })
 
 describe('sessaoDaConversa', () => {
-  const conversa: ConversaLida = { id: 'C-9879cc', pedido: '', iniciadaEm: '', sessionId: null, terminalId: null, paneKey: null, orcaSessionId: null, claudeSessionId: null }
+  const conversa: ConversaLida = { id: 'C-9879cc', pedido: '', iniciadaEm: '', claudeSessionId: null }
 
-  it('task do plugin: o id gravado pelo plugin não é o do CLI; liga pelo id da conversa no título (AT-017)', () => {
-    const c = { ...conversa, sessionId: '11111111-2222-4333-8444-555555555555', terminalId: 'term_5730' }
-    const s = sessaoDaConversa(c, [sessao('orca-sessao-a', { terminal: 'term_5730', titulo: 'Conversa C-9879cc orq' }), sessao('outra', { terminal: 'term_x' })], 'r1')
-    expect(s?.id).toBe('orca-sessao-a')
+  it('liga só ao terminal do app aberto como orquestrador, com a mesma sessão do Claude Code', () => {
+    const c = { ...conversa, claudeSessionId: 'sid-orq' }
+    const worker = sessao('T-0000000b', { papelNoApp: 'worker', claudeSessionId: 'sid-orq' })
+    expect(sessaoDaConversa(c, [worker], 'r1')).toBeNull()
+    expect(sessaoDaConversa(c, [worker, orquestradorDoApp('T-0000000a', 'sid-orq')], 'r1')?.id).toBe('T-0000000a')
+    expect(sessaoDaConversa(c, [orquestradorDoApp('T-0000000a', 'outra')], 'r1')).toBeNull()
+    expect(sessaoDaConversa(c, [orquestradorDoApp('T-0000000a', 'sid-orq', { encerrada: true })], 'r1')).toBeNull()
   })
 
-  it('o terminal sozinho não liga: ele pode estar hospedando outra sessão', () => {
-    const c = { ...conversa, terminalId: 'term_5730' }
-    expect(sessaoDaConversa(c, [sessao('outra-conversa', { terminal: 'term_5730', titulo: 'Assunto novo' })], 'r1')).toBeNull()
-  })
-
-  it('com o id do Orca gravado, só esse id liga; depois de um /clear no mesmo terminal, nada herda a conversa (C1)', () => {
-    const c = { ...conversa, orcaSessionId: 'sessao-original', terminalId: 'term_1', paneKey: 'tab:leaf' }
-    const depoisDoClear = sessao('sessao-nova', { terminal: 'term_1', painel: 'tab:leaf', titulo: 'Conversa C-9879cc orq' })
-    expect(sessaoDaConversa(c, [depoisDoClear], 'r1')).toBeNull()
-    expect(sessaoDaConversa(c, [depoisDoClear, sessao('sessao-original')], 'r1')?.id).toBe('sessao-original')
-    expect(sessaoDaConversa(c, [sessao('sessao-original', { fechada: true })], 'r1')).toBeNull()
-  })
-
-  it('o id do Orca no formato claude_<uuid> casa com o uuid que o plugin gravou', () => {
-    const c = { ...conversa, sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }
-    expect(sessaoDaConversa(c, [sessao('claude_aaaaaaaa_bbbb_4ccc_8ddd_eeeeeeeeeeee')], 'r1')?.id).toBe('claude_aaaaaaaa_bbbb_4ccc_8ddd_eeeeeeeeeeee')
-  })
-
-  it('conversa aberta pelo app casa pelo painel antes de o Orca dar o id; o título é a última pista', () => {
-    expect(sessaoDaConversa({ ...conversa, paneKey: 'tab:leaf' }, [sessao('s1', { painel: 'tab:leaf' })], 'r1')?.id).toBe('s1')
-    expect(sessaoDaConversa(conversa, [sessao('s2', { titulo: 'Conversa C-9879cc orq' })], 'r1')?.id).toBe('s2')
+  it('sem a sessão do Claude Code gravada, não liga: nem pelo título, nem pelo painel, nem pelo terminal (I-44)', () => {
+    const parecida = orquestradorDoApp('T-0000000a', 'sid', { titulo: 'Conversa C-9879cc orq', painel: 'tab:leaf', terminal: 'term_5730' })
+    expect(sessaoDaConversa(conversa, [parecida], 'r1')).toBeNull()
   })
 
   it('não liga sessão de outro projeto', () => {
-    expect(sessaoDaConversa(conversa, [sessao('s1', { titulo: 'Conversa C-9879cc', projetoId: 'r2' })], 'r1')).toBeNull()
+    expect(sessaoDaConversa({ ...conversa, claudeSessionId: 'sid' }, [orquestradorDoApp('T-0000000a', 'sid', { projetoId: 'r2' })], 'r1')).toBeNull()
   })
 })
 
 describe('workersDaTask (Decisão 8)', () => {
   const evento = (tipo: string, dados: Record<string, string>, texto = '') => ({ em: '2026-11-23T10:00:00Z', tipo, ator: 'orquestrador', texto, dados })
 
-  it('liga pelo terminal do dispatch e marca a entrega', () => {
+  it('liga pelo terminal do app gravado no evento e marca a entrega dele', () => {
     const eventos = [
-      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }, 'mapear'),
-      evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_b' }, 'revisar'),
-      evento('worker-entrega', { dispatch: 'ctx_a', status: 'DONE' }, 'mapeado')
+      evento('worker-iniciado', { agente: 'codex', workerApp: 'T-0000000a' }, 'mapear'),
+      evento('worker-iniciado', { agente: 'claude', workerApp: 'T-0000000b' }, 'revisar'),
+      evento('worker-entrega', { workerApp: 'T-0000000a', status: 'DONE' }, 'mapeado')
     ]
-    const sessoes = [sessao('sa', { terminal: 'term_a', agente: 'codex', estado: 'done' }), sessao('sb', { terminal: 'term_b', estado: 'working' })]
-    const workers = workersDaTask('t', eventos, sessoes, 'r1', (d) => ({ ctx_a: 'term_a', ctx_b: 'term_b' })[d] ?? null)
+    const sessoes = [sessao('T-0000000a', { papelNoApp: 'worker', agente: 'codex', estado: 'done' }), sessao('T-0000000b', { papelNoApp: 'worker', estado: 'working' })]
+    const workers = workersDaTask(eventos, sessoes)
     expect(workers.map((w) => [w.chave, w.sessao, w.estado, w.entrega?.status ?? null])).toEqual([
-      ['ctx_a', 'sa', 'done', 'DONE'],
-      ['ctx_b', 'sb', 'working', null]
+      ['T-0000000a', 'T-0000000a', 'done', 'DONE'],
+      ['T-0000000b', 'T-0000000b', 'working', null]
     ])
   })
 
   it('com o índice montado uma vez para todas as tasks, dá o mesmo que sem ele (S2 do mapa dos travamentos)', () => {
     const eventos = [
-      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }, 'mapear'),
+      evento('worker-iniciado', { agente: 'codex', workerApp: 'T-0000000a' }, 'mapear'),
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-1a2b3c4d' }, 'revisar'),
       evento('worker-iniciado', { agente: 'claude' }, 'testar')
     ]
-    const sessoes = [
-      sessao('sa', { terminal: 'term_a', agente: 'codex', estado: 'done' }),
-      sessao('T-1a2b3c4d', { origem: 'app', estado: 'working' }),
-      sessao('se', { titulo: 'worker [orq:t]', agente: 'claude', estado: 'waiting' }),
-      sessao('sf', { titulo: 'outro [orq:t]', agente: 'codex', estado: 'working' }),
-      sessao('so', { titulo: 'de outro projeto [orq:t]', projetoId: 'r2' }),
-      sessao('sx', { titulo: 'outra task [orq:u]' })
-    ]
-    const dispatch = (d: string) => (d === 'ctx_a' ? 'term_a' : null)
+    const sessoes = [sessao('T-0000000a', { agente: 'codex', estado: 'done' }), sessao('T-1a2b3c4d', { estado: 'working' }), sessao('T-0000000c', { projetoId: 'r2' })]
     const indice = indexarSessoes(sessoes)
-    for (const task of ['t', 'u', 'v']) {
-      expect(workersDaTask(task, eventos, sessoes, 'r1', dispatch, indice)).toEqual(workersDaTask(task, eventos, sessoes, 'r1', dispatch))
-    }
-    expect(workersDaTask('t', eventos, sessoes, 'r1', dispatch, indice).map((w) => w.sessao)).toEqual(['sa', 'T-1a2b3c4d', 'se', 'sf'])
-    expect(indice.porEtiqueta.get('r1\nt')?.map((s) => s.id)).toEqual(['se', 'sf'])
+    expect(workersDaTask(eventos, sessoes, indice)).toEqual(workersDaTask(eventos, sessoes))
+    expect(workersDaTask(eventos, sessoes, indice).map((w) => w.sessao)).toEqual(['T-0000000a', 'T-1a2b3c4d'])
+    expect([...indice.doApp.keys()]).toEqual(['T-0000000a', 'T-1a2b3c4d', 'T-0000000c'])
   })
 
-  it('terminal gravado no evento vale; terminal que sumiu = fechada; sem pista = desconhecido', () => {
-    const eventos = [evento('worker-iniciado', { terminal: 'term_vivo' }), evento('worker-iniciado', { dispatch: 'ctx_x' }), evento('worker-iniciado', {})]
-    const workers = workersDaTask('t', eventos, [sessao('s', { terminal: 'term_vivo', estado: 'waiting' })], 'r1', () => 'term_morto')
-    expect(workers.map((w) => [w.sessao, w.estado])).toEqual([
-      ['s', 'waiting'],
-      [null, 'fechada'],
-      [null, 'desconhecido']
-    ])
+  it('terminal do app que não está mais no catálogo: o worker fica fechado, sem sessão', () => {
+    const [w] = workersDaTask([evento('worker-iniciado', { workerApp: 'T-0000000f' })], [])
+    expect([w.sessao, w.estado]).toEqual([null, 'fechada'])
   })
 
-  it('entrega sem dispatch só vai para um worker quando não há dúvida (I5)', () => {
-    const ambigua = workersDaTask(
-      't',
-      [evento('worker-iniciado', { agente: 'codex' }), evento('worker-iniciado', { agente: 'codex' }), evento('worker-entrega', { status: 'DONE' }, 'feito')],
-      [],
-      'r1',
-      semDispatch
+  it('entrega sem dono só vai para um worker quando não há dúvida (I5)', () => {
+    const dois = [evento('worker-iniciado', { agente: 'codex', workerApp: 'T-0000000a' }), evento('worker-iniciado', { agente: 'codex', workerApp: 'T-0000000b' })]
+    expect(workersDaTask([...dois, evento('worker-entrega', { status: 'DONE' }, 'feito')], []).map((w) => w.entrega)).toEqual([null, null])
+    const unica = workersDaTask(
+      [evento('worker-iniciado', { agente: 'codex', workerApp: 'T-0000000a' }), evento('worker-iniciado', { agente: 'claude', workerApp: 'T-0000000b' }), evento('worker-entrega', { agente: 'claude', status: 'DONE' })],
+      []
     )
-    expect(ambigua.map((w) => w.entrega)).toEqual([null, null])
-    const unica = workersDaTask('t', [evento('worker-iniciado', { agente: 'codex' }), evento('worker-iniciado', { agente: 'claude' }), evento('worker-entrega', { agente: 'claude', status: 'DONE' })], [], 'r1', semDispatch)
     expect(unica.map((w) => w.entrega?.status ?? null)).toEqual([null, 'DONE'])
   })
 
-  it('o mesmo dispatch registrado duas vezes não repete a chave', () => {
-    const workers = workersDaTask('t', [evento('worker-iniciado', { dispatch: 'ctx_a' }), evento('worker-iniciado', { dispatch: 'ctx_a' })], [], 'r1', semDispatch)
+  it('o mesmo worker registrado duas vezes não repete a chave', () => {
+    const workers = workersDaTask([evento('worker-iniciado', { workerApp: 'T-0000000a' }), evento('worker-iniciado', { workerApp: 'T-0000000a' })], [])
     expect(new Set(workers.map((w) => w.chave)).size).toBe(2)
   })
 
@@ -183,7 +150,7 @@ describe('workersDaTask (Decisão 8)', () => {
       // Gravado antes desta frente: sem modelo nem effort.
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000004' })
     ]
-    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => w.modelo)).toEqual([
+    expect(workersDaTask(eventos, []).map((w) => w.modelo)).toEqual([
       { id: 'claude-haiku-5-5', effort: 'low', motivo: 'leitura curta' },
       { id: 'claude-fable-5-2', effort: null, motivo: null },
       { id: null, effort: 'high', motivo: 'm' },
@@ -191,26 +158,22 @@ describe('workersDaTask (Decisão 8)', () => {
     ])
   })
 
-  it('worker do Orca: sem modelo nem effort no evento, o app não sabe (null); com um deles, mostra (AT-M08, AT-M21)', () => {
-    const eventos = [
-      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }),
-      evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_b', modelo: 'claude-opus-5-5' }),
-      evento('worker-iniciado', { agente: 'claude', dispatch: 'ctx_c', effort: 'max' })
+  it('workers antigos, sem workerApp, não aparecem; a entrega deles não vai para o worker do app (AT-R14, Decisão 160)', () => {
+    const antigos = Array.from({ length: 16 }, (_, n) => evento('worker-iniciado', { agente: n % 2 ? 'claude' : 'codex', dispatch: `ctx_${n}` }, `parte ${n}`))
+    const entregasAntigas = [
+      evento('worker-entrega', { dispatch: 'ctx_3', status: 'DONE' }, 'feito pelo antigo'),
+      // Sem dono: numa task sem workers pulados iria para o único candidato.
+      evento('worker-entrega', { agente: 'claude', status: 'DONE' }, 'sem dono')
     ]
-    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => w.modelo)).toEqual([
-      null,
-      { id: 'claude-opus-5-5', effort: null, motivo: null },
-      { id: null, effort: 'max', motivo: null }
-    ])
-    const pelaEtiqueta = workersDaTask('importar', [], [sessao('w', { titulo: '[orq:importar] Mapear' })], 'r1', semDispatch)
-    expect(pelaEtiqueta[0].modelo).toBeNull()
-  })
-
-  it('a etiqueta [orq:<task>] no título liga worker sem outra pista', () => {
-    expect(etiquetaDe('[orq:importar-notas] Mapear')).toBe('importar-notas')
-    const workers = workersDaTask('importar-notas', [evento('worker-iniciado', { agente: 'claude' })], [sessao('w', { titulo: '[orq:importar-notas] Mapear' })], 'r1', semDispatch)
-    expect(workers).toHaveLength(1)
-    expect(workers[0].sessao).toBe('w')
+    const doApp = evento('worker-iniciado', { agente: 'claude', workerApp: 'T-0000000a' }, 'revisar')
+    // Sessão do app com a etiqueta antiga no título: não vira worker por ela.
+    const sessoes = [sessao('T-0000000a', { papelNoApp: 'worker', estado: 'working' }), sessao('T-0000000e', { titulo: '[orq:t] Mapear' })]
+    const workers = workersDaTask([...antigos, doApp, ...entregasAntigas], sessoes)
+    expect(workers.map((w) => [w.chave, w.sessao, w.estado, w.entrega])).toEqual([['T-0000000a', 'T-0000000a', 'working', null]])
+    expect(workers).toEqual(workersDaTask([doApp], sessoes))
+    // A entrega que cita o worker do app continua indo para ele.
+    const comEntrega = workersDaTask([...antigos, doApp, ...entregasAntigas, evento('worker-entrega', { workerApp: 'T-0000000a', status: 'DONE' }, 'revisado')], sessoes)
+    expect(comEntrega[0].entrega).toMatchObject({ status: 'DONE', resumo: 'revisado' })
   })
 
   it('worker-movido: com para, o worker do app sai desta task (nem a etiqueta o traz de volta); com de, entra com modelo e motivo', () => {
@@ -221,7 +184,7 @@ describe('workersDaTask (Decisão 8)', () => {
       evento('worker-movido', { workerApp: 'T-00000001', para: 'nova' }, 'passou para a task nova: Corrigir'),
       evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'feito')
     ]
-    expect(workersDaTask('antiga', naAntiga, [app], 'r1', semDispatch).map((w) => w.dispatch)).toEqual(['T-00000002'])
+    expect(workersDaTask(naAntiga, [app]).map((w) => w.dispatch)).toEqual(['T-00000002'])
 
     const naNova = [
       evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'corrigido'),
@@ -231,7 +194,7 @@ describe('workersDaTask (Decisão 8)', () => {
         'veio da task antiga: Corrigir'
       )
     ]
-    const [w] = workersDaTask('nova', naNova, [app], 'r1', semDispatch)
+    const [w] = workersDaTask(naNova, [app])
     expect(w).toMatchObject({ chave: 'T-00000001', agente: 'claude', resumo: 'Corrigir', dispatch: 'T-00000001', sessao: 'T-00000001', estado: 'working' })
     expect(w.modelo).toEqual({ id: 'claude-opus-5-5', effort: 'high', motivo: 'bug' })
     expect(w.entrega).toMatchObject({ status: 'DONE', resumo: 'corrigido' })
@@ -243,17 +206,14 @@ describe('workersDaTask (Decisão 8)', () => {
     const eventos = [
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001' }, 'Corrigir o chat'),
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000002' }, 'Testar o painel'),
-      evento('worker-movido', { workerApp: 'T-00000003', de: 'antiga', papel: 'Revisar', agente: 'claude' }, 'veio da task antiga: Revisar'),
-      evento('worker-iniciado', { agente: 'codex', dispatch: 'ctx_a' }, 'algo no Orca')
+      evento('worker-movido', { workerApp: 'T-00000003', de: 'antiga', papel: 'Revisar', agente: 'claude' }, 'veio da task antiga: Revisar')
     ]
-    const workers = workersDaTask('t', eventos, [viva, encerrada], 'r1', semDispatch)
+    const workers = workersDaTask(eventos, [viva, encerrada])
     expect(workers.map((w) => [w.papel ?? null, w.fazendoAgora ?? null])).toEqual([
       ['Corrigir o chat', 'Rodando os testes.'],
       // Encerrada: a frase de antes não vale mais.
       ['Testar o painel', null],
-      ['Revisar', null],
-      // Worker do Orca: sem papel, o título fica agente e modelo.
-      [null, null]
+      ['Revisar', null]
     ])
   })
 
@@ -263,10 +223,9 @@ describe('workersDaTask (Decisão 8)', () => {
       evento('worker-movido', { workerApp: 'T-00000001', para: 'nova' }),
       evento('worker-movido', { workerApp: 'T-00000001', de: 'nova', papel: 'a', agente: 'claude' })
     ]
-    expect(workersDaTask('t', eventos, [], 'r1', semDispatch).map((w) => [w.chave, w.resumo])).toEqual([['T-00000001', 'a']])
+    expect(workersDaTask(eventos, []).map((w) => [w.chave, w.resumo])).toEqual([['T-00000001', 'a']])
   })
 })
-
 describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
   it('o cartão não leva os eventos, só quantos são e a versão; o histórico tem os mesmos que o cartão levava (S2 d)', () => {
     const projeto = projetoTemporario()
@@ -276,7 +235,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     for (let i = 0; i < 230; i += 1) acrescentarEvento(pasta, { tipo: i % 3 ? 'nota' : 'worker-iniciado', ator: 'orquestrador', agente: 'codex', resumo: `passo ${i}`, workerApp: `T-${String(i).padStart(8, '0')}` })
     writeFileSync(join(pastaTask(projeto.caminho, vazia.id), 'eventos.jsonl'), '')
     const leituras = [lerProjeto(projeto)]
-    const { tasks } = montarTasks(leituras, [], semDispatch)
+    const { tasks } = montarTasks(leituras, [])
     const cartao = tasks.find((t) => t.id === task.id)
     expect(cartao).not.toHaveProperty('eventos')
     expect(JSON.stringify(tasks)).not.toContain('passo 229')
@@ -303,7 +262,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     const { task: a } = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'p' })
     const { task: b } = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'p' })
     const leitura = lerProjeto(projeto)
-    const versaoDe = (l: typeof leitura, id: string) => montarTasks([l], [], semDispatch).tasks.find((t) => t.id === id)?.historico.versao
+    const versaoDe = (l: typeof leitura, id: string) => montarTasks([l], []).tasks.find((t) => t.id === id)?.historico.versao
     const antes = versaoDe(leitura, a.id)
     // Reler tudo do zero (leituras novas) dá a mesma versão: ela vem do conteúdo, não da leitura.
     expect(versaoDe(lerProjeto(projeto), a.id)).toBe(antes)
@@ -317,40 +276,72 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     expect(historicoDaTask([depois], 'r1', a.id)?.eventos.at(-1)?.texto).toBe('nova')
   })
 
-  it('a task do plugin aparece com estratégia, workers, decisões e eventos, sem conversão (AT-017, SC9)', () => {
+  it('a task do registro aparece com estratégia, workers, decisões e eventos, sem conversão (AT-017, SC9)', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', sessionId: 'id-do-plugin', terminalId: 'term_orq' })
+    registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', claudeSessionId: 'sid-orq', terminalApp: 'T-0000000a' })
     const { task } = proporTask(projeto.caminho, { titulo: 'CAT-03 etapa C', pedido: 'Revisar o fechamento', criterios: ['testes passam'], conversa: 'C-9879cc' })
     responderDecisao(projeto.caminho, task.id, 'D-001', 'Confirmar')
     confirmarTask(projeto.caminho, task.id)
     definirEstrategia(projeto.caminho, task.id, 'planejar-grande', 'muito para ler')
-    acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'codex', dispatch: 'ctx_1', resumo: 'mapear' })
+    acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'codex', workerApp: 'T-0000000b', resumo: 'mapear' })
     criarDecisao(projeto.caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir notas canceladas?', opcoes: ['Sim', 'Não'] })
 
-    const sessoes = [sessao('orq', { terminal: 'term_orq', estado: 'done', titulo: 'Conversa C-9879cc orq' }), sessao('w1', { terminal: 'term_w1', agente: 'codex', estado: 'working' })]
+    const sessoes = [orquestradorDoApp('T-0000000a', 'sid-orq'), sessao('T-0000000b', { papelNoApp: 'worker', agente: 'codex', estado: 'working' })]
     const leituras = [lerProjeto(projeto)]
-    const { tasks, vinculos, orquestradores } = montarTasks(leituras, sessoes, (d) => (d === 'ctx_1' ? 'term_w1' : null))
+    const { tasks, vinculos } = montarTasks(leituras, sessoes)
 
     expect(tasks).toHaveLength(1)
     const t = tasks[0]
-    expect(t).toMatchObject({ chave: `r1/${task.id}`, titulo: 'CAT-03 etapa C', estado: 'confirmada', andamento: 'esperando', orquestrador: 'orq' })
+    expect(t).toMatchObject({ chave: `r1/${task.id}`, titulo: 'CAT-03 etapa C', estado: 'confirmada', andamento: 'esperando', orquestrador: 'T-0000000a' })
     expect(t.estrategia?.rotulo).toBe('Planejar grande, executar pequeno')
     expect(t.decisoes.map((d) => [d.id, d.tipo, d.resposta])).toEqual([
       ['D-001', 'confirmar-task', 'Confirmar'],
       ['D-002', 'decisao', null]
     ])
-    expect(t.workers.map((w) => [w.sessao, w.estado])).toEqual([['w1', 'working']])
+    expect(t.workers.map((w) => [w.sessao, w.estado])).toEqual([['T-0000000b', 'working']])
     // Os eventos vêm pelo histórico (o painel pede); o cartão leva quantos são e a versão (S2 d).
     expect(historicoDaTask(leituras, t.projetoId, t.id)?.eventos.map((e) => e.tipo)).toEqual(['task-proposta', 'decisao-criada', 'decisao-respondida', 'task-confirmada', 'estrategia', 'worker-iniciado', 'decisao-criada'])
     expect(t.historico).toEqual({ quantos: 7, versao: expect.stringMatching(/^[0-9a-f]{12}$/) })
-    expect(vinculos.get('orq')).toMatchObject({ papel: 'orquestrador', conversa: 'C-9879cc', tasks: [{ id: task.id }] })
-    expect(vinculos.get('w1')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
-    expect(orquestradores.get('r1/C-9879cc')).toBe('orq')
+    expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-9879cc', tasks: [{ id: task.id }] })
+    expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
   })
 
+  it('task com 16 workers antigos sem workerApp: o cartão só tem o do app e o andamento é o de uma task só com ele (AT-R14)', () => {
+    const projeto = projetoTemporario()
+    registrarConversa(projeto.caminho, 'C-9879cc', { agente: 'claude', claudeSessionId: 'sid-orq', terminalApp: 'T-0000000a' })
+    const comAntigos = proporTask(projeto.caminho, { titulo: 'Com os antigos', pedido: 'p', conversa: 'C-9879cc' }).task
+    const soDoApp = proporTask(projeto.caminho, { titulo: 'Só do app', pedido: 'p', conversa: 'C-9879cc' }).task
+    for (const t of [comAntigos, soDoApp]) {
+      responderDecisao(projeto.caminho, t.id, 'D-001', 'Confirmar')
+      confirmarTask(projeto.caminho, t.id)
+    }
+    definirEstrategia(projeto.caminho, comAntigos.id, 'planejar-grande', 'muito para ler')
+    const pasta = pastaTask(projeto.caminho, comAntigos.id)
+    for (let n = 0; n < 16; n++) acrescentarEvento(pasta, { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'codex', dispatch: `ctx_${n}`, resumo: `parte ${n}` })
+    acrescentarEvento(pasta, { tipo: 'worker-entrega', ator: 'orquestrador', dispatch: 'ctx_2', status: 'DONE', resumo: 'feito pelo antigo' })
+    for (const p of [pasta, pastaTask(projeto.caminho, soDoApp.id)]) {
+      acrescentarEvento(p, { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000b', resumo: 'revisar' })
+    }
+    const eventosNoDisco = join(pasta, 'eventos.jsonl')
+    const antes = readFileSync(eventosNoDisco, 'utf8')
+
+    const sessoes = [orquestradorDoApp('T-0000000a', 'sid-orq', { estado: 'working' }), sessao('T-0000000b', { papelNoApp: 'worker', estado: 'working' })]
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
+    const com = tasks.find((t) => t.id === comAntigos.id)
+    const so = tasks.find((t) => t.id === soDoApp.id)
+    expect(com?.workers.map((w) => [w.chave, w.sessao, w.entrega])).toEqual([['T-0000000b', 'T-0000000b', null]])
+    // Iguais ao da task só com o app, fora a hora do evento (as duas gravações podem cair em milissegundos diferentes).
+    const semHora = (w: { iniciadoEm: string }) => ({ ...w, iniciadoEm: null })
+    expect(com?.workers.map(semHora)).toEqual(so?.workers.map(semHora))
+    expect(com?.andamento).toBe(so?.andamento)
+    expect(com?.estrategia?.nome).toBe('planejar-grande')
+    expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker' })
+    // A leitura não mexe no registro: os eventos dos workers antigos continuam no disco.
+    expect(readFileSync(eventosNoDisco, 'utf8')).toBe(antes)
+  })
   it('worker movido aparece só na task nova, no cartão e no vínculo da sessão (worker mover)', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-b09190', { agente: 'claude', sessionId: 'id', terminalId: 'term_orq' })
+    registrarConversa(projeto.caminho, 'C-b09190', { agente: 'claude' })
     const antiga = proporTask(projeto.caminho, { titulo: 'Reorganizar a lista', pedido: 'p', criterios: [], conversa: 'C-b09190' }).task
     const nova = proporTask(projeto.caminho, { titulo: 'Aviso pendente', pedido: 'p', criterios: [], conversa: 'C-b09190' }).task
     const pastaAntiga = pastaTask(projeto.caminho, antiga.id)
@@ -361,7 +352,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
 
     const worker = sessao('T-1b50ef1f', { origem: 'app', papelNoApp: 'worker', estado: 'done', titulo: 'Corrigir o aviso' })
     const leituras = [lerProjeto(projeto)]
-    const { tasks, vinculos } = montarTasks(leituras, [worker], semDispatch)
+    const { tasks, vinculos } = montarTasks(leituras, [worker])
     const porId = new Map(tasks.map((t) => [t.id, t]))
     expect(porId.get(antiga.id)?.workers).toEqual([])
     expect(porId.get(nova.id)?.workers.map((w) => [w.sessao, w.resumo, w.modelo?.motivo])).toEqual([['T-1b50ef1f', 'Corrigir o aviso', 'bug']])
@@ -380,7 +371,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
       sessao('T-0000000a', { ...doApp, papelNoApp: 'orquestrador', claudeSessionId: 'sessao-claude-orq', conversa: 'C-706d8e', atualizadaEm: 2 }),
       sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', claudeSessionId: 'sessao-claude-w' })
     ]
-    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
     expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-706d8e', tasks: [{ id: task.id }] })
     expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker', tasks: [{ id: task.id }] })
     // A task não passa a ter orquestrador vivo: aviso de decisão e comando de worker seguem exigindo a sessão viva.
@@ -391,29 +382,44 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     const projeto = projetoTemporario()
     registrarConversa(projeto.caminho, 'C-111111', { origem: 'app', sessionId: null, claudeSessionId: 'original', terminalApp: 'T-0000000a' })
     const depoisDoClear = sessao('T-0000000a', { origem: 'app', encerrada: true, papelNoApp: 'orquestrador', claudeSessionId: 'outra', conversa: 'C-111111' })
-    expect(montarTasks([lerProjeto(projeto)], [depoisDoClear], semDispatch).vinculos.get('T-0000000a')).toBeUndefined()
+    expect(montarTasks([lerProjeto(projeto)], [depoisDoClear]).vinculos.get('T-0000000a')).toBeUndefined()
     // Terminal aberto como conversa comum também não vira orquestrador por ter o mesmo id.
     const conversaComum = sessao('T-0000000c', { origem: 'app', encerrada: true, papelNoApp: 'conversa', claudeSessionId: 'original' })
-    expect(montarTasks([lerProjeto(projeto)], [conversaComum], semDispatch).vinculos.get('T-0000000c')).toBeUndefined()
+    expect(montarTasks([lerProjeto(projeto)], [conversaComum]).vinculos.get('T-0000000c')).toBeUndefined()
   })
 
   it('conversa sem task aparece só enquanto a sessão está aberta (AT-008)', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-aaaaaa', { paneKey: 'tab:leaf' })
+    registrarConversa(projeto.caminho, 'C-aaaaaa', { agente: 'claude', claudeSessionId: 'sid-a', terminalApp: 'T-0000000a' })
     writeFileSync(join(projeto.caminho, '.claude', 'orq', 'conversas', 'C-aaaaaa.md'), '# Pedido do Marcus\n\nImportar notas\n')
-    registrarConversa(projeto.caminho, 'C-bbbbbb', { terminalId: 'term_fechado' })
-    const { conversas, vinculos } = montarTasks([lerProjeto(projeto)], [sessao('nova', { painel: 'tab:leaf', estado: 'working' })], semDispatch)
-    expect(conversas.map((c) => [c.id, c.sessao, c.pedido])).toEqual([['C-aaaaaa', 'nova', 'Importar notas']])
-    expect(vinculos.get('nova')?.papel).toBe('orquestrador')
+    registrarConversa(projeto.caminho, 'C-bbbbbb', { agente: 'claude', claudeSessionId: 'sid-b', terminalApp: 'T-0000000b' })
+    const { conversas, vinculos } = montarTasks([lerProjeto(projeto)], [orquestradorDoApp('T-0000000a', 'sid-a', { estado: 'working' })])
+    expect(conversas.map((c) => [c.id, c.sessao, c.pedido])).toEqual([['C-aaaaaa', 'T-0000000a', 'Importar notas']])
+    expect(vinculos.get('T-0000000a')?.papel).toBe('orquestrador')
   })
 
+  it('conversa gravada com as pistas antigas (orcaSessionId, paneKey, terminalId) é lida sem erro e sem elas (AT-R13)', () => {
+    const projeto = projetoTemporario()
+    const pasta = join(projeto.caminho, '.claude', 'orq', 'conversas')
+    mkdirSync(pasta, { recursive: true })
+    const antiga = { v: 1, id: 'C-c0c0c0', iniciadaEm: '2026-11-20T10:00:00.000Z', agente: 'claude', sessionId: 'id-do-plugin', orcaSessionId: 'claude_aaaa', paneKey: 'tab:leaf', terminalId: 'term_1' }
+    writeFileSync(join(pasta, 'C-c0c0c0.json'), JSON.stringify(antiga))
+    writeFileSync(join(pasta, 'C-c1c1c1.json'), JSON.stringify({ ...antiga, id: 'C-c1c1c1', claudeSessionId: 'sid-1' }))
+    const leitura = lerProjeto(projeto)
+    expect(leitura.erro).toBeNull()
+    for (const c of leitura.conversas) for (const campo of ['sessionId', 'orcaSessionId', 'paneKey', 'terminalId']) expect(c).not.toHaveProperty(campo)
+    // A antiga não liga a uma sessão pelas pistas de antes; a com a sessão do Claude Code liga por ela.
+    const parecida = orquestradorDoApp('T-0000000a', 'outra', { titulo: 'Conversa C-c0c0c0', painel: 'tab:leaf', terminal: 'term_1', estado: 'working' })
+    const { conversas } = montarTasks([leitura], [parecida, orquestradorDoApp('T-0000000b', 'sid-1', { estado: 'working' })])
+    expect(conversas.map((c) => [c.id, c.sessao])).toEqual([['C-c1c1c1', 'T-0000000b']])
+  })
   it('task com arquivo inválido aparece com o erro e o caminho; as outras seguem', () => {
     const projeto = projetoTemporario()
     proporTask(projeto.caminho, { titulo: 'Boa', pedido: 'ok' })
     const quebrada = join(projeto.caminho, '.claude', 'orq', 'tasks', 'quebrada')
     mkdirSync(quebrada, { recursive: true })
     writeFileSync(join(quebrada, 'task.json'), '{ isto não é json')
-    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const { tasks } = montarTasks([lerProjeto(projeto)], [])
     expect(tasks.map((t) => [t.id, Boolean(t.erro)]).sort()).toEqual([
       ['boa', false],
       ['quebrada', true]
@@ -428,7 +434,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     definirAgora(projeto.caminho, com.id, 'Lendo o pedido.')
     const gravada = definirAgora(projeto.caminho, com.id, 'Worker codex nos testes.')
     const leituras = [lerProjeto(projeto)]
-    const { tasks } = montarTasks(leituras, [], semDispatch)
+    const { tasks } = montarTasks(leituras, [])
     const cartao = tasks.find((t) => t.id === com.id)
     expect(cartao?.resumoDoAgora).toEqual({ texto: 'Worker codex nos testes.', em: gravada.agora.em })
     expect(historicoDaTask(leituras, 'r1', com.id)?.eventos.filter((e) => e.tipo === 'agora').map((e) => e.texto)).toEqual(['Lendo o pedido.', 'Worker codex nos testes.'])
@@ -443,7 +449,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     const aberta = criarTask(projeto.caminho, { ...base, titulo: 'Aberta', trecho: 'faz c', modo: 'paralelo', motivo: 'x' }).task
     concluirTask(projeto.caminho, com.id, null, { horas: 2.5, motivo: 'script e painel' })
     concluirTask(projeto.caminho, sem.id)
-    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const { tasks } = montarTasks([lerProjeto(projeto)], [])
     const cartao = (id: string) => tasks.find((t) => t.id === id)
     expect(cartao(com.id)?.tempoHumano).toMatchObject({ horas: 2.5, motivo: 'script e painel' })
     expect(Date.parse(cartao(com.id)?.tempoHumano?.em ?? '')).toBeGreaterThan(0)
@@ -469,7 +475,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     const b = projetoTemporario('rb')
     proporTask(a.caminho, { titulo: 'Mesma', pedido: 'a' })
     proporTask(b.caminho, { titulo: 'Mesma', pedido: 'b' })
-    const { tasks } = montarTasks([lerProjeto(a), lerProjeto(b)], [], semDispatch)
+    const { tasks } = montarTasks([lerProjeto(a), lerProjeto(b)], [])
     expect(tasks.map((t) => [t.chave, t.pedido])).toEqual([
       ['ra/mesma', 'a'],
       ['rb/mesma', 'b']
@@ -484,7 +490,7 @@ describe('relerProjeto: só o que o vigia apontou (S1 do mapa dos travamentos)',
     const projeto = projetoTemporario()
     const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
     const b = proporTask(projeto.caminho, { titulo: 'Beta', pedido: 'b' }).task
-    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    registrarConversa(projeto.caminho, 'C-abc123', { agente: 'claude' })
     const anterior = lerProjeto(projeto)
     expect(anterior.pastas).toEqual([a.id, b.id])
 
@@ -505,7 +511,7 @@ describe('relerProjeto: só o que o vigia apontou (S1 do mapa dos travamentos)',
   it('sem nada mudado no disco, não muda e devolve a mesma leitura (a varredura não refaz o retrato à toa)', () => {
     const projeto = projetoTemporario()
     const a = proporTask(projeto.caminho, { titulo: 'Alfa', pedido: 'a' }).task
-    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    registrarConversa(projeto.caminho, 'C-abc123', { agente: 'claude' })
     const anterior = lerProjeto(projeto)
     const r = relerProjeto(projeto, anterior, { tasks: new Set([a.id]), conversas: true })
     expect(r.mudou).toBe(false)
@@ -546,9 +552,9 @@ describe('relerProjeto: só o que o vigia apontou (S1 do mapa dos travamentos)',
 
   it('as conversas só são relidas quando pedidas', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-abc123', { terminalId: 'term_1' })
+    registrarConversa(projeto.caminho, 'C-abc123', { agente: 'claude' })
     const anterior = lerProjeto(projeto)
-    registrarConversa(projeto.caminho, 'C-def456', { terminalId: 'term_2' })
+    registrarConversa(projeto.caminho, 'C-def456', { agente: 'claude' })
     expect(relerProjeto(projeto, anterior, nada).leitura.conversas.map((c) => c.id)).toEqual(['C-abc123'])
     const r = relerProjeto(projeto, anterior, { tasks: new Set(), conversas: true })
     expect(r.mudou).toBe(true)
@@ -582,16 +588,16 @@ describe('fila da conversa no cartão (frente 5)', () => {
 
   it('AT-F13: duas conversas, 8 cartões; pendentes em "Na fila", em andamento pelo orquestrador, concluída e cancelada em "Concluída"', () => {
     const projeto = projetoTemporario()
-    registrarConversa(projeto.caminho, 'C-aaaaaa', { agente: 'claude' })
-    registrarConversa(projeto.caminho, 'C-bbbbbb', { agente: 'claude' })
+    registrarConversa(projeto.caminho, 'C-aaaaaa', { agente: 'claude', claudeSessionId: 'sid-a', terminalApp: 'T-0000000a' })
+    registrarConversa(projeto.caminho, 'C-bbbbbb', { agente: 'claude', claudeSessionId: 'sid-b', terminalApp: 'T-0000000b' })
     const a = conversaComAsQuatro(projeto.caminho, 'C-aaaaaa')
     const b = conversaComAsQuatro(projeto.caminho, 'C-bbbbbb')
     // O orquestrador de C-aaaaaa trabalha; o de C-bbbbbb está parado.
     const sessoes = [
-      sessao('orq-a', { terminal: 'term_a', estado: 'working', titulo: 'Conversa C-aaaaaa' }),
-      sessao('orq-b', { terminal: 'term_b', estado: 'done', titulo: 'Conversa C-bbbbbb' })
+      orquestradorDoApp('T-0000000a', 'sid-a', { estado: 'working' }),
+      orquestradorDoApp('T-0000000b', 'sid-b', { estado: 'done' })
     ]
-    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
     expect(tasks).toHaveLength(8)
     const de = (id: string) => tasks.find((t) => t.id === id)
     expect([a.andando, a.esperando, a.feita, a.desistida].map((id) => [de(id)?.situacao, de(id)?.andamento])).toEqual([
@@ -609,7 +615,7 @@ describe('fila da conversa no cartão (frente 5)', () => {
     expect(de(a.esperando)?.fila).toMatchObject({ origem: 'marcus', trecho: 'faz esperando', modo: 'fila', motivo: 'depende da andando', iniciadaEm: null })
     expect(de(a.desistida)?.fila?.cancelamento).toMatchObject({ por: 'marcus', motivo: 'cancelada pelo Marcus no painel' })
     // O vínculo do orquestrador tem as 4 tasks da conversa dele, inclusive a pendente.
-    expect(vinculos.get('orq-a')?.tasks.map((t) => t.id).sort()).toEqual(Object.values(a).sort())
+    expect(vinculos.get('T-0000000a')?.tasks.map((t) => t.id).sort()).toEqual(Object.values(a).sort())
   })
 
   it('AT-F11 / M13: task antiga sem fila nunca é pendente, entra na ordem da criação e o arquivo não é regravado', () => {
@@ -630,7 +636,7 @@ describe('fila da conversa no cartão (frente 5)', () => {
     const hash = () =>
       Object.fromEntries(readdirSync(pastaDasTasks).map((id) => [id, createHash('sha256').update(readFileSync(join(pastaDasTasks, id, 'task.json'))).digest('hex')]))
     const antes = hash()
-    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const { tasks } = montarTasks([lerProjeto(projeto)], [])
     expect(hash()).toEqual(antes)
     const de = (id: string) => tasks.find((t) => t.id === id)
     expect(de('velha-confirmada')).toMatchObject({ situacao: 'em-andamento', andamento: 'parada' })
@@ -656,7 +662,7 @@ describe('fila da conversa no cartão (frente 5)', () => {
     const andando = criar({ titulo: 'Andando', pedido: 'a', trecho: 'faz a', criterios: ['a pronta'] })
     const pendente = criar({ titulo: 'Pendente', pedido: 'b', trecho: 'faz b', criterios: ['b pronta'], modo: 'fila', motivo: 'depois da a' })
     criarDecisao(projeto.caminho, pendente.id, { categoria: 'escopo', pergunta: 'Inclui o rodapé?', opcoes: ['Sim', 'Não'] })
-    const { tasks } = montarTasks([lerProjeto(projeto)], [], semDispatch)
+    const { tasks } = montarTasks([lerProjeto(projeto)], [])
     const de = (id: string) => tasks.find((t) => t.id === id)
     expect(de(rapida.id)).toMatchObject({ estado: 'concluida', situacao: 'concluida', andamento: 'concluida' })
     expect(de(rapida.id)?.fila?.rapida).toBe(true)
@@ -694,7 +700,7 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
       ['C-a1a1a1', 'maximo', 'maximo'],
       ['C-e0e0e0', 'economico', 'economico']
     ])
-    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes)
     expect(tasks[0].gasto).toBe('economico')
     expect(conversas.map((c) => [c.id, c.gasto])).toEqual([['C-a1a1a1', 'maximo']])
     expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-e0e0e0', gasto: 'economico', avisoDeGastoPendente: false })
@@ -720,7 +726,7 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
       ['C-0d0d0d', true],
       ['C-0e0e0e', false]
     ])
-    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes)
     expect(Object.fromEntries(tasks.map((t) => [t.titulo, t.opencode ?? false]))).toEqual({ Importar: true, Exportar: false })
     expect(conversas.map((c) => [c.id, c.opencode])).toEqual([['C-0d0d0d', true]])
     expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', opencode: true })
@@ -742,7 +748,7 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
       [null, null],
       [null, null]
     ])
-    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    const { tasks, conversas, vinculos } = montarTasks([leitura], sessoes)
     expect(tasks[0].gasto).toBeNull()
     expect(conversas[0].gasto).toBeNull()
     expect(vinculos.get('T-0000000a')).toMatchObject({ gasto: null, avisoDeGastoPendente: false })
@@ -758,7 +764,7 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
       sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }),
       sessao('T-0000000b', { ...doApp, encerrada: true, claudeSessionId: 'sid-2', conversa: 'C-a1a1a1' })
     ]
-    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
     expect(vinculos.get('T-0000000a')).toMatchObject({ gasto: 'maximo', avisoDeGastoPendente: true })
     expect(vinculos.get('T-0000000b')).toMatchObject({ gasto: 'padrao', avisoDeGastoPendente: true })
   })
@@ -769,7 +775,7 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
     const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-e0e0e0' })
     acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000c', resumo: 'build' })
     const sessoes = [sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }), sessao('T-0000000c', { origem: 'app', papelNoApp: 'worker' })]
-    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes, semDispatch)
+    const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
     expect(vinculos.get('T-0000000c')).toEqual({ papel: 'worker', projetoId: 'r1', tasks: [{ id: task.id, titulo: 'Importar' }], conversa: null })
   })
 })
@@ -800,7 +806,7 @@ describe('orquestrador no OpenCode (ensaio fechado): achado pelo terminal, sem c
     const leitura = lerProjeto(projeto)
     expect(leitura.conversas[0]).toMatchObject({ id: 'C-0c0c0c', claudeSessionId: null, orquestradorOpencode: true, terminalApp: 'T-0000000a' })
     const sessoes = [orqOpencode('T-0000000a', 'C-0c0c0c'), sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', agente: 'opencode' })]
-    const { tasks, vinculos } = montarTasks([leitura], sessoes, semDispatch)
+    const { tasks, vinculos } = montarTasks([leitura], sessoes)
     expect(tasks[0]).toMatchObject({ orquestrador: 'T-0000000a', orquestradorRetomavel: false })
     expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', tasks: [{ id: task.id }] })
     expect(vinculos.get('T-0000000b')).toMatchObject({ papel: 'worker' })
@@ -814,14 +820,14 @@ describe('orquestrador no OpenCode (ensaio fechado): achado pelo terminal, sem c
     const conversa = lerProjeto(projeto).conversas[0]
     const worker = sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', agente: 'opencode', conversa: 'C-0c0c0c' })
     expect(sessaoDaConversa(conversa, [worker], 'r1')).toBeNull()
-    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [worker], semDispatch)
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [worker])
     expect(tasks.find((t) => t.id === task.id)?.orquestrador).toBeNull()
     expect(vinculos.get('T-0000000b')?.papel).not.toBe('orquestrador')
     // Conversa comum do app (papel conversa) com o mesmo terminal também não.
     expect(sessaoDaConversa(conversa, [sessao('T-0000000b', { ...doApp, papelNoApp: 'conversa', agente: 'opencode', conversa: 'C-0c0c0c' })], 'r1')).toBeNull()
   })
 
-  it('só o orquestrador desta conversa: o de outra conversa, um do Claude com o mesmo terminal ou um do Orca não assumem', () => {
+  it('só o orquestrador desta conversa: o de outra conversa, um do Claude com o mesmo terminal ou um terminal só com o título da conversa não assumem', () => {
     const projeto = projetoTemporario()
     gravar(projeto, 'C-0c0c0c', 'T-0000000a')
     const conversa = lerProjeto(projeto).conversas[0]
@@ -836,7 +842,7 @@ describe('orquestrador no OpenCode (ensaio fechado): achado pelo terminal, sem c
     const projeto = projetoTemporario()
     gravar(projeto, 'C-0c0c0c', 'T-0000000a')
     const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-0c0c0c' })
-    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [orqOpencode('T-0000000a', 'C-0c0c0c', { encerrada: true })], semDispatch)
+    const { tasks, vinculos } = montarTasks([lerProjeto(projeto)], [orqOpencode('T-0000000a', 'C-0c0c0c', { encerrada: true })])
     expect(tasks[0]).toMatchObject({ orquestrador: null, orquestradorRetomavel: true })
     expect(vinculos.get('T-0000000a')).toMatchObject({ papel: 'orquestrador', conversa: 'C-0c0c0c', tasks: [{ id: task.id }] })
   })

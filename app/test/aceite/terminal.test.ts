@@ -1,5 +1,5 @@
-// Aceite do ORQUESTRADOR_TERMINAL contra o Claude Code real, num projeto de rascunho registrado no Orca
-// (padrão "orq-probe"). Abre um orquestrador e dois workers em terminais do app e encerra tudo ao final.
+// Aceite do ORQUESTRADOR_TERMINAL contra o Claude Code real, num projeto de rascunho da lista do app (padrão
+// "orq-probe"). Abre um orquestrador e dois workers em terminais do app e encerra tudo ao final.
 // Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota. O orquestrador abre em
 // modo Econômico (Opus 5.6 low, o effort mais baixo dos cinco modos), que também prova o modo de gasto (AT-G03,
 // AT-G04, AT-G09). O orquestrador fora do Opus (Ultra Econômico, Sonnet 5.6 medium) é provado sem cota, em
@@ -15,7 +15,7 @@ import type { Projeto, Sessao, TaskCartao } from '@shared/protocolo'
 import { lerConversa } from '../../../skill/orq/scripts/registro.mjs'
 import type { Aviso } from '../../src/main/avisos'
 import { type Motor, criarMotor } from '../../src/main/estado'
-import { criarCli } from '../../src/main/orca/cli'
+import { criarGuarda } from '../../src/main/preferencias'
 import { criarCatalogo } from '../../src/main/terminais/catalogo'
 import { gravarSettings, localizarNode } from '../../src/main/terminais/ganchos'
 import type { Spawn } from '../../src/main/terminais/gerente'
@@ -23,11 +23,13 @@ import { type SessoesDoApp, criarSessoesDoApp } from '../../src/main/terminais/s
 
 const NOME_DO_PROJETO = process.env.ORQ_ACEITE_PROJETO || 'orq-probe'
 const RAIZ = resolve(__dirname, '..', '..', '..')
+/** A lista de projetos do app instalado (`orquestrador.json` em %APPDATA%\orquestrador-app), só lida: o motor grava na cópia em memória. */
+const DADOS_DO_APP = join(process.env.APPDATA || join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'orquestrador-app')
 const ORQ = join(RAIZ, 'skill', 'orq', 'scripts', 'orq.mjs')
 const dados = mkdtempSync(join(tmpdir(), 'orq-aceite-terminal-'))
 const avisos: Aviso[] = []
 const medicoes: Record<string, number> = {}
-let guardados: Projeto[] = []
+let guardados: Projeto[] = criarGuarda(DADOS_DO_APP).projetos()
 let terminais: SessoesDoApp | null = null
 let motor: Motor
 let projeto: Projeto
@@ -93,7 +95,6 @@ beforeAll(async () => {
   if (!node) throw new Error('node não está no PATH')
   const settings = gravarSettings(join(dados, 'ganchos.json'), node, join(RAIZ, 'app', 'scripts', 'gancho.cjs'))
   motor = criarMotor({
-    orca: criarCli(),
     raizDoRepo: RAIZ,
     app: () => terminais,
     janelaVisivel: () => true,
@@ -124,7 +125,7 @@ beforeAll(async () => {
   })
   await motor.ciclo()
   const achado = motor.projetos().find((p) => p.nome === NOME_DO_PROJETO)
-  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está registrado no Orca`)
+  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está na lista do app (${DADOS_DO_APP})`)
   projeto = achado
   const skill = motor.instalarSkill()
   if (!skill.ok) throw new Error(skill.mensagem)
@@ -321,10 +322,4 @@ describe('aceite do terminal do app', () => {
     expect(novas.every((x) => x.model === 'claude-opus-5-6' && x.effort === 'low')).toBe(true)
     expect(sessao(retomada)?.abertura).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-6', effort: 'low' })
   }, 300_000)
-
-  it('AT-T15: sessões do Orca continuam na lista, marcadas como do Orca', () => {
-    const doOrca = motor.estado().sessoes.filter((s) => s.origem === 'orca')
-    if (motor.estado().orca.aberto) expect(doOrca.length).toBeGreaterThan(0)
-    expect(doOrca.every((s) => s.id.startsWith('T-') === false)).toBe(true)
-  })
 })

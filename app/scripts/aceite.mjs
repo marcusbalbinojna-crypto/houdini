@@ -1,6 +1,5 @@
-// Roteiro dos testes de aceite contra o Orca e o Claude Code reais.
-// `npm run aceite` roda todos os arquivos de test/aceite; `npm run aceite:terminal` só o do terminal do app;
-// `npm run aceite -- sair-do-orca` só o do "Trazer para o app" (cria e fecha as próprias sessões no Orca).
+// Roteiro dos testes de aceite contra o Claude Code real.
+// `npm run aceite` roda todos os arquivos de test/aceite; `npm run aceite:terminal` só o do terminal do app.
 // `npm run aceite -- uso` só o do tracker de uso (test/aceite/uso.test.ts): contagem independente de 5 transcrições
 // reais contra a do app (SC1), busca de credencial e rede nos módulos novos (AT-U20) e o hash do
 // ~/.claude/settings.json antes e depois (AT-U10). Só lê arquivos: não abre sessão nem gasta cota.
@@ -10,8 +9,9 @@
 // `npm run aceite -- formatos` só o dos formatos internos (test/aceite/formatos.test.ts, U4): lê as transcrições,
 // subagentes, journals e jobs do Claude Code, os rollouts do Codex e o `claude agents --json`, e falha dizendo qual
 // formato e qual campo sumiu. ORQ_ACEITE_CASA_CLAUDE e ORQ_ACEITE_CASA_CODEX apontam para uma cópia. Também só lê.
-// Os outros abrem sessões do Claude Code no projeto de rascunho e as fecham ao final: gastam cota.
-// ORQ_ACEITE_PROJETO=<nome no Orca> troca o projeto.
+// Os outros abrem sessões do Claude Code no projeto de rascunho e as fecham ao final: gastam cota. O projeto vem da
+// lista do app instalado (`orquestrador.json` em %APPDATA%\orquestrador-app), só lida.
+// ORQ_ACEITE_PROJETO=<nome na lista do app> troca o projeto.
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 

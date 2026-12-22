@@ -116,7 +116,7 @@ export function eventoDaNotificacao(xml: string): EventoDaConversa {
   return { tipo: 'notificacao', resumo: `Notificação do Claude Code${status ? ` · ${ROTULO_DO_STATUS[status] ?? status}` : ''}` }
 }
 
-/** Os textos fixos: os do app (canal/workers.ts, registro/decisoes.ts, registro/gasto.ts, orca/envio.ts) e os do Claude Code. */
+/** Os textos fixos: os do app (canal/workers.ts, registro/decisoes.ts, registro/gasto.ts, pedido.ts) e os do Claude Code. */
 const PADROES: { re: RegExp; evento: (m: RegExpExecArray) => EventoDaConversa }[] = [
   { re: /^<task-notification>/, evento: (m) => eventoDaNotificacao(m.input) },
   { re: /^\[Request interrupted by user for tool use\]/, evento: () => ({ tipo: 'interrupcao', resumo: 'Turno interrompido durante uma ferramenta' }) },
@@ -146,8 +146,7 @@ const PADROES: { re: RegExp; evento: (m: RegExpExecArray) => EventoDaConversa }[
   {
     re: /^A fila da conversa (\S+) tem tasks pendentes e nenhuma em andamento\. /,
     evento: (m) => ({ tipo: 'aviso', resumo: `Seguir a fila da conversa ${m[1]}` })
-  },
-  { re: /^You have (\d+) orchestration messages?\. Run `orca orchestration check/, evento: () => ({ tipo: 'notificacao', resumo: 'Mensagem de orquestração do Orca' }) }
+  }
 ]
 
 const PADRAO_DA_ORIGEM: Record<Exclude<OrigemDigitada, 'marcus'>, EventoDaConversa> = {

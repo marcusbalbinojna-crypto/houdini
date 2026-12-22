@@ -1,4 +1,4 @@
-// Aceite das Tarefas programadas (U3) contra o Claude Code real, no projeto de rascunho registrado no Orca (padrão
+// Aceite das Tarefas programadas (U3) contra o Claude Code real, no projeto de rascunho da lista do app (padrão
 // "orq-probe"), com o relógio injetado: a hora "de agora" é a do teste, e o resto (sessão, ganchos, leitura do
 // RESULTADO, encerramento, tempo máximo) é o de verdade. O tarefas.json e o catálogo ficam numa pasta temporária;
 // nada do app instalado nem dos dados do Marcus é tocado. Gasta cota (Ultra Econômico) e leva uns 8 minutos, por
@@ -24,7 +24,6 @@ import { criarEstadoEmDisco } from '../../src/main/computer/estadoEmDisco'
 import { criarPastaDoServidor } from '../../src/main/computer/pasta'
 import { type CifraDoSelo, criarSelo, gravarSelo } from '../../src/main/computer/selo'
 import { type Motor, criarMotor } from '../../src/main/estado'
-import { criarCli } from '../../src/main/orca/cli'
 import type { AvisoDaTarefa } from '../../src/main/tarefas/relogio'
 import { type Tarefas, criarTarefas } from '../../src/main/tarefas/servico'
 import { criarCatalogo } from '../../src/main/terminais/catalogo'
@@ -35,8 +34,10 @@ import { type SessoesDoApp, criarSessoesDoApp } from '../../src/main/terminais/s
 
 const NOME_DO_PROJETO = process.env.ORQ_ACEITE_PROJETO || 'orq-probe'
 const RAIZ = resolve(__dirname, '..', '..', '..')
+/** A lista de projetos do app instalado (`orquestrador.json` em %APPDATA%\orquestrador-app), só lida: o motor grava na cópia em memória. */
+const DADOS_DO_APP = join(process.env.APPDATA || join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'orquestrador-app')
 const dados = mkdtempSync(join(tmpdir(), 'orq-aceite-tarefas-'))
-let guardados: Projeto[] = []
+let guardados: Projeto[] = criarGuarda(DADOS_DO_APP).projetos()
 let terminais: SessoesDoApp | null = null
 let motor: Motor
 let projeto: Projeto
@@ -173,7 +174,6 @@ beforeAll(async () => {
     aoMudar: () => motor?.marcarApp()
   })
   motor = criarMotor({
-    orca: criarCli(),
     raizDoRepo: RAIZ,
     app: () => terminais,
     janelaVisivel: () => true,
@@ -215,7 +215,7 @@ beforeAll(async () => {
   await central.abrir(terminais.vivosAgora())
   await motor.ciclo()
   const achado = motor.projetos().find((p) => p.nome === NOME_DO_PROJETO)
-  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está registrado no Orca`)
+  if (!achado) throw new Error(`projeto "${NOME_DO_PROJETO}" não está na lista do app (${DADOS_DO_APP})`)
   projeto = achado
 }, 60_000)
 

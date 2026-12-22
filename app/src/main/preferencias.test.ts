@@ -128,30 +128,52 @@ describe('seções do painel da task nas preferências', () => {
 })
 
 describe('guarda do orquestrador.json', () => {
-  it('projeto adicionado, removidos e trazidas sobrevivem a reabrir o app (AT-S02)', () => {
+  it('projeto adicionado sobrevive a reabrir o app (AT-S02)', () => {
     const dados = pasta()
     const guarda = criarGuarda(dados)
     // As skills liberadas no projeto (P-4) vão junto: o que o Marcus editou na tela Projetos vale depois de reabrir.
-    const projeto = { id: 'P-0000000a', nome: 'teste-orq', caminho: 'D:\teste-orq', origem: 'app' as const, orcaId: null, adicionadoEm: '2026-11-23T12:00:00.000Z', skillsLiberadas: ['hyperframes', 'logo-design'] }
+    const projeto = { id: 'P-0000000a', nome: 'teste-orq', caminho: 'D:\\teste-orq', adicionadoEm: '2026-11-23T12:00:00.000Z', skillsLiberadas: ['hyperframes', 'logo-design'] }
     expect(guarda.salvarProjetos([projeto])).toBe(true)
-    guarda.salvarRemovidos([{ orcaId: 'r-hub', caminho: 'C:\axion-hub' }])
-    guarda.salvarTrazidas([{ orcaSessionId: 'o1', claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', terminalApp: 'T-0000000b', em: 'x' }])
-
-    const reaberta = criarGuarda(dados)
-    expect(reaberta.projetos()).toEqual([projeto])
-    expect(reaberta.removidos()).toEqual([{ orcaId: 'r-hub', caminho: 'C:\axion-hub' }])
-    expect(reaberta.trazidas().map((t) => t.orcaSessionId)).toEqual(['o1'])
+    expect(criarGuarda(dados).projetos()).toEqual([projeto])
   })
 
-  it('lista no formato antigo vira projetos do Orca, com o id do Orca', () => {
+  it('lista no formato mais antigo, sem origem, vira projetos do app com o mesmo id (AT-R12)', () => {
     const dados = pasta()
-    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, projetos: [{ id: 'r1', nome: 'orquestrador', caminho: 'C:\orquestrador' }, { lixo: true }] }))
-    expect(criarGuarda(dados).projetos()).toEqual([{ id: 'r1', nome: 'orquestrador', caminho: 'C:\orquestrador', origem: 'orca', orcaId: 'r1', adicionadoEm: '', skillsLiberadas: [] }])
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, projetos: [{ id: 'r1', nome: 'orquestrador', caminho: 'C:\\orquestrador' }, { lixo: true }] }))
+    expect(criarGuarda(dados).projetos()).toEqual([{ id: 'r1', nome: 'orquestrador', caminho: 'C:\\orquestrador', adicionadoEm: '', skillsLiberadas: [] }])
   })
 
+  it('gravação comum depois da atualização: somem os campos antigos, os ids e o resto ficam iguais (AT-R11)', () => {
+    const dados = pasta()
+    const arquivo = join(dados, 'orquestrador.json')
+    // O formato de 21/12, com ids fictícios: projeto com a origem antiga, projeto do app, e as duas listas antigas.
+    const antigo = {
+      v: 1,
+      janela: { width: 1280, height: 800, maximizada: false },
+      projetos: [
+        { id: '0f0e0d0c-0b0a-4908-8706-050403020101', nome: 'loja', caminho: 'C:\\Projetos\\loja', origem: 'orca', orcaId: '0f0e0d0c-0b0a-4908-8706-050403020101', adicionadoEm: '', skillsLiberadas: ['logo-design'], logo: 'C:\\Projetos\\loja\\marca.png' },
+        { id: 'P-0000000b', nome: 'pasta', caminho: 'D:\\pasta', origem: 'app', orcaId: null, adicionadoEm: '2026-12-01T10:00:00.000Z', skillsLiberadas: [] }
+      ],
+      projetosRemovidos: [],
+      trazidasDoOrca: []
+    }
+    writeFileSync(arquivo, JSON.stringify(antigo))
+    const guarda = criarGuarda(dados)
+    // Qualquer preferência que o Marcus mude grava o arquivo inteiro.
+    guarda.salvarPreferencias({ ...guarda.preferencias(), tela: 'quadro' })
+    const gravado = JSON.parse(readFileSync(arquivo, 'utf8'))
+    for (const campo of ['projetosRemovidos', 'trazidasDoOrca']) expect(gravado).not.toHaveProperty(campo)
+    for (const p of gravado.projetos) {
+      expect(p).not.toHaveProperty('origem')
+      expect(p).not.toHaveProperty('orcaId')
+    }
+    expect(gravado.projetos).toEqual(antigo.projetos.map(({ origem: _o, orcaId: _i, ...resto }) => resto))
+    expect(gravado.janela).toEqual(antigo.janela)
+    expect(gravado.preferencias.tela).toBe('quadro')
+  })
   it('projeto gravado antes das skills por projeto ganha o valor inicial; gravado de novo, o campo fica no arquivo (P-4, D-002)', () => {
     const dados = pasta()
-    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, projetos: [{ id: 'r-hub', nome: 'axion-hub', caminho: 'C:/axion-hub', origem: 'orca', orcaId: 'r-hub', adicionadoEm: '' }] }))
+    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify({ v: 1, projetos: [{ id: 'r-hub', nome: 'axion-hub', caminho: 'C:/axion-hub', adicionadoEm: '' }] }))
     const guarda = criarGuarda(dados)
     const DO_AXION = ['dominio-db', 'dominio-instrutor', 'dominio-sistema', 'escala-trabalho', 'reforma-tributaria', 'orcamento']
     expect(guarda.projetos()[0].skillsLiberadas).toEqual(DO_AXION)
@@ -162,17 +184,6 @@ describe('guarda do orquestrador.json', () => {
     expect(criarGuarda(dados).projetos()[0].skillsLiberadas).toEqual(DO_AXION.filter((s) => s !== 'orcamento'))
   })
 
-  it('guarda só as 200 trazidas mais recentes e ignora as mal formadas', () => {
-    const dados = pasta()
-    const guarda = criarGuarda(dados)
-    guarda.salvarTrazidas(Array.from({ length: 205 }, (_, i) => ({ orcaSessionId: `o${i}`, claudeSessionId: 'c', terminalApp: 'T', em: '' })))
-    expect(guarda.trazidas()).toHaveLength(200)
-    expect(guarda.trazidas()[0].orcaSessionId).toBe('o5')
-    const gravado = JSON.parse(readFileSync(join(dados, 'orquestrador.json'), 'utf8'))
-    gravado.trazidasDoOrca.push({ orcaSessionId: 1 })
-    writeFileSync(join(dados, 'orquestrador.json'), JSON.stringify(gravado))
-    expect(criarGuarda(dados).trazidas()).toHaveLength(200)
-  })
 })
 
 describe('onde os terminais rodam (M10)', () => {

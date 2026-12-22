@@ -26,7 +26,6 @@ function estadoInicial(): Registro {
   return {
     agora: 1,
     terminaisDoApp: true,
-    orca: { aberto: false, versao: null, motivo: 'fechado' },
     skill: { estado: 'ok', aviso: null },
     projetos: [{ id: 'P-1', nome: 'um', logo: 'houdini-logo://logo/P-1?v=1' }],
     sessoes: ['T-1', 'T-2', 'T-3'].map((id, i) => sessao(id, i)),
@@ -59,7 +58,7 @@ function mudar(e: Registro, r: ReturnType<typeof sorteador>, passo: number): Reg
       itens.reverse()
       break
     case 4: // campo do topo
-      novo.orca = { aberto: r.ate(2) === 1, versao: `1.${passo}`, motivo: null }
+      novo.terminaisDoApp = r.ate(2) === 1
       break
     case 5: // opcional entra e sai
       if ('escritorio' in novo) delete novo.escritorio
