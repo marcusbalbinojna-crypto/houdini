@@ -101,7 +101,7 @@ const AJUDA = `orq: registro de tasks do orquestrador
                   grava o resumo do agora na mesma chamada, depois da ação e com a mesma regra do comando agora.
                   Se a ação falha, o agora não é gravado.
 
-Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
+Workers no Houdini (só num terminal do app; fora dele, "worker" é recusado):
   worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex|agy|opencode] [--worktree NOME] [--pasta CAMINHO]
                   [--modelo <id>] [--effort <nível>] [--motivo-modelo "<uma linha, até 300 caracteres>"]
                   (Claude: claude-opus-5-6|claude-sonnet-5-6|claude-haiku-5-5|claude-fable-5-2, effort low..max;

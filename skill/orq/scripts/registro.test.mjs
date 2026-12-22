@@ -31,7 +31,6 @@ import {
   desfazerJuncoesNodeModules,
   fecharConfirmacaoDaCancelada,
   filaDe,
-  garantirQuadro,
   iniciarTask,
   lerAviso,
   lerConversa,
@@ -236,9 +235,7 @@ test('id de task não pode sair da pasta', () => {
   assert.throws(() => pastaTask(projeto, '../fora'), /id de task inválido/)
 })
 
-test('quadro e conversa', () => {
-  const arquivo = garantirQuadro(projeto, { projectId: 'p1', nome: 'demo' })
-  assert.deepEqual(JSON.parse(readFileSync(arquivo, 'utf8')), { v: 1, projectId: 'p1', nome: 'demo' })
+test('conversa', () => {
   registrarConversa(projeto, 'C-ab12cd', { agente: 'claude', sessionId: 's1' })
   registrarConversa(projeto, 'C-ab12cd', { terminalId: 't1' })
   const conversa = lerConversa(projeto, 'C-ab12cd')

@@ -1256,15 +1256,6 @@ export function marcarAvisoEntregue(projeto, id, avisoId) {
   return marcado
 }
 
-/** O arquivo que a aba Quadro abre. Guarda só a identidade do projeto. */
-export function garantirQuadro(projeto, { projectId, nome }) {
-  const pasta = pastaOrq(projeto)
-  mkdirSync(pasta, { recursive: true })
-  const arquivo = join(pasta, 'quadro.orqboard')
-  if (!existsSync(arquivo)) gravarJson(arquivo, { v: 1, projectId, nome })
-  return arquivo
-}
-
 export function registrarConversa(projeto, conversa, dados) {
   if (!/^C-[a-z0-9]{4,12}$/.test(conversa)) throw new ErroRegistro(`id de conversa inválido: ${conversa}`)
   const pasta = join(pastaOrq(projeto), 'conversas')

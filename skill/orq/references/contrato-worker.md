@@ -17,7 +17,7 @@ Abaixo de 7, leia mais ou suba a dúvida à pessoa que usa o app antes de inicia
 
 ## O brief, nesta ordem
 
-0. A primeira linha é a etiqueta e um título curto: `[orq:<id da task>] <o que este worker faz>`. O quadro usa a etiqueta para mostrar o worker embaixo da task. No app Orquestrador, grave o brief inteiro num arquivo (`.claude/orq/tasks/<task>/brief-<nome>.md`) e passe o caminho em `orq.mjs worker abrir --brief`: o worker recebe só "leia o brief em ... e execute".
+0. Grave o brief inteiro num arquivo (`.claude/orq/tasks/<task>/brief-<nome>.md`) e passe o caminho em `orq.mjs worker abrir --brief`: o worker recebe só "leia o brief em ... e execute".
 1. Uma linha dizendo onde esta unidade se encaixa na task.
 2. O objetivo e a definição de pronto, escritos como checagens que passam ou falham.
 3. Os caminhos que o worker possui e o que ele deve deixar intocado. Para worker de leitura, diga "somente leitura".
@@ -69,7 +69,7 @@ Uma conversa aberta pelo app tem um modo de gasto, um de cinco, do mais barato a
 - **O aviso de troca**, que o app digita quando você está parado: `O Marcus trocou o modo de gasto da conversa C-xxxxxx para <Rótulo> (gasto=<valor>). Abra os próximos workers no perfil deste modo; os que já estão abertos seguem como estão.` Dali em diante, todo worker novo abre no perfil novo, inclusive um worker novo para refazer uma entrega devolvida. Os workers já abertos não mudam: não os encerre nem os reabra por causa da troca, e o retrabalho mandado com `worker enviar` segue no modelo em que o worker abriu. Anote a troca no `registro.md` de cada task aberta da conversa.
 - **O campo `gasto` de `.claude/orq/conversas/C-xxxxxx.json`** (ao lado do pedido, na pasta principal do projeto) é a fonte da verdade do modo atual. Leia-o ao retomar a conversa e sempre que tiver dúvida. Se ele disser um modo diferente do da frase ou do último aviso, vale o do arquivo: o aviso pode estar na fila esperando você parar.
 
-O modo vale para todas as tasks da conversa, não para uma task só. Conversa sem a frase e sem `gasto` no arquivo (aberta antes dos modos, pelo Orca ou trazida do Orca) não tem modo: siga "Conversa sem modo", abaixo.
+O modo vale para todas as tasks da conversa, não para uma task só. Conversa sem a frase e sem `gasto` no arquivo (aberta antes dos modos) não tem modo: siga "Conversa sem modo", abaixo.
 
 Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem em você nem num worker (o `/effort` digitado grava o nível como padrão do Marcus). Você passa ao perfil do modo novo quando o app te retomar.
 
@@ -158,8 +158,6 @@ O `deepseek-v4.1-flash` só funciona com a região "Global" ligada na conta do G
 - **OpenCode** (`--agente opencode`, ids `provedor/modelo` do `opencode models`, como `opencode-go/glm-5.3`): `--modelo` é obrigatório e `--effort` é recusado; os gratuitos (`*-free`, Big Pickle) e os `*-contributor` são recusados (treinam com o que recebem). Ele não entra nos perfis dos modos de gasto: só quando o Marcus pedir ou com o Modo OpenCode (acima). O app recusa abrir (e retomar) o OpenCode em pasta com `.env`, `*.env`, `.env.*` (menos `.env.example` e `.env.sample`), `.pem`, `.key`, `.pfx` ou `.p12` fora de `node_modules`, porque o grep dele lê esses arquivos; use uma worktree limpa. Todo comando de shell dele pede aprovação na tela e quem aprova é a pessoa que usa o app: enquanto a caixa "Permission required" estiver aberta, `worker enviar` é recusado e o worker fica como "esperando você". O pedido inicial é digitado pelo app uns segundos depois de abrir (quando a tela mostra o modelo), não vai na linha de comando.
 - **Cota.** O rodapé do app mostra a cota do Claude, a do Codex e a do Antigravity, com o horário em que cada limite volta. Antes de mandar trabalho grande ao Codex ou ao agy, confira o chip; se o limite de 5 horas ou da semana estiver acima de 90%, use a alternativa. O OpenCode não tem chip nem consumo no app.
 - **Retomada.** Depois de reiniciar, o app retoma os workers do Codex, do agy e do OpenCode na mesma sessão do CLI, parados; quando não acha a sessão, o aviso diz "não foi retomado" e você decide abrir outro.
-
-Fora do app (orquestração do Orca) não há escolha de modelo nem modo de gasto; se a quebra sugeria um modelo, registre na nota do worker que a sugestão não pôde ser seguida.
 
 ## Ler a entrega
 

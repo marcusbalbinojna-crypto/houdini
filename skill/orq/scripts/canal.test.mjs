@@ -65,10 +65,10 @@ test('worker encerrar com --remover-worktree (sem valor) e recusa do app como er
   }
 })
 
-test('fora de um terminal do app, o comando diz para usar a orquestração do Orca', async () => {
+test('fora de um terminal do app, o worker é recusado com a mensagem de abrir a conversa no Houdini', async () => {
   const r = await orq(['worker', 'listar', '--task', 'importar'], {})
   assert.equal(r.codigo, 1)
-  assert.match(r.erro, /não é do app Orquestrador/)
+  assert.match(r.erro, /este terminal não é do Houdini: workers só abrem num terminal do app/)
 })
 
 test('ação desconhecida é recusada antes de ir ao app', async () => {
