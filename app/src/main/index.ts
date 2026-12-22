@@ -77,7 +77,7 @@ import { criarSaida } from './saida'
 import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
 import { criarThreadDeLeitura } from './uso/thread'
 
-// Instalado, a skill orq vai em resources/plugin/skill/orq (extraResources do electron-builder.yml).
+// Instalado, a skill orq vai em resources/skill/orq (extraResources do electron-builder.yml).
 const raizDoRepo = process.env.ORQ_REPO || (app.isPackaged ? process.resourcesPath : resolve(app.getAppPath(), '..'))
 /** Instalado, o que roda fora do Electron fica em app.asar.unpacked; em desenvolvimento, é a pasta `app/`. */
 const pastaDesempacotada = app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked')

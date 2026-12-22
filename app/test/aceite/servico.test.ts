@@ -24,7 +24,7 @@ const SERVICO = join(APP, 'out', 'servico', 'servico.cjs')
 const CLI = join(APP, 'scripts', 'servico.mjs')
 const GANCHO = join(APP, 'scripts', 'gancho.cjs')
 const STATUSLINE = join(APP, 'scripts', 'statusline.cjs')
-const CANAL_MJS = resolve(APP, '..', 'plugin', 'skill', 'orq', 'scripts', 'canal.mjs')
+const CANAL_MJS = resolve(APP, '..', 'skill', 'orq', 'scripts', 'canal.mjs')
 const CMD = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'
 /**
  * O terminal do Houdini real em que este teste pode rodar (o orquestrador o roda) tem o canal, a ficha e as marcas do

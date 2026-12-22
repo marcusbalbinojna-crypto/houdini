@@ -2,10 +2,10 @@
 // orquestrador com uma linha fixa, só com ele parado. O aviso pendente é a diferença entre `gasto` e `gastoAvisado`:
 // sobrevive a uma saída do app, sai sozinho no ciclo do motor e some se o Marcus voltar ao modo anterior antes da
 // entrega. O processo vivo nunca muda de modelo nem de effort aqui: nada de `/model` nem `/effort` (M19).
-import { lerConversa, registrarConversa } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerConversa, registrarConversa } from '../../../../skill/orq/scripts/registro.mjs'
 import { type Gasto, MENSAGEM_DO_GASTO, ROTULO_DO_GASTO, ehGasto } from '@shared/gasto'
 import type { Entrega, Projeto, Sessao } from '@shared/protocolo'
-import { Recusa } from '../orca/envio'
+import { Recusa } from '../recusa'
 import { INTERVALO_DE_REAVISO_MS } from './decisoes'
 
 /** A linha fixa de M17. Contrato com a skill (U3): só o rótulo e o valor da lista, nada lido do JSON sem `ehGasto`. */

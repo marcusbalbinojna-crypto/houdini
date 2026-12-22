@@ -12,7 +12,7 @@ import {
   situacaoNaFila,
   tasksDaConversa,
   vizinhaNaFila
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import type { CancelamentoNaFila, Entrega, Projeto, Resultado, SituacaoNaFila } from '@shared/protocolo'
 import type { Decisoes } from './decisoes'
 

@@ -16,7 +16,7 @@ import {
   proporTask,
   registrarConversa,
   responderDecisao
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import type { Projeto, Sessao } from '@shared/protocolo'
 import {
   type ConversaLida,

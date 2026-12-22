@@ -1,9 +1,9 @@
 // Arquivo do kanban de um projeto (DESIGN_KANBAN_DE_PROJETOS, Decisões 116, 118 e 124): <projeto>/.claude/orq/kanban/
 // kanban.json, fora do git. Lê, aplica a operação pura e grava com troca de nome atômica; arquivo que o app não
-// entende nunca é sobrescrito. Não conhece terminal, sessão, envio, canal nem Orca: nada daqui abre agente (M6).
+// entende nunca é sobrescrito. Não conhece terminal, sessão, envio nem canal: nada daqui abre agente (M6).
 import { readFileSync, rmSync, statSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { gravarJson, pastaOrq } from '../../../plugin/skill/orq/scripts/registro.mjs'
+import { gravarJson, pastaOrq } from '../../../skill/orq/scripts/registro.mjs'
 import { ErroDeVersaoDoKanban, ErroDoKanban, type Kanban, type LeituraDoKanban, type OperacaoDoKanban, aplicarOperacao, validarKanban } from '@shared/kanban'
 
 /** Acima disto o arquivo não é lido nem gravado: com centenas de cartões ele fica em dezenas de KB. */

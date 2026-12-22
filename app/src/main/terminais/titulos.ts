@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pastaOrq } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { pastaOrq } from '../../../../skill/orq/scripts/registro.mjs'
 import type { Catalogo, RegistroDeSessao } from './catalogo'
 import { ambienteLimpo, comandoDeAbertura, localizarAgente } from './gerente'
 

@@ -2,9 +2,12 @@
 // para aumentar. Para sessões do Claude Code, o texto inteiro está na transcrição que o próprio Claude grava em
 // ~/.claude/projects/<pasta>/<sessão>.jsonl. Este módulo só lê esses arquivos; sem achar, a mensagem fica cortada.
 import { closeSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Conversa, EntradaDaConversa } from '@shared/protocolo'
+import { pastaDasTranscricoes } from '../terminais/transcricaoDoApp'
+
+// Reexportada para os testes deste módulo e o aceite sair-do-orca, que saem com ele (U4).
+export { pastaDasTranscricoes }
 
 export const MARCA_DE_CORTE = '… (truncated)'
 const PREFIXO_MINIMO = 80
@@ -18,11 +21,6 @@ export function prefixoCortado(texto: string): string | null {
   if (!texto.endsWith(MARCA_DE_CORTE)) return null
   const prefixo = texto.slice(0, texto.length - MARCA_DE_CORTE.length).trimEnd()
   return prefixo.length >= PREFIXO_MINIMO ? prefixo : null
-}
-
-/** Pasta das transcrições do Claude Code para um workspace: o caminho com tudo que não é letra ou número virando "-". */
-export function pastaDasTranscricoes(caminhoDoWorkspace: string, casa: string = homedir()): string {
-  return join(casa, '.claude', 'projects', caminhoDoWorkspace.replace(/[^a-zA-Z0-9]/g, '-'))
 }
 
 /** Os textos de mensagens (do usuário e do agente) de um trecho de transcrição, na ordem do arquivo. */

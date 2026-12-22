@@ -28,8 +28,8 @@ asarUnpack:
   - out/servico/**
 # A skill orq vai junto: no app instalado a raiz do repositório é a pasta resources.
 extraResources:
-  - from: ../plugin/skill/orq
-    to: plugin/skill/orq
+  - from: ../skill/orq
+    to: skill/orq
 # Releases no GitHub (Decisão 105). O token nunca fica aqui: o de leitura vem de app/.env.local, o de escrita do
 # ambiente do comando de release. Dono e repositório iguais às constantes de src/main/atualizacao/feed.ts (um teste
 # confere).

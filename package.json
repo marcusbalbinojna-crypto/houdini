@@ -2,20 +2,12 @@
   "name": "orquestrador",
   "private": true,
   "license": "Apache-2.0",
-  "description": "App do Windows e plugin do Orca para acompanhar e responder as sessões de IA de todos os projetos.",
+  "description": "App do Windows para acompanhar e responder as sessões de IA de todos os projetos.",
   "scripts": {
     "app": "npm --prefix app run dev",
     "app:check": "npm --prefix app run check",
     "app:aceite": "npm --prefix app run aceite",
-    "typecheck": "tsc -p plugin",
-    "test:registro": "node --test plugin/skill/orq/scripts/registro.test.mjs",
-    "test:perfis": "node --test plugin/skill/orq/scripts/perfis.test.mjs",
-    "test:plugin": "orca plugin test plugin --json",
-    "validate": "orca plugin validate plugin --json",
-    "check": "npm run typecheck && npm run validate && npm run test:registro && npm run test:perfis && npm run test:plugin"
-  },
-  "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "^5.6.0"
+    "test:skill": "node --test \"skill/orq/scripts/*.test.mjs\"",
+    "check": "npm run test:skill && npm run app:check"
   }
 }

@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { lerEventos, listarConversas, listarTasks, pastaTask } from '../../../../plugin/skill/orq/scripts/registro.mjs'
+import { lerEventos, listarConversas, listarTasks, pastaTask } from '../../../../skill/orq/scripts/registro.mjs'
 import { faltasNaStatusline, faltasNoContextoDaStatusline, textoDoAviso } from '@shared/formatos'
 import type { Projeto } from '@shared/protocolo'
 import {

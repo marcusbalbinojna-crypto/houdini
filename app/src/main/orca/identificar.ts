@@ -5,9 +5,10 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { CandidataDeTranscricao, Sessao } from '@shared/protocolo'
+import { Recusa } from '../recusa'
+import { pastaDasTranscricoes } from '../terminais/transcricaoDoApp'
 import { type Cli, ErroDoOrca } from './cli'
-import { Recusa } from './envio'
-import { pastaDasTranscricoes, prefixoCortado } from './transcricao'
+import { prefixoCortado } from './transcricao'
 
 export const CAUDA_BYTES = 3 * 1024 * 1024
 export const LIMITE_DE_ARQUIVOS = 500

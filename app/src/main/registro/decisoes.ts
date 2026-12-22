@@ -13,7 +13,7 @@ import {
   marcarAvisoEntregue,
   pastaTask,
   responderDecisao
-} from '../../../../plugin/skill/orq/scripts/registro.mjs'
+} from '../../../../skill/orq/scripts/registro.mjs'
 import {
   OPCAO_CONFIRMAR_TAREFA,
   OPCAO_RECUSAR_TAREFA,

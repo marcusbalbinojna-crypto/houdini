@@ -1091,7 +1091,7 @@ function scriptsDeAntes() {
   const scripts = []
   const instalado = process.env.ORQ_SCRIPT_INSTALADO ?? join(homedir(), '.claude', 'skills', 'orq', 'scripts', 'orq.mjs')
   if (existsSync(instalado)) scripts.push({ nome: 'instalado', orq: instalado })
-  const raiz = join(dirname(ORQ), '..', '..', '..', '..')
+  const raiz = join(dirname(ORQ), '..', '..', '..')
   const pasta = mkdtempSync(join(tmpdir(), 'orq-2b48122-'))
   try {
     for (const arquivo of ['orq.mjs', 'registro.mjs', 'canal.mjs']) {
