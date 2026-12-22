@@ -14,7 +14,7 @@ export function pastaDasTranscricoes(caminhoDoWorkspace: string, casa: string = 
   return join(casa, '.claude', 'projects', caminhoDoWorkspace.replace(/[^a-zA-Z0-9]/g, '-'))
 }
 
-/** Primeira leitura (e arquivo que cresceu muito entre duas): só o fim, como a do completador (transcricao.ts). */
+/** Primeira leitura (e arquivo que cresceu muito entre duas): só o fim do arquivo. */
 export const CAUDA_DO_CHAT = 3 * 1024 * 1024
 /** Transcrições lembradas ao mesmo tempo (a aberta, as de antes de um /clear, a sessão vizinha). */
 const LEMBRADAS = 8

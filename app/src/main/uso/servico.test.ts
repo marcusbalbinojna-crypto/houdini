@@ -102,7 +102,7 @@ function cenarioDaTask() {
     id: 'p1',
     caminho: PROJETO,
     conversas: [{ id: 'C-aaaa01', claudeSessionId: S(1) }],
-    tasks: [{ id: 'importar', conversa: 'C-aaaa01', criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a', undefined, { modelo: 'claude-haiku-5-5' }), iniciado('T-0000000b', undefined, { modelo: 'claude-opus-5-5' })] }]
+    tasks: [{ id: 'importar', conversa: 'C-aaaa01', fimEm: null, eventos: [iniciado('T-0000000a', undefined, { modelo: 'claude-haiku-5-5' }), iniciado('T-0000000b', undefined, { modelo: 'claude-opus-5-5' })] }]
   }
   const catalogo = [
     registro({ id: 'T-00000001', papel: 'orquestrador', task: null, conversa: 'C-aaaa01', claudeSessionId: S(1) }),
@@ -129,7 +129,7 @@ function cenarioDaTask() {
 
 describe('catálogo e ligações (S4 do mapa dos travamentos)', () => {
   it('o aviso de sessões mudadas só relê o registro quando muda um campo do catálogo que as ligações usam', async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000a')] }] }
     const catalogo = [registro({ id: 'T-0000000a', claudeSessionId: S(1) })]
     const m = montar({ registro: registroDoProjeto, catalogo })
     await m.passarEm(5_000)
@@ -183,7 +183,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
       [S(2), S(3)],
       [S(3), S(2)]
     ]) {
-      const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a')] }] }
+      const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000a')] }] }
       const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000a', claudeSessionId: ordem[1], sessoesAnteriores: [ordem[0]] })] })
       const copiada = linhaDoAssistente({ id: 'mesma', requestId: 'r', uso: { output: 30 } })
       gravarLinhas(m.transcricao(S(2)), [copiada, linhaDoAssistente({ id: 'so-s2', uso: { output: 1 } })])
@@ -194,7 +194,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
   })
 
   it('linha sem requestId, sem message.id, quebrada e pela metade; completada, conta uma vez (AT-U03)', async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
     const metade = linhaDoAssistente({ id: 'm-fim', uso: { output: 1000 } })
     gravarLinhas(m.transcricao(S(4)), [linhaDoAssistente({ id: 'sem-req', requestId: null, uso: { output: 1 } }), linhaDoAssistente({ id: null, uuid: 'u-sem-id', uso: { output: 2 } }), '{"type":"assistant" quebrada'])
@@ -215,8 +215,8 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
       caminho: PROJETO,
       conversas: [{ id: 'C-bbbb01', claudeSessionId: S(10) }],
       tasks: [
-        { id: 'a', conversa: 'C-bbbb01', criadaEm: 0, fimEm: null, eventos: [ev('2026-11-24T12:00:00Z'), ev('2026-11-24T12:20:00Z')] },
-        { id: 'b', conversa: 'C-bbbb01', criadaEm: 0, fimEm: null, eventos: [ev('2026-11-24T12:10:00Z'), { em: '2026-11-24T12:12:00Z', tipo: 'worker-terminou', ator: 'app' }] }
+        { id: 'a', conversa: 'C-bbbb01', fimEm: null, eventos: [ev('2026-11-24T12:00:00Z'), ev('2026-11-24T12:20:00Z')] },
+        { id: 'b', conversa: 'C-bbbb01', fimEm: null, eventos: [ev('2026-11-24T12:10:00Z'), { em: '2026-11-24T12:12:00Z', tipo: 'worker-terminou', ator: 'app' }] }
       ]
     }
     const m = montar({ registro: registroDoProjeto, catalogo: [] })
@@ -239,7 +239,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
       id: 'p1',
       caminho: PROJETO,
       conversas: [{ id: 'C-antiga', claudeSessionId: null }],
-      tasks: [{ id: 'importar', conversa: 'C-antiga', criadaEm: 0, fimEm: null, eventos: [{ em: '2026-11-24T11:00:00.000Z', tipo: 'worker-iniciado', ator: 'orquestrador', dispatch: 'disp-1' }, iniciado('T-0000000a')] }]
+      tasks: [{ id: 'importar', conversa: 'C-antiga', fimEm: null, eventos: [{ em: '2026-11-24T11:00:00.000Z', tipo: 'worker-iniciado', ator: 'orquestrador', dispatch: 'disp-1' }, iniciado('T-0000000a')] }]
     }
     const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000a', claudeSessionId: S(51) })] })
     // S(50): transcrição solta na pasta do projeto (a do orquestrador antigo); S(51): o worker do app.
@@ -256,7 +256,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
   })
 
   it('worker sem transcrição: "sem transcrição" e a task fica parcial (AT-U21)', async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000c'), iniciado('T-0000000d')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000c'), iniciado('T-0000000d')] }] }
     const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000c', claudeSessionId: S(9), transcricao: null }), registro({ id: 'T-0000000d', claudeSessionId: S(8) })] })
     gravarLinhas(m.transcricao(S(8)), [linhaDoAssistente({ id: 'ok', uso: { output: 5 } })])
     await m.passar()
@@ -272,7 +272,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
       id: 'p1',
       caminho: PROJETO,
       conversas: [{ id: 'C-cccc01', claudeSessionId: S(61) }],
-      tasks: [{ id: 'importar', conversa: 'C-cccc01', criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a')] }]
+      tasks: [{ id: 'importar', conversa: 'C-cccc01', fimEm: null, eventos: [iniciado('T-0000000a')] }]
     }
     const catalogo = [
       registro({ id: 'T-00000001', papel: 'orquestrador', task: null, conversa: 'C-cccc01', claudeSessionId: S(61), sessoesAnteriores: [S(60)] }),
@@ -289,7 +289,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
   })
 
   it('orquestrador sem nenhuma sessão achada: "sem transcrição" no painel e a task parcial', async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [{ id: 'C-dddd01', claudeSessionId: S(70) }], tasks: [{ id: 'importar', conversa: 'C-dddd01', criadaEm: 0, fimEm: null, eventos: [] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [{ id: 'C-dddd01', claudeSessionId: S(70) }], tasks: [{ id: 'importar', conversa: 'C-dddd01', fimEm: null, eventos: [] }] }
     const m = montar({ registro: registroDoProjeto })
     await m.passar()
     const c = m.servico.retrato().tasks['p1/importar']
@@ -298,7 +298,7 @@ describe('consumo por sessão, worker e task (M1 a M6)', () => {
   })
 
   it('modelo fora da tabela: "sem preço" e custo parcial, sem somar 0 (AT-U23)', async () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
     gravarLinhas(m.transcricao(S(4)), [
       linhaDoAssistente({ id: 'a', modelo: 'claude-opus-5-5', uso: { input: 1_000_000 } }),
@@ -390,7 +390,7 @@ describe('uso.json e leitura (M15, M16)', () => {
       id: 'p1',
       caminho: PROJETO,
       conversas: [{ id: 'C-aaaa01', claudeSessionId: S(1) }],
-      tasks: [{ id: 'importar', conversa: 'C-aaaa01', criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000a'), iniciado('T-0000000b')] }]
+      tasks: [{ id: 'importar', conversa: 'C-aaaa01', fimEm: null, eventos: [iniciado('T-0000000a'), iniciado('T-0000000b')] }]
     }
     const reaberto = montar({ registro: registroDoProjeto, catalogo, raiz: m.raiz })
     // Antes de qualquer passada: o retrato vem do uso.json.
@@ -431,7 +431,7 @@ describe('uso.json e leitura (M15, M16)', () => {
     // completas e fica com a melhor: uma regressão de verdade passa dos 20 ms em todas (decisão do Marcus, 02/12/2026).
     const tempos: number[] = []
     for (let rodada = 0; rodada < 3; rodada++) {
-      const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+      const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
       const m = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
       gravarLinhas(m.transcricao(S(4)), linhas)
       await m.passar()
@@ -451,7 +451,7 @@ describe('linha maior que uma leitura (R5: nada some)', () => {
   const MiB = 1024 * 1024
   const comTexto = (linha: string, bytes: number) => linha.replace('"…"', `"${'x'.repeat(bytes)}"`)
   const umWorker = () => {
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     return montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })] })
   }
 
@@ -491,7 +491,7 @@ describe('linha maior que uma leitura (R5: nada some)', () => {
     expect(m.log.some((l) => l.includes('não lida'))).toBe(true)
     // Continua parcial depois de reaberto (o estado vai no uso.json).
     m.servico.fechar()
-    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
+    const registroDoProjeto: ProjetoDoTracker = { id: 'p1', caminho: PROJETO, conversas: [], tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [iniciado('T-0000000b')] }] }
     const reaberto = montar({ registro: registroDoProjeto, catalogo: [registro({ id: 'T-0000000b', claudeSessionId: S(4) })], raiz: m.raiz })
     expect(reaberto.servico.retrato().tasks['p1/importar'].total).toMatchObject({ parcial: true, tokens: { saida: 400 } })
   })

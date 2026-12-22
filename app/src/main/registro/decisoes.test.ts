@@ -144,7 +144,7 @@ describe('criarDecisoes', () => {
     const { task } = proporTask(caminho, { titulo: 'Aviso', pedido: 'corrigir' })
     responderDecisao(caminho, task.id, 'D-001', 'Confirmar')
     confirmarTask(caminho, task.id)
-    const sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done', encerrada: true } as Sessao
+    const sessao = { id: 'T-eacb614a', estado: 'done', encerrada: true } as Sessao
     const avisos: string[] = []
     let tempo = 1_000_000
     const decisoes = criarDecisoes({
@@ -249,7 +249,7 @@ describe('criarDecisoes', () => {
 
     // O app reinicia e o orquestrador volta parado: o primeiro sai; o segundo espera ele parar de novo.
     const decisoes = abrirApp()
-    sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done' } as Sessao
+    sessao = { id: 'T-eacb614a', estado: 'done' } as Sessao
     tempo += INTERVALO_DE_REAVISO_MS
     expect(await decisoes.entregarPendentes(tasks())).toBe(1)
     expect(avisos).toEqual(['Worker T-0000000a da task importar parou.'])
@@ -308,7 +308,7 @@ describe('criarDecisoes', () => {
     expect(decisoes.esperasMudaram()).toBe(true)
     expect(decisoes.esperasMudaram()).toBe(false)
     // Trabalhando por dez minutos: espera normal, sem alerta e sem repetir o log.
-    sessao = { id: 'T-eacb614a', origem: 'app', estado: 'working' } as Sessao
+    sessao = { id: 'T-eacb614a', estado: 'working' } as Sessao
     for (let i = 0; i < 40; i += 1) await ciclo()
     expect(espera()?.motivo).toMatch(/está trabalhando/)
     expect(alertas).toEqual([])
@@ -383,7 +383,7 @@ describe('avisos em lote (P-5 da revisão de tokens)', () => {
     confirmarTask(caminho, task.id)
     criarDecisao(caminho, task.id, { categoria: 'escopo', pergunta: 'Incluir canceladas?', opcoes: ['Sim', 'Não'] })
     criarDecisao(caminho, task.id, { categoria: 'escopo', pergunta: 'E as devolvidas?', opcoes: ['Sim', 'Não'] })
-    const sessao = { id: 'T-eacb614a', origem: 'app', estado: 'done' } as Sessao
+    const sessao = { id: 'T-eacb614a', estado: 'done' } as Sessao
     const avisos: string[] = []
     const alertas: unknown[] = []
     let recusa: string | null = null

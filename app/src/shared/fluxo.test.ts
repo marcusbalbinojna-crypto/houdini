@@ -24,7 +24,7 @@ const worker = (chave: string, mudanca: Partial<WorkerDaTask> = {}): WorkerDaTas
   agente: 'codex',
   resumo: `worker ${chave}`,
   iniciadoEm: '2026-11-23T10:00:00.000Z',
-  dispatch: chave,
+  workerApp: chave,
   sessao: `sessao-${chave}`,
   estado: 'working',
   entrega: null,
@@ -184,7 +184,7 @@ describe('modelo e effort no node do worker (U1)', () => {
     expect(soModelo.dica).toBe('claude-haiku-5-5 · effort padrão\nworker a')
   })
 
-  it('worker do Orca (modelo nulo): só o agente, dica igual ao texto (AT-M08, AT-M21)', () => {
+  it('modelo nulo (o app não sabe): só o agente, dica igual ao texto (AT-M08, AT-M21)', () => {
     const node = comModelo(null)
     expect(node.titulo).toBe('claude')
     expect(node.dica).toBe('worker a')
@@ -248,7 +248,7 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
   ]
   const AGORA = 100_000
 
-  it('task sem subagentes, sessão do Orca (lista vazia) e retrato antigo (sem o campo): os mesmos nodes e setas de antes (M9, AT-S06, R8)', () => {
+  it('task sem subagentes, sessão com a lista vazia e retrato antigo (sem o campo): os mesmos nodes e setas de antes (M9, AT-S06, R8)', () => {
     const antes = montarFluxo(task(), sessoes)
     expect(montarFluxo(task(), com([], [], []))).toEqual(antes)
     expect(antes.nodes.map((n) => n.id)).toEqual(['orquestrador', 'worker:a', 'worker:b'])
@@ -359,11 +359,11 @@ describe('subagentes no Fluxo (frente 4, D-015)', () => {
 
   it('app reaberto: a task sem orquestrador ligado mostra os subagentes do último terminal do app da conversa, que abre para ler (AT-S04, P10)', () => {
     const t = task({ orquestrador: null, workers: [] })
-    const encerrada = (id: string, atualizadaEm: number, lista: SubagenteDaSessao[]) => ({ id, estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm, subagentes: lista })
+    const encerrada = (id: string, atualizadaEm: number, lista: SubagenteDaSessao[]) => ({ id, estado: 'done' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm, subagentes: lista })
     const sessoesDoApp = [
       encerrada('T-velho', 1, [sub('velho', { estado: 'terminou', fim: 1 })]),
       encerrada('T-novo', 2, [sub('a', { estado: 'terminou', fim: 2 }), sub('b', { estado: 'terminou', fim: 3 }), sub('c', { estado: 'terminou', fim: 4 })]),
-      { id: 'T-worker', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'worker' as const, conversa: 'C-abc123', atualizadaEm: 9, subagentes: [sub('w', { estado: 'terminou', fim: 9 })] },
+      { id: 'T-worker', estado: 'done' as const, papelNoApp: 'worker' as const, conversa: 'C-abc123', atualizadaEm: 9, subagentes: [sub('w', { estado: 'terminou', fim: 9 })] },
       { ...encerrada('T-outra', 9, [sub('outra')]), conversa: 'C-outra' }
     ]
     const { nodes, setas } = montarFluxo(t, sessoesDoApp, AGORA)
@@ -479,8 +479,8 @@ describe('node do orquestrador com modo de gasto (Decisão 79)', () => {
 
   it('terminal encerrado: a abertura vem do último terminal do app da conversa', () => {
     const sessoesEncerradas = [
-      { id: 'T-00000001', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 1, abertura: { gasto: 'padrao' as const, modelo: 'claude-opus-5-5', effort: 'medium' } },
-      { id: 'T-00000002', estado: 'done' as const, origem: 'app' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 2, abertura: { gasto: 'maximo' as const, modelo: 'claude-opus-5-5', effort: 'high' } }
+      { id: 'T-00000001', estado: 'done' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 1, abertura: { gasto: 'padrao' as const, modelo: 'claude-opus-5-5', effort: 'medium' } },
+      { id: 'T-00000002', estado: 'done' as const, papelNoApp: 'orquestrador' as const, conversa: 'C-abc123', atualizadaEm: 2, abertura: { gasto: 'maximo' as const, modelo: 'claude-opus-5-5', effort: 'high' } }
     ]
     const { nodes } = montarFluxo(task({ gasto: 'maximo', orquestrador: null, workers: [] }), sessoesEncerradas)
     expect(nodes[0].titulo).toBe('Máximo · Opus 5.5 · high')
@@ -505,12 +505,11 @@ describe('revisão da aba Fluxo (P1-P14)', () => {
     const { nodes } = montarFluxo(task(), [
       { id: 'sessao-orq', estado: 'working' },
       { id: 'sessao-a', estado: 'working', encerrada: true },
-      { id: 'sessao-b', estado: 'done', fechada: true }
+      { id: 'sessao-b', estado: 'done' }
     ])
     expect(nodes.find((n) => n.id === 'worker:a')).toMatchObject({ estado: 'fechado', rotuloDoEstado: 'encerrada', alvo: { tipo: 'sessao', sessao: 'sessao-a' } })
-    // Fechada (saiu do Orca): o rótulo padrão do estado fechado, "fechada".
     const b = nodes.find((n) => n.id === 'worker:b')
-    expect(b).toMatchObject({ estado: 'fechado', alvo: { tipo: 'sessao', sessao: 'sessao-b' } })
+    expect(b).toMatchObject({ estado: 'parado', alvo: { tipo: 'sessao', sessao: 'sessao-b' } })
     expect(b?.rotuloDoEstado).toBeUndefined()
   })
 

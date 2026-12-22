@@ -155,7 +155,7 @@ describe('aceite do terminal do app', () => {
     const { ms } = await ate('tela do Claude Code', async () => (await motor.anexarTerminal(orquestrador, 120, 32)).includes('Claude Code'), 15_000)
     medicoes.terminalNaTela = Date.now() - inicio
     expect(ms).toBeLessThan(15_000)
-    expect(sessao(orquestrador)).toMatchObject({ origem: 'app', encerrada: false })
+    expect(sessao(orquestrador)).toMatchObject({ encerrada: false })
   }, 30_000)
 
   it('AT-T02 / SC4: o estado vem dos ganchos; a conversa propõe a task e o cartão aparece', async () => {

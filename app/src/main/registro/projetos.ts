@@ -78,7 +78,7 @@ const comOrquestradorNoOpencode = (c: ConversaLida): boolean => c.orquestradorOp
  * no OpenCode, o mesmo terminal gravado na conversa e o catálogo dizendo que é desta conversa.
  */
 const ehOrquestradorOpencodeDaConversa = (s: Sessao, c: ConversaLida): boolean =>
-  s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.agente === 'opencode' && s.id === c.terminalApp && s.conversa === c.id
+  s.papelNoApp === 'orquestrador' && s.agente === 'opencode' && s.id === c.terminalApp && s.conversa === c.id
 
 export type LeituraDoProjeto = {
   projeto: Projeto
@@ -280,7 +280,7 @@ export function paraEvento(e: Bruto): EventoTask {
  * pelo terminal do app gravado), e só a um terminal que o app abriu como orquestrador. Sem pista, fica sem sessão.
  */
 export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
-  const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
+  const doProjeto = sessoes.filter((s) => s.projetoId === projetoId)
   // Orquestrador no OpenCode (ensaio): sem id do Claude Code, só o terminal gravado na conversa, e só se o app o abriu
   // como orquestrador do OpenCode desta mesma conversa. Um worker (do OpenCode ou não) que edite o `terminalApp` para
   // o dele não vira orquestrador; nem o orquestrador de outra conversa. A pista do Claude não vale aqui.
@@ -292,7 +292,7 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
   // Só um terminal que o app abriu como orquestrador assume a conversa: um worker que edite o arquivo da conversa
   // ou anuncie o id de outra sessão não vira orquestrador.
   if (conversa.claudeSessionId) {
-    return doProjeto.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
+    return doProjeto.find((s) => s.papelNoApp === 'orquestrador' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
   }
   return null
 }
@@ -305,16 +305,14 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
  */
 export function orquestradorEncerrado(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
   if (comOrquestradorNoOpencode(conversa)) {
-    return sessoes.find((s) => s.projetoId === projetoId && !s.fechada && s.encerrada && ehOrquestradorOpencodeDaConversa(s, conversa)) ?? null
+    return sessoes.find((s) => s.projetoId === projetoId && s.encerrada && ehOrquestradorOpencodeDaConversa(s, conversa)) ?? null
   }
   if (!conversa.claudeSessionId) return null
   const candidatos = sessoes.filter(
     (s) =>
       s.projetoId === projetoId &&
-      s.origem === 'app' &&
       s.papelNoApp === 'orquestrador' &&
       s.encerrada &&
-      !s.fechada &&
       s.claudeSessionId === conversa.claudeSessionId
   )
   return candidatos.sort((a, b) => b.atualizadaEm - a.atualizadaEm)[0] ?? null
@@ -339,7 +337,7 @@ export type IndiceDeSessoes = {
 
 export function indexarSessoes(sessoes: Sessao[]): IndiceDeSessoes {
   const doApp = new Map<string, Sessao>()
-  for (const s of sessoes) if (s.origem === 'app') doApp.set(s.id, s)
+  for (const s of sessoes) doApp.set(s.id, s)
   return { doApp }
 }
 
@@ -368,7 +366,7 @@ export function workersDaTask(
       agente: e.dados.agente || 'worker',
       resumo,
       iniciadoEm: e.em,
-      dispatch: workerApp,
+      workerApp,
       sessao: sessao?.id ?? null,
       estado: (viva ? sessao.estado : 'fechada') as EstadoDoWorker,
       entrega: null,
@@ -384,8 +382,8 @@ export function workersDaTask(
     const workerApp = ID_DO_APP.test(e.dados.workerApp ?? '') ? e.dados.workerApp : null
     if (e.tipo === 'worker-movido' && workerApp) {
       if (e.dados.para) {
-        const fica = workers.filter((w) => w.dispatch !== workerApp)
-        for (const w of workers) if (w.dispatch === workerApp) chaves.delete(w.chave)
+        const fica = workers.filter((w) => w.workerApp !== workerApp)
+        for (const w of workers) if (w.workerApp === workerApp) chaves.delete(w.chave)
         workers = fica
       } else if (e.dados.de) {
         let chave = workerApp
@@ -415,7 +413,7 @@ export function workersDaTask(
   for (const e of eventos.filter((x) => x.tipo === 'worker-entrega')) {
     const dono = e.dados.workerApp || e.dados.dispatch || null
     if (dono && !ID_DO_APP.test(dono)) continue
-    let alvo = dono ? workers.find((w) => w.dispatch === dono) : undefined
+    let alvo = dono ? workers.find((w) => w.workerApp === dono) : undefined
     if (!alvo && !dono && pulados === 0) {
       const candidatos = workers.filter((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente))
       if (candidatos.length === 1) alvo = candidatos[0]

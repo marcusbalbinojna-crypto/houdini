@@ -19,13 +19,13 @@ export type OrigemDoResumo = 'entrega' | 'agora' | 'papel' | 'comecando' | 'vazi
 export const RESUMO_COMECANDO = 'Começando…'
 
 export type ApresentacaoDoWorker = {
-  /** O papel limpo e cortado; sem papel (worker do Orca ou antigo), agente e modelo como antes. */
+  /** O papel limpo e cortado; sem papel (worker antigo do app, sem o campo gravado), agente e modelo como antes. */
   titulo: string
   /** O título sem corte, para a dica. Igual a `titulo` quando não houve corte. */
   tituloInteiro: string
   /** Agente, modelo e effort, para a linha secundária. Nulo quando o título já é isso (sem papel). */
   detalhe: string | null
-  /** Modelo e effort sem o agente ("Opus 5.6 · high"), para a etiqueta da lista; nulo sem modelo conhecido (Orca). */
+  /** Modelo e effort sem o agente ("Opus 5.6 · high"), para a etiqueta da lista; nulo sem modelo conhecido. */
   modelo: string | null
   /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). Vazio na origem `vazio`. */
   resumo: string
@@ -34,14 +34,14 @@ export type ApresentacaoDoWorker = {
 
 type WorkerParaApresentar = Pick<WorkerDaTask, 'agente' | 'resumo' | 'estado' | 'entrega' | 'modelo'> & Partial<Pick<WorkerDaTask, 'papel' | 'fazendoAgora'>>
 
-/** "Haiku 5.5 · low", sem o agente; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
+/** "Haiku 5.5 · low", sem o agente; sem modelo conhecido, só o agente. O nível só entra quando foi escolhido. */
 export function modeloCurto(worker: Pick<WorkerDaTask, 'agente' | 'modelo'>): string {
   if (!worker.modelo) return worker.agente || 'Worker'
   const nivel = worker.modelo.effort ? ` · ${worker.modelo.effort}` : ''
   return `${rotuloDoModelo(worker.modelo.id)}${nivel}`
 }
 
-/** "claude · Haiku 5.5 · low"; sem modelo conhecido (Orca), só o agente. O nível só entra quando foi escolhido. */
+/** "claude · Haiku 5.5 · low"; sem modelo conhecido, só o agente. O nível só entra quando foi escolhido. */
 export function linhaDoModelo(worker: Pick<WorkerDaTask, 'agente' | 'modelo'>): string {
   const agente = worker.agente || 'Worker'
   return worker.modelo ? `${agente} · ${modeloCurto(worker)}` : agente

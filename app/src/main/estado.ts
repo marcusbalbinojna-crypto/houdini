@@ -598,7 +598,7 @@ export function criarMotor(deps: DepsDoMotor) {
       const base = { tipo, projetoId, task, aviso: id, terminal, motivo }
       const semTela = () => registrar({ ...base, estado: sessao?.estado ?? null, tela: null })
       const app = deps.app?.()
-      if (tipo === 'entregue' || !terminal || sessao?.origem !== 'app' || !app) return semTela()
+      if (tipo === 'entregue' || !terminal || !sessao || !app) return semTela()
       void app.retratoParaODiario(terminal).then((r) => registrar({ ...base, ...r }), semTela)
     },
     // Orquestrador parado e o aviso preso na tela dele (diálogo do Claude Code, rascunho que não dá para guardar): o
@@ -642,7 +642,7 @@ export function criarMotor(deps: DepsDoMotor) {
     orquestradorDaConversa: (projetoId, conversa) => {
       // A ligação vem do retrato; o estado (parado ou não), da sessão do app agora, que os ganchos atualizam.
       const ligada = retrato?.sessoes.find(
-        (s) => s.origem === 'app' && !s.encerrada && s.vinculo?.papel === 'orquestrador' && s.vinculo.projetoId === projetoId && s.vinculo.conversa === conversa
+        (s) => !s.encerrada && s.vinculo?.papel === 'orquestrador' && s.vinculo.projetoId === projetoId && s.vinculo.conversa === conversa
       )
       const fresca = ligada ? deps.app?.()?.sessoes().find((s) => s.id === ligada.id) : undefined
       return fresca && !fresca.encerrada ? fresca : null
@@ -658,7 +658,7 @@ export function criarMotor(deps: DepsDoMotor) {
   }
 
   function exigirSessaoDoApp(id: string): SessoesDoApp {
-    if (sessoesPorId.get(id)?.origem !== 'app') throw new Recusa('esta sessão não é um terminal do app')
+    if (!sessoesPorId.has(id)) throw new Recusa('esta sessão não é um terminal do app')
     return exigirApp()
   }
 
@@ -1027,7 +1027,7 @@ export function criarMotor(deps: DepsDoMotor) {
       const t = retrato?.tasks.find((x) => x.id === task && x.orquestrador === terminal)
       const sessao = sessoesPorId.get(terminal)
       const projeto = t ? projetos.find((p) => p.id === t.projetoId) : undefined
-      if (!t || !projeto || sessao?.origem !== 'app') return null
+      if (!t || !projeto || !sessao) return null
       return {
         projetoId: t.projetoId,
         projetoCaminho: projeto.caminho,

@@ -22,7 +22,7 @@ export type Ligacao = {
 
 export type EventoBruto = Record<string, unknown>
 
-export type TaskDoTracker = { id: string; conversa: string | null; criadaEm: number; fimEm: number | null; eventos: EventoBruto[] }
+export type TaskDoTracker = { id: string; conversa: string | null; fimEm: number | null; eventos: EventoBruto[] }
 
 export type ConversaDoTracker = { id: string; claudeSessionId: string | null }
 

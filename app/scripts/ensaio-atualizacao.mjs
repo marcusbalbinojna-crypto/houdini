@@ -61,13 +61,11 @@ function guardasDosNomes() {
   if (/^houdini/i.test(basename(PROGRAMAS))) throw new Error('guarda: a pasta instalada do ensaio começa por "Houdini"')
 }
 
-/** O ambiente do app de ensaio: sem as variáveis de um terminal do Houdini (README), sem tokens, sem Orca real. */
+/** O ambiente do app de ensaio: sem as variáveis de um terminal do Houdini (README) e sem tokens. */
 function ambienteDoApp(extra = {}) {
   const env = { ...process.env }
   for (const nome of [...VARIAVEIS_PROIBIDAS, 'GH_TOKEN', 'GITHUB_TOKEN', 'GITHUB_RELEASE_TOKEN', 'MAIN_VITE_ATUALIZACAO_TOKEN', 'ORQ_REPO', 'ORQ_DADOS', 'ORQ_SKILL_DIR', 'NODE_OPTIONS']) delete env[nome]
   for (const nome of Object.keys(env)) if (nome.startsWith('ORQ_CAPTURA')) delete env[nome]
-  // O ensaio não fala com o Orca do Marcus: o app vê o Orca fechado.
-  env.ORCA_EXE = join(tmpdir(), 'houdini-ensaio-sem-orca.exe')
   Object.assign(env, extra)
   for (const nome of VARIAVEIS_PROIBIDAS) if (nome in env) throw new Error(`guarda: ${nome} no ambiente do app de ensaio`)
   return env
@@ -812,7 +810,7 @@ async function ensaioB(tmp, build1, build2) {
       v: 1,
       janela: { width: 1280, height: 760, maximizada: false },
       terminal: { ondeRodam: 'servico' },
-      projetos: [{ id: projetoId, nome: 'ensaio-u3', caminho: PROJETO, origem: 'app', orcaId: null, adicionadoEm: new Date().toISOString() }]
+      projetos: [{ id: projetoId, nome: 'ensaio-u3', caminho: PROJETO, adicionadoEm: new Date().toISOString() }]
     })
 
     // Terminal S, no serviço.
@@ -1073,7 +1071,7 @@ async function ensaioC(tmp, build1, build2, build3) {
       janela: { width: 1280, height: 760, maximizada: false },
       // O orquestrador e o worker de ensaio só rodam node (o script acima) e ping; sem caixa de permissão no meio.
       terminal: { ondeRodam, argumentosDoAgente: ['--allowedTools=Bash(node:*),Bash(ping:*)'] },
-      projetos: [{ id: projetoId, nome: 'ensaio-u4', caminho: PROJETO, origem: 'app', orcaId: null, adicionadoEm: new Date().toISOString() }]
+      projetos: [{ id: projetoId, nome: 'ensaio-u4', caminho: PROJETO, adicionadoEm: new Date().toISOString() }]
     })
     gravarJson(join(DADOS, 'orquestrador.json'), preferencias('servico'))
 

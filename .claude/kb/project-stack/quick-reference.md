@@ -32,9 +32,9 @@ arquivos (`skill/orq/scripts/registro.mjs`).
 | Typecheck + testes do app | `npm run check` | `app/` |
 | Só o typecheck do app | `npm run typecheck` (o `tsconfig.json` da raiz do app tem `"files": []`; o script roda `tsconfig.node.json` e `tsconfig.web.json`) | `app/` |
 | Testes unitários | `npx vitest run {arquivo}` | `app/` |
-| Teste de aceite contra o Orca e o Claude Code reais (alguns gastam cota; veja o cabeçalho de `scripts/aceite.mjs`) | `npm run aceite` | `app/` |
+| Teste de aceite contra o Claude Code real (alguns gastam cota; veja o cabeçalho de `scripts/aceite.mjs`) | `npm run aceite` | `app/` |
 | E2E (Playwright, janela real) | `npm run e2e` | `app/` |
-| Plugin e skill `orq` | `npm run check` | raiz |
+| Testes da skill `orq` (`skill/orq/scripts`) e o `check` do app | `npm run check` | raiz |
 
 `electron-vite build` não é typecheck: compila sem conferir tipos.
 

@@ -109,7 +109,7 @@ function servicoCom(transcricao: string | null) {
     casa: join(dados, 'casa'),
     casaDoCodex: join(dados, 'sem-codex'),
     log: (m) => log.push(m),
-    lerRegistro: () => ({ id: 'p1', caminho: join(dados, 'projeto'), conversas: [], tasks: [{ id: 't', conversa: null, criadaEm: 0, fimEm: null, eventos: [{ em: '2026-11-26T00:00:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000f001' }] }] })
+    lerRegistro: () => ({ id: 'p1', caminho: join(dados, 'projeto'), conversas: [], tasks: [{ id: 't', conversa: null, fimEm: null, eventos: [{ em: '2026-11-26T00:00:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000f001' }] }] })
   })
   return { servico, log }
 }

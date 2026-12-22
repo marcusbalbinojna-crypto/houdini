@@ -1,11 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PAINEL_PADRAO, SECOES_DO_PAINEL } from '@shared/protocolo'
 import { ESCRITORIO_PADRAO } from '@shared/escritorio'
 import { LIMITE_DE_FIXADAS, LIMITE_DE_RECOLHIDOS, LIMITE_DE_VISTAS, criarGuarda, validarEscritorio, validarKanbanProjeto, validarPreferencias, validarSemprePermitidos, validarTerminal } from './preferencias'
 import { AVISO_DESFEITO } from './computer/estadoEmDisco'
+import { criarMotor } from './estado'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -170,6 +171,47 @@ describe('guarda do orquestrador.json', () => {
     expect(gravado.projetos).toEqual(antigo.projetos.map(({ origem: _o, orcaId: _i, ...resto }) => resto))
     expect(gravado.janela).toEqual(antigo.janela)
     expect(gravado.preferencias.tela).toBe('quadro')
+  })
+
+  it('sem mudança pedida pelo Marcus, o motor não grava a lista: alguns ciclos de 60 s e zero gravações (AT-R11)', async () => {
+    const dados = pasta()
+    const arquivo = join(dados, 'orquestrador.json')
+    const projetos = [
+      { id: '0f0e0d0c-0b0a-4908-8706-050403020101', nome: 'loja', caminho: pasta(), origem: 'orca', orcaId: '0f0e0d0c-0b0a-4908-8706-050403020101', adicionadoEm: '', skillsLiberadas: [] },
+      { id: 'P-0000000b', nome: 'pasta', caminho: pasta(), origem: 'app', orcaId: null, adicionadoEm: '2026-12-01T10:00:00.000Z', skillsLiberadas: [] }
+    ]
+    writeFileSync(arquivo, JSON.stringify({ v: 1, projetos, projetosRemovidos: [], trazidasDoOrca: [] }))
+    const antes = readFileSync(arquivo)
+    const guarda = criarGuarda(dados)
+    let gravacoes = 0
+    let tempo = 1_000_000
+    const motor = criarMotor({
+      raizDoRepo: resolve(__dirname, '..', '..', '..'),
+      janelaVisivel: () => true,
+      janelaEmFoco: () => false,
+      emitirEstado: () => undefined,
+      emitirConversa: () => undefined,
+      notificar: () => undefined,
+      projetosGuardados: {
+        ler: guarda.projetos,
+        gravar: (p) => {
+          gravacoes += 1
+          return guarda.salvarProjetos(p)
+        }
+      },
+      agora: () => tempo
+    })
+    try {
+      for (let i = 0; i < 4; i++) {
+        tempo += 61_000
+        await motor.ciclo()
+      }
+      expect(motor.estado().projetos.map((p) => p.id)).toEqual(projetos.map((p) => p.id))
+    } finally {
+      motor.parar()
+    }
+    expect(gravacoes).toBe(0)
+    expect(readFileSync(arquivo).equals(antes)).toBe(true)
   })
   it('projeto gravado antes das skills por projeto ganha o valor inicial; gravado de novo, o campo fica no arquivo (P-4, D-002)', () => {
     const dados = pasta()

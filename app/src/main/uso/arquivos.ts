@@ -1,5 +1,5 @@
 // Onde estão os arquivos de uso: transcrições do Claude Code (e dos subagentes delas), arquivos de sessão do Codex,
-// e o começo de cada um (o primeiro pedido cita a task e a conversa; o `session_meta` do Codex diz pasta e hora).
+// e o começo dos do Codex (o `session_meta` diz pasta e hora, e vem o primeiro pedido).
 // Só leitura; qualquer erro vira "nada" (formato interno, F11 e F18). As leituras do começo rodam na thread.
 import { readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -8,11 +8,7 @@ import { percorrerLinhas } from './leitor'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const AGENTE = /^agent-[A-Za-z0-9_-]+\.jsonl$/
 const MAX_SUBAGENTES = 500
-/**
- * Até onde procurar o primeiro pedido. Medido nesta máquina: 31 de 234 transcrições têm o primeiro pedido depois de
- * 64 KiB (linhas `api-request-shape` e `attachment` de ~100 KiB antes dele, ou o próprio pedido com até 815 KiB).
- */
-const COMECO_BYTES = 1024 * 1024
+/** Até onde procurar o primeiro pedido de um arquivo de sessão do Codex. */
 const COMECO_DO_CODEX_BYTES = 1024 * 1024
 /** Leitura do disco em pedaços pequenos: o pedido costuma estar nos primeiros KiB e a leitura para nele. */
 const PEDACO_DO_COMECO = 64 * 1024
@@ -79,54 +75,6 @@ function percorrerComeco(caminho: string, limite: number, aoLer: (linha: string)
   } catch {
     return false
   }
-}
-
-/** O que o primeiro pedido de uma transcrição cita (pistas 4 e 5 da Decisão 51), e quando ela começou. */
-/** `achou`: o primeiro pedido estava no começo lido (uma transcrição recém-aberta pode ainda não ter). */
-export type Citacao = { criadaEm: number; tasks: string[]; conversas: string[]; achou: boolean }
-
-const TASK_NA_PASTA = /orq\/tasks\/([a-z0-9][a-z0-9-]{0,63})\//g
-const TASK_NA_ETIQUETA = /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/g
-/** O mesmo formato que o registro aceita (`registrarConversa`). */
-const CONVERSA = /\bC-[a-z0-9]{4,12}\b/g
-
-function textoDaMensagem(conteudo: unknown): string {
-  if (typeof conteudo === 'string') return conteudo
-  if (!Array.isArray(conteudo)) return ''
-  return conteudo
-    .filter((b) => b && typeof b === 'object' && (b as { type?: unknown }).type === 'text' && typeof (b as { text?: unknown }).text === 'string')
-    .map((b) => (b as { text: string }).text)
-    .join('\n')
-}
-
-export function citacoesDoTexto(texto: string): { tasks: string[]; conversas: string[] } {
-  const limpo = texto.replace(/\\\\/g, '/').replace(/\\/g, '/')
-  const tasks = new Set<string>()
-  for (const m of limpo.matchAll(TASK_NA_PASTA)) tasks.add(m[1])
-  for (const m of limpo.matchAll(TASK_NA_ETIQUETA)) tasks.add(m[1])
-  return { tasks: [...tasks], conversas: [...new Set(limpo.match(CONVERSA) ?? [])] }
-}
-
-/** Lê o começo, linha a linha, até o primeiro pedido do usuário (texto, sem mensagens do próprio Claude Code). */
-export function citacao(caminho: string): Citacao | null {
-  let criadaEm = 0
-  let achada = null as Citacao | null
-  const algo = percorrerComeco(caminho, COMECO_BYTES, (linha) => {
-    let j: { type?: unknown; timestamp?: unknown; isMeta?: unknown; message?: { content?: unknown } }
-    try {
-      j = JSON.parse(linha)
-    } catch {
-      return
-    }
-    if (!criadaEm && typeof j.timestamp === 'string') criadaEm = Date.parse(j.timestamp) || 0
-    if (j.type !== 'user' || j.isMeta === true) return
-    const pedido = textoDaMensagem(j.message?.content).trim()
-    if (!pedido || pedido.startsWith('<')) return
-    achada = { criadaEm, ...citacoesDoTexto(pedido), achou: true }
-    return true
-  })
-  if (!algo) return null
-  return achada ?? { criadaEm, tasks: [], conversas: [], achou: false }
 }
 
 /** Começo de um arquivo de sessão do Codex: id, pasta, hora e o primeiro pedido (A-U8, passo 0 do build). */

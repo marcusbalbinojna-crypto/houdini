@@ -3,7 +3,7 @@ import type { DecisaoCartao, Sessao, TaskCartao } from '@shared/protocolo'
 import { type Retrato, avisosEntre, marcarSessoes } from './avisos'
 
 const sessao = (id: string, estado: Sessao['estado'], mudanca: Partial<Sessao> = {}): Sessao =>
-  ({ id, estado, agente: 'claude', projeto: 'p', titulo: `sessão ${id}`, desde: 1, atualizadaEm: 0, pedido: null, marca: null, ...mudanca }) as Sessao
+  ({ id, estado, agente: 'claude', projeto: 'p', titulo: `sessão ${id}`, desde: 1, atualizadaEm: 0, marca: null, ...mudanca }) as Sessao
 
 const decisao = (id: string, mudanca: Partial<DecisaoCartao> = {}): DecisaoCartao => ({
   id,

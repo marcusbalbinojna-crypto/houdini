@@ -31,7 +31,7 @@ function montar(gasto: string | null, estado: Sessao['estado'] | null, dados: Re
     ...(gasto ? { gasto, gastoAvisado: gasto } : {}),
     ...dados
   })
-  const sessao = { id: 'T-0000000a', origem: 'app', estado: estado ?? 'done' } as Sessao
+  const sessao = { id: 'T-0000000a', estado: estado ?? 'done' } as Sessao
   let aberto = estado !== null
   let tela: string | null = null
   let marcaPresa = false
@@ -109,7 +109,6 @@ describe('criarAvisosDeGasto', () => {
     // O vínculo do orquestrador mostra "aviso na fila" (M20).
     const sessao = {
       id: 'T-0000000a',
-      origem: 'app',
       papelNoApp: 'orquestrador',
       encerrada: false,
       estado: 'working',

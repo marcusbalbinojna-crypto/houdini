@@ -1,5 +1,5 @@
 // Statusline das sessões do app (Decisão 55): repassa a cota ao canal local e NÃO imprime nada (M13), então a tela
-// do terminal fica como era. Só vem por `--settings` nas sessões que o app abre; a statusline global (a do Orca) não
+// do terminal fica como era. Só vem por `--settings` nas sessões que o app abre; a statusline global do Marcus não
 // muda (M12). Do JSON recebido só saem `session_id`, `version`, `model.id`, `rate_limits` e, do `context_window`, só
 // `used_percentage` e `context_window_size` (o contexto usado por sessão no Fluxo e no painel), mais a pasta de
 // configuração da conta: nada do texto da conversa, do cwd nem do custo. Sai em até 300 ms, com ou sem o app.

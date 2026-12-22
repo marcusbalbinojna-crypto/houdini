@@ -47,7 +47,7 @@ const conferirCartao = (motor: ComHistorico, t: CartaoComHistorico) => {
 
 /** Sessão de um terminal do app, parada e com o papel de conversa. */
 function sessaoDoApp(id: string, projetoId: string, pasta: string): Sessao {
-  return { id, origem: 'app', papelNoApp: 'conversa', encerrada: false, claudeSessionId: null, estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId, projeto: 'projeto', workspace: 'p', worktreeId: `${projetoId}::${pasta}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }
+  return { id, papelNoApp: 'conversa', encerrada: false, claudeSessionId: null, estadoAproximado: false, agente: 'claude', estado: 'done', projetoId, projeto: 'projeto', workspace: 'p', worktreeId: `${projetoId}::${pasta}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null }
 }
 
 /** Terminais do app falsos: o teste troca as sessões entre um ciclo e outro e marca o motor, como os terminais fazem. */
@@ -490,7 +490,7 @@ describe('motor', () => {
     const c = cenario()
     let estadoDoApp: Sessao['estado'] = 'working'
     const doApp = (): Sessao =>
-      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 's', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: estadoDoApp, projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+      ({ id: 'T-0000000a', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 's', estadoAproximado: false, agente: 'claude', estado: estadoDoApp, projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null }) as Sessao
     const app = { sessoes: () => [doApp()], atualizarAproximados: async () => false, atualizarSubagentes: () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
     const motor = criarMotor({
       raizDoRepo,
@@ -516,7 +516,7 @@ describe('motor', () => {
 
   it('task criada já confirmada (task criar): sem aviso de confirmação, fora de "A confirmar" e com workers liberados', async () => {
     const c = cenario()
-    const doApp = { id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'working', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null } as Sessao
+    const doApp = { id: 'T-0000000a', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', estado: 'working', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null } as Sessao
     const app = { sessoes: () => [doApp], atualizarAproximados: async () => false, atualizarSubagentes: () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
     let tempo = 1_000_000
     const motor = criarMotor({
@@ -551,7 +551,7 @@ describe('motor', () => {
 
   it('orquestrador no OpenCode (ensaio): o terminal gravado na conversa abre worker; o worker do OpenCode, não', async () => {
     const c = cenario()
-    const base = { origem: 'app', encerrada: false, claudeSessionId: null, estadoAproximado: true, agente: 'opencode', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }
+    const base = { encerrada: false, claudeSessionId: null, estadoAproximado: true, agente: 'opencode', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null }
     const orq = { ...base, id: 'T-0000000a', papelNoApp: 'orquestrador', conversa: 'C-abc123' } as Sessao
     const worker = { ...base, id: 'T-0000000b', papelNoApp: 'worker', conversa: null } as Sessao
     const app = { sessoes: () => [orq, worker], atualizarAproximados: async () => false, atualizarSubagentes: () => false, entregarAvisosPendentes: async () => undefined, trabalhando: () => 0 }
@@ -581,7 +581,7 @@ describe('motor', () => {
     const c = cenario()
     let encerrada = true
     const doApp = (): Sessao =>
-      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+      ({ id: 'T-0000000a', papelNoApp: 'orquestrador', encerrada, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null }) as Sessao
     const digitados: [string, string][] = []
     const app = {
       sessoes: () => [doApp()],
@@ -638,7 +638,7 @@ describe('motor', () => {
   it('aviso preso na tela do orquestrador parado: o cartão mostra o motivo, o Marcus é notificado uma vez e o aviso sai quando a tela libera', async () => {
     const c = cenario()
     const doApp = (): Sessao =>
-      ({ id: 'T-0000000a', origem: 'app', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null }) as Sessao
+      ({ id: 'T-0000000a', papelNoApp: 'orquestrador', encerrada: false, claudeSessionId: 'sess-orq', estadoAproximado: false, agente: 'claude', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${c.projeto.caminho}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null }) as Sessao
     const digitados: string[] = []
     let recusa: string | null = 'a tela mostra um pedido aberto; o aviso sai quando ele parar'
     const app = {
@@ -1178,7 +1178,7 @@ describe('chat da sessão do app', () => {
     const transcricao = join(pasta, 'sess.jsonl')
     const linha = (type: 'user' | 'assistant', content: unknown) => `${JSON.stringify({ type, message: { role: type, content } })}\n`
     writeFileSync(transcricao, linha('user', 'oi') + linha('assistant', [{ type: 'text', text: 'Olá!' }]))
-    const doApp = { id: 'T-0000000a', origem: 'app', papelNoApp: 'conversa', encerrada: false, claudeSessionId: 'sess', estadoAproximado: false, agente: 'claude', tipo: 'terminal', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${pasta}`, painel: null, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, aceitaEscrita: false, adormecida: false, fechada: false, vinculo: null, marca: null, pedido: null } as Sessao
+    const doApp = { id: 'T-0000000a', papelNoApp: 'conversa', encerrada: false, claudeSessionId: 'sess', estadoAproximado: false, agente: 'claude', estado: 'done', projetoId: 'r1', projeto: 'projeto', workspace: 'p', worktreeId: `r1::${pasta}`, titulo: 'app', ultimaMensagem: '', atualizadaEm: 1, desde: 1, terminal: null, vinculo: null, marca: null } as Sessao
     const enviadas: [string, string, string[]][] = []
     const app = {
       sessoes: () => [doApp],

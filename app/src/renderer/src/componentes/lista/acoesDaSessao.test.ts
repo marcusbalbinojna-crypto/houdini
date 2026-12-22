@@ -3,7 +3,7 @@ import type { Sessao } from '@shared/protocolo'
 import { type EstadoDoMenu, acoesDaSessao, posicionarMenu, teclaDoMenu } from './acoesDaSessao'
 
 type S = Pick<Sessao, 'origem' | 'encerrada' | 'retomada' | 'conversa'>
-const app = (extra: Partial<S> = {}): S => ({ origem: 'app', encerrada: false, retomada: null, conversa: null, ...extra })
+const app = (extra: Partial<S> = {}): S => ({ encerrada: false, retomada: null, conversa: null, ...extra })
 const normal: EstadoDoMenu = { fixada: false, atual: false, confirmandoEncerrar: false, ocupado: false }
 const ids = (s: S, e: Partial<EstadoDoMenu> = {}) => acoesDaSessao(s, { ...normal, ...e }).map((a) => a.id)
 

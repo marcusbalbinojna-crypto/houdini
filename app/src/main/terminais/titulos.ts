@@ -70,8 +70,8 @@ export function argumentosDoTitulo(pasta: string): string[] {
 }
 
 /**
- * Ambiente do processo do título: sem as marcas de sessões do Claude Code e do Orca e sem as variáveis do canal do
- * app. Sem ORQ_APP_*, nem o gancho do app nem o canal.mjs tomam este processo por um terminal do app.
+ * Ambiente do processo do título: sem as marcas de outras sessões (`FORA_DO_AMBIENTE`) e sem as variáveis do canal
+ * do app. Sem ORQ_APP_*, nem o gancho do app nem o canal.mjs tomam este processo por um terminal do app.
  */
 export function ambienteDoTitulo(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env = ambienteLimpo(base, {})

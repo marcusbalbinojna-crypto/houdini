@@ -1,6 +1,6 @@
 // O --settings que liga os ganchos do Claude Code ao canal do app (Decisão 14). Soma aos ganchos que o Marcus já
-// tem (testado no passo 0: os do Orca e os do app rodaram juntos). Com o tracker de uso (Decisão 55), leva também a
-// statusline do app, que vale só nas sessões abertas pelo app e vence a global (a do Orca) só nelas: nada é gravado
+// tem (testado no passo 0: os globais e os do app rodaram juntos). Com o tracker de uso (Decisão 55), leva também a
+// statusline do app, que vale só nas sessões abertas pelo app e vence a global do Marcus só nelas: nada é gravado
 // fora da pasta de dados do app (M12). Os workers do Claude abrem com um segundo arquivo, que soma a leitura de
 // segredos negada (U1 de AJUSTES_ORQUESTRACAO, Decisão 2), as ferramentas sem uso negadas e o cache de 5 minutos (P-1
 // e P-2 da revisão de tokens); a trava de comandos fica no próprio gancho. Num serviço de geração anterior, o worker

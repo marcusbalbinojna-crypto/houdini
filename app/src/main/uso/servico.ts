@@ -43,7 +43,7 @@ import {
 } from '@shared/uso'
 import type { RegistroDeSessao } from '../terminais/catalogo'
 import type { Desempenho } from '../desempenho'
-import { type Citacao, type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
+import { type MetaDoRollout, arquivosDaSessao, pastasDoProjeto, rolloutsDoDia, rolloutsMaisRecentes, transcricoesDasPastas } from './arquivos'
 import { anotarFormato, aoMudarFormato, formatosNaoReconhecidos, versaoDosFormatos } from './formatos'
 import { LINHA_MAXIMA, type LeituraFeita } from './leitor'
 import type { ComandoCurto } from '../comandoCurto'
@@ -67,8 +67,8 @@ const BYTES_POR_LEITURA = 4 * 1024 * 1024
 const QUEDAS_PARA_PARAR = 3
 /** Sessão cuja transcrição mudou há menos que isto tem a pasta de subagentes revista a cada passo. */
 const SUBAGENTES_ATIVOS_MS = 10 * 60_000
-/** Começo de arquivo sem o primeiro pedido: só é guardado como "não cita nada" depois deste tempo. */
-const CITACAO_DEFINITIVA_MS = 5 * 60_000
+/** Começo de arquivo do Codex sem o primeiro pedido: só é guardado assim depois deste tempo. */
+const META_DEFINITIVA_MS = 5 * 60_000
 const UM_DIA_MS = 24 * 60 * 60_000
 /** Primeira leitura da cota do Codex: quantos arquivos recentes olhar. */
 const ROLLOUTS_SEM_LEITURA = 10
@@ -99,7 +99,6 @@ export type EstadoDoArquivo = {
 type Gravado = {
   versao: number
   arquivos: Record<string, EstadoDoArquivo>
-  citacoes: Record<string, Citacao>
   metas: Record<string, MetaDoRollout>
   ligacoes: Ligacao[]
   cotas: LeituraDeCota[]
@@ -139,7 +138,7 @@ export type DepsDoUso = {
 
 type Bruto = Record<string, unknown>
 
-const vazio = (): Gravado => ({ versao: VERSAO_DO_USO, arquivos: {}, citacoes: {}, metas: {}, ligacoes: [], cotas: [] })
+const vazio = (): Gravado => ({ versao: VERSAO_DO_USO, arquivos: {}, metas: {}, ligacoes: [], cotas: [] })
 
 function carregar(arquivo: string, log: (m: string) => void): Gravado {
   if (!existsSync(arquivo)) return vazio()
@@ -195,7 +194,6 @@ export function criarLeitorDeRegistro() {
         tasks.push({
           id: t.id,
           conversa: typeof t.conversa === 'string' && t.conversa ? t.conversa : null,
-          criadaEm: Date.parse(String(t.criadaEm ?? '')) || 0,
           fimEm: fimDaTask(String(t.estado ?? ''), lidos.eventos),
           eventos: lidos.eventos
         })
@@ -341,7 +339,7 @@ export function criarServicoDeUso(deps: DepsDoUso) {
       const resultados = await lerNaThread(pedirMeta.map((caminho) => ({ tipo: 'meta' as const, caminho })))
       for (const r of resultados ?? []) {
         // Recém-aberto, ainda sem o primeiro pedido: tenta de novo na próxima vez.
-        const definitivo = (c: { pedido?: string } | null) => Boolean(c && c.pedido) || tempo - mtimeDe(r.caminho) > CITACAO_DEFINITIVA_MS
+        const definitivo = (c: { pedido?: string } | null) => Boolean(c && c.pedido) || tempo - mtimeDe(r.caminho) > META_DEFINITIVA_MS
         if (r.tipo === 'meta' && r.meta && definitivo(r.meta)) g.metas[r.caminho] = r.meta
         sujoParaGravar = true
       }
@@ -361,8 +359,12 @@ export function criarServicoDeUso(deps: DepsDoUso) {
     deps.desempenho?.somar('atualizarLigacoes', noMain + performance.now() - inicio)
   }
 
-  /** Ligações de antes continuam enquanto a task (ou a conversa) existir: o catálogo esquece, o tracker não (Decisão 51). */
-  function juntarComGravadas(novas: Ligacao[], antigas: Ligacao[]): Ligacao[] {
+  /**
+   * Ligações de antes continuam enquanto a task (ou a conversa) existir: o catálogo esquece, o tracker não (Decisão 51).
+   * `ligacoes` que não é lista no uso.json vale como nenhuma ligação gravada.
+   */
+  function juntarComGravadas(novas: Ligacao[], gravadas: unknown): Ligacao[] {
+    const antigas = Array.isArray(gravadas) ? (gravadas as Ligacao[]) : []
     const sessoes = new Set(novas.map((l) => l.sessao))
     const chaveDoWorker = (l: Ligacao) => `${l.projetoId}/${l.worker}`
     const antigasPorWorker = new Set(antigas.filter((l) => l.worker && !l.sessao.startsWith('registro:')).map(chaveDoWorker))

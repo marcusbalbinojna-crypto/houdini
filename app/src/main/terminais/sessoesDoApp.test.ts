@@ -219,7 +219,7 @@ describe('sessões do app', () => {
     expect(args[args.length - 1]).toContain(`Use a skill orq. Conversa ${conversa}.`)
     expect(args[args.length - 1]).not.toContain('Importar as notas')
     expect(m.processos[0].env).toMatchObject({ ORQ_APP_TERMINAL: sessao })
-    expect(m.app.sessoes()[0]).toMatchObject({ id: sessao, origem: 'app', encerrada: false, estado: 'working', claudeSessionId: gravada.claudeSessionId })
+    expect(m.app.sessoes()[0]).toMatchObject({ id: sessao, encerrada: false, estado: 'working', claudeSessionId: gravada.claudeSessionId })
   })
 
   it('nova conversa com anexo: copia para a pasta da conversa e lista o caminho da cópia na seção Anexos', async () => {
@@ -595,7 +595,7 @@ describe('sessões do app', () => {
     const { task } = proporTask(m.projeto.caminho, { titulo: 'Importar', pedido: 'notas' })
     const decisoes = criarDecisoes({
       projeto: (id) => (id === 'r1' ? m.projeto : undefined),
-      orquestrador: async () => ({ id: sessao, origem: 'app', estado: 'done' }) as Sessao,
+      orquestrador: async () => ({ id: sessao, estado: 'done' }) as Sessao,
       avisar: (s, texto) => m.app.digitarAviso(s.id, texto)
     })
     const entrega = await decisoes.responder({ projetoId: 'r1', task: task.id, id: 'D-001' }, 'Confirmar')

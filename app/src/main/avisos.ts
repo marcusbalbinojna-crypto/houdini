@@ -54,8 +54,8 @@ export function avisosEntre(antes: Retrato | null, depois: Retrato, vistas: Set<
       chave: `pedido/${s.id}/${s.desde}`,
       tipo: 'pedido',
       titulo: `${s.agente} está esperando você · ${s.projeto}`,
-      // O título da sessão (o curto, nas conversas do app) vem primeiro: diz de qual conversa é o pedido.
-      corpo: curto([s.titulo, s.pedido?.menu?.pergunta].filter(Boolean).join(' · ') || 'Pedido do agente no terminal'),
+      // O título da sessão (o curto, nas conversas do app) diz de qual conversa é o pedido.
+      corpo: curto(s.titulo || 'Pedido do agente no terminal'),
       sessao: s.id,
       task: null
     })

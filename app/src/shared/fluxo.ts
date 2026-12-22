@@ -72,7 +72,7 @@ export const TRABALHANDO_VISIVEIS = 4
 export const SESSOES_COM_SUBAGENTES = new Set<'orquestrador' | 'worker'>(['orquestrador', 'worker'])
 
 type SessaoDoFluxo = Pick<Sessao, 'id' | 'estado' | 'subagentes'> &
-  Partial<Pick<Sessao, 'origem' | 'papelNoApp' | 'conversa' | 'atualizadaEm' | 'abertura' | 'encerrada' | 'fechada' | 'contexto'>>
+  Partial<Pick<Sessao, 'papelNoApp' | 'conversa' | 'atualizadaEm' | 'abertura' | 'encerrada' | 'contexto'>>
 
 function estadoDaSessao(estado: EstadoDoWorker | null): EstadoDoNode {
   if (estado === 'working') return 'trabalhando'
@@ -83,12 +83,11 @@ function estadoDaSessao(estado: EstadoDoWorker | null): EstadoDoNode {
 
 /**
  * Estado da sessão como a lista de Conversas mostra (DEFINE_ORQUESTRADOR_TERMINAL M3): processo terminado é
- * "encerrada" e sessão que saiu do Orca é "fechada", mesmo com `estado` ainda gravado como `working` (o processo pode
- * morrer no meio do trabalho). As duas ficam com a lâmpada de fechado; "fechada" é o rótulo padrão desse estado.
+ * "encerrada", mesmo com `estado` ainda gravado como `working` (o processo pode morrer no meio do trabalho), com a
+ * lâmpada de fechado.
  */
 function estadoVisivel(sessao: SessaoDoFluxo, reserva: EstadoDoWorker | null): { estado: EstadoDoNode; rotulo?: string } {
   if (sessao.encerrada) return { estado: 'fechado', rotulo: 'encerrada' }
-  if (sessao.fechada) return { estado: 'fechado' }
   return { estado: estadoDaSessao(sessao.estado ?? reserva) }
 }
 
@@ -287,7 +286,7 @@ function dicaDoOrquestrador(task: TaskCartao, abertura: Abertura | null, texto: 
 function sessaoDoOrquestrador(task: TaskCartao, sessoes: SessaoDoFluxo[]): string | null {
   if (task.orquestrador) return task.orquestrador
   if (!task.conversa) return null
-  const daConversa = sessoes.filter((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && s.conversa === task.conversa)
+  const daConversa = sessoes.filter((s) => s.papelNoApp === 'orquestrador' && s.conversa === task.conversa)
   return daConversa.sort((a, b) => (b.atualizadaEm ?? 0) - (a.atualizadaEm ?? 0))[0]?.id ?? null
 }
 

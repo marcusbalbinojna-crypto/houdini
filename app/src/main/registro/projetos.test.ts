@@ -44,26 +44,20 @@ function projetoTemporario(id = 'r1'): Projeto {
 }
 
 const sessao = (id: string, mudanca: Partial<Sessao> = {}): Sessao => ({
-  id, origem: 'app', papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
+  id, papelNoApp: null, encerrada: false, claudeSessionId: null, estadoAproximado: false,
   agente: 'claude',
-  tipo: 'terminal',
   estado: 'done',
   projetoId: 'r1',
   projeto: 'projeto-r1',
   workspace: 'main',
   worktreeId: 'r1::C:/p',
-  painel: null,
   titulo: '',
   ultimaMensagem: '',
   atualizadaEm: 0,
   desde: 0,
   terminal: null,
-  aceitaEscrita: false,
-  adormecida: false,
-  fechada: false,
   vinculo: null,
   marca: null,
-  pedido: null,
   ...mudanca
 })
 
@@ -83,7 +77,7 @@ describe('sessaoDaConversa', () => {
   })
 
   it('sem a sessão do Claude Code gravada, não liga: nem pelo título, nem pelo painel, nem pelo terminal (I-44)', () => {
-    const parecida = orquestradorDoApp('T-0000000a', 'sid', { titulo: 'Conversa C-9879cc orq', painel: 'tab:leaf', terminal: 'term_5730' })
+    const parecida = orquestradorDoApp('T-0000000a', 'sid', { titulo: 'Conversa C-9879cc orq', terminal: 'term_5730' })
     expect(sessaoDaConversa(conversa, [parecida], 'r1')).toBeNull()
   })
 
@@ -177,14 +171,14 @@ describe('workersDaTask (Decisão 8)', () => {
   })
 
   it('worker-movido: com para, o worker do app sai desta task (nem a etiqueta o traz de volta); com de, entra com modelo e motivo', () => {
-    const app = sessao('T-00000001', { origem: 'app', papelNoApp: 'worker', estado: 'working', titulo: '[orq:antiga] Corrigir' })
+    const app = sessao('T-00000001', { papelNoApp: 'worker', estado: 'working', titulo: '[orq:antiga] Corrigir' })
     const naAntiga = [
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' }, 'Corrigir'),
       evento('worker-iniciado', { agente: 'codex', workerApp: 'T-00000002' }, 'Testar'),
       evento('worker-movido', { workerApp: 'T-00000001', para: 'nova' }, 'passou para a task nova: Corrigir'),
       evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'feito')
     ]
-    expect(workersDaTask(naAntiga, [app]).map((w) => w.dispatch)).toEqual(['T-00000002'])
+    expect(workersDaTask(naAntiga, [app]).map((w) => w.workerApp)).toEqual(['T-00000002'])
 
     const naNova = [
       evento('worker-entrega', { workerApp: 'T-00000001', status: 'DONE' }, 'corrigido'),
@@ -195,14 +189,14 @@ describe('workersDaTask (Decisão 8)', () => {
       )
     ]
     const [w] = workersDaTask(naNova, [app])
-    expect(w).toMatchObject({ chave: 'T-00000001', agente: 'claude', resumo: 'Corrigir', dispatch: 'T-00000001', sessao: 'T-00000001', estado: 'working' })
+    expect(w).toMatchObject({ chave: 'T-00000001', agente: 'claude', resumo: 'Corrigir', workerApp: 'T-00000001', sessao: 'T-00000001', estado: 'working' })
     expect(w.modelo).toEqual({ id: 'claude-opus-5-5', effort: 'high', motivo: 'bug' })
     expect(w.entrega).toMatchObject({ status: 'DONE', resumo: 'corrigido' })
   })
 
   it('worker do app: o papel vem do worker-iniciado (ou do worker-movido) e o "fazendo agora" da sessão viva', () => {
-    const viva = sessao('T-00000001', { origem: 'app', papelNoApp: 'worker', estado: 'working', titulo: 'Corrigir o chat', fazendoAgora: 'Rodando os testes.' })
-    const encerrada = sessao('T-00000002', { origem: 'app', papelNoApp: 'worker', estado: 'working', encerrada: true, fazendoAgora: 'Velho.' })
+    const viva = sessao('T-00000001', { papelNoApp: 'worker', estado: 'working', titulo: 'Corrigir o chat', fazendoAgora: 'Rodando os testes.' })
+    const encerrada = sessao('T-00000002', { papelNoApp: 'worker', estado: 'working', encerrada: true, fazendoAgora: 'Velho.' })
     const eventos = [
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000001' }, 'Corrigir o chat'),
       evento('worker-iniciado', { agente: 'claude', workerApp: 'T-00000002' }, 'Testar o painel'),
@@ -350,7 +344,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     acrescentarEvento(pastaNova, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', de: antiga.id, resumo: `veio da task ${antiga.id}: Corrigir o aviso`, papel: 'Corrigir o aviso', agente: 'claude', modelo: 'claude-opus-5-5', effort: 'high', motivoModelo: 'bug' })
     acrescentarEvento(pastaAntiga, { tipo: 'worker-movido', ator: 'orquestrador', workerApp: 'T-1b50ef1f', para: nova.id, resumo: `passou para a task ${nova.id}: Corrigir o aviso` })
 
-    const worker = sessao('T-1b50ef1f', { origem: 'app', papelNoApp: 'worker', estado: 'done', titulo: 'Corrigir o aviso' })
+    const worker = sessao('T-1b50ef1f', { papelNoApp: 'worker', estado: 'done', titulo: 'Corrigir o aviso' })
     const leituras = [lerProjeto(projeto)]
     const { tasks, vinculos } = montarTasks(leituras, [worker])
     const porId = new Map(tasks.map((t) => [t.id, t]))
@@ -366,7 +360,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     const { task } = proporTask(projeto.caminho, { titulo: 'Próximas frentes', pedido: 'p', conversa: 'C-706d8e' })
     acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000b', resumo: 'build' })
     // Ao reabrir, nenhum processo do app está vivo: as duas sessões voltam do catálogo como encerradas.
-    const doApp = { origem: 'app' as const, encerrada: true, adormecida: false }
+    const doApp = { encerrada: true }
     const sessoes = [
       sessao('T-0000000a', { ...doApp, papelNoApp: 'orquestrador', claudeSessionId: 'sessao-claude-orq', conversa: 'C-706d8e', atualizadaEm: 2 }),
       sessao('T-0000000b', { ...doApp, papelNoApp: 'worker', claudeSessionId: 'sessao-claude-w' })
@@ -381,10 +375,10 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
   it('terminal encerrado que passou por /clear (outra sessão do Claude Code) não volta a parecer orquestrador', () => {
     const projeto = projetoTemporario()
     registrarConversa(projeto.caminho, 'C-111111', { origem: 'app', sessionId: null, claudeSessionId: 'original', terminalApp: 'T-0000000a' })
-    const depoisDoClear = sessao('T-0000000a', { origem: 'app', encerrada: true, papelNoApp: 'orquestrador', claudeSessionId: 'outra', conversa: 'C-111111' })
+    const depoisDoClear = sessao('T-0000000a', { encerrada: true, papelNoApp: 'orquestrador', claudeSessionId: 'outra', conversa: 'C-111111' })
     expect(montarTasks([lerProjeto(projeto)], [depoisDoClear]).vinculos.get('T-0000000a')).toBeUndefined()
     // Terminal aberto como conversa comum também não vira orquestrador por ter o mesmo id.
-    const conversaComum = sessao('T-0000000c', { origem: 'app', encerrada: true, papelNoApp: 'conversa', claudeSessionId: 'original' })
+    const conversaComum = sessao('T-0000000c', { encerrada: true, papelNoApp: 'conversa', claudeSessionId: 'original' })
     expect(montarTasks([lerProjeto(projeto)], [conversaComum]).vinculos.get('T-0000000c')).toBeUndefined()
   })
 
@@ -409,7 +403,7 @@ describe('lerProjeto + montarTasks com arquivos reais do registro', () => {
     expect(leitura.erro).toBeNull()
     for (const c of leitura.conversas) for (const campo of ['sessionId', 'orcaSessionId', 'paneKey', 'terminalId']) expect(c).not.toHaveProperty(campo)
     // A antiga não liga a uma sessão pelas pistas de antes; a com a sessão do Claude Code liga por ela.
-    const parecida = orquestradorDoApp('T-0000000a', 'outra', { titulo: 'Conversa C-c0c0c0', painel: 'tab:leaf', terminal: 'term_1', estado: 'working' })
+    const parecida = orquestradorDoApp('T-0000000a', 'outra', { titulo: 'Conversa C-c0c0c0', terminal: 'term_1', estado: 'working' })
     const { conversas } = montarTasks([leitura], [parecida, orquestradorDoApp('T-0000000b', 'sid-1', { estado: 'working' })])
     expect(conversas.map((c) => [c.id, c.sessao])).toEqual([['C-c1c1c1', 'T-0000000b']])
   })
@@ -684,7 +678,7 @@ describe('fila da conversa no cartão (frente 5)', () => {
 })
 
 describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
-  const doApp = { origem: 'app' as const, encerrada: false, adormecida: false, papelNoApp: 'orquestrador' as const }
+  const doApp = { encerrada: false, papelNoApp: 'orquestrador' as const }
 
   it('conversa Econômica: cartão da task, cartão sem task e vínculo do orquestrador mostram o modo (AT-G13)', () => {
     const projeto = projetoTemporario()
@@ -774,14 +768,14 @@ describe('modo de gasto nos cartões e vínculos (Decisão 78)', () => {
     registrarConversa(projeto.caminho, 'C-e0e0e0', { agente: 'claude', origem: 'app', claudeSessionId: 'sid-1', terminalApp: 'T-0000000a', gasto: 'economico', gastoAvisado: 'economico' })
     const { task } = proporTask(projeto.caminho, { titulo: 'Importar', pedido: 'p', conversa: 'C-e0e0e0' })
     acrescentarEvento(pastaTask(projeto.caminho, task.id), { tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', workerApp: 'T-0000000c', resumo: 'build' })
-    const sessoes = [sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }), sessao('T-0000000c', { origem: 'app', papelNoApp: 'worker' })]
+    const sessoes = [sessao('T-0000000a', { ...doApp, claudeSessionId: 'sid-1', conversa: 'C-e0e0e0' }), sessao('T-0000000c', { papelNoApp: 'worker' })]
     const { vinculos } = montarTasks([lerProjeto(projeto)], sessoes)
     expect(vinculos.get('T-0000000c')).toEqual({ papel: 'worker', projetoId: 'r1', tasks: [{ id: task.id, titulo: 'Importar' }], conversa: null })
   })
 })
 
 describe('orquestrador no OpenCode (ensaio fechado): achado pelo terminal, sem claudeSessionId', () => {
-  const doApp = { origem: 'app' as const, encerrada: false, adormecida: false }
+  const doApp = { encerrada: false }
   /** A conversa como o app grava na abertura com o interruptor ligado. */
   const gravar = (projeto: Projeto, conversa: string, terminal: string, extra: Record<string, unknown> = {}) =>
     registrarConversa(projeto.caminho, conversa, {

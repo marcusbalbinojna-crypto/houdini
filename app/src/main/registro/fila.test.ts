@@ -40,7 +40,7 @@ function montar(estadoDoOrquestrador: Sessao['estado'] | null = 'done') {
   const a = criar('a')
   const b = criar('b', { modo: 'fila', motivo: 'mexe no que a mexe' })
   const c = criar('c', { modo: 'fila', motivo: 'depende de a' })
-  const sessao = estadoDoOrquestrador ? ({ id: 'orq', origem: 'app', estado: estadoDoOrquestrador } as Sessao) : null
+  const sessao = estadoDoOrquestrador ? ({ id: 'orq', estado: estadoDoOrquestrador } as Sessao) : null
   const avisos: string[] = []
   const decisoes = criarDecisoes({
     projeto: (id) => (id === 'r1' ? projeto : undefined),

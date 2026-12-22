@@ -45,7 +45,6 @@ describe('ligações do app (Decisão 51, pistas 1 a 3)', () => {
         {
           id: 'importar',
           conversa: 'C-aaaa01',
-          criadaEm: 0,
           fimEm: null,
           eventos: [
             { em: '2026-11-24T12:00:00Z', tipo: 'worker-iniciado', ator: 'orquestrador', workerApp: 'T-0000000a', modelo: 'claude-haiku-5-5' },
@@ -73,14 +72,14 @@ describe('ligações do app (Decisão 51, pistas 1 a 3)', () => {
 
   it('worker movido para outra task: o consumo vai com ele', () => {
     const tasks = [
-      { id: 'a', conversa: null, criadaEm: 0, fimEm: null, eventos: [{ em: '2026-11-24T12:00:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000000a' }, { em: '2026-11-24T12:05:00Z', tipo: 'worker-movido', workerApp: 'T-0000000a', para: 'b' }] },
-      { id: 'b', conversa: null, criadaEm: 0, fimEm: null, eventos: [{ em: '2026-11-24T12:05:00Z', tipo: 'worker-movido', workerApp: 'T-0000000a', de: 'a' }] }
+      { id: 'a', conversa: null, fimEm: null, eventos: [{ em: '2026-11-24T12:00:00Z', tipo: 'worker-iniciado', workerApp: 'T-0000000a' }, { em: '2026-11-24T12:05:00Z', tipo: 'worker-movido', workerApp: 'T-0000000a', para: 'b' }] },
+      { id: 'b', conversa: null, fimEm: null, eventos: [{ em: '2026-11-24T12:05:00Z', tipo: 'worker-movido', workerApp: 'T-0000000a', de: 'a' }] }
     ]
     expect(workersDoAppPorTask(tasks)).toEqual(new Map([['T-0000000a', 'b']]))
   })
 
   it('worker fora do catálogo: ligação sem arquivo ("sem transcrição", AT-U21)', () => {
-    const p = projeto({ tasks: [{ id: 'importar', conversa: null, criadaEm: 0, fimEm: null, eventos: [{ em: 'x', tipo: 'worker-iniciado', workerApp: 'T-0000000c' }] }] })
+    const p = projeto({ tasks: [{ id: 'importar', conversa: null, fimEm: null, eventos: [{ em: 'x', tipo: 'worker-iniciado', workerApp: 'T-0000000c' }] }] })
     expect(montarLigacoes(entrada({ projetos: [p] }))).toEqual([
       { sessao: 'registro:T-0000000c', arquivo: null, projetoId: 'p1', conversa: null, task: 'importar', papel: 'worker', worker: 'T-0000000c', agente: 'claude' }
     ])
@@ -116,7 +115,6 @@ describe('só as pistas do app (Decisão 161)', () => {
         {
           id: 'importar',
           conversa: 'C-antiga',
-          criadaEm: Date.parse('2026-11-20T10:00:00Z'),
           fimEm: null,
           eventos: [
             { em: '2026-11-20T10:05:00Z', tipo: 'worker-iniciado', ator: 'orquestrador', agente: 'claude', dispatch: 'disp-1' },

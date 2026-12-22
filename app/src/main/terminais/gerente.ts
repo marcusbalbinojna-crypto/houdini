@@ -61,7 +61,10 @@ export type DepsDoGerente = {
   ambiente?: NodeJS.ProcessEnv
 }
 
-/** Marcas de outras sessões do Claude Code e do Orca que não podem passar para o agente. */
+/**
+ * Marcas de outras sessões que não podem passar para o agente: do Claude Code, do Electron e de outro orquestrador de
+ * terminais (`ORCA_*`), porque o Houdini pode ser aberto de um terminal com essas variáveis (Decisão 163).
+ */
 export const FORA_DO_AMBIENTE = /^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_PID|CLAUDE_EFFORT|ORCA_.*|ELECTRON_.*)$/i
 
 export function ambienteLimpo(base: NodeJS.ProcessEnv, extra: Record<string, string>): Record<string, string> {

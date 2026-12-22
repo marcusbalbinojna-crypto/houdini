@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Sessao } from '@shared/protocolo'
 import { chatAVista, leituraDaConversa } from './leituraDaConversa'
 
-const sessao = (id: string, extra: Partial<Pick<Sessao, 'origem' | 'agente'>> = {}): Pick<Sessao, 'id' | 'origem' | 'agente'> => ({ id, origem: 'app', agente: 'claude', ...extra })
+const sessao = (id: string, extra: Partial<Pick<Sessao, 'agente'>> = {}): Pick<Sessao, 'id' | 'agente'> => ({ id, agente: 'claude', ...extra })
 
 describe('chatAVista', () => {
   it('sessão do app do Claude Code: a vista escolhida nela, senão a padrão de Ajustes', () => {

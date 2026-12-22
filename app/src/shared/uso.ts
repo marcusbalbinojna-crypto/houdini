@@ -731,10 +731,10 @@ export function consumoNaConclusao(c: ConsumoDaTask | undefined, agora: Date, fo
   }
 }
 
-/** Consumo de um worker da task, pelo terminal (`dispatch` = `workerApp`). Sem terminal, nulo. */
-export function consumoDoWorker(c: ConsumoDaTask | undefined, worker: { dispatch: string | null }): ConsumoDoWorker | null {
-  if (!c || !worker.dispatch) return null
-  return c.porWorker[worker.dispatch] ?? null
+/** Consumo de um worker da task, pelo terminal dele (`workerApp`). */
+export function consumoDoWorker(c: ConsumoDaTask | undefined, worker: { workerApp: string }): ConsumoDoWorker | null {
+  if (!c) return null
+  return c.porWorker[worker.workerApp] ?? null
 }
 
 /** "consumo: …" de um worker; "sem transcrição" quando nenhuma foi achada (M10). */

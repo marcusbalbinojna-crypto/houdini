@@ -7,7 +7,7 @@ const worker = (mudanca: Partial<WorkerDaTask> = {}): WorkerDaTask => ({
   agente: 'claude',
   resumo: 'Corrigir o envio pelo chat',
   iniciadoEm: '2026-11-28T10:00:00.000Z',
-  dispatch: 'T-00000001',
+  workerApp: 'T-00000001',
   sessao: 'T-00000001',
   estado: 'working',
   entrega: null,
@@ -52,11 +52,11 @@ describe('título do worker', () => {
     expect(cortar('curto', 10)).toBe('curto')
   })
 
-  it('sem papel (worker do Orca ou antigo): agente e modelo como antes, sem detalhe', () => {
+  it('sem papel (worker antigo do app, sem o campo gravado): agente e modelo como antes, sem detalhe', () => {
     const doApp = apresentarWorker(worker({ papel: undefined }))
     expect(doApp).toMatchObject({ titulo: 'claude · Opus 5.5 · high', tituloInteiro: 'claude · Opus 5.5 · high', detalhe: null })
-    const doOrca = apresentarWorker(worker({ papel: null, modelo: null, agente: 'codex' }))
-    expect(doOrca).toMatchObject({ titulo: 'codex', detalhe: null })
+    const semModelo = apresentarWorker(worker({ papel: null, modelo: null, agente: 'codex' }))
+    expect(semModelo).toMatchObject({ titulo: 'codex', detalhe: null })
     expect(apresentarWorker(worker({ papel: '   ', modelo: null, agente: '' })).titulo).toBe('Worker')
   })
 

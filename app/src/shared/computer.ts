@@ -61,7 +61,7 @@ export type DonoDoMouse = { sessao: string; quem: string }
 
 /**
  * O computer use de uma sessão do app, no retrato (`Sessao.computer`). Ausente nas sessões que não podem ter computer
- * use (Orca, workers na U1, agentes que não são o Claude Code).
+ * use (workers na U1, agentes que não são o Claude Code).
  * - `ligado`: a chave (o que vale na próxima abertura ou retomada);
  * - `emVigor`: o processo vivo abriu com o `--mcp-config` (o servidor está no ar);
  * - `naoSubiu`: a chave estava ligada e o computer use não subiu nesta abertura, com o motivo (Decisão 152);

@@ -196,6 +196,22 @@ describe('migração do uso.json ao abrir o serviço (AT-R15)', () => {
     }
   })
 
+  it('ligacoes que não é lista no uso.json: a primeira passada vale como nenhuma gravada, sem lançar', async () => {
+    const base = JSON.parse(usoAntigo())
+    for (const ligacoes of [null, {}, 'x', 3]) {
+      const raiz = pasta()
+      const arquivo = join(raiz, 'dados', 'uso.json')
+      writeFileSync(arquivo, JSON.stringify({ ...base, ligacoes }), 'utf8')
+      const log: string[] = []
+      const servico = abrir(raiz, log)
+      servico.passo(true)
+      await servico.esperar()
+      expect(log.filter((l) => l.includes('TypeError'))).toEqual([])
+      servico.gravar()
+      expect(JSON.parse(readFileSync(arquivo, 'utf8')).ligacoes).toEqual([])
+    }
+  })
+
   it('a cópia falha: o uso.json fica intacto, sem cópia, e o motivo vai para o log', () => {
     const raiz = pasta()
     const arquivo = join(raiz, 'dados', 'uso.json')

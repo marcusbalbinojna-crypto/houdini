@@ -52,7 +52,7 @@ type Contexto = {
   mudarLista(mudanca: (atual: PreferenciasDaLista) => PreferenciasDaLista): void
   projetosAbertos: boolean
   abrirProjetos(abertos: boolean): void
-  /** Tela Histórico (botão no topo da lista lateral): as sessões encerradas, fechadas e adormecidas. */
+  /** Tela Histórico (botão no topo da lista lateral): as sessões encerradas. */
   historicoAberto: boolean
   abrirHistorico(aberto: boolean): void
   /** Painel da task: seções abertas ou recolhidas, iguais para todas as tasks. Guardado nas preferências. */

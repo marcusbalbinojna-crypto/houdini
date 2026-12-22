@@ -15,7 +15,7 @@ import { type Conexao, FalhaDeConexao, conectar as conectarDeVerdade } from './c
 export const NOME_DO_EXECUTAVEL = 'terminais.exe'
 /** Os três arquivos de dados sem os quais a cópia não sobe como Node (P1). */
 export const DADOS_DO_EXECUTAVEL = ['icudtl.dat', 'snapshot_blob.bin', 'v8_context_snapshot.bin']
-/** Limite de caminho que o ConPTY aguenta (o Orca respeita o mesmo, mapa-orca §4.2). */
+/** Limite de caminho que o ConPTY aguenta. */
 export const MAIOR_CAMINHO = 250
 /** Depois de subir, o app tenta o pipe a cada 200 ms por até 10 s. */
 export const ESPERA_DA_SUBIDA_MS = 10_000

@@ -10,7 +10,7 @@ import type { SubagenteDaSessao } from './subagentes'
 import type { RetratoDasTarefas, SalvamentoDaTarefa } from './tarefas'
 import type { ContextoDaSessao, ResultadoDoRecarregar, TempoHumanoDaTask, UsoNoRetrato } from './uso'
 
-/** Estados que o Orca informa. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
+/** Estados de uma sessão, dos ganchos ou lidos da tela. `blocked` e `waiting` são pedidos do agente esperando o Marcus. */
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
 
 /**
@@ -38,12 +38,6 @@ export type ProjetoNaTela = {
   origemDoLogo: OrigemDoLogo | null
   logoEscolhido: boolean
 }
-
-/**
- * O botão "Trazer para o app" numa sessão (Decisão 30). `visivel` falso: o botão não aparece e `motivo` é a dica.
- * `pode` falso com `visivel`: o botão fica desativado (Orca fechado) ou recusa com o motivo ao clicar.
- */
-export type PodeTrazer = { visivel: boolean; pode: boolean; motivo: string | null; avisos: string[] }
 
 /** Resultado de uma ação sobre a lista de projetos. `confirmar`: a remoção precisa da confirmação do Marcus. */
 export type ResultadoDeProjeto = {
@@ -80,103 +74,71 @@ export type Menu = {
   assinatura: string
 }
 
-/** O que a tela do terminal mostra quando o agente para pedindo algo ao Marcus. */
-export type PedidoDoAgente = {
-  /** Últimas linhas da tela, para quando o menu não é reconhecido. */
-  linhas: string[]
-  menu: Menu | null
-  /**
-   * Identifica a tela que o Marcus está vendo: a do menu, se reconhecido, senão a das linhas cruas.
-   * Nula quando a tela não pôde ser lida como desenhada: nenhuma tecla é aceita.
-   */
-  assinatura: string | null
-  /** Motivo de a tela não ser confiável, quando `assinatura` é nula. */
-  aviso: string | null
-  lidoEm: number
-}
-
 export type MarcaDaSessao = 'decisao' | 'pedido' | 'concluida'
 
-/** Quem roda a sessão: o próprio app, num terminal dele, ou o Orca (mostrada como chat). */
-export type OrigemDaSessao = 'app' | 'orca'
-
 export type Sessao = {
-  /** Sessão do Orca: orcaSessionId. Sessão do app: id do terminal (`T-<8 hex>`), que não muda com `/clear`. */
+  /** Id do terminal do app (`T-<8 hex>`), que não muda com `/clear`. */
   id: string
-  origem: OrigemDaSessao
-  /** Sessão do app: com que papel o app a abriu. Só um terminal aberto como orquestrador assume uma conversa. */
+  /** Com que papel o app a abriu. Só um terminal aberto como orquestrador assume uma conversa. */
   papelNoApp: 'conversa' | 'orquestrador' | 'worker' | 'tarefa' | null
-  /** Sessão do app cujo processo terminou: aparece, pode ser retomada, não recebe tecla. */
+  /** O processo terminou: a sessão aparece, pode ser retomada, não recebe tecla. */
   encerrada: boolean
-  /** Sessão do app: id da sessão do Claude Code em curso (muda com `/clear`). */
+  /** Id da sessão do Claude Code em curso (muda com `/clear`). */
   claudeSessionId: string | null
-  /** Sessão do app sem ganchos (Codex, ou ganchos que não chegaram): estado lido da tela, aproximado. */
+  /** Sem ganchos (Codex, ou ganchos que não chegaram): estado lido da tela, aproximado. */
   estadoAproximado: boolean
   agente: string
-  tipo: 'terminal' | 'chat'
   estado: EstadoSessao
   projetoId: string | null
   projeto: string
   workspace: string
-  /** `repoId::caminho` do workspace, como o Orca informa. */
+  /** `projetoId::pasta` do workspace. */
   worktreeId: string
-  /** paneKey (`tabId:leafId`) do painel do Orca onde a sessão está aberta. */
-  painel: string | null
   titulo: string
-  /** Sessão do app aberta para uma conversa: o código dela (`C-xxxxxx`), mostrado discreto ao lado do título. */
+  /** Aberta para uma conversa: o código dela (`C-xxxxxx`), mostrado discreto ao lado do título. */
   conversa?: string | null
   ultimaMensagem: string
   atualizadaEm: number
   /**
    * Quando a sessão nasceu, em ms: é a ordem da lista dentro do projeto (mais nova em cima), que a atividade não muda.
-   * Sessão do app: a criação gravada no catálogo. Sessão do Orca (o CLI não diz quando ela começou): congelada na
-   * primeira vez que o app a vê. Ausente em retrato antigo.
+   * É a criação gravada no catálogo. Ausente em retrato antigo.
    */
   criadaEm?: number
   /** Quando o app viu a sessão entrar no estado atual, em ms. */
   desde: number
   /** Handle do terminal (term_...), quando o terminal está vivo. */
   terminal: string | null
-  aceitaEscrita: boolean
-  /** Listada pelo Orca, mas sem terminal vivo: workspace adormecido. Lê, não escreve. */
-  adormecida: boolean
-  /** Saiu da lista do Orca enquanto o app estava aberto. A conversa continua legível; não recebe mensagem. */
-  fechada: boolean
   vinculo: Vinculo | null
   /** Aviso na lista; a sessão com marca sobe para o topo. */
   marca: MarcaDaSessao | null
-  /** Só quando a sessão está em `waiting` ou `blocked` e a tela foi lida. */
-  pedido: PedidoDoAgente | null
-  /** Sessão do Orca: o botão "Trazer para o app" (Decisão 30). Nulo nas sessões do app. */
-  trazer?: PodeTrazer | null
   /**
-   * Subagentes que a sessão disparou (frente 4): ao vivo pelos ganchos, encerrada pela transcrição. Vazia nas sessões
-   * do Orca (Decisão 49). Opcional: retrato de formato antigo, sem o campo, vale como vazia (M9).
+   * Subagentes que a sessão disparou (frente 4): ao vivo pelos ganchos, encerrada pela transcrição. Vazia sem ganchos
+   * (Decisão 49). Opcional: retrato de formato antigo, sem o campo, vale como vazia (M9).
    */
   subagentes?: SubagenteDaSessao[]
   /**
-   * Sessão do app aberta como orquestrador: modo, modelo e effort com que o processo atual abriu (catálogo, Decisão 75).
+   * Aberta como orquestrador: modo, modelo e effort com que o processo atual abriu (catálogo, Decisão 75).
    * Nulos: abriu sem modo (padrão do Claude Code). Nulo ou ausente nas outras sessões.
    */
   abertura?: { gasto: Gasto | null; modelo: string | null; effort: string | null } | null
   /**
-   * Sessão do app que foi para o segundo plano do Claude Code ou que não voltou numa retomada: o que o app está
+   * Sessão que foi para o segundo plano do Claude Code ou que não voltou numa retomada: o que o app está
    * fazendo ou por que não conseguiu. Nula (ou ausente) no normal. Só em memória: some quando a sessão volta a abrir.
    */
   retomada?: SituacaoDeRetomada | null
   /**
-   * Worker do app vivo, do Claude Code: a primeira frase da última mensagem de texto dele na transcrição, sem
+   * Worker vivo, do Claude Code: a primeira frase da última mensagem de texto dele na transcrição, sem
    * markdown (lida pela cauda, com cache). Nula sem texto ainda; ausente nas outras sessões.
    */
   fazendoAgora?: string | null
   /**
-   * Sessão do app viva, do Claude Code: o contexto que a resposta mais recente ocupou, lido da statusline (só em
-   * memória). Nulo ou ausente: sem dado (sessão do Orca, Codex, Antigravity, ou a statusline ainda não chegou).
+   * Viva, do Claude Code: o contexto que a resposta mais recente ocupou, lido da statusline (só em memória). Nulo ou
+   * ausente: sem dado (Codex, Antigravity, ou a statusline ainda não chegou).
    */
   contexto?: ContextoDaSessao | null
   /**
    * Computer use (DESIGN_COMPUTER_USE_NO_APP, C1, C9, C10): a chave, se está no ar, o Parar, os atalhos e as ações.
-   * Ausente nas sessões que não podem ter computer use (Orca, workers na U1, agentes que não são o Claude Code).
+   * Ausente nas sessões que não podem ter computer use (workers na U1, agentes que não são o Claude Code).
    */
   computer?: ComputerDaSessao
 }
@@ -254,25 +216,29 @@ export type HistoricoDaTask = { versao: string; eventos: EventoTask[] }
 export type EstadoDoWorker = EstadoSessao | 'fechada' | 'desconhecido'
 
 export type WorkerDaTask = {
-  /** Estável dentro da task: o dispatch do Orca ou a posição do evento. */
+  /**
+   * Estável dentro da task: o `workerApp`, com a posição do evento como sufixo quando o mesmo terminal foi registrado
+   * duas vezes (a chave vira id de node no Fluxo).
+   */
   chave: string
   agente: string
   resumo: string
   iniciadoEm: string
-  dispatch: string | null
-  /** orcaSessionId da sessão do worker, quando foi possível ligar. */
+  /** O terminal do app do worker (`T-<8 hex>`), gravado no `worker-iniciado` (ou no `worker-movido` de chegada). */
+  workerApp: string
+  /** A sessão do worker na lista (o mesmo `T-…`), quando o terminal está no catálogo. */
   sessao: string | null
   estado: EstadoDoWorker
   entrega: { status: string; resumo: string; em: string } | null
   /**
    * Modelo e effort com que o worker abriu e o motivo da escolha, do evento `worker-iniciado` (Decisões 37 e 40).
-   * Worker do app: sempre objeto, com `id`/`effort` nulos no padrão do Claude Code. Nulo: o app não sabe (worker da
-   * orquestração do Orca, D-009 resposta 3).
+   * O registro sempre preenche, com `id`/`effort` nulos no padrão do Claude Code (evento antigo, sem os campos, vale
+   * o padrão). Nulo: o app não sabe o modelo (D-009 resposta 3).
    */
   modelo: { id: string | null; effort: string | null; motivo: string | null } | null
   /**
    * O `--papel` com que o orquestrador abriu o worker do app (o título da sessão), base do título nas telas
-   * (`apresentarWorker`). Nulo ou ausente: worker do Orca ou antigo, e o título fica agente e modelo.
+   * (`apresentarWorker`). Nulo ou ausente: worker antigo do app, sem o campo gravado, e o título fica agente e modelo.
    */
   papel?: string | null
   /** Da sessão do worker (`Sessao.fazendoAgora`): o que ele está fazendo agora. Ausente sem sessão viva. */
@@ -324,7 +290,7 @@ export type TaskCartao = {
   fase: string | null
   estrategia: { nome: string; rotulo: string; motivo: string } | null
   conversa: string | null
-  /** orcaSessionId do orquestrador desta task, quando a sessão está na lista do Orca. */
+  /** Terminal do app (`T-…`) do orquestrador desta task, quando a sessão dele está viva na lista. */
   orquestrador: string | null
   orquestradorEstado: EstadoSessao | null
   /**
@@ -434,7 +400,7 @@ export type EstadoDaAtualizacao = {
 
 export type Estado = {
   agora: number
-  /** Os terminais do app estão no ar: conversa nova abre no app, sem precisar do Orca. */
+  /** Os terminais do app estão no ar: sem eles, "Nova conversa" recusa (Decisão 156). */
   terminaisDoApp: boolean
   /** O `opencode` está instalado (achado no PATH): só então a janela Nova conversa mostra o Modo OpenCode. */
   opencodeInstalado?: boolean
@@ -475,7 +441,7 @@ export type EntradaDaConversa = {
   papel: 'user' | 'assistant' | 'outro'
   texto: string
   ferramentas: string[]
-  /** Só no chat das sessões do app: a entrada é um evento automático, não mensagem do Marcus. O Orca nunca preenche. */
+  /** A entrada é um evento automático, não mensagem do Marcus. Ausente nas mensagens dele e nas do agente. */
   evento?: EventoDaConversa
 }
 
@@ -501,13 +467,6 @@ export type Entrega = {
   motivo: string | null
 }
 
-export type RespostaDePedido = {
-  ok: boolean
-  motivo: string | null
-  /** Tela depois da resposta, para o cartão mostrar o resultado. */
-  pedido: PedidoDoAgente | null
-}
-
 export type Tela = 'conversas' | 'quadro' | 'fluxo' | 'kanban' | 'tarefas'
 
 /** `programada` e `disparo`: o clique na notificação de uma Tarefa abre a tela Tarefas nela (T12). */
@@ -516,7 +475,7 @@ export type Navegacao = { tela: Tela; sessao: string | null; task: string | null
 export type AlvoDeDecisao = { projetoId: string; task: string; id: string }
 
 /**
- * Lista lateral: a seção das inativas (encerradas, fechadas e adormecidas) aberta ou recolhida, os projetos
+ * Lista lateral: a seção das inativas (encerradas) aberta ou recolhida, os projetos
  * recolhidos (pelo nome do grupo), os orquestradores com os workers recolhidos e as sessões fixadas no topo (pelo
  * id da sessão, na ordem em que foram fixadas). Substitui o antigo `filtroDaLista` ('ativas' | 'todas'), que ainda é lido.
  */
@@ -585,7 +544,7 @@ export type Preferencias = {
   kanbanProjeto?: string | null
 }
 
-/** Aparência do terminal do app (S3). Começa igual à do Orca do Marcus. */
+/** Aparência do terminal do app (S3): fonte, tamanho e o tema Tango escuro. */
 export type AparenciaDoTerminal = { fonte: string; tamanho: number; tema: 'tango-dark' }
 
 /** Bytes novos de um terminal do app, só da sessão que a janela tem aberta. */
@@ -593,10 +552,6 @@ export type DadosDoTerminal = { sessao: string; dados: string }
 
 /** Resultado de uma ação sobre um terminal do app. */
 export type Resultado = { ok: boolean; motivo: string | null }
-
-/** Teclas que o cartão de pedido pode enviar quando o menu não foi reconhecido. */
-export const TECLAS_ESPECIAIS = ['enter', 'esc', 'cima', 'baixo', 'tab'] as const
-export type TeclaEspecial = (typeof TECLAS_ESPECIAIS)[number]
 
 /** A API que o preload expõe em `window.orq`. Nada além disto chega às telas. */
 export type PonteOrq = {
@@ -628,7 +583,7 @@ export type PonteOrq = {
   mudarKanban(projetoId: string, operacao: OperacaoDoKanban): Promise<Kanban>
   /** Abre no terminal do app quando ele está disponível; sessao é o terminal novo, para a tela abrir nele. */
   /** `anexos`: caminhos absolutos; o motor copia cada um para a pasta da conversa e lista no pedido. */
-  /** `gasto`: o modo escolhido na janela; só vale nos terminais do app (pelo Orca é ignorado, Decisão 82). */
+  /** `gasto`: o modo escolhido na janela (Decisão 82). */
   /** `opencode`: o Modo OpenCode ligado na janela; como o gasto, só nos terminais do app. */
   /** `orquestradorOpencode`: o interruptor experimental (ensaio fechado); o orquestrador abre no OpenCode, só no app. */
   /** `computerUse`: a chave "Computer use" da janela (C1); só nos terminais do app e só no Claude Code. */

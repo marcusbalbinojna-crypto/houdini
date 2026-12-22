@@ -55,7 +55,7 @@ describe('reaproveitar (chave estável dos nodes e setas do Fluxo)', () => {
       agente: 'claude',
       resumo: `worker ${chave}`,
       iniciadoEm: '2026-12-16T10:00:00.000Z',
-      dispatch: chave,
+      workerApp: chave,
       sessao: `sessao-${chave}`,
       estado,
       entrega: null,

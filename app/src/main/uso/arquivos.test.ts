@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { gravarLinhas, linhaDoAssistente, linhaDoUsuario, rollout } from './__fixtures__/gerar'
-import { arquivosDaSessao, citacao, metaDoRollout, nomeDaPasta, pastasDoProjeto, rolloutMaisRecente, transcricoesDasPastas } from './arquivos'
+import { arquivosDaSessao, metaDoRollout, nomeDaPasta, pastasDoProjeto, rolloutMaisRecente, transcricoesDasPastas } from './arquivos'
 
 const pastas: string[] = []
 afterEach(() => {
@@ -42,38 +42,6 @@ describe('arquivos do Claude Code', () => {
     gravarLinhas(join(casa, '.claude', 'projects', nome, `${SESSAO}.jsonl`), [linhaDoUsuario('oi')])
     writeFileSync(join(casa, '.claude', 'projects', nome, 'outra.jsonl'), '')
     expect(transcricoesDasPastas(pastasDoProjeto(projeto, casa)).map((t) => t.sessao)).toEqual([SESSAO])
-  })
-
-  it('citação do primeiro pedido: pasta da task, etiqueta e conversa (pistas 4 e 5)', () => {
-    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
-    gravarLinhas(arquivo, [
-      JSON.stringify({ type: 'user', isMeta: true, timestamp: '2026-11-24T10:00:00.000Z', message: { content: 'Caveat: …' } }),
-      JSON.stringify({ type: 'user', timestamp: '2026-11-24T10:00:01.000Z', message: { content: '<command-name>/clear</command-name>' } }),
-      linhaDoUsuario('Você é um worker. Leia C:\\Users\\M\\orq\\.claude\\orq\\tasks\\importar-notas\\brief-a.md [orq:outra] da conversa C-ab12cd.')
-    ])
-    expect(citacao(arquivo)).toEqual({ criadaEm: Date.parse('2026-11-24T10:00:00.000Z'), tasks: ['importar-notas', 'outra'], conversas: ['C-ab12cd'], achou: true })
-  })
-
-  it('linhas grandes antes do primeiro pedido (como as api-request-shape de ~100 KiB) não escondem a citação (R5)', () => {
-    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
-    gravarLinhas(arquivo, [
-      JSON.stringify({ type: 'api-request-shape', timestamp: '2026-11-24T10:00:00.000Z', corpo: 'x'.repeat(100 * 1024) }),
-      JSON.stringify({ type: 'attachment', corpo: 'y'.repeat(160 * 1024) }),
-      linhaDoUsuario('Você é um worker. [orq:importar-notas]', '2026-11-24T10:00:02.000Z')
-    ])
-    expect(citacao(arquivo)).toEqual({ criadaEm: Date.parse('2026-11-24T10:00:00.000Z'), tasks: ['importar-notas'], conversas: [], achou: true })
-  })
-
-  it('primeiro pedido maior que 64 KiB: a citação no fim dele é achada (R5)', () => {
-    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
-    gravarLinhas(arquivo, [linhaDoUsuario(`${'texto colado '.repeat(20_000)}\nda conversa C-ab12cd [orq:importar-notas]`, '2026-11-24T10:00:00.000Z')])
-    expect(citacao(arquivo)).toMatchObject({ tasks: ['importar-notas'], conversas: ['C-ab12cd'], achou: true })
-  })
-
-  it('transcrição recém-aberta, sem pedido ainda: achou = falso', () => {
-    const arquivo = join(pasta(), `${SESSAO}.jsonl`)
-    gravarLinhas(arquivo, [JSON.stringify({ type: 'system', timestamp: '2026-11-24T10:00:00.000Z' })])
-    expect(citacao(arquivo)?.achou).toBe(false)
   })
 })
 
