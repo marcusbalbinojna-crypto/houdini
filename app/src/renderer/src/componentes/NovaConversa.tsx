@@ -29,17 +29,15 @@ export function NovaConversa() {
   const [enviando, setEnviando] = useState(false)
   // A janela monta a cada abertura: começa sempre no Padrão, sem lembrar a última escolha (D-008).
   const [gasto, setGasto] = useState<Gasto>(GASTO_INICIAL)
-  // Pelo Orca a conversa abre sem modo (Decisão 82): nem seletor, nem gasto na chamada.
-  const comModo = Boolean(estado?.terminaisDoApp)
-  // Modo OpenCode: começa desligado a cada abertura, como o gasto; some sem o opencode instalado (e pelo Orca).
+  // Modo OpenCode: começa desligado a cada abertura, como o gasto; some sem o opencode instalado.
   const [opencode, setOpencode] = useState(false)
-  const comOpencode = comModo && estado?.opencodeInstalado === true
+  const comOpencode = estado?.opencodeInstalado === true
   // Orquestrador no OpenCode (ensaio fechado): interruptor separado do Modo OpenCode, nas mesmas condições.
   const [orquestradorOpencode, setOrquestradorOpencode] = useState(false)
   // Computer use (C1): desligado a cada abertura; só nos terminais do app e com a central no ar. Desabilitado sem node
   // ou com a instalação alterada (o motivo vem do processo principal) e no Modo OpenCode (R10: só no Claude Code).
   const [computerUse, setComputerUse] = useState(false)
-  const comComputer = comModo && Boolean(estado?.computer)
+  const comComputer = Boolean(estado?.computer)
   const computerBloqueado = !comComputer
     ? null
     : (estado?.computer?.indisponivel ?? (comOpencode && (opencode || orquestradorOpencode) ? 'O computer use só abre no Claude Code; desligue o Modo OpenCode.' : null))
@@ -57,11 +55,11 @@ export function NovaConversa() {
     return () => window.removeEventListener('keydown', fechar)
   }, [abrirNovaConversa])
 
-  // Com os terminais do app no ar, a conversa abre no app (M2): o Orca não precisa estar aberto.
+  // A conversa abre num terminal do app (M2); sem os terminais no ar, o motor recusaria (Decisão 156).
   const bloqueio = !estado
     ? 'Carregando…'
-    : !estado.terminaisDoApp && !estado.orca.aberto
-      ? 'O Orca não está aberto.'
+    : !estado.terminaisDoApp
+      ? 'Os terminais do app não estão no ar.'
       : !projetos.length
         ? 'Adicione a pasta de um projeto para começar.'
         : travado && !escolhido
@@ -80,7 +78,7 @@ export function NovaConversa() {
         projeto,
         pedido,
         anexos,
-        comModo ? gasto : undefined,
+        gasto,
         comOpencode ? opencode : undefined,
         comOpencode && orquestradorOpencode ? true : undefined,
         computerLigado ? true : undefined
@@ -150,28 +148,22 @@ export function NovaConversa() {
             <span className="rotulo" id="rotulo-gasto">
               Modo de gasto
             </span>
-            {comModo ? (
-              <>
-                <div className="linha-gasto">
-                  <SeletorDeGasto valor={gasto} mudar={setGasto} desativado={enviando} />
-                  {comOpencode && <SwitchDoOpencode ligado={opencode} mudar={setOpencode} desativado={enviando} />}
-                  {comOpencode && <SwitchDoOrquestradorNoOpencode ligado={orquestradorOpencode} mudar={setOrquestradorOpencode} desativado={enviando} />}
-                  {/* A cota que o modo vai gastar, igual à da faixa de baixo (D-006, Decisão 84). */}
-                  <span className="cota-da-janela">
-                    <ChipDeCota provedor="claude" nome="Claude" />
-                    <ChipDeCota provedor="codex" nome="Codex" />
-                    <ChipDeCota provedor="agy" nome="Antigravity" />
-                  </span>
-                </div>
-                {/* Com o Modo OpenCode, o perfil do gasto vale só para o orquestrador: os workers são os da tabela. Com os dois
-                    interruptores, o gasto não decide modelo nenhum, e o perfil não aparece. */}
-                {!(comOpencode && opencode && orquestradorOpencode) && <ResumoDoPerfil gasto={gasto} soOrquestrador={comOpencode && opencode} />}
-                {comOpencode && opencode && <ResumoDoModoOpencode />}
-                {comOpencode && orquestradorOpencode && <ResumoDoOrquestradorNoOpencode />}
-              </>
-            ) : (
-              <span className="dica">Pelo Orca a conversa abre sem modo de gasto.</span>
-            )}
+            <div className="linha-gasto">
+              <SeletorDeGasto valor={gasto} mudar={setGasto} desativado={enviando} />
+              {comOpencode && <SwitchDoOpencode ligado={opencode} mudar={setOpencode} desativado={enviando} />}
+              {comOpencode && <SwitchDoOrquestradorNoOpencode ligado={orquestradorOpencode} mudar={setOrquestradorOpencode} desativado={enviando} />}
+              {/* A cota que o modo vai gastar, igual à da faixa de baixo (D-006, Decisão 84). */}
+              <span className="cota-da-janela">
+                <ChipDeCota provedor="claude" nome="Claude" />
+                <ChipDeCota provedor="codex" nome="Codex" />
+                <ChipDeCota provedor="agy" nome="Antigravity" />
+              </span>
+            </div>
+            {/* Com o Modo OpenCode, o perfil do gasto vale só para o orquestrador: os workers são os da tabela. Com os dois
+                interruptores, o gasto não decide modelo nenhum, e o perfil não aparece. */}
+            {!(comOpencode && opencode && orquestradorOpencode) && <ResumoDoPerfil gasto={gasto} soOrquestrador={comOpencode && opencode} />}
+            {comOpencode && opencode && <ResumoDoModoOpencode />}
+            {comOpencode && orquestradorOpencode && <ResumoDoOrquestradorNoOpencode />}
           </div>
           {comComputer && (
             <div className="campo campo-computer">
@@ -202,7 +194,7 @@ export function NovaConversa() {
               {/* O detalhe técnico (onde fica a cópia, onde o orquestrador abre) vai para a dica do passar o mouse. */}
               <span
                 className="dica"
-                title={`O pedido e as cópias dos anexos ficam em .claude/orq/conversas do projeto. O orquestrador abre ${estado?.terminaisDoApp ? 'num terminal do app' : 'no Orca'} com a skill orq.`}
+                title="O pedido e as cópias dos anexos ficam em .claude/orq/conversas do projeto. O orquestrador abre num terminal do app com a skill orq."
               >
                 Cole um print (Ctrl+V), arraste ou escolha arquivos para anexar.
               </span>

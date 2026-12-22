@@ -7,12 +7,9 @@ import { vistaDaSessao } from './util'
 /** `esperar`: nada muda (sessão que o motor ainda não conhece). `marcar`: abre e fecha logo, sem releitura. */
 export type LeituraDaConversa = { acao: 'esperar' } | { acao: 'fechar' } | { acao: 'marcar'; sessao: string } | { acao: 'abrir'; sessao: string }
 
-/**
- * O centro mostra o chat: a sessão do Orca sempre (AreaDaConversa), a do app só na vista Chat (ConversaNoTerminal).
- * O mesmo critério da tela Conversas: `origem === 'app'` vai para a vista escolhida, o resto para o chat.
- */
-export function chatAVista(sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>, vistas: Record<string, VistaDaConversa>, padrao: VistaDaConversa): boolean {
-  return sessao.origem !== 'app' || vistaDaSessao(sessao, vistas, padrao) === 'chat'
+/** O centro mostra o chat só na vista Chat da sessão (ConversaNoTerminal), o mesmo critério da tela Conversas. */
+export function chatAVista(sessao: Pick<Sessao, 'id' | 'agente'>, vistas: Record<string, VistaDaConversa>, padrao: VistaDaConversa): boolean {
+  return vistaDaSessao(sessao, vistas, padrao) === 'chat'
 }
 
 export function leituraDaConversa(p: { tela: Tela; sessao: string | null; conhecida: boolean; comChat: boolean }): LeituraDaConversa {

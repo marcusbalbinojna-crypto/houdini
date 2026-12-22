@@ -6,14 +6,13 @@ import { ordemDeCriacao } from '@shared/protocolo'
 
 export { ordemDeCriacao }
 
-export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'adormecida' | 'encerrada', string> = {
+export const ROTULO_DO_ESTADO: Record<EstadoSessao | 'fechada' | 'desconhecido' | 'encerrada', string> = {
   working: 'trabalhando',
   waiting: 'esperando você',
   blocked: 'esperando você',
   done: 'parada',
   fechada: 'fechada',
   desconhecido: 'sem sessão ligada',
-  adormecida: 'adormecida',
   encerrada: 'encerrada'
 }
 
@@ -48,8 +47,7 @@ export const ROTULO_DA_SITUACAO: Record<SituacaoNaFila, string> = {
   cancelada: 'cancelada'
 }
 
-export const estadoVisivel = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): EstadoSessao | 'adormecida' | 'fechada' | 'encerrada' =>
-  s.encerrada ? 'encerrada' : s.fechada ? 'fechada' : s.adormecida && s.estado === 'done' ? 'adormecida' : s.estado
+export const estadoVisivel = (s: Pick<Sessao, 'estado' | 'encerrada'>): EstadoSessao | 'encerrada' => (s.encerrada ? 'encerrada' : s.estado)
 
 export const rotuloDoWorker = (estado: EstadoDoWorker): string => ROTULO_DO_ESTADO[estado]
 
@@ -83,7 +81,7 @@ export function duracao(ms: number): string {
 export const LIMITE_DE_TRAVADA_MS = 30 * 60_000
 
 /** Trabalhando e sem sinal novo há `LIMITE_DE_TRAVADA_MS` ou mais. Sem hora conhecida, nunca. */
-export function estaTravada(s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada' | 'atualizadaEm' | 'desde'>, agora: number): boolean {
+export function estaTravada(s: Pick<Sessao, 'estado' | 'encerrada' | 'atualizadaEm' | 'desde'>, agora: number): boolean {
   if (estadoVisivel(s) !== 'working') return false
   const ultimoSinal = s.atualizadaEm || s.desde
   return ultimoSinal > 0 && agora - ultimoSinal >= LIMITE_DE_TRAVADA_MS
@@ -91,7 +89,7 @@ export function estaTravada(s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' 
 
 /**
  * O rótulo da linha da lista. Com o estado próprio da sessão, leva o tempo nele ("trabalhando há 12 min"); o
- * derivado dos workers e o de encerrada, fechada ou adormecida não, porque `desde` mede o estado do agente.
+ * derivado dos workers e o de encerrada não, porque `desde` mede o estado do agente.
  */
 export function rotuloNaLista(s: Sessao, exibicao: Exibicao, agora: number): string {
   if (exibicao.viaWorkers || estadoVisivel(s) !== s.estado) return exibicao.rotulo
@@ -101,11 +99,8 @@ export function rotuloNaLista(s: Sessao, exibicao: Exibicao, agora: number): str
 /** O rótulo do estado com o tempo nele: "trabalhando há 12 min". Sem `desde`, só o rótulo. */
 export const rotuloComTempo = (rotulo: string, desde: number, agora: number): string => (desde > 0 ? `${rotulo} há ${duracao(agora - desde)}` : rotulo)
 
-/** Encerrada, fechada ou adormecida: vai para a seção "Inativas" da lista lateral. Parada (done) não é inativa. */
-export const estaInativa = (s: Pick<Sessao, 'estado' | 'adormecida' | 'fechada' | 'encerrada'>): boolean => {
-  const estado = estadoVisivel(s)
-  return estado === 'encerrada' || estado === 'fechada' || estado === 'adormecida'
-}
+/** Encerrada: vai para a seção "Inativas" da lista lateral. Parada (done) não é inativa. */
+export const estaInativa = (s: Pick<Sessao, 'encerrada'>): boolean => s.encerrada
 
 const ESTA_ATIVO = (estado: string) => estado === 'working' || estado === 'waiting' || estado === 'blocked'
 const ESPERA_VOCE = (estado: string) => estado === 'waiting' || estado === 'blocked'
@@ -121,7 +116,7 @@ export function ligadoAoOrquestrador(orq: Sessao, w: Sessao): boolean {
 export type Exibicao = { estado: string; rotulo: string; viaWorkers: boolean }
 
 /**
- * Um orquestrador parado (ou até encerrado, fechado, adormecido) com worker em andamento aparece aceso:
+ * Um orquestrador parado (ou até encerrado) com worker em andamento aparece aceso:
  * "worker esperando você" tem prioridade sobre "worker trabalhando". Se o próprio orquestrador já trabalha
  * ou espera o Marcus, vale o estado dele.
  */
@@ -361,7 +356,7 @@ export function tasksDaSessao(sessao: Sessao | null, tasks: TaskCartao[]): TaskC
 
 export const nomeDoArquivo = (caminho: string): string => caminho.split(/[\\/]/).pop() || caminho
 
-// ---- chat da conversa (sessões do Orca e do app) ----
+// ---- chat da conversa ----
 
 export type BlocoDaConversa =
   | { tipo: 'mensagem'; entrada: EntradaDaConversa }
@@ -427,15 +422,15 @@ export function contarFerramentas(nomes: string[]): { nome: string; vezes: numbe
   return lista
 }
 
-/** Sessão do app com chat: só a do Claude Code, que grava a transcrição que o app lê. As outras ficam no terminal. */
-export const temChat = (sessao: Pick<Sessao, 'origem' | 'agente'>): boolean => sessao.origem === 'app' && sessao.agente === 'claude'
+/** Sessão com chat: só a do Claude Code, que grava a transcrição que o app lê. As outras ficam no terminal. */
+export const temChat = (sessao: Pick<Sessao, 'agente'>): boolean => sessao.agente === 'claude'
 
 /**
- * A vista do centro de uma sessão do app: a escolhida nela, senão a padrão de Ajustes (terminal até o Marcus trocar,
- * pedido de 29/11). Sessão sem chat (Codex, Orca) fica sempre no terminal.
+ * A vista do centro de uma sessão: a escolhida nela, senão a padrão de Ajustes (terminal até o Marcus trocar,
+ * pedido de 29/11). Sessão sem chat (outro agente) fica sempre no terminal.
  */
 export function vistaDaSessao(
-  sessao: Pick<Sessao, 'id' | 'origem' | 'agente'>,
+  sessao: Pick<Sessao, 'id' | 'agente'>,
   vistas: Record<string, VistaDaConversa>,
   padrao: VistaDaConversa = 'terminal'
 ): VistaDaConversa {

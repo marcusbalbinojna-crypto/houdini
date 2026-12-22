@@ -1,5 +1,5 @@
-// As mensagens da conversa, ao vivo, coladas no fim enquanto o Marcus não rola para cima. Serve aos dois centros:
-// a sessão do Orca (AreaDaConversa) e o chat da sessão do app (ConversaNoTerminal).
+// As mensagens da conversa, ao vivo, coladas no fim enquanto o Marcus não rola para cima, no chat da sessão
+// (ConversaNoTerminal).
 import { TriangleAlert, Wrench } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { type Agente, ROTULO_DO_AGENTE } from '@shared/modelos'

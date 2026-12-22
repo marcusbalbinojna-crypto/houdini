@@ -1,7 +1,7 @@
 // O que o menu de botão direito de uma linha da lista oferece (pedido do Marcus, 03/12: "encerrar um orquestrador" sem
 // abrir a sessão). Só ações que o app já tem, pelas mesmas chamadas: abrir, retomar e encerrar (as do cabeçalho da
-// conversa, só nas sessões do app), fixar no topo (o botão da linha) e copiar o código da conversa. Puro: a tela
-// monta os itens daqui e o posicionamento do menu também sai daqui.
+// conversa), fixar no topo (o botão da linha) e copiar o código da conversa. Puro: a tela monta os itens daqui e o
+// posicionamento do menu também sai daqui.
 import type { Sessao } from '@shared/protocolo'
 
 export type IdDaAcao = 'abrir' | 'retomar' | 'fixar' | 'copiar-codigo' | 'encerrar'
@@ -35,13 +35,12 @@ export type EstadoDoMenu = {
   ocupado: boolean
 }
 
-type SessaoDoMenu = Pick<Sessao, 'origem' | 'encerrada' | 'retomada' | 'conversa'>
+type SessaoDoMenu = Pick<Sessao, 'encerrada' | 'retomada' | 'conversa'>
 
 export function acoesDaSessao(s: SessaoDoMenu, e: EstadoDoMenu): AcaoDaSessao[] {
-  const doApp = s.origem === 'app'
   const acoes: AcaoDaSessao[] = []
   if (!e.atual) acoes.push({ id: 'abrir', rotulo: 'Abrir' })
-  if (doApp && s.encerrada) {
+  if (s.encerrada) {
     // As travas do botão Retomar do cabeçalho: trazendo do segundo plano, ou viva noutro serviço de terminais.
     const trazendo = s.retomada?.tipo === 'trazendo'
     const emOutroServico = s.retomada?.tipo === 'em-outro-servico'
@@ -54,7 +53,7 @@ export function acoesDaSessao(s: SessaoDoMenu, e: EstadoDoMenu): AcaoDaSessao[] 
   }
   acoes.push({ id: 'fixar', rotulo: e.fixada ? 'Desafixar do topo' : 'Fixar no topo', dica: 'Tecla F na linha' })
   if (s.conversa) acoes.push({ id: 'copiar-codigo', rotulo: 'Copiar código da conversa', dica: s.conversa })
-  if (doApp && !s.encerrada) {
+  if (!s.encerrada) {
     acoes.push({
       id: 'encerrar',
       rotulo: e.confirmandoEncerrar ? 'Confirmar encerrar' : 'Encerrar',

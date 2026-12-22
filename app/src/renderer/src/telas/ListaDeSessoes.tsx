@@ -1,7 +1,6 @@
 // Lista das sessões (M1): no topo o que espera o Marcus (nunca some) e as sessões fixadas; depois cada projeto,
-// recolhível, com os orquestradores e os workers aninhados embaixo. As encerradas, fechadas e adormecidas não ficam
-// aqui: estão na tela Histórico, aberta pelo botão do topo (a antiga seção "Inativas" saiu da lateral). A fixada
-// inativa continua nas Fixadas, no fim do grupo e apagada; cada fixada mostra o logo do projeto. O que fica
+// recolhível, com os orquestradores e os workers aninhados embaixo. As encerradas não ficam aqui: estão na tela
+// Histórico, aberta pelo botão do topo (a antiga seção "Inativas" saiu da lateral). A fixada inativa continua nas Fixadas, no fim do grupo e apagada; cada fixada mostra o logo do projeto. O que fica
 // recolhido ou fixado é guardado nas preferências.
 //
 // Teclado: a lista é uma parada só no Tab (foco itinerante). Dentro dela, setas andam linha a linha, Home e End
@@ -250,7 +249,7 @@ export function ListaDeSessoes() {
             <Folders size={13} aria-hidden />
             Projetos
           </button>
-          <button type="button" className="botao pequeno" onClick={() => abrirHistorico(true)} title="Sessões encerradas, fechadas e adormecidas">
+          <button type="button" className="botao pequeno" onClick={() => abrirHistorico(true)} title="Sessões encerradas">
             <History size={13} aria-hidden />
             Histórico
           </button>

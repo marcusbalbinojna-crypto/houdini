@@ -430,7 +430,7 @@ html[data-sem-foco] .xterm-cursor-blink {
   display: none;
 }
 
-/* Rodapé (status bar, como no Orca): linha fina em todas as telas, chips de cota à direita. Ocupa a última linha
+/* Rodapé (status bar): linha fina em todas as telas, chips de cota à direita. Ocupa a última linha
    do grid da casca, então a tela aberta encolhe para caber e nada fica por baixo. */
 .rodape {
   display: flex;
@@ -679,8 +679,7 @@ html[data-sem-foco] .xterm-cursor-blink {
 }
 .lampada[data-estado='fechada'],
 .lampada[data-estado='fechado'],
-.lampada[data-estado='desconhecido'],
-.lampada[data-estado='adormecida'] {
+.lampada[data-estado='desconhecido'] {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--parado);
 }
@@ -1179,11 +1178,6 @@ html[data-sem-foco] .xterm-cursor-blink {
   transform: rotate(90deg);
 }
 
-/* Adormecida recua pelo título em cinza e pela lâmpada vazada, não por transparência: o texto continua com
-   contraste AA sobre o fundo escuro. */
-.sessao[data-adormecida] .sessao-titulo {
-  color: var(--texto-2);
-}
 .subgrupo + .subgrupo {
   margin-top: var(--s-1);
 }
@@ -2317,16 +2311,6 @@ html[data-sem-foco] .xterm-cursor-blink {
 .motivo {
   font-size: 12.5px;
   color: var(--erro);
-}
-/* A recusa do "Trazer para o app" com o botão que leva ao painel Ferramentas. */
-.recusa-trazer {
-  display: flex;
-  gap: var(--s-2);
-  align-items: center;
-  justify-content: space-between;
-}
-.recusa-trazer .motivo {
-  flex: 1;
 }
 .dica {
   font-size: 12px;
@@ -3815,13 +3799,6 @@ html[data-sem-foco] .xterm-cursor-blink {
   flex-direction: column;
   gap: var(--s-2);
 }
-.sessao-meta .origem-orca {
-  padding: 0 5px;
-  border-radius: 3px;
-  border: 1px solid var(--linha-forte);
-  color: var(--texto-3);
-  font-size: 10.5px;
-}
 .lampada[data-estado='encerrada'] {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--parado);
@@ -4158,7 +4135,7 @@ html[data-sem-foco] .xterm-cursor-blink {
   color: var(--texto-3);
 }
 
-/* ---------- projetos do app e "Trazer para o app" (sair do Orca) ---------- */
+/* ---------- projetos do app ---------- */
 
 .dialogo.largo {
   width: min(760px, calc(100% - 32px));
@@ -4167,7 +4144,7 @@ html[data-sem-foco] .xterm-cursor-blink {
   margin: 0;
   line-height: 1.5;
 }
-/* ---------- Histórico: sessões encerradas, fechadas e adormecidas ---------- */
+/* ---------- Histórico: sessões encerradas ---------- */
 
 /* Altura fixa: filtrar não faz o diálogo pular de tamanho. Só a lista rola; cabeça e filtros ficam. */
 .dialogo.historico {
@@ -4473,67 +4450,6 @@ html[data-sem-foco] .xterm-cursor-blink {
 .linha-projeto select {
   flex: 1;
   min-width: 0;
-}
-.dica-trazer {
-  margin-top: 4px;
-}
-.avisos-trazer {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.avisos-trazer li {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-2);
-  border: 1px solid var(--esperando-borda);
-  background: var(--esperando-fundo);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.avisos-trazer li svg {
-  flex: none;
-  margin-top: 2px;
-}
-.candidatas {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.candidatas legend {
-  margin-bottom: 6px;
-}
-.candidata {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: var(--r-2);
-  border: 1px solid var(--linha-forte);
-  cursor: pointer;
-}
-.candidata:has(input:checked) {
-  border-color: var(--orq);
-  background: var(--orq-fundo);
-}
-.candidata > span {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.candidata-texto {
-  font-size: 12.5px;
-  color: var(--texto-2);
-  overflow-wrap: anywhere;
 }
 
 /* ---------- painel Ferramentas (Claude Code, Codex, Node e Git) ---------- */

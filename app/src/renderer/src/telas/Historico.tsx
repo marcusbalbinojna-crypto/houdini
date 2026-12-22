@@ -1,5 +1,5 @@
-// Histórico de sessões (pedido do Marcus, 10/12: "uma forma melhor de acessar o histórico"): as encerradas, fechadas
-// e adormecidas, que antes ficavam recolhidas na seção "Inativas" do fim da lista lateral. Abre pelo botão Histórico
+// Histórico de sessões (pedido do Marcus, 10/12: "uma forma melhor de acessar o histórico"): as encerradas, que
+// antes ficavam recolhidas na seção "Inativas" do fim da lista lateral. Abre pelo botão Histórico
 // do topo da lateral, como o diálogo Projetos. Busca, projeto e período combinam (filtrarHistorico); a mais recente
 // em cima, pela última atividade da sessão (horaNoHistorico).
 //
@@ -241,7 +241,7 @@ export function Historico() {
           </div>
         </div>
         <div className="corpo">
-          {!historico.length && <div className="vazio">Nenhuma sessão encerrada, fechada ou adormecida.</div>}
+          {!historico.length && <div className="vazio">Nenhuma sessão encerrada.</div>}
           {historico.length > 0 && !visiveis.length && <p className="lista-sem-resultado">Nenhuma sessão com esses filtros.</p>}
           {visiveis.length > 0 && (
             <ul className="lista-historico" ref={rolagem} onKeyDown={aoTeclarNaLista} onContextMenu={aoMenuDeContexto}>
