@@ -5,6 +5,8 @@
 // - Anthropic: skill `claude-api` do Claude Code 2.1.331 (tabela de modelos e `shared/models.md`, em cache de
 //   03/11/2026), igual à tabela do Orca 1.4.271. Cache: gravação 5 min = 1,25 × entrada; 1 h = 2 × entrada.
 // - OpenAI: developers.openai.com/api/docs/pricing (contexto curto até 272 mil tokens de entrada), igual ao Orca.
+// Conferência em 21/12/2026 (Opus 5.6 e Sonnet 5.6): platform.claude.com/docs/en/about-claude/pricing, pela
+// ferramenta de docs da plataforma; mesmo preço do 5.5 (cache lido = 0,05 × entrada).
 // Modelo fora da tabela: "sem preço", e a soma em que ele entra fica "parcial" (Decisão 57).
 
 export const PRECOS_CONFERIDOS_EM = '2026-11-24'
@@ -36,12 +38,14 @@ export const PRECOS: Record<string, LinhaDePreco> = {
   'claude-mythos-5-1': claude(10, 50, 0.25),
   'claude-fable-5': claude(10, 50, 1),
   'claude-mythos-5': claude(10, 50, 1),
+  'claude-opus-5-6': claude(4, 20, 0.2),
   'claude-opus-5-5': claude(4, 20, 0.2),
   'claude-opus-5': claude(5, 25, 0.5),
   'claude-opus-4-8': claude(5, 25, 0.5),
   'claude-opus-4-7': claude(5, 25, 0.5),
   'claude-opus-4-6': claude(5, 25, 0.5),
   'claude-opus-4-5': claude(5, 25, 0.5),
+  'claude-sonnet-5-6': claude(2, 10, 0.1),
   'claude-sonnet-5-5': claude(2, 10, 0.1),
   'claude-sonnet-5': claude(2, 10, 0.2),
   'claude-sonnet-4-6': claude(3, 15, 0.3),

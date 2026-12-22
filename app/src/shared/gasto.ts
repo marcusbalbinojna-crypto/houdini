@@ -45,7 +45,7 @@ export type DestinoDoTrabalho =
 export type RegraDoFable = 'nunca' | 'excecao' | 'liberado'
 
 export type PerfilDeGasto = {
-  /** Sempre Claude (é o processo que o app abre), mas não sempre o Opus: o Ultra Econômico abre no Sonnet 5.5. */
+  /** Sempre Claude (é o processo que o app abre), mas não sempre o Opus: o Ultra Econômico abre no Sonnet 5.6. */
   orquestrador: Escolha
   workers: Record<TrabalhoDoWorker, DestinoDoTrabalho>
   fable: RegraDoFable
@@ -66,12 +66,12 @@ const externo = (agente: 'codex' | 'agy', modelo: string, effort: string | null,
 /** Quando a cota do Codex acaba (o rodapé mostra as duas), o mecânico passa ao agy, num Gemini 4 Hydrogen. */
 const QUANDO_O_CODEX_ACABA = 'cota do Codex no fim'
 
-const opus: ModeloDoClaude = 'claude-opus-5-5'
-const sonnet: ModeloDoClaude = 'claude-sonnet-5-5'
+const opus: ModeloDoClaude = 'claude-opus-5-6'
+const sonnet: ModeloDoClaude = 'claude-sonnet-5-6'
 const haiku: ModeloDoClaude = 'claude-haiku-5-5'
 const fable: ModeloDoClaude = 'claude-fable-5-2'
 
-/** A tabela "Perfis" do DEFINE. O build fica no Opus 5.5 em todos os modos (regra do Marcus). */
+/** A tabela "Perfis" do DEFINE. O build fica no Opus 5.6 em todos os modos (regra do Marcus). */
 export const PERFIS: Record<Gasto, PerfilDeGasto> = {
   'ultra-economico': {
     orquestrador: { modelo: sonnet, effort: 'medium' },
@@ -140,7 +140,7 @@ const textoDoDestino = (d: DestinoDoTrabalho): string =>
 
 /**
  * Uma linha com o perfil do modo (S1), nos rótulos curtos do node do worker:
- * "orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca".
+ * "orquestrador Opus 5.6 low · build Opus 5.6 medium · julgamento Sonnet 5.6 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca".
  */
 export function resumoDoPerfil(g: Gasto): string {
   const perfil = PERFIS[g]
@@ -148,7 +148,7 @@ export function resumoDoPerfil(g: Gasto): string {
   return [resumoDoOrquestrador(g), ...workers, ROTULO_DO_FABLE[perfil.fable]].join(' · ')
 }
 
-/** Só a parte do orquestrador ("orquestrador Opus 5.5 medium"): com o Modo OpenCode, os workers vêm da outra tabela. */
+/** Só a parte do orquestrador ("orquestrador Opus 5.6 medium"): com o Modo OpenCode, os workers vêm da outra tabela. */
 export const resumoDoOrquestrador = (g: Gasto): string => `orquestrador ${textoDaEscolha(PERFIS[g].orquestrador)}`
 
 /** A frase da linha de abertura, logo antes de "Leia o pedido" (Decisão 77). Só caracteres seguros na linha de comando. */

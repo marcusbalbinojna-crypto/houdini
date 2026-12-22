@@ -1,10 +1,14 @@
 // Modelos do Claude Code que um worker pode pedir (Decisão 32). Id completo: é o que `message.model` grava na
 // transcrição. O processo de fundo valida por esta lista; as telas tiram o rótulo dela.
+// Os atuais vêm primeiro. O Opus 5.5 e o Sonnet 5.5 ficam no fim só como aceitos: worker ou conversa aberto antes
+// de 21/12/2026 retoma com o id gravado. Não há seletor de modelo nas telas; o perfil (`gasto.ts`) já não os usa.
 export const MODELOS_DO_CLAUDE = {
-  'claude-opus-5-5': 'Opus 5.5',
-  'claude-sonnet-5-5': 'Sonnet 5.5',
+  'claude-opus-5-6': 'Opus 5.6',
+  'claude-sonnet-5-6': 'Sonnet 5.6',
   'claude-haiku-5-5': 'Haiku 5.5',
-  'claude-fable-5-2': 'Fable 5.2'
+  'claude-fable-5-2': 'Fable 5.2',
+  'claude-opus-5-5': 'Opus 5.5',
+  'claude-sonnet-5-5': 'Sonnet 5.5'
 } as const
 
 export type ModeloDoClaude = keyof typeof MODELOS_DO_CLAUDE

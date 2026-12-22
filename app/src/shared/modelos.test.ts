@@ -21,18 +21,20 @@ import {
 } from './modelos'
 
 describe('modelos do Claude Code', () => {
-  it('aceita só os quatro ids completos (Decisão 32)', () => {
-    expect(Object.keys(MODELOS_DO_CLAUDE)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
+  it('aceita só os seis ids completos, os atuais na frente e o Opus 5.5 e o Sonnet 5.5 no fim (Decisão 32)', () => {
+    expect(Object.keys(MODELOS_DO_CLAUDE)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5'])
     for (const id of Object.keys(MODELOS_DO_CLAUDE)) expect(ehModeloDoClaude(id)).toBe(true)
   })
 
   it('recusa apelido, outra versão, vazio, texto de outro provedor e o que não é texto (AT-M04)', () => {
-    for (const valor of ['opus', 'sonnet', 'haiku', 'fable', 'claude-haiku-4-5', 'gpt-5.6-sol', '', ' claude-haiku-5-5', 'toString', '__proto__', null, undefined, 5]) {
+    for (const valor of ['opus', 'sonnet', 'haiku', 'fable', 'claude-haiku-4-5', 'claude-opus-5-7', 'claude-sonnet-5-4', 'gpt-5.6-sol', '', ' claude-haiku-5-5', 'toString', '__proto__', null, undefined, 5]) {
       expect(ehModeloDoClaude(valor)).toBe(false)
     }
   })
 
-  it('dá o rótulo curto dos quatro (AT-M03), "modelo padrão" sem id e o id como veio quando desconhecido', () => {
+  it('dá o rótulo curto dos seis (AT-M03), "modelo padrão" sem id e o id como veio quando desconhecido', () => {
+    expect(rotuloDoModelo('claude-opus-5-6')).toBe('Opus 5.6')
+    expect(rotuloDoModelo('claude-sonnet-5-6')).toBe('Sonnet 5.6')
     expect(rotuloDoModelo('claude-opus-5-5')).toBe('Opus 5.5')
     expect(rotuloDoModelo('claude-sonnet-5-5')).toBe('Sonnet 5.5')
     expect(rotuloDoModelo('claude-haiku-5-5')).toBe('Haiku 5.5')

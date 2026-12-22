@@ -63,6 +63,8 @@ describe('título do worker', () => {
   it('modelo para a etiqueta da lista: sem o agente; nulo sem modelo conhecido, para o agente não aparecer duas vezes', () => {
     expect(apresentarWorker(worker()).modelo).toBe('Opus 5.5 · high')
     expect(apresentarWorker(worker({ modelo: null, agente: 'codex' })).modelo).toBeNull()
+    expect(apresentarWorker(worker({ modelo: { id: 'claude-opus-5-6', effort: 'high', motivo: null } })).modelo).toBe('Opus 5.6 · high')
+    expect(apresentarWorker(worker({ modelo: { id: 'claude-sonnet-5-6', effort: null, motivo: null } })).modelo).toBe('Sonnet 5.6')
   })
 
   it('linhaDoModelo: sem effort escolhido, só agente e modelo; modelo padrão dito assim', () => {

@@ -327,8 +327,8 @@ describe('modelo e effort do worker (U1)', () => {
     ])
   })
 
-  it('aceita os quatro ids completos (AT-M02, AT-M03)', async () => {
-    for (const modelo of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2']) {
+  it('aceita os seis ids completos; o Opus 5.5 e o Sonnet 5.5 seguem aceitos para a retomada (AT-M02, AT-M03)', async () => {
+    for (const modelo of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']) {
       const c = cenario()
       await abrir(c, { modelo })
       expect(c.abertos[0]).toMatchObject({ modelo, effort: null })
@@ -366,10 +366,10 @@ describe('modelo e effort do worker (U1)', () => {
     }
   })
 
-  it('recusa modelo fora da lista, com a lista dos quatro, antes de qualquer efeito (AT-M04)', async () => {
+  it('recusa modelo fora da lista, com a lista dos seis, antes de qualquer efeito (AT-M04)', async () => {
     for (const modelo of ['haiku', 'claude-haiku-4-5', 'gpt-5.6-sol', '']) {
       const c = cenario()
-      await expect(abrir(c, { modelo, worktree: 'w' })).rejects.toThrow('--modelo aceita claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5, claude-fable-5-2')
+      await expect(abrir(c, { modelo, worktree: 'w' })).rejects.toThrow('--modelo aceita claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2, claude-opus-5-5, claude-sonnet-5-5')
       nadaCriado(c)
     }
   })

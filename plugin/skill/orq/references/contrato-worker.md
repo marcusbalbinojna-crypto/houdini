@@ -75,7 +75,7 @@ Você não troca o seu próprio modelo: não digite `/model` nem `/effort`, nem 
 
 ### Tipos de trabalho
 
-- **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-5`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê. A exceção é o Modo OpenCode (abaixo), em que o build também vai ao OpenCode.
+- **Build**: escrever código de entrega ou rodar `/workflow:build`. É regra do Marcus: sempre `claude-opus-5-6`, em todos os modos, e nunca o Codex. Sair dela só com o motivo dizendo por quê. A exceção é o Modo OpenCode (abaixo), em que o build também vai ao OpenCode.
 - **Julgamento sobre o material**: documento SDD (brainstorm, define, design, slice), revisor, avaliador, leitor de premissa. O erro aqui só aparece depois que outros já dependem dele.
 - **Levantar fatos com fonte**: leitor do `planejar-grande`, mapear uma área no `explorar-antes`, ler logs. Em volume, quando há várias sub-perguntas ou áreas independentes de leitura, abra **um worker só**, que reparte a leitura em subagentes em paralelo (ferramenta Agent, `Explore` ou `general-purpose`) e junta os achados; não abra um worker por sub-pergunta. Veja "Levantar fatos com subagentes", abaixo.
 - **Mecânico com checagem**: trabalho em código com padrão dado e checagem que pega erro, como o mesmo ajuste em vários arquivos ou testes num padrão que já existe.
@@ -86,14 +86,14 @@ Ponto de partida de cada tipo de trabalho em cada modo. É a mesma tabela de `PE
 
 | Trabalho | Ultra Econômico | Econômico | Padrão | Máximo | All In |
 |---|---|---|---|---|---|
-| Build | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` (`claude-opus-5-5` `xhigh` em unidade de risco) | `claude-opus-5-5` `xhigh` | `claude-opus-5-5` `max` |
-| Julgamento | `claude-sonnet-5-5` `medium` | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` | `claude-fable-5-2` `high` | `claude-fable-5-2` `xhigh` |
-| Levantar fatos | `claude-haiku-5-5` `low` | `claude-haiku-5-5` `low` | `claude-sonnet-5-5` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-5` `high` | `claude-opus-5-5` `high` |
-| Mecânico com checagem | Codex (`--agente codex`) `gpt-6-luna` `medium` (Antigravity (`--agente agy`) `gemini-4-hydrogen-medium` em cota do Codex no fim) | Codex (`--agente codex`) `gpt-6.2-sol` `medium` (Antigravity (`--agente agy`) `gemini-4-hydrogen-high` em cota do Codex no fim) | `claude-sonnet-5-5` `medium` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) | `claude-sonnet-5-5` `high` (Codex opcional) |
-| Fable 5.2 | Nunca, nem subindo um degrau | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.5, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final | Liberado para julgamento e revisão final |
-| Orquestrador (você; quem escolhe é o app) | `claude-sonnet-5-5` `medium` | `claude-opus-5-5` `low` | `claude-opus-5-5` `medium` | `claude-opus-5-5` `high` | `claude-opus-5-5` `xhigh` |
+| Build | `claude-opus-5-6` `low` | `claude-opus-5-6` `medium` | `claude-opus-5-6` `high` (`claude-opus-5-6` `xhigh` em unidade de risco) | `claude-opus-5-6` `xhigh` | `claude-opus-5-6` `max` |
+| Julgamento | `claude-sonnet-5-6` `medium` | `claude-sonnet-5-6` `high` | `claude-opus-5-6` `high` | `claude-fable-5-2` `high` | `claude-fable-5-2` `xhigh` |
+| Levantar fatos | `claude-haiku-5-5` `low` | `claude-haiku-5-5` `low` | `claude-sonnet-5-6` `medium` (`claude-haiku-5-5` `low` em volume mecânico) | `claude-sonnet-5-6` `high` | `claude-opus-5-6` `high` |
+| Mecânico com checagem | Codex (`--agente codex`) `gpt-6-luna` `medium` (Antigravity (`--agente agy`) `gemini-4-hydrogen-medium` em cota do Codex no fim) | Codex (`--agente codex`) `gpt-6.2-sol` `medium` (Antigravity (`--agente agy`) `gemini-4-hydrogen-high` em cota do Codex no fim) | `claude-sonnet-5-6` `medium` (Codex opcional) | `claude-sonnet-5-6` `high` (Codex opcional) | `claude-sonnet-5-6` `high` (Codex opcional) |
+| Fable 5.2 | Nunca, nem subindo um degrau | Nunca, nem subindo um degrau | Só em exceção: entrega devolvida duas vezes pelo mesmo motivo no Opus 5.6, ou revisão final de uma unidade de risco | Liberado para julgamento e revisão final | Liberado para julgamento e revisão final |
+| Orquestrador (você; quem escolhe é o app) | `claude-sonnet-5-6` `medium` | `claude-opus-5-6` `low` | `claude-opus-5-6` `medium` | `claude-opus-5-6` `high` | `claude-opus-5-6` `xhigh` |
 
-No Ultra Econômico você mesmo roda no Sonnet 5.5, o único modo com o orquestrador fora do Opus: o build continua no Opus 5.5, só com `low`.
+No Ultra Econômico você mesmo roda no Sonnet 5.6, o único modo com o orquestrador fora do Opus: o build continua no Opus 5.6, só com `low`.
 
 "Volume mecânico" é volume grande de listar, contar ou extrair um campo, em que a sua conferência pega o erro.
 
@@ -112,16 +112,16 @@ Ler e levantar fatos em volume é trabalho de subagente, não de vários workers
 
 ### Regras do modo
 
-- **O motivo cita o modo.** Comece o `--motivo-modelo` pelo rótulo do modo, por exemplo "Econômico: julgamento do define no Sonnet 5.5; high é o ponto de partida do modo".
-- **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo. No All In, o build já parte do Opus 5.5 `max`: não há degrau acima para ele.
+- **O motivo cita o modo.** Comece o `--motivo-modelo` pelo rótulo do modo, por exemplo "Econômico: julgamento do define no Sonnet 5.6; high é o ponto de partida do modo".
+- **Sair do perfil: só um degrau acima, com motivo.** Um degrau é um effort a mais (`low`→`medium`→`high`→`xhigh`→`max`) no mesmo modelo, ou um modelo acima (Haiku→Sonnet, Sonnet→Opus) no mesmo effort; nunca os dois juntos, nunca dois degraus. O degrau conta a partir do ponto de partida do tipo de trabalho, e a variação entre parênteses da tabela já é ponto de partida quando o caso dela se aplica. O motivo diz o que pediu mais: "Econômico, um degrau acima: a entrega voltou duas vezes pelo mesmo teste; ...". Abaixo do perfil pode, com motivo. No All In, o build já parte do Opus 5.6 `max`: não há degrau acima para ele.
 - **Fable 5.2 segue a linha "Fable 5.2" da tabela.** No Ultra Econômico e no Econômico, nunca: nem como degrau, nem em revisão final. No Padrão, só nas duas exceções. No Máximo e no All In, liberado para julgamento e revisão final.
-- **Ultra Econômico e Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex --modelo <id> --effort <nível> --motivo-modelo "..."`, no modelo e no effort da tabela (`gpt-6-luna` `medium` no Ultra Econômico, `gpt-6.2-sol` `medium` no Econômico). Se a cota do Codex estiver no fim (o chip do Codex no rodapé do app acima de 90% em 5h ou na semana), abra no Antigravity, como diz a variação entre parênteses: `--agente agy --modelo gemini-4-hydrogen-medium` (ou `-high` no Econômico), sem `--effort`. Só o que é mecânico de fato vai para eles; build continua no Opus 5.5. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-5` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
+- **Ultra Econômico e Econômico, mecânico com checagem: Codex.** Abra com `orq.mjs worker abrir --agente codex --modelo <id> --effort <nível> --motivo-modelo "..."`, no modelo e no effort da tabela (`gpt-6-luna` `medium` no Ultra Econômico, `gpt-6.2-sol` `medium` no Econômico). Se a cota do Codex estiver no fim (o chip do Codex no rodapé do app acima de 90% em 5h ou na semana), abra no Antigravity, como diz a variação entre parênteses: `--agente agy --modelo gemini-4-hydrogen-medium` (ou `-high` no Econômico), sem `--effort`. Só o que é mecânico de fato vai para eles; build continua no Opus 5.6. Antes, confira que a tarefa cabe num executor sem conversa (sem stdin) e com shell, e que o brief traz a checagem exata que pega erro. Se o app recusar com "não achei o codex", não troque de agente por conta própria: grave uma nota e suba uma decisão (categoria `tecnica`) com as opções "abrir no Claude, `claude-sonnet-5-6` `low`" e "esperar o Codex ser instalado"; as outras frentes da task seguem.
 - **Padrão, Máximo e All In: o Codex é opcional** no mecânico com checagem, a seu critério, com as mesmas conferências: `gpt-6.2-sol` `medium`, ou `high` se o Sonnet do perfil estaria em `high`. O agy só quando a cota do Codex estiver no fim.
 - **Subagentes não são forçados.** O modo vale para os workers que você abre, não para os subagentes deles nem para os seus: cada subagente roda no modelo do próprio cabeçalho (ver "O que o modelo do worker não controla").
 
 ### Conversa sem modo
 
-É o critério de antes dos modos: a coluna Padrão da tabela como ponto de partida, sem o teto de um degrau, e o motivo não cita modo. Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais. Suba o build para `xhigh` em unidade de risco ou depois de uma entrega devolvida. Use `claude-fable-5-2` quando for necessário: o problema já derrubou um worker no Opus 5.5 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco; o motivo diz qual dos dois. O Codex é opcional no mecânico, como no Padrão.
+É o critério de antes dos modos: a coluna Padrão da tabela como ponto de partida, sem o teto de um degrau, e o motivo não cita modo. Subir o effort (`xhigh`, `max`) é a primeira alavanca antes de trocar de modelo; o motivo diz o que pediu mais. Suba o build para `xhigh` em unidade de risco ou depois de uma entrega devolvida. Use `claude-fable-5-2` quando for necessário: o problema já derrubou um worker no Opus 5.6 (entrega devolvida pelo mesmo motivo duas vezes), ou a revisão final de uma unidade de risco; o motivo diz qual dos dois. O Codex é opcional no mecânico, como no Padrão.
 
 ### Modo OpenCode
 
@@ -147,7 +147,7 @@ O `deepseek-v4.1-flash` só funciona com a região "Global" ligada na conta do G
 
 ### O que o modelo do worker não controla
 
-- `/workflow:build` pode fixar o Opus 5.5 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
+- `/workflow:build` pode fixar o Opus 5.6 pelo cabeçalho do comando, e subagentes com `model` no cabeçalho rodam no modelo deles (`define-agent`, `brainstorm-agent`, `iterate-agent`, `ship-agent` em `sonnet`; `design-agent` em `opus`). O node mostra o modelo da sessão do worker, não o dos subagentes. Não abra um worker barato esperando que um comando do workflow rode barato.
 - Se o worker encerrar logo depois de abrir com erro do Claude Code sobre modelo ou effort (combinação não aceita), abra de novo com outro nível ou modelo e grave uma nota com o que falhou.
 
 ### Codex e Antigravity

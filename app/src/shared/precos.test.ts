@@ -22,6 +22,15 @@ describe('preço de API (Decisão 60, AT-U23)', () => {
     expect(custoDe('claude-fable-5-2', t({ entrada: 1e6, saida: 1e6, cacheLido: 1e6, cacheGravado5m: 1e6, cacheGravado1h: 1e6 }))).toBeCloseTo(8 + 40 + 0.2 + 10 + 16, 9)
   })
 
+  it('Opus 5.6 e Sonnet 5.6: o preço oficial, igual ao do 5.5 (cache lido = 0,05 × entrada)', () => {
+    const todos = t({ entrada: 1e6, saida: 1e6, cacheLido: 1e6, cacheGravado5m: 1e6, cacheGravado1h: 1e6 })
+    // Opus: 4 + 20 + 0,2 + 5 + 8 = 37,2; Sonnet: 2 + 10 + 0,1 + 2,5 + 4 = 18,6
+    expect(custoDe('claude-opus-5-6', todos)).toBeCloseTo(37.2, 9)
+    expect(custoDe('claude-sonnet-5-6', todos)).toBeCloseTo(18.6, 9)
+    expect(linhaDePreco('claude-opus-5-6[1m]')).toEqual(linhaDePreco('claude-opus-5-5'))
+    expect(chaveDePreco('claude-sonnet-5-6', 900_000)).toBe('claude-sonnet-5-6')
+  })
+
   it('modelo fora da tabela: sem preço (nulo, nunca 0)', () => {
     expect(custoDe('claude-opus-9-9', t({ entrada: 1e6 }))).toBeNull()
     expect(linhaDePreco('modelo-novo')).toBeNull()

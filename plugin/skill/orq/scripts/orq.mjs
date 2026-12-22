@@ -104,7 +104,7 @@ const AJUDA = `orq: registro de tasks do orquestrador
 Workers no app Orquestrador (só num terminal do app; fora dele, use a orquestração do Orca):
   worker abrir    --task ID --papel P --brief ARQUIVO.md [--agente claude|codex|agy|opencode] [--worktree NOME] [--pasta CAMINHO]
                   [--modelo <id>] [--effort <nível>] [--motivo-modelo "<uma linha, até 300 caracteres>"]
-                  (Claude: claude-opus-5-5|claude-sonnet-5-5|claude-haiku-5-5|claude-fable-5-2, effort low..max;
+                  (Claude: claude-opus-5-6|claude-sonnet-5-6|claude-haiku-5-5|claude-fable-5-2, effort low..max;
                    Codex: ids gpt-* do codex instalado, effort low..max ou ultra;
                    agy: ids do "agy models"; id com o nível no fim não leva --effort;
                    OpenCode: provedor/modelo do "opencode models", obrigatório e sem --effort; gratuitos e Contributor recusados.

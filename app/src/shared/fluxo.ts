@@ -259,7 +259,7 @@ type Abertura = NonNullable<Sessao['abertura']>
 
 /**
  * Decisão 79: o modo **atual** da conversa e, quando o processo abriu com modelo e effort, os dois ("Econômico · Opus
- * 5.5 · low"). Conversa sem modo: "Orquestrador", como antes (M12).
+ * 5.6 · low"). Conversa sem modo: "Orquestrador", como antes (M12).
  */
 function tituloDoOrquestrador(task: TaskCartao, abertura: Abertura | null): string {
   if (!task.gasto) return 'Orquestrador'
@@ -268,7 +268,7 @@ function tituloDoOrquestrador(task: TaskCartao, abertura: Abertura | null): stri
   return partes.join(' · ')
 }
 
-/** "modo Econômico · claude-opus-5-5 · effort low"; se o processo abriu noutro modo, a linha de quando ele passa ao novo. */
+/** "modo Econômico · claude-opus-5-6 · effort low"; se o processo abriu noutro modo, a linha de quando ele passa ao novo. */
 function dicaDoOrquestrador(task: TaskCartao, abertura: Abertura | null, texto: string): string {
   const opencode = task.opencode ? [`Modo OpenCode: ${resumoDoModoOpencode()}`] : []
   if (!task.gasto) return [...opencode, texto].join('\n')

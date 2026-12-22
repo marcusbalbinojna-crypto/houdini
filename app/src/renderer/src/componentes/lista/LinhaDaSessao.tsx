@@ -58,7 +58,7 @@ type Props = {
   tituloDoWorker?: string
   tituloInteiroDoWorker?: string
   detalheDoWorker?: string
-  /** Modelo e effort sem o agente ("Opus 5.5 · high"), na etiqueta do papel; sem modelo conhecido, ausente. */
+  /** Modelo e effort sem o agente ("Opus 5.6 · high"), na etiqueta do papel; sem modelo conhecido, ausente. */
   modeloDoWorker?: string
   resumoDoWorker?: string
   /** Só no grupo Fixadas, onde a linha está fora do grupo do projeto: o nome e o logo (sem logo, as iniciais). */

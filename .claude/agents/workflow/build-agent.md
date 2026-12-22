@@ -13,7 +13,7 @@ description: |
   assistant: "Let me invoke the build-agent to build from the design."
 
 tier: T2
-model: claude-opus-5-5
+model: claude-opus-5-6
 tools: [Read, Write, Edit, Grep, Glob, Bash, TodoWrite, Task]
 kb_domains: []
 anti_pattern_refs: [shared-anti-patterns]

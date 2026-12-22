@@ -25,7 +25,7 @@ export type ApresentacaoDoWorker = {
   tituloInteiro: string
   /** Agente, modelo e effort, para a linha secundária. Nulo quando o título já é isso (sem papel). */
   detalhe: string | null
-  /** Modelo e effort sem o agente ("Opus 5.5 · high"), para a etiqueta da lista; nulo sem modelo conhecido (Orca). */
+  /** Modelo e effort sem o agente ("Opus 5.6 · high"), para a etiqueta da lista; nulo sem modelo conhecido (Orca). */
   modelo: string | null
   /** Inteiro: quem mostra corta (o Fluxo em 140 caracteres, a lista numa linha pelo CSS). Vazio na origem `vazio`. */
   resumo: string

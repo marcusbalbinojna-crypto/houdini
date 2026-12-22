@@ -20,25 +20,25 @@ describe('modos de gasto', () => {
   })
 
   it('abre o orquestrador no modelo e no effort de cada modo, com o Ultra Econômico fora do Opus (AT-G05)', () => {
-    expect(PERFIS['ultra-economico'].orquestrador).toEqual({ modelo: 'claude-sonnet-5-5', effort: 'medium' })
-    expect(PERFIS.economico.orquestrador).toEqual({ modelo: 'claude-opus-5-5', effort: 'low' })
-    expect(PERFIS.padrao.orquestrador).toEqual({ modelo: 'claude-opus-5-5', effort: 'medium' })
-    expect(PERFIS.maximo.orquestrador).toEqual({ modelo: 'claude-opus-5-5', effort: 'high' })
-    expect(PERFIS['all-in'].orquestrador).toEqual({ modelo: 'claude-opus-5-5', effort: 'xhigh' })
-    expect(escolhaDoGasto('ultra-economico')).toEqual({ gasto: 'ultra-economico', modelo: 'claude-sonnet-5-5', effort: 'medium' })
-    expect(escolhaDoGasto('economico')).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
-    expect(escolhaDoGasto('all-in')).toEqual({ gasto: 'all-in', modelo: 'claude-opus-5-5', effort: 'xhigh' })
+    expect(PERFIS['ultra-economico'].orquestrador).toEqual({ modelo: 'claude-sonnet-5-6', effort: 'medium' })
+    expect(PERFIS.economico.orquestrador).toEqual({ modelo: 'claude-opus-5-6', effort: 'low' })
+    expect(PERFIS.padrao.orquestrador).toEqual({ modelo: 'claude-opus-5-6', effort: 'medium' })
+    expect(PERFIS.maximo.orquestrador).toEqual({ modelo: 'claude-opus-5-6', effort: 'high' })
+    expect(PERFIS['all-in'].orquestrador).toEqual({ modelo: 'claude-opus-5-6', effort: 'xhigh' })
+    expect(escolhaDoGasto('ultra-economico')).toEqual({ gasto: 'ultra-economico', modelo: 'claude-sonnet-5-6', effort: 'medium' })
+    expect(escolhaDoGasto('economico')).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-6', effort: 'low' })
+    expect(escolhaDoGasto('all-in')).toEqual({ gasto: 'all-in', modelo: 'claude-opus-5-6', effort: 'xhigh' })
     expect(escolhaDoGasto(null)).toEqual({ gasto: null, modelo: null, effort: null })
   })
 
   it('o Máximo é o perfil do antigo All In, só renomeado (D-002 da task dois-modos-de-gasto-extremos)', () => {
     expect(PERFIS.maximo).toEqual({
-      orquestrador: { modelo: 'claude-opus-5-5', effort: 'high' },
+      orquestrador: { modelo: 'claude-opus-5-6', effort: 'high' },
       workers: {
-        build: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'xhigh' },
+        build: { agente: 'claude', modelo: 'claude-opus-5-6', effort: 'xhigh' },
         julgamento: { agente: 'claude', modelo: 'claude-fable-5-2', effort: 'high' },
-        fatos: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' },
-        mecanico: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' }
+        fatos: { agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'high' },
+        mecanico: { agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'high' }
       },
       fable: 'liberado'
     })
@@ -46,22 +46,22 @@ describe('modos de gasto', () => {
 
   it('Ultra Econômico e All In novos: os perfis de D-003 e D-004', () => {
     expect(PERFIS['ultra-economico']).toEqual({
-      orquestrador: { modelo: 'claude-sonnet-5-5', effort: 'medium' },
+      orquestrador: { modelo: 'claude-sonnet-5-6', effort: 'medium' },
       workers: {
-        build: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'low' },
-        julgamento: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' },
+        build: { agente: 'claude', modelo: 'claude-opus-5-6', effort: 'low' },
+        julgamento: { agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'medium' },
         fatos: { agente: 'claude', modelo: 'claude-haiku-5-5', effort: 'low' },
         mecanico: { agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null, quando: 'cota do Codex no fim' } }
       },
       fable: 'nunca'
     })
     expect(PERFIS['all-in']).toEqual({
-      orquestrador: { modelo: 'claude-opus-5-5', effort: 'xhigh' },
+      orquestrador: { modelo: 'claude-opus-5-6', effort: 'xhigh' },
       workers: {
-        build: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'max' },
+        build: { agente: 'claude', modelo: 'claude-opus-5-6', effort: 'max' },
         julgamento: { agente: 'claude', modelo: 'claude-fable-5-2', effort: 'xhigh' },
-        fatos: { agente: 'claude', modelo: 'claude-opus-5-5', effort: 'high' },
-        mecanico: { agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' }
+        fatos: { agente: 'claude', modelo: 'claude-opus-5-6', effort: 'high' },
+        mecanico: { agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'high' }
       },
       fable: 'liberado'
     })
@@ -82,10 +82,10 @@ describe('modos de gasto', () => {
   it('manda o mecânico dos dois econômicos para o Codex com modelo e effort (agy quando a cota do Codex acaba), e o build fica no Opus em todos (AT-G24)', () => {
     expect(PERFIS['ultra-economico'].workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6-luna', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-medium', effort: null, quando: 'cota do Codex no fim' } })
     expect(PERFIS.economico.workers.mecanico).toEqual({ agente: 'codex', modelo: 'gpt-6.2-sol', effort: 'medium', alternativa: { agente: 'agy', modelo: 'gemini-4-hydrogen-high', effort: null, quando: 'cota do Codex no fim' } })
-    expect(PERFIS.padrao.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'medium' })
-    expect(PERFIS.maximo.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })
-    expect(PERFIS['all-in'].workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-5', effort: 'high' })
-    for (const g of GASTOS) expect(PERFIS[g].workers.build).toMatchObject({ agente: 'claude', modelo: 'claude-opus-5-5' })
+    expect(PERFIS.padrao.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'medium' })
+    expect(PERFIS.maximo.workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'high' })
+    expect(PERFIS['all-in'].workers.mecanico).toEqual({ agente: 'claude', modelo: 'claude-sonnet-5-6', effort: 'high' })
+    for (const g of GASTOS) expect(PERFIS[g].workers.build).toMatchObject({ agente: 'claude', modelo: 'claude-opus-5-6' })
     expect(PERFIS['ultra-economico'].fable).toBe('nunca')
     expect(PERFIS.economico.fable).toBe('nunca')
     // Fable nunca aparece como ponto de partida onde a regra o proíbe.
@@ -99,20 +99,20 @@ describe('modos de gasto', () => {
 
   it('resume cada perfil numa linha, com "mecânico Codex <modelo> <effort>" nos dois econômicos (AT-G01, AT-G24)', () => {
     expect(resumoDoPerfil('ultra-economico')).toBe(
-      'orquestrador Sonnet 5.5 medium · build Opus 5.5 low · julgamento Sonnet 5.5 medium · fatos Haiku 5.5 low · mecânico Codex gpt-6-luna medium · Fable nunca'
+      'orquestrador Sonnet 5.6 medium · build Opus 5.6 low · julgamento Sonnet 5.6 medium · fatos Haiku 5.5 low · mecânico Codex gpt-6-luna medium · Fable nunca'
     )
     expect(resumoDoPerfil('economico')).toBe(
-      'orquestrador Opus 5.5 low · build Opus 5.5 medium · julgamento Sonnet 5.5 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca'
+      'orquestrador Opus 5.6 low · build Opus 5.6 medium · julgamento Sonnet 5.6 high · fatos Haiku 5.5 low · mecânico Codex gpt-6.2-sol medium · Fable nunca'
     )
     expect(resumoDoPerfil('economico')).not.toContain('mecânico Sonnet')
     expect(resumoDoPerfil('padrao')).toBe(
-      'orquestrador Opus 5.5 medium · build Opus 5.5 high · julgamento Opus 5.5 high · fatos Sonnet 5.5 medium · mecânico Sonnet 5.5 medium · Fable só em exceção'
+      'orquestrador Opus 5.6 medium · build Opus 5.6 high · julgamento Opus 5.6 high · fatos Sonnet 5.6 medium · mecânico Sonnet 5.6 medium · Fable só em exceção'
     )
     expect(resumoDoPerfil('maximo')).toBe(
-      'orquestrador Opus 5.5 high · build Opus 5.5 xhigh · julgamento Fable 5.2 high · fatos Sonnet 5.5 high · mecânico Sonnet 5.5 high · Fable liberado'
+      'orquestrador Opus 5.6 high · build Opus 5.6 xhigh · julgamento Fable 5.2 high · fatos Sonnet 5.6 high · mecânico Sonnet 5.6 high · Fable liberado'
     )
     expect(resumoDoPerfil('all-in')).toBe(
-      'orquestrador Opus 5.5 xhigh · build Opus 5.5 max · julgamento Fable 5.2 xhigh · fatos Opus 5.5 high · mecânico Sonnet 5.5 high · Fable liberado'
+      'orquestrador Opus 5.6 xhigh · build Opus 5.6 max · julgamento Fable 5.2 xhigh · fatos Opus 5.6 high · mecânico Sonnet 5.6 high · Fable liberado'
     )
   })
 

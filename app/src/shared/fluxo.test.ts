@@ -158,7 +158,9 @@ describe('modelo e effort no node do worker (U1)', () => {
     expect(comModelo({ id: 'claude-fable-5-2', effort: null, motivo: 'teste do Fable' }).titulo).toBe('claude · Fable 5.2')
   })
 
-  it('os quatro rótulos no título (AT-M03)', () => {
+  it('os rótulos no título, os atuais e os do 5.5 (AT-M03)', () => {
+    expect(comModelo({ id: 'claude-opus-5-6', effort: null, motivo: null }).titulo).toBe('claude · Opus 5.6')
+    expect(comModelo({ id: 'claude-sonnet-5-6', effort: 'medium', motivo: null }).titulo).toBe('claude · Sonnet 5.6 · medium')
     expect(comModelo({ id: 'claude-opus-5-5', effort: null, motivo: null }).titulo).toBe('claude · Opus 5.5')
     expect(comModelo({ id: 'claude-sonnet-5-5', effort: null, motivo: null }).titulo).toBe('claude · Sonnet 5.5')
   })

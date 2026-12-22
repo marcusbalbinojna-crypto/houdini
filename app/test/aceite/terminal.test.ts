@@ -1,8 +1,8 @@
 // Aceite do ORQUESTRADOR_TERMINAL contra o Claude Code real, num projeto de rascunho registrado no Orca
 // (padrão "orq-probe"). Abre um orquestrador e dois workers em terminais do app e encerra tudo ao final.
 // Reinstala a skill orq em ~/.claude/skills/orq (o comando `worker` é novo). Gasta cota. O orquestrador abre em
-// modo Econômico (Opus 5.5 low, o effort mais baixo dos cinco modos), que também prova o modo de gasto (AT-G03,
-// AT-G04, AT-G09). O orquestrador fora do Opus (Ultra Econômico, Sonnet 5.5 medium) é provado sem cota, em
+// modo Econômico (Opus 5.6 low, o effort mais baixo dos cinco modos), que também prova o modo de gasto (AT-G03,
+// AT-G04, AT-G09). O orquestrador fora do Opus (Ultra Econômico, Sonnet 5.6 medium) é provado sem cota, em
 // sessoesDoApp.test.ts.
 // Rodar: npm run aceite:terminal
 import { spawn } from 'node:child_process'
@@ -149,7 +149,7 @@ describe('aceite do terminal do app', () => {
     expect(orquestrador).toMatch(/^T-[0-9a-f]{8}$/)
     expect(lerConversa(projeto.caminho, aberta.conversa)).toMatchObject({ gasto: 'economico', gastoAvisado: 'economico' })
     const linha = linhas[linhas.length - 1]
-    expect(linha.slice(-5, -1)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(linha.slice(-5, -1)).toEqual(['--model', 'claude-opus-5-6', '--effort', 'low'])
     expect(linha[linha.length - 1]).toContain('Modo de gasto: Econômico (gasto=economico). Leia o pedido')
     const { ms } = await ate('tela do Claude Code', async () => (await motor.anexarTerminal(orquestrador, 120, 32)).includes('Claude Code'), 15_000)
     medicoes.terminalNaTela = Date.now() - inicio
@@ -164,10 +164,10 @@ describe('aceite do terminal do app', () => {
     expect(valor.orquestrador).toBe(orquestrador)
     await ate('parada depois da proposta', () => sessao(orquestrador)?.estado === 'done', 120_000)
     expect(avisos.some((a) => a.tipo === 'proposta')).toBe(true)
-    // AT-G04: toda resposta do orquestrador saiu no Opus 5.5 low.
+    // AT-G04: toda resposta do orquestrador saiu no Opus 5.6 low.
     const respostas = respostasDaTranscricao(sessao(orquestrador)?.claudeSessionId as string)
     expect(respostas.length).toBeGreaterThan(0)
-    expect(respostas.every((x) => x.model === 'claude-opus-5-5' && x.effort === 'low')).toBe(true)
+    expect(respostas.every((x) => x.model === 'claude-opus-5-6' && x.effort === 'low')).toBe(true)
     expect(valor.gasto).toBe('economico')
   }, 400_000)
 
@@ -309,7 +309,7 @@ describe('aceite do terminal do app', () => {
   it('AT-T07 / SC7 / AT-G09: retomar a sessão da task abre um terminal com a conversa anterior, no modo da conversa', async () => {
     const { sessao: retomada } = await motor.retomarOrquestrador(projeto.id, task)
     // O --effort não persiste no --resume (A-M9): a retomada repassa o do modo.
-    expect(linhas[linhas.length - 1].slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'low'])
+    expect(linhas[linhas.length - 1].slice(-4)).toEqual(['--model', 'claude-opus-5-6', '--effort', 'low'])
     await ate('orquestrador religado', () => aTask()?.orquestrador === retomada, 60_000)
     await ate('conversa anterior na tela', async () => (await motor.anexarTerminal(retomada, 120, 32)).includes('PRONTO'), 30_000)
     const claudeSessionId = sessao(retomada)?.claudeSessionId as string
@@ -318,8 +318,8 @@ describe('aceite do terminal do app', () => {
     await digitar(retomada, 'Responda apenas com a palavra RETOMADO. Não use ferramentas.')
     await ate('resposta depois da retomada', () => respostasDaTranscricao(claudeSessionId).length > antes && sessao(retomada)?.estado === 'done', 180_000)
     const novas = respostasDaTranscricao(claudeSessionId).slice(antes)
-    expect(novas.every((x) => x.model === 'claude-opus-5-5' && x.effort === 'low')).toBe(true)
-    expect(sessao(retomada)?.abertura).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-5', effort: 'low' })
+    expect(novas.every((x) => x.model === 'claude-opus-5-6' && x.effort === 'low')).toBe(true)
+    expect(sessao(retomada)?.abertura).toEqual({ gasto: 'economico', modelo: 'claude-opus-5-6', effort: 'low' })
   }, 300_000)
 
   it('AT-T15: sessões do Orca continuam na lista, marcadas como do Orca', () => {
