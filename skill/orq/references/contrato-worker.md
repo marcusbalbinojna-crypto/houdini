@@ -49,6 +49,12 @@ Vale para você e para todo worker. O worker não lê esta skill: copie o item a
 
 - **Recusa da trava e pedido de "sim".** Num PC preparado, o Claude Code recusa gravar fora da pasta de trabalho e pede "sim" para apagar, mudar permissão de pasta e mandar algo para a rede. Quando um Write ou Edit for recusado pela trava, ou um comando pedir "sim", pare e avise; nunca tente de novo por script, por shell nem por outro comando. Quem responde o "sim" é a pessoa.
 
+## Navegador de teste
+
+Vale para você e para todo worker. Quando a unidade abre navegador (captura de tela, PDF, teste de interface), copie o item abaixo no fim do brief, junto com as regras fixas.
+
+- **Navegador de teste.** Cada Chrome aberto com perfil novo (`--user-data-dir` inédito, ou o perfil temporário do Playwright e do Puppeteer) testa uma senha em branco na conta do Windows e soma uma senha errada. Com 10 em 10 minutos, somando todos os agentes, o Windows bloqueia o login da pessoa. Abra um navegador por script e faça todas as telas, imagens e PDFs em páginas dele; se precisar chamar o `chrome.exe` várias vezes, use sempre a mesma pasta de perfil, uma chamada por vez. Nunca um perfil por imagem nem aberturas em paralelo.
+
 ## Computer use
 
 Só num worker do Claude aberto numa conversa com computer use ligado (você vê as ferramentas `mcp__houdini-computer__*`). Quando a task precisa que o worker opere um app pela tela, o brief diz qual app e o que fazer nele, e leva este item, junto com as regras fixas:
