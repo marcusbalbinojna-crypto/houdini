@@ -12,11 +12,20 @@ export function ehDoOrca(l: { origem?: unknown; worker?: unknown }): boolean {
   return l.origem === 'orca' || (typeof l.worker === 'string' && l.worker.startsWith('orca:'))
 }
 
-/** O que muda: tira as ligações do Orca e o campo `origem` das que ficam. `null` = nada a mudar. */
+/**
+ * O que muda: tira as ligações do Orca e o campo `origem` das que ficam. `null` = nada a mudar.
+ * O `uso.json` não é validado item a item: entrada que não é lista devolve nulo, item que não é objeto fica como está.
+ */
 export function semOrca(ligacoes: readonly unknown[]): Ligacao[] | null {
+  if (!Array.isArray(ligacoes)) return null
   let mudou = false
   const novas: Ligacao[] = []
-  for (const l of ligacoes as Array<Record<string, unknown>>) {
+  for (const item of ligacoes as unknown[]) {
+    if (typeof item !== 'object' || item === null) {
+      novas.push(item as Ligacao)
+      continue
+    }
+    const l = item as Record<string, unknown>
     if (ehDoOrca(l)) {
       mudou = true
       continue

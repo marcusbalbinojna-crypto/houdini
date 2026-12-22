@@ -162,6 +162,16 @@ function carregar(arquivo: string, log: (m: string) => void): Gravado {
   }
 }
 
+/** A cópia da Decisão 161 que já estava ao lado: JSON legível com a versão de agora. */
+function copiaValida(caminho: string): boolean {
+  try {
+    const c = JSON.parse(readFileSync(caminho, 'utf8')) as { versao?: unknown } | null
+    return typeof c === 'object' && c !== null && c.versao === VERSAO_DO_USO
+  } catch {
+    return false
+  }
+}
+
 /** Leitura padrão do registro: tasks, eventos (sem o limite de 200 do retrato) e conversas (Decisão 51). */
 export function criarLeitorDeRegistro() {
   const cache = new Map<string, { tamanho: number; eventos: Bruto[] }>()
@@ -279,9 +289,13 @@ export function criarServicoDeUso(deps: DepsDoUso) {
 
   // Decisão 161: o uso.json de antes da 0.9.0 perde as ligações antigas e o campo `origem`, uma vez só e depois de
   // copiado ao lado. Aqui, e não logo depois de carregar, porque a gravação lê as cotas e o estado declarados acima.
+  // Cópia que já havia (de uma abertura em que a gravação falhou): só vale se for um uso.json legível desta versão.
   const semAsAntigas = semOrca(g.ligacoes)
   if (semAsAntigas) {
-    if (copiarAntes(deps.arquivo) === 'falhou') log(`uso: não copiou uso.json para uso.json${SUFIXO_DA_COPIA}; as ligações antigas ficam até a próxima abertura`)
+    const copia = copiarAntes(deps.arquivo)
+    if (copia === 'falhou') log(`uso: não copiou uso.json para uso.json${SUFIXO_DA_COPIA}; as ligações antigas ficam até a próxima abertura`)
+    else if (copia === 'ja-havia' && !copiaValida(deps.arquivo + SUFIXO_DA_COPIA))
+      log(`uso: uso.json${SUFIXO_DA_COPIA} já existe e não é um uso.json da versão ${VERSAO_DO_USO}; as ligações antigas ficam até a próxima abertura`)
     else {
       g.ligacoes = semAsAntigas
       gravar()
