@@ -1,7 +1,7 @@
 // Aceite do tracker de uso (`npm run aceite -- uso`): roda contra arquivos reais desta máquina, só lendo.
 // - SC1 / AT-U04: a soma do app para 5 transcrições reais (uma com subagentes) contra uma contagem independente,
 //   escrita aqui sem usar o código do app;
-// - AT-U20: nenhum acesso a credencial, rede ou `orca account` nos módulos novos;
+// - AT-U20: nenhum acesso a credencial, rede ou lista de contas (`account list`) nos módulos novos;
 // - AT-U10 (parte): `~/.claude/settings.json` igual byte a byte antes e depois.
 // Não abre sessão de agente nem chama a rede.
 import { createHash } from 'node:crypto'
@@ -145,7 +145,7 @@ describe('aceite do tracker de uso', () => {
     }
   }, 300_000)
 
-  it('AT-U20: nenhum acesso a credencial, rede ou "orca account" nos módulos novos', () => {
+  it('AT-U20: nenhum acesso a credencial, rede ou "account list" nos módulos novos', () => {
     const arquivos = [
       ...readdirSync(join(APP, 'src', 'main', 'uso'))
         .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))

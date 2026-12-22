@@ -38,7 +38,7 @@ describe(`fila de tasks: registro real em ${RAIZ}`, () => {
   const antes = hashes()
   const projeto: Projeto = { id: 'repo', nome: 'orquestrador', caminho: RAIZ }
   const leitura = lerProjeto(projeto)
-  const { tasks } = montarTasks([leitura], [], () => null)
+  const { tasks } = montarTasks([leitura], [])
   const depois = hashes()
   const de = (id: string): TaskCartao | undefined => tasks.find((t) => t.id === id)
 

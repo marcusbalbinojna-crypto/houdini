@@ -1,5 +1,4 @@
-// Preferências do app (C1), a lista de projetos do app (Decisão 23) e as sessões trazidas do Orca (Decisão 28), na
-// pasta de dados do próprio app.
+// Preferências do app (C1) e a lista de projetos do app (Decisão 23), na pasta de dados do próprio app.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
@@ -20,7 +19,7 @@ import { motivoParaRecusarNome } from '@shared/nomeDaPessoa'
 import type { AppPermitido } from '@shared/computer'
 import { CLIENTES_REMOTOS, chaveDoApp, conferirExecutavel, nomeDoExecutavel } from '../../scripts/houdini-computer/travas.mjs'
 import { AVISO_DESFEITO, type Vigiar, vigiarPelaPasta } from './computer/estadoEmDisco'
-import { type ProjetoGuardado, type Removido, migrarProjetosAntigos, validarRemovidos } from './projetos/lista'
+import { type ProjetoGuardado, migrarProjetosAntigos } from './projetos/lista'
 
 export type Janela = { x?: number; y?: number; width: number; height: number; maximizada: boolean }
 
@@ -33,18 +32,11 @@ export type OndeRodam = 'servico' | 'app'
 /** Terminais do app: aparência (S3), argumentos extras do agente (vazio: vale a configuração do Claude Code), teto de workers e onde rodam. */
 export type DoTerminal = { aparencia: AparenciaDoTerminal; argumentosDoAgente: string[]; limiteDeWorkers: number; ondeRodam: OndeRodam }
 
-/** Sessão do Orca que veio para um terminal do app: some da lista do Orca enquanto não tiver terminal vivo lá. */
-export type Trazida = { orcaSessionId: string; claudeSessionId: string; terminalApp: string; em: string }
-
-export const LIMITE_DE_TRAZIDAS = 200
-
 export type Guardado = {
   v: 1
   janela: Janela
   preferencias: Preferencias
   projetos: ProjetoGuardado[]
-  projetosRemovidos: Removido[]
-  trazidasDoOrca: Trazida[]
   terminal: DoTerminal
   /** Modo escritório (Decisão 132). Desligado por padrão, inclusive em arquivo de antes desta versão. */
   escritorio: Escritorio
@@ -96,8 +88,6 @@ const PADRAO: Guardado = {
   janela: { width: 1440, height: 900, maximizada: false },
   preferencias: { tela: 'conversas', sessao: null, task: null, lista: LISTA_PADRAO, painel: PAINEL_PADRAO, vistas: {}, vistaPadrao: VISTA_PADRAO, painelAberto: true, kanbanProjeto: null },
   projetos: [],
-  projetosRemovidos: [],
-  trazidasDoOrca: [],
   terminal: TERMINAL_PADRAO,
   escritorio: ESCRITORIO_PADRAO,
   abrirComOWindows: null,
@@ -217,15 +207,6 @@ export function validarSemprePermitidos(valor: unknown, appExe = ''): AppPermiti
   return lista.slice(0, LIMITE_DE_SEMPRE_PERMITIDOS)
 }
 
-export function validarTrazidas(valor: unknown): Trazida[] {
-  if (!Array.isArray(valor)) return []
-  const texto = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
-  return valor
-    .filter((t): t is Trazida => Boolean(t) && texto(t.orcaSessionId) && texto(t.claudeSessionId) && texto(t.terminalApp))
-    .map((t) => ({ orcaSessionId: t.orcaSessionId, claudeSessionId: t.claudeSessionId, terminalApp: t.terminalApp, em: typeof t.em === 'string' ? t.em : '' }))
-    .slice(-LIMITE_DE_TRAZIDAS)
-}
-
 export function criarGuarda(pasta: string) {
   const arquivo = join(pasta, 'orquestrador.json')
   let atual: Guardado = PADRAO
@@ -237,8 +218,6 @@ export function criarGuarda(pasta: string) {
         janela: { ...PADRAO.janela, ...(lido.janela ?? {}) },
         preferencias: validarPreferencias(lido.preferencias),
         projetos: Array.isArray(lido.projetos) ? migrarProjetosAntigos(lido.projetos as Projeto[]) : [],
-        projetosRemovidos: validarRemovidos(lido.projetosRemovidos),
-        trazidasDoOrca: validarTrazidas(lido.trazidasDoOrca),
         terminal: validarTerminal(lido.terminal),
         escritorio: validarEscritorio(lido.escritorio),
         abrirComOWindows: lido.abrirComOWindows === false ? false : null,
@@ -269,10 +248,6 @@ export function criarGuarda(pasta: string) {
     },
     projetos: (): ProjetoGuardado[] => atual.projetos,
     salvarProjetos: (projetos: Projeto[]) => salvar({ projetos: migrarProjetosAntigos(projetos) }),
-    removidos: (): Removido[] => atual.projetosRemovidos,
-    salvarRemovidos: (removidos: Removido[]) => salvar({ projetosRemovidos: removidos }),
-    trazidas: (): Trazida[] => atual.trazidasDoOrca,
-    salvarTrazidas: (trazidas: Trazida[]) => salvar({ trazidasDoOrca: trazidas.slice(-LIMITE_DE_TRAZIDAS) }),
     terminal: (): DoTerminal => atual.terminal,
     /** Troca onde os terminais novos rodam (bandeja, S2). Falso quando não gravou. */
     salvarOndeRodam: (ondeRodam: OndeRodam): boolean => salvar({ terminal: { ...atual.terminal, ondeRodam } }),

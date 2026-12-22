@@ -93,10 +93,9 @@ describe('o que o Claude Code injeta como mensagem do usuário', () => {
     expect(eventoDaNotificacao(notificacao('completed', 'Algo novo do Claude Code'))).toEqual({ tipo: 'notificacao', resumo: 'Notificação do Claude Code · concluído' })
   })
 
-  it('interrupção do turno e mensagem de orquestração do Orca', () => {
+  it('interrupção do turno', () => {
     expect(eventoDoTexto('[Request interrupted by user]')).toEqual({ tipo: 'interrupcao', resumo: 'Turno interrompido' })
     expect(eventoDoTexto('[Request interrupted by user for tool use]')).toEqual({ tipo: 'interrupcao', resumo: 'Turno interrompido durante uma ferramenta' })
-    expect(eventoDoTexto('You have 1 orchestration message. Run `orca orchestration check --run run_daef --terminal term_5730`.')?.tipo).toBe('notificacao')
   })
 
   it('texto comum do Marcus não é evento', () => {

@@ -1,7 +1,7 @@
 // Sessões que o app roda nos próprios terminais (Decisões 13 a 22): abre o agente, recebe os ganchos pelo canal,
 // calcula o estado, transmite a tela à janela, atende os comandos de worker e guarda os avisos fixos de worker na
 // pasta da task (o motor os entrega). Traz de volta a sessão que foi para o segundo plano do Claude Code (D-002) e,
-// ao abrir o app, retoma o que estava aberto quando ele saiu (D-003). O motor junta estas sessões às do Orca.
+// ao abrir o app, retoma o que estava aberto quando ele saiu (D-003). O motor monta o retrato com estas sessões.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -2797,44 +2797,6 @@ export async function criarSessoesDoApp(deps: DepsDasSessoesDoApp) {
       if (ordem.length) log(`retomada ao abrir: ${resumo.retomadas.length} retomada(s), ${resumo.naoRetomadas.length} não (${resumo.naoRetomadas.map((n) => `${n.id}: ${n.motivo}`).join('; ') || 'nenhuma'})`)
       deps.aoMudar()
       return resumo
-    },
-
-    /** Algum terminal do app vivo já roda esta sessão do Claude Code? Antes de trazer do Orca, não pode haver (M6). */
-    vivoComSessao(claudeSessionId: string): boolean {
-      return catalogo.lista().some((r) => r.claudeSessionId === claudeSessionId && vivoEmAlgumLugar(r.id))
-    },
-
-    /** O claude.exe que o app abre existe? Conferido antes de fechar a sessão no Orca. */
-    claudeDisponivel: (): boolean => Boolean(localizarAgente('claude')),
-
-    /**
-     * Sessão que estava no Orca (Decisão 27, passo 7): registro novo e o processo retomando a mesma conversa, com a
-     * configuração normal do app, sem herdar o modo de permissão do Orca (Decisão 31). Orquestrador de uma conversa
-     * `orq` entra como orquestrador dela (Decisão 29).
-     */
-    trazerDoOrca(t: { projeto: Projeto; pasta: string; claudeSessionId: string; titulo: string; papel: 'conversa' | 'orquestrador'; conversa: string | null }): string {
-      if (catalogo.lista().some((r) => r.claudeSessionId === t.claudeSessionId && vivoEmAlgumLugar(r.id))) throw new RecusaDoApp('esta conversa já está aberta no app')
-      if (!localizarAgente('claude')) throw new RecusaDoApp(mensagemDeAgenteAusente('claude'))
-      const id = novoId()
-      // Orquestrador de uma conversa `orq`: o modo dela, se tiver (quase nunca: pelo Orca a conversa abre sem modo).
-      const escolha = t.papel === 'orquestrador' ? escolhaDoOrquestrador(t.projeto.caminho, t.conversa, null) : escolhaDoGasto(null)
-      const registro = catalogo.criar({
-        id,
-        agente: 'claude',
-        papel: t.papel,
-        projetoId: t.projeto.id,
-        projeto: t.projeto.nome,
-        pasta: t.pasta,
-        claudeSessionId: t.claudeSessionId,
-        titulo: t.titulo || 'Sessão trazida do Orca',
-        task: null,
-        conversa: t.conversa,
-        orquestrador: null,
-        worktree: null,
-        ...(t.papel === 'orquestrador' ? comoAbriu(escolha) : {})
-      })
-      iniciarProcesso(registro, argumentosDoClaude(registro.papel, registro.projetoId, { retomar: t.claudeSessionId }, null, escolha, registro.worktree), false)
-      return id
     },
 
     // ---- a janela ----

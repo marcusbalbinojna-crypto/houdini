@@ -1,5 +1,5 @@
-// Tasks, decisões, eventos e conversas dos projetos, lidos pelo registro do plugin (fonte única do formato),
-// e a ligação de cada uma com as sessões que o Orca lista.
+// Tasks, decisões, eventos e conversas dos projetos, lidos pelo registro da skill (fonte única do formato),
+// e a ligação de cada uma com as sessões dos terminais do app.
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -49,14 +49,10 @@ export type ConversaLida = {
   id: string
   pedido: string
   iniciadaEm: string
-  sessionId: string | null
-  terminalId: string | null
-  paneKey: string | null
-  orcaSessionId: string | null
-  /** Conversa aberta num terminal do app: a sessão do Claude Code dela. Única pista que vale para o app. */
+  /** A sessão do Claude Code do orquestrador da conversa: a pista que liga a conversa ao terminal do app. */
   claudeSessionId: string | null
   /**
-   * Modo de gasto atual da conversa (Decisão 78). Nulo: conversa sem modo (antiga, do Orca ou trazida) ou valor fora
+   * Modo de gasto atual da conversa (Decisão 78). Nulo: conversa sem modo (antiga, de antes dos modos) ou valor fora
    * da lista, editado à mão (M12). Opcional só para leituras montadas à mão (testes); `lerProjeto` sempre preenche.
    */
   gasto?: Gasto | null
@@ -154,10 +150,6 @@ function lerConversas(projeto: Projeto): ConversaLida[] {
       id: String(c.id),
       pedido: String(c.pedido ?? '').slice(0, 400),
       iniciadaEm: String(c.iniciadaEm ?? ''),
-      sessionId: texto(c.sessionId),
-      terminalId: texto(c.terminalId),
-      paneKey: texto(c.paneKey),
-      orcaSessionId: texto(c.orcaSessionId),
       claudeSessionId: texto(c.claudeSessionId),
       gasto: ehGasto(c.gasto) ? c.gasto : null,
       gastoAvisado: ehGasto(c.gastoAvisado) ? c.gastoAvisado : null,
@@ -283,25 +275,15 @@ export function paraEvento(e: Bruto): EventoTask {
 }
 
 /**
- * Pista antiga: supunha que o id do Orca `claude_<uuid com _>` era o id da sessão do Claude Code. O passo 0 do
- * DESIGN_ORQUESTRADOR_SAIR_DO_ORCA mostrou que não é (`claude_da36f0cd…` é a sessão `7ad952b4…`): a ligação só
- * existe dentro do Orca. A pista não liga nada errado, só raramente ajuda; o id certo vem de `orca/identificar.ts`.
- */
-const uuidDaSessao = (id: string): string => id.replace(/^claude_/, '').replace(/_/g, '-')
-
-/**
  * A sessão do orquestrador de uma conversa. Errar aqui é grave: o aviso de decisão é digitado sozinho na sessão
- * ligada. Por isso:
- * - conversa com o id do Orca gravado só liga por esse id. Se a sessão sumiu (fechada, ou `/clear` abriu outra
- *   no mesmo terminal), a conversa fica sem sessão; nenhuma outra herda a task;
- * - sem id gravado, valem o painel devolvido pelo `agent launch` do app, o id da sessão gravado pelo plugin e o
- *   id da conversa no título. O terminal sozinho não vale: ele pode estar hospedando outra sessão.
+ * ligada. Por isso a conversa só liga pela sessão do Claude Code gravada nela (ou, com o orquestrador no OpenCode,
+ * pelo terminal do app gravado), e só a um terminal que o app abriu como orquestrador. Sem pista, fica sem sessão.
  */
 export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], projetoId: string): Sessao | null {
   const doProjeto = sessoes.filter((s) => s.projetoId === projetoId && !s.fechada)
   // Orquestrador no OpenCode (ensaio): sem id do Claude Code, só o terminal gravado na conversa, e só se o app o abriu
   // como orquestrador do OpenCode desta mesma conversa. Um worker (do OpenCode ou não) que edite o `terminalApp` para
-  // o dele não vira orquestrador; nem o orquestrador de outra conversa. Nenhuma pista do Claude ou do Orca vale aqui.
+  // o dele não vira orquestrador; nem o orquestrador de outra conversa. A pista do Claude não vale aqui.
   if (comOrquestradorNoOpencode(conversa)) {
     return doProjeto.find((s) => ehOrquestradorOpencodeDaConversa(s, conversa) && !s.encerrada) ?? null
   }
@@ -311,19 +293,6 @@ export function sessaoDaConversa(conversa: ConversaLida, sessoes: Sessao[], proj
   // ou anuncie o id de outra sessão não vira orquestrador.
   if (conversa.claudeSessionId) {
     return doProjeto.find((s) => s.origem === 'app' && s.papelNoApp === 'orquestrador' && !s.encerrada && s.claudeSessionId === conversa.claudeSessionId) ?? null
-  }
-  const doOrca = doProjeto.filter((s) => s.origem !== 'app')
-  if (conversa.orcaSessionId) return doOrca.find((s) => s.id === conversa.orcaSessionId) ?? null
-  const noTitulo = (s: Sessao) => new RegExp(`\\b${conversa.id}\\b`).test(s.titulo)
-  const pistas: ((s: Sessao) => boolean)[] = [
-    (s) => conversa.sessionId !== null && (s.id === conversa.sessionId || uuidDaSessao(s.id) === conversa.sessionId),
-    (s) => conversa.paneKey !== null && s.painel === conversa.paneKey,
-    (s) => conversa.terminalId !== null && s.terminal === conversa.terminalId && noTitulo(s),
-    noTitulo
-  ]
-  for (const pista of pistas) {
-    const achada = doOrca.find(pista)
-    if (achada) return achada
   }
   return null
 }
@@ -351,14 +320,6 @@ export function orquestradorEncerrado(conversa: ConversaLida, sessoes: Sessao[],
   return candidatos.sort((a, b) => b.atualizadaEm - a.atualizadaEm)[0] ?? null
 }
 
-export const etiquetaDe = (titulo: string): string | null => /\[orq:([a-z0-9][a-z0-9-]{0,63})\]/.exec(titulo)?.[1] ?? null
-
-/**
- * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8), na ordem em que foram gravados. Um
- * `worker-movido` com `para` tira o worker do app desta task; com `de`, põe aqui o que veio de outra (`worker mover`).
- * A sessão de cada um vem do terminal gravado no evento, do terminal do dispatch do Orca, ou da etiqueta
- * `[orq:<task>]` no título.
- */
 /** Modelo, effort e motivo gravados no `worker-iniciado` (ou no `worker-movido` de chegada); campo ausente é o padrão (M9, M16). */
 const modeloDoEvento = (e: EventoTask): NonNullable<WorkerDaTask['modelo']> => ({
   id: e.dados.modelo || null,
@@ -369,46 +330,35 @@ const modeloDoEvento = (e: EventoTask): NonNullable<WorkerDaTask['modelo']> => (
 const ID_DO_APP = /^T-[0-9a-f]{8}$/
 
 /**
- * As sessões indexadas do jeito que `workersDaTask` procura: pelo terminal, os terminais do app pelo id, e pela etiqueta
- * `[task]` do título, por projeto. Montado uma vez por `montarTasks`, não uma vez por task (S2 do mapa dos travamentos).
+ * Os terminais do app pelo id, do jeito que `workersDaTask` procura. Montado uma vez por `montarTasks`, não uma vez
+ * por task (S2 do mapa dos travamentos).
  */
 export type IndiceDeSessoes = {
-  porTerminal: Map<string, Sessao>
   doApp: Map<string, Sessao>
-  /** `projetoId\ntaskId` → as sessões com a etiqueta, na ordem da lista. */
-  porEtiqueta: Map<string, Sessao[]>
 }
 
 export function indexarSessoes(sessoes: Sessao[]): IndiceDeSessoes {
-  const porTerminal = new Map<string, Sessao>()
   const doApp = new Map<string, Sessao>()
-  const porEtiqueta = new Map<string, Sessao[]>()
-  for (const s of sessoes) {
-    if (s.terminal) porTerminal.set(s.terminal, s)
-    if (s.origem === 'app') doApp.set(s.id, s)
-    const etiqueta = etiquetaDe(s.titulo)
-    if (!etiqueta) continue
-    const chave = `${s.projetoId}\n${etiqueta}`
-    const lista = porEtiqueta.get(chave)
-    if (lista) lista.push(s)
-    else porEtiqueta.set(chave, [s])
-  }
-  return { porTerminal, doApp, porEtiqueta }
+  for (const s of sessoes) if (s.origem === 'app') doApp.set(s.id, s)
+  return { doApp }
 }
 
+/**
+ * Workers da task, a partir dos eventos `worker-iniciado` (Decisão 8), na ordem em que foram gravados. Um
+ * `worker-movido` com `para` tira o worker do app desta task; com `de`, põe aqui o que veio de outra (`worker mover`).
+ * A sessão de cada um é o terminal do app gravado no evento (`workerApp`). O `worker-iniciado` sem `workerApp`, de
+ * um worker de antes dos terminais do app, é pulado: não vira worker nem recebe entrega (Decisão 160).
+ */
 export function workersDaTask(
-  taskId: string,
   eventos: EventoTask[],
   sessoes: Sessao[],
-  projetoId: string,
-  terminalDoDispatch: (dispatch: string) => string | null,
   indice: IndiceDeSessoes = indexarSessoes(sessoes)
 ): WorkerDaTask[] {
-  const { porTerminal, doApp } = indice
+  const { doApp } = indice
   const chaves = new Set<string>()
-  /** Workers do app que saíram desta task: a etiqueta no título não os traz de volta. */
-  const saidos = new Set<string>()
   let workers: WorkerDaTask[] = []
+  /** Workers antigos (sem `workerApp`) pulados: com algum, uma entrega sem dono não cai no único candidato. */
+  let pulados = 0
 
   const doAppPeloEvento = (e: EventoTask, workerApp: string, chave: string, resumo: string, papel: string | null): WorkerDaTask => {
     const sessao = doApp.get(workerApp)
@@ -437,62 +387,36 @@ export function workersDaTask(
         const fica = workers.filter((w) => w.dispatch !== workerApp)
         for (const w of workers) if (w.dispatch === workerApp) chaves.delete(w.chave)
         workers = fica
-        saidos.add(workerApp)
       } else if (e.dados.de) {
         let chave = workerApp
         if (chaves.has(chave)) chave = `${chave}-${i + 1}`
         chaves.add(chave)
-        saidos.delete(workerApp)
         workers.push(doAppPeloEvento(e, workerApp, chave, e.dados.papel || e.texto, e.dados.papel || null))
       }
       return
     }
     if (e.tipo !== 'worker-iniciado') return
-    const dispatch = e.dados.dispatch || null
-    // O mesmo dispatch registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
-    let chave = workerApp ?? dispatch ?? `evento-${i + 1}`
-    if (chaves.has(chave)) chave = `${chave}-${i + 1}`
-    chaves.add(chave)
-    if (workerApp) {
-      saidos.delete(workerApp)
-      // O `worker abrir` grava o papel como resumo do `worker-iniciado` (canal/workers.ts).
-      workers.push(doAppPeloEvento(e, workerApp, chave, e.texto, e.dados.papel || e.texto))
+    // Worker antigo, sem `workerApp`: não aparece (D-003). O `eventos.jsonl` fica como está.
+    if (!workerApp) {
+      pulados += 1
       return
     }
-    const terminal = e.dados.terminal || (dispatch ? terminalDoDispatch(dispatch) : null)
-    const sessao = terminal ? porTerminal.get(terminal) : undefined
-    workers.push({
-      chave,
-      agente: e.dados.agente || 'worker',
-      resumo: e.texto,
-      iniciadoEm: e.em,
-      dispatch,
-      sessao: sessao?.id ?? null,
-      estado: (sessao?.estado ?? (terminal ? 'fechada' : 'desconhecido')) as EstadoDoWorker,
-      entrega: null,
-      // Worker do Orca: o app não sabe em que modelo nem em que effort ele abriu, a não ser que o evento diga.
-      modelo: e.dados.modelo || e.dados.effort ? modeloDoEvento(e) : null
-    })
+    // O mesmo worker registrado duas vezes não pode gerar duas chaves iguais (viram ids de node no Fluxo).
+    let chave = workerApp
+    if (chaves.has(chave)) chave = `${chave}-${i + 1}`
+    chaves.add(chave)
+    // O `worker abrir` grava o papel como resumo do `worker-iniciado` (canal/workers.ts).
+    workers.push(doAppPeloEvento(e, workerApp, chave, e.texto, e.dados.papel || e.texto))
   })
 
-  const usadas = new Set(workers.map((w) => w.sessao).filter((s): s is string => s !== null))
-  for (const s of indice.porEtiqueta.get(`${projetoId}\n${taskId}`) ?? []) {
-    if (usadas.has(s.id) || saidos.has(s.id)) continue
-    const livre = workers.find((w) => !w.sessao && w.agente === s.agente)
-    if (livre) {
-      livre.sessao = s.id
-      livre.estado = s.estado
-    } else {
-      workers.push({ chave: `sessao-${s.id}`, agente: s.agente, resumo: s.titulo, iniciadoEm: '', dispatch: null, sessao: s.id, estado: s.estado, entrega: null, modelo: null })
-    }
-  }
-
-  // A entrega vai para o worker do mesmo dispatch; sem dispatch, só quando um único worker pode ser o dono.
-  // Na dúvida, fica sem dono: um node marcado como entregue sem ter entregue engana mais que um sem marca.
+  // A entrega vai para o worker do app que ela cita; sem citar nenhum, só quando um único worker pode ser o dono e
+  // nenhum worker antigo foi pulado. Entrega que cita outra coisa que um terminal do app é ignorada. Na dúvida, fica sem
+  // dono: um node marcado como entregue sem ter entregue engana mais que um sem marca.
   for (const e of eventos.filter((x) => x.tipo === 'worker-entrega')) {
-    const dispatch = e.dados.workerApp || e.dados.dispatch
-    let alvo = dispatch ? workers.find((w) => w.dispatch === dispatch) : undefined
-    if (!alvo && !dispatch) {
+    const dono = e.dados.workerApp || e.dados.dispatch || null
+    if (dono && !ID_DO_APP.test(dono)) continue
+    let alvo = dono ? workers.find((w) => w.dispatch === dono) : undefined
+    if (!alvo && !dono && pulados === 0) {
       const candidatos = workers.filter((w) => !w.entrega && (!e.dados.agente || w.agente === e.dados.agente))
       if (candidatos.length === 1) alvo = candidatos[0]
     }
@@ -528,19 +452,13 @@ export function historicoDaTask(leituras: LeituraDoProjeto[], projetoId: string,
   return lida && 'task' in lida ? historicoDa(lida) : null
 }
 
-export type Montagem = { tasks: TaskCartao[]; conversas: ConversaSemTask[]; vinculos: Map<string, Vinculo>; orquestradores: Map<string, string> }
+export type Montagem = { tasks: TaskCartao[]; conversas: ConversaSemTask[]; vinculos: Map<string, Vinculo> }
 
 /** Monta os cartões de todas as tasks e marca cada sessão como orquestrador, worker ou avulsa. */
-export function montarTasks(
-  leituras: LeituraDoProjeto[],
-  sessoes: Sessao[],
-  terminalDoDispatch: (dispatch: string) => string | null
-): Montagem {
+export function montarTasks(leituras: LeituraDoProjeto[], sessoes: Sessao[]): Montagem {
   const tasks: TaskCartao[] = []
   const conversas: ConversaSemTask[] = []
   const vinculos = new Map<string, Vinculo>()
-  /** conversa (projeto/C-xxxx) → orcaSessionId do orquestrador, para o motor gravar a pista forte. */
-  const orquestradores = new Map<string, string>()
   const porId = new Map(sessoes.map((s) => [s.id, s]))
   const indice = indexarSessoes(sessoes)
 
@@ -551,8 +469,6 @@ export function montarTasks(
     for (const c of conversasLidas) {
       const s = sessaoDaConversa(c, sessoes, projeto.id)
       sessaoDe.set(c.id, s)
-      // A pista do Orca só vale para sessão do Orca: a do app já liga pelo id do Claude Code.
-      if (s && s.origem !== 'app') orquestradores.set(`${projeto.id}/${c.id}`, s.id)
       const dono = s ?? orquestradorEncerrado(c, sessoes, projeto.id)
       if (dono) {
         donoNaLista.set(c.id, dono)
@@ -585,7 +501,7 @@ export function montarTasks(
       const lidaDaConversa = conversa ? conversaPorId.get(conversa) : undefined
       const retomavel = Boolean(lidaDaConversa && (lidaDaConversa.claudeSessionId || comOrquestradorNoOpencode(lidaDaConversa)))
       const { eventos, versao } = historicoDa(lida)
-      const workers = workersDaTask(id, eventos, sessoes, projeto.id, terminalDoDispatch, indice)
+      const workers = workersDaTask(eventos, sessoes, indice)
       const decisoes = lida.decisoes.map(paraDecisao)
       const pendentes = avisosPendentes(lida.avisos)
       const estrategia = t.estrategia as { nome?: string; motivo?: string } | null
@@ -645,7 +561,7 @@ export function montarTasks(
       conversas.push({ chave: `${projeto.id}/${c.id}`, projetoId: projeto.id, projeto: projeto.nome, id: c.id, pedido: c.pedido, iniciadaEm: c.iniciadaEm, sessao: sessao.id, gasto: c.gasto ?? null, ...(c.opencode ? { opencode: true } : {}) })
     }
   }
-  return { tasks, conversas, vinculos, orquestradores }
+  return { tasks, conversas, vinculos }
 }
 
 function cartaoComErro(projeto: Projeto, id: string, erro: string): TaskCartao {

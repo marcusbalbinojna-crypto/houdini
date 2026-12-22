@@ -105,7 +105,7 @@ export const INTERVALO_DE_REAVISO_MS = 15_000
  */
 export const ESPERA_PARA_ALERTAR_MS = 60_000
 
-const SEM_ORQUESTRADOR = 'a sessão do orquestrador não está aberta (nem no app, nem no Orca); o aviso fica guardado até ela voltar'
+const SEM_ORQUESTRADOR = 'a sessão do orquestrador não está aberta no app; o aviso fica guardado até ela voltar'
 
 /** Motivo de espera quando o laço nem tenta: o estado do orquestrador já diz que não é hora. */
 export function motivoPeloEstado(estado: Exclude<Sessao['estado'], 'done'> | null): string {
@@ -516,7 +516,7 @@ export function criarDecisoes(deps: DepsDasDecisoes) {
       projetoDe(projetoId)
       return emFila(async (): Promise<Entrega> => {
         const sessao = await deps.orquestrador(projetoId, task)
-        if (!sessao) return { gravada: false, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta (nem no app, nem no Orca)' }
+        if (!sessao) return { gravada: false, aviso: 'nao-entregue', motivo: 'a sessão do orquestrador não está aberta no app' }
         try {
           await deps.avisar(sessao, avisoDeFila(conversa))
           return { gravada: false, aviso: 'entregue', motivo: null }

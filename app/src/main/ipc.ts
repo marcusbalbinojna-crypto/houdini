@@ -1,9 +1,8 @@
-// A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao Orca ou ao disco.
+// A ponte do lado do motor: cada pedido das telas é validado antes de chegar ao motor, aos terminais ou ao disco.
 // Texto que um agente escreveu nunca chega aqui como comando: só ações com forma conhecida.
 import { clipboard, ipcMain as ipcDoElectron, shell } from 'electron'
 import type { AlvoDeDecisao, Resultado } from '@shared/protocolo'
 import type { ViuNoStatus } from '@shared/escritorio'
-import { TECLAS_ESPECIAIS } from '@shared/protocolo'
 import type { Motor } from './estado'
 import { LIMITE_DO_OSC52 } from '@shared/areaDeTransferencia'
 import { MENSAGEM_DO_GASTO, ehGasto } from '@shared/gasto'
@@ -37,7 +36,6 @@ const ID_DE_TASK = /^[a-z0-9][a-z0-9-]{0,63}$/
 const ID_DE_DECISAO = /^D-\d{3,}$/
 const ESTRATEGIA = /^[a-z][a-z-]{1,40}$/
 const ID_DE_CONVERSA = /^C-[a-z0-9]{4,12}$/
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LIMITE_DO_NOME = 80
 const LIMITE_DA_PASTA_BASE = 200
 
@@ -52,7 +50,7 @@ const texto = (valor: unknown, limite = LIMITE_DO_TEXTO): string => {
 
 function sessaoValida(motor: Motor, valor: unknown): string {
   exigir(typeof valor === 'string' && ID_DE_SESSAO.test(valor), 'id de sessão inválido')
-  exigir(motor.sessao(valor as string), 'esta sessão não está na lista atual do Orca')
+  exigir(motor.sessao(valor as string), 'esta sessão não está mais aberta')
   return valor as string
 }
 
@@ -115,19 +113,6 @@ export function registrarPonte(
       return motor.enviar(sessao, texto(dados.texto), dados.anexos as string[])
     })
   )
-
-  ipcMain.handle(
-    'pedido.responder',
-    tratar((dados: { sessao?: unknown; tecla?: unknown; assinatura?: unknown }) => {
-      const sessao = sessaoValida(motor, dados?.sessao)
-      const tecla = dados?.tecla
-      exigir(typeof tecla === 'string' && (/^[1-9]$/.test(tecla) || (TECLAS_ESPECIAIS as readonly string[]).includes(tecla)), 'tecla não permitida')
-      const assinatura = dados?.assinatura
-      exigir(assinatura === null || (typeof assinatura === 'string' && /^[0-9a-f]{8}$/.test(assinatura)), 'assinatura inválida')
-      return motor.responderPedido(sessao, tecla as string, assinatura as string | null)
-    })
-  )
-  ipcMain.handle('pedido.ler', tratar((sessao: unknown) => motor.lerPedido(sessaoValida(motor, sessao))))
 
   ipcMain.handle(
     'decisao.responder',
@@ -245,8 +230,6 @@ export function registrarPonte(
     })
   )
 
-  ipcMain.handle('orca.abrir', tratar((sessao: unknown) => motor.abrirNoOrca(sessaoValida(motor, sessao))))
-
   // ---- lista de projetos: a tela nunca manda caminho; o seletor do Windows escolhe a pasta (Decisão 24) ----
 
   const projetoValido = (valor: unknown): string => {
@@ -294,17 +277,6 @@ export function registrarPonte(
   )
   ipcMain.handle('projeto.novo', tratar((dados: { nome?: unknown }) => motor.novoProjeto(texto(dados?.nome, LIMITE_DO_NOME))))
 
-  // ---- trazer para o app: só sessão do Orca; o id do Claude Code só como uuid (Decisão 27) ----
-
-  ipcMain.handle('sessao.prepararTrazer', tratar((sessao: unknown) => motor.prepararTrazer(sessaoValida(motor, sessao))))
-  ipcMain.handle(
-    'sessao.trazer',
-    tratar((dados: { sessao?: unknown; claudeSessionId?: unknown }) => {
-      const sessao = sessaoValida(motor, dados?.sessao)
-      exigir(typeof dados?.claudeSessionId === 'string' && UUID.test(dados.claudeSessionId), 'id de sessão do Claude Code inválido')
-      return motor.trazer(sessao, dados.claudeSessionId as string)
-    })
-  )
   ipcMain.handle('skill.instalar', tratar(() => motor.instalarSkill()))
   // Painel Ferramentas: detectar, instalar, logar e o terminal dele (validados em `ferramentas/ponte.ts`).
   if (ferramentas) registrarPonteDasFerramentas((canal, fn) => ipcMain.handle(canal, tratar(fn as (...args: unknown[]) => unknown)), ferramentas)

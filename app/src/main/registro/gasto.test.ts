@@ -116,7 +116,7 @@ describe('criarAvisosDeGasto', () => {
       claudeSessionId: '11111111-2222-4333-8444-555555555555',
       projetoId: 'r1'
     } as Sessao
-    expect(montarTasks([lerProjeto(m.projeto)], [sessao], () => null).vinculos.get('T-0000000a')).toMatchObject({ gasto: 'maximo', avisoDeGastoPendente: true })
+    expect(montarTasks([lerProjeto(m.projeto)], [sessao]).vinculos.get('T-0000000a')).toMatchObject({ gasto: 'maximo', avisoDeGastoPendente: true })
 
     // Trabalhando: o ciclo não digita nada.
     m.avancar(5_000)
@@ -129,7 +129,7 @@ describe('criarAvisosDeGasto', () => {
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(1)
     expect(m.avisos).toEqual([avisoDeGasto(CONVERSA, 'maximo')])
     expect(m.json().gastoAvisado).toBe('maximo')
-    expect(montarTasks([lerProjeto(m.projeto)], [sessao], () => null).vinculos.get('T-0000000a')).toMatchObject({ avisoDeGastoPendente: false })
+    expect(montarTasks([lerProjeto(m.projeto)], [sessao]).vinculos.get('T-0000000a')).toMatchObject({ avisoDeGastoPendente: false })
     m.avancar(INTERVALO_DE_REAVISO_MS)
     expect(await m.gasto.entregarPendentes(m.pendentes)).toBe(0)
     expect(m.avisos).toHaveLength(1)
@@ -194,17 +194,18 @@ describe('criarAvisosDeGasto', () => {
     await expect(m.gasto.trocar('r1', CONVERSA, undefined)).rejects.toThrow('o modo de gasto aceita')
     expect(m.bruto()).toBe(antes)
 
-    const doOrca = montar(null, 'done', { claudeSessionId: undefined, sessionId: 'orca-1' })
-    const antesDoOrca = doOrca.bruto()
-    await expect(doOrca.gasto.trocar('r1', CONVERSA, 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
-    await expect(doOrca.gasto.trocar('r1', 'C-ffffff', 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
-    expect(doOrca.bruto()).toBe(antesDoOrca)
+    // Conversa sem `claudeSessionId`: não foi aberta no app.
+    const semClaude = montar(null, 'done', { claudeSessionId: undefined })
+    const antesSemClaude = semClaude.bruto()
+    await expect(semClaude.gasto.trocar('r1', CONVERSA, 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
+    await expect(semClaude.gasto.trocar('r1', 'C-ffffff', 'padrao')).rejects.toThrow('só conversas abertas no app têm modo de gasto')
+    expect(semClaude.bruto()).toBe(antesSemClaude)
     // Orquestrador no OpenCode (ensaio): sem troca no meio, com o motivo certo.
     const noOpencode = montar(null, 'done', { claudeSessionId: null, agente: 'opencode', orquestradorOpencode: true, terminalApp: 'T-0000000a' })
     const antesNoOpencode = noOpencode.bruto()
     await expect(noOpencode.gasto.trocar('r1', CONVERSA, 'maximo')).rejects.toThrow('a conversa com o orquestrador no OpenCode (experimental) não troca de modo de gasto no meio')
     expect(noOpencode.bruto()).toBe(antesNoOpencode)
-    expect([...m.avisos, ...doOrca.avisos, ...noOpencode.avisos]).toEqual([])
+    expect([...m.avisos, ...semClaude.avisos, ...noOpencode.avisos]).toEqual([])
   })
 
   it('conversa antiga, sem modo, aberta no app: escolher Padrão grava e avisa (AT-G23)', async () => {

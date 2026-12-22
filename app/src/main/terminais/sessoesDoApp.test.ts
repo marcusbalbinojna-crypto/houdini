@@ -925,33 +925,6 @@ describe('sessões do app', () => {
     expect(m.app.sessoes()[0].encerrada).toBe(false)
     expect(() => m.app.retomar(sessao)).toThrow(/já está aberta/)
   })
-
-  it('trazer do Orca: terminal novo com --resume, sem o bypass de permissões do Orca (Decisões 27 e 31)', async () => {
-    const m = await montar()
-    const claude = 'c415ec89-a637-4c9d-9da9-aead5530c835'
-    expect(m.app.vivoComSessao(claude)).toBe(false)
-    const id = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
-    const args = m.processos[0].args
-    expect(args.slice(0, 2)).toEqual(['--resume', claude])
-    expect(args).not.toContain('--dangerously-skip-permissions')
-    expect(args.some((a) => /permission/i.test(a))).toBe(false)
-    expect(m.app.sessoes()[0]).toMatchObject({ id, origem: 'app', papelNoApp: 'conversa', encerrada: false, estado: 'done', claudeSessionId: claude, titulo: 'Conversa do Orca' })
-    expect(m.app.vivoComSessao(claude)).toBe(true)
-    // A mesma conversa não abre duas vezes no app (M6).
-    expect(() => m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'x', papel: 'conversa', conversa: null })).toThrow(/já está aberta no app/)
-    expect(m.processos).toHaveLength(1)
-  })
-
-  it('orquestrador trazido entra como orquestrador da conversa; depois de sair, Retomar volta à mesma sessão (AT-S21)', async () => {
-    const m = await montar()
-    const claude = '87bb493c-0000-4000-8000-000000000003'
-    const id = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: claude, titulo: 'Conversa C-9879cc orq', papel: 'orquestrador', conversa: 'C-9879cc' })
-    expect(m.app.sessoes()[0]).toMatchObject({ papelNoApp: 'orquestrador', conversa: 'C-9879cc' })
-    m.app.encerrarTodos()
-    expect(m.app.sessoes()[0]).toMatchObject({ id, encerrada: true, claudeSessionId: claude })
-    m.app.retomar(id)
-    expect(m.processos[1].args.slice(0, 2)).toEqual(['--resume', claude])
-  })
 })
 
 describe('consumo da task pelo canal, ligado ao retrato do tracker (U2 de AJUSTES_ORQUESTRACAO, Decisão 6)', () => {
@@ -1077,17 +1050,7 @@ describe('trava dos workers: papel e --settings por sessão (U1 de AJUSTES_ORQUE
     expect(ultimo(m.processos).args).toContain(FLAG)
     m.app.retomar(m.w)
     expect(ultimo(m.processos).args.some((a) => /disallowed/i.test(a))).toBe(false)
-    const c = await montar()
-    c.app.trazerDoOrca({ projeto: c.projeto, pasta: c.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
-    expect(c.processos[0].args.some((a) => /disallowed/i.test(a))).toBe(false)
     expect(FERRAMENTAS_FORA_DO_ORQUESTRADOR).toEqual(['SendFeedback', 'ScheduleWakeup', 'ReportFindings'])
-  })
-
-  it('conversa trazida do Orca: papel conversa e o settings comum (P1)', async () => {
-    const m = await montar()
-    m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
-    expect(m.processos[0].env).toMatchObject({ ORQ_APP_PAPEL: 'conversa' })
-    expect(settingsDe(m.processos[0].args)).toBe(comum(m.projeto.caminho))
   })
 
   it('sem o settings do worker (arquivo não gravado), o worker abre com o comum e mantém o papel (a trava de comandos vem do gancho)', async () => {
@@ -1140,8 +1103,6 @@ describe('skills desligadas por projeto nas sessões do app (P-4 da revisão de 
     expect(pedidos).toEqual([[false, 22], [true, 22]])
     // O pedido continua o último argumento.
     expect(ultimo(worker.args)).toContain('Leia o brief em')
-    m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: 'c415ec89-a637-4c9d-9da9-aead5530c835', titulo: 'Conversa do Orca', papel: 'conversa', conversa: null })
-    expect(skillsDo(settingsDe(ultimo(m.processos).args))).toHaveLength(22)
   })
 
   it('as liberadas no projeto ficam fora da chave; a edição na tela Projetos vale para a sessão aberta ou retomada depois', async () => {
@@ -1784,23 +1745,6 @@ describe('modos de gasto do orquestrador (U1 de MODOS_DE_GASTO)', () => {
     expect(ultimaLinha(m).slice(0, 2)).toEqual(['--resume', outroClaude])
     expect(ultimaLinha(m).slice(-4)).toEqual(['--model', 'claude-opus-5-6', '--effort', 'xhigh'])
     expect(doCatalogo(m.projeto.caminho, novo)).toMatchObject({ papel: 'orquestrador', gasto: 'all-in', modelo: 'claude-opus-5-6', effort: 'xhigh' })
-  })
-
-  it('Trazer para o app: conversa com modo retoma no perfil; sem modo, como hoje (AT-G11, M12)', async () => {
-    const m = await montar()
-    registrarConversa(m.projeto.caminho, 'C-b0b0b0', { agente: 'claude', origem: 'app', sessionId: null, gasto: 'padrao' })
-    registrarConversa(m.projeto.caminho, 'C-c0c0c0', { agente: 'claude', origem: 'app', sessionId: null })
-    const comModo = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000001', titulo: 'C-b0b0b0', papel: 'orquestrador', conversa: 'C-b0b0b0' })
-    expect(m.processos[0].args.slice(-4)).toEqual(['--model', 'claude-opus-5-6', '--effort', 'medium'])
-    expect(doCatalogo(m.projeto.caminho, comModo)).toMatchObject({ gasto: 'padrao', modelo: 'claude-opus-5-6', effort: 'medium' })
-    const semModo = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000002', titulo: 'C-c0c0c0', papel: 'orquestrador', conversa: 'C-c0c0c0' })
-    expect(m.processos[1].args).not.toContain('--model')
-    expect(m.processos[1].args).not.toContain('--effort')
-    expect(doCatalogo(m.projeto.caminho, semModo)).toMatchObject({ gasto: null, modelo: null, effort: null })
-    // Conversa comum (não orquestrador) nunca ganha modo.
-    const comum = m.app.trazerDoOrca({ projeto: m.projeto, pasta: m.projeto.caminho, claudeSessionId: '33333333-0000-4000-8000-000000000003', titulo: 'x', papel: 'conversa', conversa: null })
-    expect(m.processos[2].args).not.toContain('--effort')
-    expect(m.app.sessoes().find((s) => s.id === comum)?.abertura).toBeNull()
   })
 
   it('orquestrador gravado antes da feature e conversa sem modo (ou com valor mexido à mão): retoma sem flags (AT-G14)', async () => {
@@ -3263,7 +3207,7 @@ describe('serviço de terminais (Decisões 93 a 95, onda 1)', () => {
     for (const agora of ['servico', 'app'] as const) {
       modo = agora
       expect(() => m.app.retomar(id)).toThrow(/já está aberta/)
-      expect(m.app.vivoComSessao(sid)).toBe(true)
+      expect(m.app.sessoes().find((s) => s.claudeSessionId === sid && m.app.vivosAgora().includes(s.id))?.id).toBe(id)
       expect(await m.app.retomarOQueEstavaAberto()).toEqual({ retomadas: [], naoRetomadas: [] })
     }
     expect(m.processos).toEqual([])

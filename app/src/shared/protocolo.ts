@@ -14,11 +14,10 @@ import type { ContextoDaSessao, ResultadoDoRecarregar, TempoHumanoDaTask, UsoNoR
 export type EstadoSessao = 'working' | 'blocked' | 'waiting' | 'done'
 
 /**
- * Projeto da lista do app (Decisão 23). `origem`: veio do `repo list` do Orca ou foi adicionado no app.
- * `orcaId`: id do repositório no Orca, que liga as sessões do Orca ao projeto. Ausentes num projeto de formato antigo.
+ * Projeto da lista do app (Decisão 23).
  * `skillsLiberadas`: as skills de `SKILLS_DESLIGADAS_POR_PADRAO` que as sessões do app neste projeto enxergam (P-4).
  */
-export type Projeto = { id: string; nome: string; caminho: string; origem?: 'orca' | 'app'; orcaId?: string | null; skillsLiberadas?: string[]; logo?: string }
+export type Projeto = { id: string; nome: string; caminho: string; skillsLiberadas?: string[]; logo?: string }
 
 /** De onde veio o logo de um projeto: a imagem escolhida pelo Marcus no cadastro ou uma achada no repositório. */
 export type OrigemDoLogo = 'escolhido' | 'repositorio'
@@ -32,7 +31,6 @@ export type ProjetoNaTela = {
   id: string
   nome: string
   caminho: string
-  origem: 'orca' | 'app'
   pastaExiste: boolean
   git: boolean
   skillsLiberadas: string[]
@@ -46,12 +44,6 @@ export type ProjetoNaTela = {
  * `pode` falso com `visivel`: o botão fica desativado (Orca fechado) ou recusa com o motivo ao clicar.
  */
 export type PodeTrazer = { visivel: boolean; pode: boolean; motivo: string | null; avisos: string[] }
-
-/** Uma transcrição do Claude Code que pode ser a da sessão do Orca (Decisão 26). */
-export type CandidataDeTranscricao = { claudeSessionId: string; modificadaEm: number; primeira: string; ultima: string }
-
-/** O que o diálogo de confirmação do "Trazer" mostra, antes de fechar qualquer coisa. */
-export type PreparoDoTrazer = { pasta: string; candidatas: CandidataDeTranscricao[]; avisos: string[] }
 
 /** Resultado de uma ação sobre a lista de projetos. `confirmar`: a remoção precisa da confirmação do Marcus. */
 export type ResultadoDeProjeto = {
@@ -450,7 +442,6 @@ export type Estado = {
   servico?: EstadoDoServico | null
   /** Versão e atualização (Decisão 109). Opcional: retrato antigo, ou motor sem o serviço (testes). */
   atualizacao?: EstadoDaAtualizacao | null
-  orca: { aberto: boolean; versao: string | null; motivo: string | null }
   skill: { estado: EstadoDaSkill; aviso: string | null }
   projetos: ProjetoNaTela[]
   sessoes: Sessao[]
@@ -618,9 +609,6 @@ export type PonteOrq = {
   abrirConversa(sessao: string): Promise<Conversa>
   fecharConversa(): Promise<void>
   enviar(sessao: string, texto: string, anexos: string[]): Promise<Recibo>
-  /** `tecla`: um dígito de 1 a 9 ou uma de TECLAS_ESPECIAIS. `assinatura`: a do menu que o Marcus viu. */
-  responderPedido(sessao: string, tecla: string, assinatura: string | null): Promise<RespostaDePedido>
-  lerPedido(sessao: string): Promise<PedidoDoAgente | null>
   /**
    * `tarefa`: no cartão "Confirmar a Tarefa", a Tarefa como o Marcus viu ou editou; com a resposta "Confirmar a
    * Tarefa", o app cria a programada antes de gravar a resposta (T14).
@@ -659,7 +647,6 @@ export type PonteOrq = {
   anexarImagem(nome: string, tipo: string, bytes: Uint8Array): Promise<string>
   /** Caminho no disco de um arquivo arrastado ou escolhido. */
   caminhoDoArquivo(arquivo: File): string
-  abrirNoOrca(sessao: string): Promise<{ ok: boolean; motivo: string | null }>
   /** Abre o seletor de pasta do Windows no processo de fundo; a tela nunca manda um caminho (Decisão 24). */
   adicionarProjeto(): Promise<ResultadoDeProjeto>
   /** Sem `confirmado`, um projeto com tasks abertas devolve `confirmar` em vez de remover (P6). */
@@ -671,10 +658,6 @@ export type PonteOrq = {
   escolherLogo(projetoId: string): Promise<ResultadoDeProjeto>
   /** Esquece a imagem escolhida: o logo volta a ser o achado no repositório, ou as iniciais. */
   logoAutomatico(projetoId: string): Promise<ResultadoDeProjeto>
-  /** Confere se a sessão do Orca pode vir e acha a transcrição dela. Não fecha nada. */
-  prepararTrazer(sessao: string): Promise<PreparoDoTrazer>
-  /** Fecha a sessão no Orca, confirma e retoma a conversa num terminal do app; `sessao` é o terminal novo. */
-  trazer(sessao: string, claudeSessionId: string): Promise<{ sessao: string }>
   instalarSkill(): Promise<{ ok: boolean; mensagem: string }>
   /** Botão do rodapé: passada local na hora e consulta do Fable fora do ciclo, sem furar os limites dele. */
   recarregarCota(): Promise<ResultadoDoRecarregar>

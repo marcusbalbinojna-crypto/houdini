@@ -70,8 +70,6 @@ import { registrarComTratamento, registrarPonte } from './ipc'
 import { ARGUMENTO_DA_BANDEJA } from './tarefas/loginItem'
 import { registrarPonteDasTarefas } from './tarefas/ponte'
 import { type Tarefas, criarTarefas } from './tarefas/servico'
-import { criarCli } from './orca/cli'
-import { criarCompletador } from './orca/transcricao'
 import { type Guarda, type OndeRodam, criarGuarda } from './preferencias'
 import { criarSaida } from './saida'
 import { type ServicoDeUso, criarServicoDeUso } from './uso/servico'
@@ -1135,7 +1133,7 @@ app.whenReady().then(async () => {
     ler: (pedidos) => thread.ler(pedidos),
     semNode: !node,
     fable: { buscar: (url, init) => fetch(url, init) },
-    // Cota do Antigravity: `agy --version` e `agy -p /usage` a cada 15 min, como o Orca (exceção ao M14, ver servico.ts).
+    // Cota do Antigravity: `agy --version` e `agy -p /usage` a cada 15 min (exceção ao M14, ver servico.ts).
     agy: { comando: comandoCurto, localizar: () => localizarAgente('agy') },
     desempenho: medidas,
     log
@@ -1160,26 +1158,22 @@ app.whenReady().then(async () => {
   const motor = criarMotor({
     app: () => terminais,
     uso,
-    orca: criarCli(),
     raizDoRepo,
     janelaVisivel: () => Boolean(janela && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized()),
     janelaEmFoco: () => Boolean(janela && !janela.isDestroyed() && janela.isFocused()),
     // S2 do mapa dos travamentos: o estado (5,7 MB) sai no máximo 2 vezes por segundo, e nada com a janela escondida.
     emissao: { intervaloMs: 500 },
     emitirEstado: (estado, mudanca) => {
-      if (!primeiroRetrato && estado.orca.aberto) {
+      if (!primeiroRetrato) {
         primeiroRetrato = true
-        console.log(`[orquestrador] primeiro retrato com o Orca em ${Math.round(performance.now())} ms (${estado.sessoes.length} sessões)`)
+        console.log(`[orquestrador] primeiro retrato em ${Math.round(performance.now())} ms (${estado.sessoes.length} sessões)`)
       }
       // Só o que mudou (S2 b): a tela junta no estado que tem.
       janela?.webContents.send('estado', mudanca)
     },
     emitirConversa: (conversa) => janela?.webContents.send('conversa', conversa),
     notificar,
-    completarConversa: criarCompletador(),
     projetosGuardados: { ler: guarda.projetos, gravar: guarda.salvarProjetos },
-    removidosGuardados: { ler: guarda.removidos, gravar: guarda.salvarRemovidos },
-    trazidasGuardadas: { ler: guarda.trazidas, gravar: guarda.salvarTrazidas },
     escolherPasta,
     escolherImagem,
     // Para a tela (S1): onde os terminais rodam, a situação e a geração do serviço; a U4 monta o aviso em cima disso.
