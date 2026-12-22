@@ -11,8 +11,8 @@
 | **Autor** | Claude (worker da task `remover-o-orca-de-vez`, unidade `define`) |
 | **Origem** | Pedido do Marcus em 21/12/2026: "tira as dependências do Orca porque a gente não tem mais nada a ver com Orca", proposta confirmada na D-001. [DEFINE_ORQUESTRADOR_SAIR_DO_ORCA](./DEFINE_ORQUESTRADOR_SAIR_DO_ORCA.md) ("Fora do escopo", tabela D1 a D16 e perdas L1 a L9) e [BRAINSTORM_ORQUESTRADOR_ETAPA2](./BRAINSTORM_ORQUESTRADOR_ETAPA2.md) §3.2 e §5 |
 | **Vem de** | ORQUESTRADOR_SAIR_DO_ORCA (lista própria de projetos e "Trazer para o app", na `main`) e SERVICO_DE_TERMINAIS (terminais que sobrevivem ao app) |
-| **Status** | Esperando o Marcus: Q1 a Q4 abertas (NEEDS CLARIFICATION); Q5 pode ser fechada no design |
-| **Clarity Score** | 13/15 |
+| **Status** | Pronto para o design. Q1 a Q4 respondidas pelo Marcus em 21/12/2026 (D-002 a D-005); Q5 fechada no design |
+| **Clarity Score** | 15/15 |
 
 ---
 
@@ -49,7 +49,7 @@ O Marcus pediu em 21/12/2026 para tirar tudo isso: "a gente não tem mais nada a
 | M3 | **Saem as funções do Orca, inteiras:** "Abrir no Orca", "Trazer para o app", chat lido do Orca, envio, aviso fixo e resposta de pedido pelo Orca, nova conversa de reserva pelo Orca (`agent launch`), leitura de `repo list`, de `orchestration worker-show` e a etiqueta `[orq:...]`. Os canais IPC `orca.abrir`, `sessao.prepararTrazer`, `sessao.trazer`, `pedido.ler` e `pedido.responder` e as cinco pontes do preload saem |
 | M4 | **O código do app que mora em `main/orca/` muda de casa antes** de a pasta ser apagada, sem mudar comportamento (Recusa, anexos, pedido de abertura, `pastaDasTranscricoes`, `LIMITE_DA_CONVERSA`) |
 | M5 | **`plugin/` sai do repositório.** A skill `orq` muda para uma pasta fora de `plugin/`, e "Instalar a skill", o empacotamento (`extraResources`), os imports do `registro.mjs` e os scripts de teste passam a apontar para ela |
-| M6 | **A skill `orq` só conhece o app.** Some o caminho "fora do app" que usa a skill `orchestration` do Orca, a etiqueta `[orq:...]` e as menções ao Orca nos textos da skill e nas mensagens do `canal.mjs`/`orq.mjs`. O que a skill faz num Claude Code fora do app segue a decisão Q4 |
+| M6 | **A skill `orq` só conhece o app.** Some o caminho "fora do app" que usa a skill `orchestration` do Orca, a etiqueta `[orq:...]` e as menções ao Orca nos textos da skill e nas mensagens do `canal.mjs`/`orq.mjs`. O que a skill faz num Claude Code fora do app segue a Q4 (D-005): registra no quadro e recusa abrir worker |
 | M7 | **Os dados gravados do Marcus continuam valendo.** Os 9 projetos, as tasks, as conversas, as sessões e o consumo abrem como hoje depois da atualização, com os mesmos ids. Campos do Orca em arquivos antigos são ignorados na leitura e somem na próxima gravação (seção "Dados do Marcus") |
 | M8 | **Nenhum texto de tela cita o Orca.** Rótulos, dicas, avisos, recusas e a descrição dos `package.json` deixam de falar do Orca |
 | M9 | **Nada do que funciona no app quebra.** Todos os testes de `app/` que não são do Orca continuam passando; o `npm run check` do app e o `check` da raiz rodam sem o executável do Orca na máquina |
@@ -67,7 +67,7 @@ O Marcus pediu em 21/12/2026 para tirar tudo isso: "a gente não tem mais nada a
 
 | ID | Objetivo |
 |---|---|
-| C1 | Um aviso único, na primeira abertura da versão nova, dizendo que as sessões do Orca não aparecem mais (só se a Q3 pedir) |
+| C1 | ~~Um aviso único, na primeira abertura da versão nova, dizendo que as sessões do Orca não aparecem mais~~. **Não entra:** a Q3 (D-004) abandonou essas sessões sem pedir aviso |
 
 ---
 
@@ -121,18 +121,18 @@ Conferido no código da `main` em 21/12/2026 (commit `7a5684f`). Caminhos relati
 |---|---|---|---|
 | I-30 | `app/src/shared/protocolo.ts:21`, `35` | `Projeto.origem`/`orcaId`, `ProjetoNaTela.origem` | **Remover** (só servia à etiqueta "veio do Orca") |
 | I-31 | `app/src/shared/protocolo.ts:44-54`, `91-104`, `108-159`, `517` | `PodeTrazer`, `CandidataDeTranscricao`, `PreparoDoTrazer`, `PedidoDoAgente`, `OrigemDaSessao`, e na `Sessao`: `tipo: 'chat'`, `painel`, `adormecida`, `fechada`, `aceitaEscrita`, `pedido`, `trazer`. `worktreeId` **fica** (o app usa `projetoId::pasta`, `terminais/sessoesDoApp.ts:2300`) | **Remover**. `fechada` é preenchida `false` pelo app (`sessoesDoApp.ts:2311`) e `true` só pelo Orca (`estado.ts:636`); o design confirma que nada do app depende dela antes de tirar (Fluxo e Quadro leem `fechada`: `shared/fluxo.ts:91`, `renderer/src/telas/Quadro.tsx:58`) |
-| I-32 | `app/src/shared/protocolo.ts:265-283`, `335` | `WorkerDaTask.chave`/`dispatch` (dispatch do Orca), `sessao` ("orcaSessionId"), comentários | **Trocar**: `dispatch` sai (ou fica só para leitura de eventos antigos, conforme Q2); comentários reescritos |
+| I-32 | `app/src/shared/protocolo.ts:265-283`, `335` | `WorkerDaTask.chave`/`dispatch` (dispatch do Orca), `sessao` ("orcaSessionId"), comentários | **Trocar**: `dispatch` sai (os workers antigos são escondidos, Q2/D-003); comentários reescritos |
 | I-33 | `app/src/shared/protocolo.ts:445`, `453` | `Estado.terminaisDoApp` (comentário) e `Estado.orca: {aberto, versao, motivo}` | **Remover** `Estado.orca` |
 | I-34 | `app/src/shared/protocolo.ts:622-623`, `662`, `674-677` | `PonteOrq.responderPedido`, `lerPedido`, `abrirNoOrca`, `prepararTrazer`, `trazer` | **Remover** |
 | I-35 | `app/src/shared/protocolo.ts:13`, `140`, `149-151`, `162`, `182`, `187`, `487`, `597`, `643` | Comentários (`EstadoSessao` "estados que o Orca informa" é usado pelo app inteiro) | **Trocar** o texto |
 | I-36 | `app/src/shared/regras.ts:7-16` | `podeEnviar` (tabela da Decisão 6 para sessão do Orca, três textos que citam o Orca); `podeEnviarNoApp` fica | **Remover** `podeEnviar` |
-| I-37 | `app/src/shared/fluxo.ts:86`; `fluxo.test.ts:187`, `251`, `512` | Comentário "sessão que saiu do Orca é 'fechada'"; nomes de casos "worker do Orca", "sessão do Orca" | **Trocar** conforme I-31 e Q2 |
-| I-38 | `app/src/shared/resumoDoWorker.ts:22`, `28`, `37`, `44`; `resumoDoWorker.test.ts:55-59` | Comentários "worker do Orca", "sem modelo conhecido (Orca)" | **Trocar** por "worker antigo, sem papel" (o caso continua para eventos antigos) |
+| I-37 | `app/src/shared/fluxo.ts:86`; `fluxo.test.ts:187`, `251`, `512` | Comentário "sessão que saiu do Orca é 'fechada'"; nomes de casos "worker do Orca", "sessão do Orca" | **Trocar** conforme I-31; os casos de worker do Orca saem (Q2/D-003: escondidos) |
+| I-38 | `app/src/shared/resumoDoWorker.ts:22`, `28`, `37`, `44`; `resumoDoWorker.test.ts:55-59` | Comentários "worker do Orca", "sem modelo conhecido (Orca)" | **Trocar**: os workers sem `workerApp` não chegam mais aqui (Q2/D-003); o caso "sem modelo conhecido" fica só para worker do app sem modelo gravado, se houver, senão sai |
 | I-39 | `app/src/shared/computer.ts:64` | Comentário "(Orca ...)" | **Trocar** |
 | I-40 | `app/src/shared/partesDoEstado.test.ts:29`, `62` | Fixture `orca: {aberto, versao, motivo}` | **Remover** com I-33 |
 | I-41 | `app/src/shared/precos.ts:6-7` | "igual à tabela do Orca 1.4.271" | **Trocar** pela fonte própria (conferência de 21/12 na documentação da plataforma, `:8`) |
 | I-42 | `app/src/shared/uso.ts:238`, `240`, `267`, `275`, `396` | Comentários do parser do agy "como o Orca faz", "ordem do Orca 1.4.271" | **Trocar** (a lógica é do app) |
-| I-43 | `app/src/shared/uso.ts:610`, `622`, `629`, `736` | Tipos `origem: 'app'\|'orca'` no consumo por worker/orquestrador | **Trocar** conforme Q2 (leitura tolerante do `uso.json` antigo) |
+| I-43 | `app/src/shared/uso.ts:610`, `622`, `629`, `736` | Tipos `origem: 'app'\|'orca'` no consumo por worker/orquestrador | **Trocar**: `origem` sai ou fica só `'app'`; as entradas antigas com `'orca'` são descartadas por migração com cópia (Q2/D-003) |
 
 ### I-D. `app/src/main/registro/`, `uso/` e `terminais/`
 
@@ -140,12 +140,12 @@ Conferido no código da `main` em 21/12/2026 (commit `7a5684f`). Caminhos relati
 |---|---|---|---|
 | I-44 | `app/src/main/registro/projetos.ts:1-2`, `55`, `160`, `286-291`, `315-329` | Comentário; `ConversaLida.orcaSessionId`; `uuidDaSessao` (id `claude_<uuid>`); ramo `doOrca` de `sessaoDaConversa` (pistas `orcaSessionId`, `sessionId`, `paneKey`, `terminalId` + título) | **Remover**; fica a ligação por `claudeSessionId` e a do OpenCode. Campo antigo no `C-*.json` é ignorado |
 | I-45 | `app/src/main/registro/skill.ts:1-2`, `10` | `origemDaSkill = join(raizDoRepo, 'plugin', 'skill', 'orq')`; comentário "pasta do plugin carregado no Orca" | **Trocar** para a pasta nova da skill (Q5) |
-| I-46 | `app/src/main/registro/projetos.ts:354-405`, `461-488`, `542`, `554` | `etiquetaDe` (`[orq:<task>]`), `porEtiqueta`, `terminalDoDispatch`, worker sem `workerApp` ("Worker do Orca"), mapa `orquestradores` (pista do Orca) | **Remover** etiqueta, dispatch e pista; o worker antigo sem `workerApp` segue a Q2 |
+| I-46 | `app/src/main/registro/projetos.ts:354-405`, `461-488`, `542`, `554` | `etiquetaDe` (`[orq:<task>]`), `porEtiqueta`, `terminalDoDispatch`, worker sem `workerApp` ("Worker do Orca"), mapa `orquestradores` (pista do Orca) | **Remover** etiqueta, dispatch e pista; o worker antigo sem `workerApp` é pulado na leitura (Q2/D-003) |
 | I-47 | `app/src/main/registro/projetos.test.ts:48`, `74-100`, `194`, `247-255`, `824` | Fixtures `origem: 'orca'`, `orcaSessionId`, dispatch `ctx_a` | **Trocar** |
 | I-48 | `app/src/main/registro/decisoes.ts:108`, `519` | Motivo "(nem no app, nem no Orca)", visto pelo Marcus | **Trocar** por "a sessão do orquestrador não está aberta no app" |
 | I-49 | `app/src/main/registro/gasto.ts:8`; `gasto.test.ts:197-207` | Import de `Recusa` de `../orca/envio`; caso "doOrca" | **Trocar** o import (I-09); caso renomeado para "conversa sem `claudeSessionId`" |
-| I-50 | `app/src/main/uso/ligacoes.ts:18-20`, `154-181`; `ligacoes.test.ts:110-145` | Pistas 4 e 5: orquestrador e worker "do Orca" (conversa sem `claudeSessionId`; `worker-iniciado` sem `workerApp`), chave `orca:<sessão>`. Lê só os `.jsonl` do Claude Code, não o Orca | **Trocar** conforme Q2 |
-| I-51 | `app/src/main/uso/servico.ts:6-7`, `288-309`, `608-742`; `servico.test.ts:237-243` | Comentário "veja como o Orca faz"; `precisaDoOrca`; `orquestradorOrigem`, `porWorker` com `'orca'`, task "parcial" por worker do Orca, rótulo "worker do Orca xxxx" | **Trocar** conforme Q2; comentário reescrito |
+| I-50 | `app/src/main/uso/ligacoes.ts:18-20`, `154-181`; `ligacoes.test.ts:110-145` | Pistas 4 e 5: orquestrador e worker "do Orca" (conversa sem `claudeSessionId`; `worker-iniciado` sem `workerApp`), chave `orca:<sessão>`. Lê só os `.jsonl` do Claude Code, não o Orca | **Remover** as pistas 4 e 5 (Q2/D-003) |
+| I-51 | `app/src/main/uso/servico.ts:6-7`, `288-309`, `608-742`; `servico.test.ts:237-243` | Comentário "veja como o Orca faz"; `precisaDoOrca`; `orquestradorOrigem`, `porWorker` com `'orca'`, task "parcial" por worker do Orca, rótulo "worker do Orca xxxx" | **Remover** a parte do Orca (Q2/D-003); comentário reescrito |
 | I-52 | `app/src/main/uso/conferirFormatos.ts:300` | `FORA_DA_CONFERENCIA` cita "Trazer para o app" (`orca/identificar.ts`, `orca/transcricao.ts`) | **Remover** a linha |
 | I-53 | `app/src/main/uso/oauth.ts:9`, `73`; `agy.ts:1`, `18`; `agy.test.ts:99` | Comentários "o mesmo do Orca", "como o Orca lê"; nome de teste "argumentos do Orca" | **Trocar** pelo motivo próprio (o limite de 429 em `oauth.ts:73` continua) |
 | I-54 | `app/src/main/terminais/gerente.ts:64-65`; `gerente.test.ts:31-33`; `titulos.test.ts:225-226` | `FORA_DO_AMBIENTE` tira `ORCA_.*` do ambiente do agente | **Manter** como defesa barata (o Houdini pode ser aberto de um terminal com essas variáveis); só o comentário muda. O design pode tirar se preferir |
@@ -171,7 +171,7 @@ Conferido no código da `main` em 21/12/2026 (commit `7a5684f`). Caminhos relati
 | I-69 | `app/src/renderer/src/componentes/lista/acoesDaSessao.ts:2-3`, `41`, `44`, `57`; `acoesDaSessao.test.ts:37-38` | `doApp = origem === 'app'` limita retomar e encerrar; caso "sessão do Orca" | **Trocar** (toda sessão é do app); **Remover** o caso |
 | I-70 | `app/src/renderer/src/leituraDaConversa.ts:11-15`; `leituraDaConversa.test.ts:9-11` | `chatAVista`: o Orca vê sempre o chat | **Trocar** por `vistaDaSessao(...) === 'chat'`; **Remover** o caso |
 | I-71 | `app/src/renderer/src/util.ts:9-18`, `51-52`, `86`, `105-107`, `364`, `431`, `435`; `util.test.ts:75`, `93-100`, `161-162`, `191`, `258`, `390`, `531-551`, `629`, `638` | `ROTULO_DO_ESTADO.adormecida/fechada`, `estadoVisivel`, `estaTravada`, `estaInativa`; comentários "(Codex, Orca)"; casos com `origem: 'orca'` e `adormecida` | **Trocar** conforme I-31 |
-| I-72 | `app/src/renderer/src/telas/PainelDaTask.tsx:236`, `272`, `282`, `310`, `335-344`, `495`, `504`, `589`, `676-678` | Lista "Workers do Orca", sufixo " (Orca)" no orquestrador, `title` da etiqueta "parcial", "Sessão avulsa: ela foi aberta direto no Orca.", comentários, `!sessao.fechada` | **Trocar** conforme Q2; "Sessão avulsa" vira "Esta sessão não pertence a nenhuma task do registro." |
+| I-72 | `app/src/renderer/src/telas/PainelDaTask.tsx:236`, `272`, `282`, `310`, `335-344`, `495`, `504`, `589`, `676-678` | Lista "Workers do Orca", sufixo " (Orca)" no orquestrador, `title` da etiqueta "parcial", "Sessão avulsa: ela foi aberta direto no Orca.", comentários, `!sessao.fechada` | **Trocar**: a lista "Workers do Orca" e o sufixo " (Orca)" saem (Q2/D-003); "Sessão avulsa" vira "Esta sessão não pertence a nenhuma task do registro." |
 | I-73 | `app/src/renderer/src/telas/Historico.tsx:1-2`, `244`; `telas/ListaDeSessoes.tsx:2`, `253` | "encerradas, fechadas e adormecidas" | **Trocar** (tirar "adormecidas" e, se I-31 tirar, "fechadas") |
 | I-74 | `app/src/renderer/src/estilo.css:433`, `683`, `1184`, `2321-2330`, `3818-3824`, `4161`, `4477-4510` | `.origem-orca`, `.recusa-trazer`, `.dica-trazer`, `.avisos-trazer`, `.candidatas`, `[data-adormecida]`; comentários "como no Orca", "(sair do Orca)". `.dialogo.largo` e `.dialogo .corpo p` **ficam** (outros diálogos usam) | **Remover** as classes órfãs; **Trocar** os comentários |
 | I-75 | `app/src/renderer/src/App.tsx:40`, `110`, `165`; `componentes/MensagensDaConversa.tsx:2`; `componentes/NodeDoFluxo.tsx:100-101`; `telas/TerminalDaSessao.tsx:14`; `componentes/Anexos.tsx:8` | Comentários ("faixa onde aparece o Orca", "como a status bar do Orca", "Tango Dark, como no Orca", "LIMITE_DE_ANEXOS em main/orca/envio.ts") | **Trocar** o texto (o tema Tango Dark fica; o caminho do `LIMITE_DE_ANEXOS` segue I-09) |
@@ -194,7 +194,7 @@ O app **não importa** nada de `plugin/src` nem de `plugin/editor` (conferido em
 
 **Depende do plugin do Orca?** Não. Depende só de a pasta `<raiz>/plugin/skill/orq` existir. O plugin tinha o próprio instalador (`plugin/src/skill.ts:11-13`, comando `orquestrador.instalarSkill`), que sai com ele. O app também embute o `registro.mjs` no bundle por import relativo (12 arquivos de produção e 10 de teste, lista em I-46b).
 
-**Onde a skill passa a morar:** ver Q5 (recomendação: `skill/orq` na raiz).
+**Onde a skill passa a morar:** `skill/orq` na raiz do repositório (Q5, fechada na Decisão 157 do DESIGN).
 
 | # | Arquivo:linha | O que é | Ação |
 |---|---|---|---|
@@ -266,7 +266,7 @@ O DEFINE anterior registrou o que o Orca dava e o app não. Conferido de novo em
 | L8 | Busca no texto de todas as sessões | **Reposta em parte.** O Histórico tem busca combinada com projeto e período; não conferi se ela entra no texto inteiro das transcrições | `app/src/renderer/src/telas/Historico.tsx:3`, `99` |
 | L9 | Gestão de worktrees pela tela | **Vale.** O app só cria worktree para worker e conversa, em `.claude/worktrees` | — |
 
-As que ainda valem (L2 em parte, L3, L4, L5, L6, L8 em parte, L9) viram a pergunta Q1.
+As que ainda valem (L2 em parte, L3, L4, L5, L6, L8 em parte, L9) viraram a pergunta Q1. **Resposta (D-002, 21/12/2026):** o Marcus aceita todas e remove o Orca já, sem task futura de reposição.
 
 ---
 
@@ -280,43 +280,24 @@ Lidos em 21/12/2026, só leitura.
 | `projetosRemovidos`, `trazidasDoOrca` (mesmo arquivo) | Os dois vazios (`[]`) | Só serviam ao Orca | Ignorar na leitura e não gravar mais |
 | Sessões (`sessoes.json`) | 200 sessões, todas do app (nenhuma com `origem: 'orca'`; as 6 que citam "Orca" só o fazem no texto da última mensagem) | Nada muda | Nenhuma |
 | Conversas `orq` (`.claude/orq/conversas/C-*.json`) | Nenhuma com `orcaSessionId` preenchido nos 5 projetos que têm `.claude/orq` | O campo deixa de ser lido e gravado (`app/src/main/registro/projetos.ts:55`, `160`; `estado.ts:784-799`) | Nenhuma; se aparecer, é ignorado |
-| Tasks (`.claude/orq/tasks/*/eventos.jsonl`) | **Uma task** com workers do Orca: `cat-03-etapa-c-revisao-comecando-pelo-fechamento`, no `axion-hub`, concluída em 23/11/2026, com 16 `worker-iniciado` que têm `dispatch` e não têm `workerApp`. Nos outros projetos, todos os workers têm `workerApp`. O texto de `registro.md` cita o Orca em 13 tasks do `orquestrador` | O registro é só de acréscimo; nada é reescrito. O que muda é como o cartão mostra esses 16 workers | Nenhuma no disco; a exibição segue a **Q2** |
-| Consumo (`uso.json`) | 17 entradas com `origem: "orca"` e 16 chaves `orca:<sessão>` (as pistas 4 e 5 do tracker) | O tipo deixa de ter `'orca'` | Leitura tolerante: entrada antiga com `'orca'` vira a origem que a Q2 escolher, sem perder o valor já somado |
-| Sessões que só existem no Orca | Não contadas: o brief proíbe rodar `orca`. `trazidasDoOrca` vazio mostra que o "Trazer para o app" nunca foi usado até o fim. As transcrições dessas sessões ficam em `~/.claude/projects` (premissa A-S2 do DEFINE anterior: a pasta do perfil do Orca é junção para ela), então o texto da conversa não se perde; só a entrada na lista do app | Depois do build, o app não as lista nem as abre | Segue a **Q3** |
+| Tasks (`.claude/orq/tasks/*/eventos.jsonl`) | **Uma task** com workers do Orca: `cat-03-etapa-c-revisao-comecando-pelo-fechamento`, no `axion-hub`, concluída em 23/11/2026, com 16 `worker-iniciado` que têm `dispatch` e não têm `workerApp`. Nos outros projetos, todos os workers têm `workerApp`. O texto de `registro.md` cita o Orca em 13 tasks do `orquestrador` | O registro é só de acréscimo; nada é reescrito. Os 16 workers deixam de aparecer no cartão, no painel e no Fluxo (Q2/D-003) | Nenhuma no disco; a leitura pula `worker-iniciado` sem `workerApp` |
+| Consumo (`uso.json`) | 17 entradas com `origem: "orca"` e 16 chaves `orca:<sessão>` (as pistas 4 e 5 do tracker) | O tipo deixa de ter `'orca'`; as entradas antigas são descartadas (Q2/D-003) | Migração idempotente: antes de descartar, copia o arquivo original para `uso.json.antes-sem-orca` ao lado (só se a cópia ainda não existir), e grava sem as entradas `'orca'` e sem as chaves `orca:<sessão>`. Rodar de novo não muda nada |
+| Sessões que só existem no Orca | Não contadas: o brief proíbe rodar `orca`. `trazidasDoOrca` vazio mostra que o "Trazer para o app" nunca foi usado até o fim. As transcrições dessas sessões ficam em `~/.claude/projects` (premissa A-S2 do DEFINE anterior: a pasta do perfil do Orca é junção para ela), então o texto da conversa não se perde; só a entrada na lista do app | Depois do build, o app não as lista nem as abre | Nenhuma: abandonadas (Q3/D-004). O texto continua em `~/.claude/projects`, retomável à mão com `claude --resume` se um dia o Marcus quiser |
 | Skill instalada (`~/.claude/skills/orq`) | Cópia com o texto antigo | Fica `desatualizada` até o Marcus clicar em "Instalar a skill" | Nenhuma além do botão (ou instalação automática, se o design decidir) |
 
 ---
 
-## Perguntas abertas
+## Perguntas respondidas
 
-Nenhuma delas o worker decide sozinho: são perdas ou mudanças que o Marcus vê. Cada uma tem a recomendação primeiro.
+O Marcus respondeu Q1 a Q4 em 21/12/2026, pelas decisões D-002 a D-005 da task `remover-o-orca-de-vez`. A Q5 é técnica e foi fechada no design.
 
-**Q1. As perdas que ainda valem.** [NEEDS CLARIFICATION]
-L3 (diff), L4 (navegador embutido), L5 (celular), L6 (troca de contas), L9 (worktrees pela tela), e as partes que faltam de L2 (estado do Codex por ganchos) e L8 (busca no texto inteiro). Para cada uma:
-- **(a) Aceitar a perda e remover o Orca já** (recomendado para todas, porque o pedido foi "não temos mais nada a ver com Orca" e o Marcus já usa o Houdini como principal);
-- (b) aceitar agora e abrir uma task futura para repor (dizer quais);
-- (c) repor antes de remover o Orca (atrasa esta entrega).
-
-**Q2. Workers e consumo antigos do Orca.** [NEEDS CLARIFICATION]
-Os 16 workers da task `cat-03-…` do `axion-hub` e as 17 entradas de consumo com `origem: 'orca'`.
-- **(a) Mostrar como "worker antigo, fora do app"**, sem sessão ligada, e manter o consumo já somado com origem `'externo'` (recomendado: não perde histórico e tira o nome do Orca da tela);
-- (b) deixar de mostrar esses workers no cartão e descartar as entradas de consumo antigas;
-- (c) manter como está, com o rótulo "worker do Orca" (contraria M8).
-
-**Q3. Sessões que ainda vivem no Orca.** [NEEDS CLARIFICATION]
-- **(a) Versão-ponte:** antes de atualizar para a versão sem o Orca, o Marcus traz pela versão atual ("Trazer para o app") as conversas que quer continuar; as outras ficam só como transcrição em `~/.claude/projects`, retomáveis à mão com `claude --resume` (recomendado: não cria escopo novo);
-- (b) o build ganha "Abrir uma conversa antiga" no Histórico, que lista as transcrições de `~/.claude/projects` do projeto e retoma num terminal do app (escopo novo, uma unidade a mais);
-- (c) abandonar essas sessões.
-
-**Q4. A skill `orq` usada num Claude Code fora do Houdini.** [NEEDS CLARIFICATION]
-Sem o caminho do Orca, fora do app não há como abrir worker.
-- **(a) A skill continua registrando no quadro; abrir worker é recusado** com "este terminal não é do Houdini: workers só abrem num terminal do app", e o orquestrador faz a task ele mesmo (estratégia `direto` ou subagentes próprios) ou sobe uma decisão pedindo para o Marcus abrir a conversa no app (recomendado);
-- (b) a skill inteira recusa rodar fora do app.
-
-**Q5. Onde a skill passa a morar** (decisão técnica; o design pode fechar sem o Marcus).
-- **(a) `skill/orq` na raiz** (recomendado): a origem fica `<raiz>/skill/orq` em desenvolvimento e no app instalado, como hoje; mudam `registro/skill.ts:10`, `electron-builder.yml:31-32`, os 22 imports (I-46b), `package.json:11-12`, os 4 caminhos montados à mão (`estado.test.ts:1404`, `test/aceite/servico.test.ts:27`, `test/aceite/terminal.test.ts:26`, `scripts/ensaio-atualizacao.mjs:907`) e a profundidade de 4 para 3 em `perfis.test.mjs:13`, `escritorio.test.mjs:15`, `registro.test.mjs:1094`;
-- (b) `app/skill/orq`: imports mais curtos e a profundidade dos testes não muda, mas a raiz difere entre desenvolvimento (repositório) e instalado (`resources`) e obriga a mexer em `index.ts:81` ou no `to:` do `extraResources`.
-Em qualquer das duas, levar o `* -text` do `plugin/.gitattributes` para a pasta nova e manter `ORQ_SKILL_DIR` e `ORQ_REPO`.
+| # | Pergunta | Resposta | Fonte |
+|---|---|---|---|
+| Q1 | As perdas que ainda valem (L2 em parte, L3, L4, L5, L6, L8 em parte, L9) | **Aceitar todas e remover o Orca já.** Nenhuma task futura de reposição | D-002 |
+| Q2 | Os 16 workers da task `cat-03-…` do `axion-hub` e as 17 entradas de consumo com `origem: 'orca'` | **Esconder os workers** (não aparecem mais no cartão, no painel nem no Fluxo) e **descartar as entradas de consumo**. A migração que descarta é idempotente e guarda antes uma cópia do arquivo original ao lado (`uso.json.antes-sem-orca`), para dar para voltar à mão | D-003 |
+| Q3 | Sessões que ainda vivem no Orca | **Abandonar.** Sem versão-ponte e sem "Abrir uma conversa antiga". "Trazer para o app" sai junto | D-004 |
+| Q4 | A skill `orq` num Claude Code fora do Houdini | **A skill continua registrando no quadro e `worker abrir` é recusado** com a mensagem de abrir a conversa no app; o orquestrador faz a task ele mesmo ou sobe uma decisão | D-005 |
+| Q5 | Onde a skill passa a morar | **`skill/orq` na raiz do repositório.** Motivo no DESIGN (Decisão 157) | Design |
 
 ---
 
@@ -352,9 +333,9 @@ Em qualquer das duas, levar o `* -text` do `plugin/.gitattributes` para a pasta 
 | AT-R11 | O mesmo arquivo de AT-R10 | Mudar qualquer preferência (o app grava) | O arquivo gravado não tem `origem`, `orcaId`, `projetosRemovidos` nem `trazidasDoOrca`; os ids e o resto ficam iguais |
 | AT-R12 | Lista no formato mais antigo (projetos sem `origem`) | Abrir o app | Cada projeto vira projeto do app com o mesmo id |
 | AT-R13 | Conversa `C-*.json` com `orcaSessionId`, `paneKey` e `terminalId` | Abrir o app e a conversa | A conversa abre; os campos são ignorados; nada quebra |
-| AT-R14 | (Q2) Task `cat-03-…` do `axion-hub` com 16 workers de `dispatch` sem `workerApp` | Abrir o cartão da task | Os workers aparecem como a Q2 decidir, sem a palavra Orca |
-| AT-R15 | (Q2) `uso.json` com as 17 entradas `origem: 'orca'` | Abrir o painel de consumo das tasks afetadas | O valor somado é o mesmo de antes; o rótulo segue a Q2 |
-| AT-R16 | (Q3) Conforme a opção escolhida | — | Se (a): o release da versão sem Orca só sai depois de o Marcus confirmar que trouxe o que queria; se (b): o Histórico lista uma transcrição de `~/.claude/projects` que o app não conhecia e "Retomar" abre a mesma conversa num terminal do app |
+| AT-R14 | (Q2/D-003) Task `cat-03-…` do `axion-hub` com 16 workers de `dispatch` sem `workerApp` | Abrir o cartão, o painel e o Fluxo da task | Nenhum desses 16 workers aparece; a task abre sem erro, com a estratégia, as decisões e o registro como antes; o `eventos.jsonl` não muda no disco |
+| AT-R15 | (Q2/D-003) Cópia do `uso.json` com as 17 entradas `origem: 'orca'` e as 16 chaves `orca:<sessão>`, numa pasta de dados de teste | Abrir o app nessa pasta; fechar; abrir de novo | Na primeira abertura nasce `uso.json.antes-sem-orca`, byte a byte igual ao original, e o `uso.json` fica sem as entradas `'orca'` e sem as chaves `orca:`; as outras entradas ficam com os mesmos valores. Na segunda abertura nada muda: a cópia não é sobrescrita e o `uso.json` fica igual |
+| AT-R16 | (Q3/D-004) Versão sem Orca instalada por cima da atual | Abrir o app | Não há aviso, faixa nem botão sobre sessões do Orca; o Histórico mostra só as sessões do app; nenhum arquivo de `~/.claude/projects` é apagado ou mudado |
 
 ### Skill e empacotamento
 
@@ -362,9 +343,9 @@ Em qualquer das duas, levar o `* -text` do `plugin/.gitattributes` para a pasta 
 |---|---|---|---|
 | AT-R20 | Skill instalada com o texto antigo | Abrir o app novo | A faixa mostra a skill como desatualizada; "Instalar a skill" copia da pasta nova e a faixa some |
 | AT-R21 | App empacotado (`electron-builder`) | Abrir `resources` do app instalado | A skill está em `resources/<pasta nova>/orq`; não há `resources/plugin` |
-| AT-R22 | (Q4) Terminal comum, sem `ORQ_APP_CANAL` | `node orq.mjs worker iniciar ...` | Recusa com a mensagem da Q4; `orq.mjs evento`, `decisao` e `agora` continuam gravando no registro |
+| AT-R22 | (Q4/D-005) Terminal comum, sem `ORQ_APP_CANAL` | `node orq.mjs worker abrir ...` | Recusa com "este terminal não é do Houdini: workers só abrem num terminal do app. Abra a conversa no Houdini ou faça a task você mesmo" e sai com código diferente de zero; `orq.mjs evento`, `decisao` e `agora` continuam gravando no registro |
 | AT-R23 | Skill depois do build | `grep -ni orca` na pasta nova da skill | Nada, exceto o caminho histórico de `registro.test.mjs:1098` (`git show 2b48122:plugin/...`) |
-| AT-R24 | Repositório depois do build | `npm run check` na raiz e no `app/`, sem o Orca instalado | Passam; os testes da skill rodam nos dois (S2) |
+| AT-R24 | Repositório depois do build | `npm run check` na raiz e no `app/`, sem o Orca instalado | Passam; os testes da skill rodam nos dois (S2); a raiz não tem mais `typecheck`, `validate` nem `test:plugin` |
 
 ### Regressão
 
@@ -376,30 +357,29 @@ Em qualquer das duas, levar o `* -text` do `plugin/.gitattributes` para a pasta 
 
 ---
 
-## Quebra em unidades (sugestão para o build)
+## Quebra em unidades
 
-| Unidade | O que faz | Itens | Depende de |
+A quebra final, com arquivos, ondas e checagens, está no [DESIGN](./DESIGN_ORQUESTRADOR_REMOVER_O_ORCA.md#manifesto-de-arquivos). Resumo:
+
+| Unidade | Onda | O que faz | Itens |
 |---|---|---|---|
-| **U1. Desembaraçar** | Tira o código do app de `main/orca/` para módulos do app, sem mudar comportamento; os testes movem junto | I-03, I-07, I-09, I-10 (parte), imports em I-23, I-49, I-55, I-56, I-57, `perfis.test.mjs:29` | nada |
-| **U2. Motor sem Orca** | Apaga `main/orca/`, os ramos, ritmos, deps e canais do Orca no motor, na ponte e no protocolo; lista de projetos só do app com a migração dos dados (M7); registro sem etiqueta, dispatch e pista | I-01 a I-08, I-11 a I-28, I-30 a I-40, I-44, I-46 a I-48, I-60 | U1; Q2 para o worker antigo |
-| **U3. Testes do motor** | Refaz `estado.test.ts` sem o CLI falso do Orca e ajusta `lista.test.ts`, `preferencias.test.ts`, `projetos.test.ts` | I-21, I-26, I-28, I-47 | U2 (pode andar junto, no mesmo worker) |
-| **U4. Telas** | Apaga AreaDaConversa, CartaoDePedido e TrazerParaOApp; Conversas, Compositor, NovaConversa, Projetos, lista, PainelDaTask e CSS sem o Orca | I-61 a I-75 | U2 (protocolo) |
-| **U5. Consumo** | Pistas 4 e 5, `porWorker`, rótulos e leitura tolerante do `uso.json`; comentários de preços e cota | I-41 a I-43, I-50 a I-53 | U2; Q2 |
-| **U6. Skill e plugin** | Move a skill (Q5), reescreve o caminho fora do app (Q4), apaga `plugin/`, `garantirQuadro`, scripts e devDeps da raiz, `.gitignore`, KB, README e THIRD_PARTY_NOTICES | I-45, I-46b, I-80 a I-97, I-100 a I-107, I-113, I-114 | U1 (caminho de `Recusa` no `perfis.test.mjs`); Q4, Q5 |
-| **U7. Aceites e fechamento** | Aceites e scripts sem o Orca; comentários restantes (S1); a checagem AT-R01 | I-20, I-54, I-58, I-108 a I-112 | U2 a U6 |
-
-U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fecha. Q1 e Q3 não mudam o código das unidades, só se há escopo novo (Q3 b vira uma U8) e quando o release sai.
-
----
+| **U1. Mudanças de casa** | 1 | Tira o código do app de `main/orca/` (sem mudar comportamento), move a skill para `skill/orq`, apaga o resto de `plugin/` e acerta `package.json`, `electron-builder.yml` e os caminhos | I-03, I-07, I-09, I-10 (parte), I-24, I-45, I-46b, I-56, I-80 a I-84, I-96, I-100 a I-103, I-107; imports em I-23, I-49, I-55, I-57 |
+| **U2. Telas sem o Orca** | 1 | Apaga AreaDaConversa, CartaoDePedido e TrazerParaOApp; as telas param de ler o que só o Orca preenche | I-61 a I-75 |
+| **U3. Documentos** | 1 | README, THIRD_PARTY_NOTICES, `.gitignore`, KB `orca-plugin` e referências | I-104, I-106, I-113, I-114 |
+| **U4. Motor sem Orca** | 2 | Apaga `main/orca/`, ritmos, deps, canais e pontes; lista de projetos só do app com a leitura tolerante; registro sem etiqueta, dispatch e pista, e sem os workers antigos (Q2) | I-01 a I-08, I-10 a I-23, I-25 a I-28, I-30, I-33, I-34, I-36, I-40, I-44, I-46 a I-49, I-52, I-55, I-57, I-60, I-108, I-109 |
+| **U5. Consumo** | 2 | Pistas 4 e 5 saem; migração do `uso.json` com cópia (Q2); comentários de preços e cota | I-41 a I-43, I-50, I-51, I-53 |
+| **U6. Skill sem Orca** | 2 | Textos da skill, recusa fora do app (Q4), `garantirQuadro` | I-90 a I-95, I-97 |
+| **U7. Tipos e fechamento** | 3 | Tira da `Sessao` e do `WorkerDaTask` os campos do Orca, os comentários restantes, os scripts, e roda a checagem AT-R01 | I-31, I-32, I-35, I-37 a I-39, I-54, I-58, I-110, I-112 (I-111 fica) |
 
 ## Fora do escopo
 
 - Mexer em `~/.claude` (regras, skills `frota-ia`, `orca-cli`, `orca-computer-use`, `orchestration`): lista informativa acima.
 - Desinstalar o Orca, apagar `%APPDATA%\orca` ou descarregar o plugin no Orca.
-- Repor as perdas L2 a L9 (a não ser o que a Q1 mandar).
+- Repor as perdas L2 a L9 (Q1/D-002: aceitas, sem task de reposição).
+- "Abrir uma conversa antiga" e qualquer versão-ponte (Q3/D-004).
 - Reescrever documentos históricos em `.claude/sdd/features/` e os `registro.md` das tasks.
 - Renomear identificadores do `runtime.ps1` do computer use (I-111).
-- Release: o build entrega a versão; publicar segue o combinado de releases (e a Q3).
+- Release: o build entrega a versão; publicar segue o combinado de releases.
 
 ---
 
@@ -412,7 +392,7 @@ U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fe
 | Técnica | U1 não muda comportamento | Revisão do diff: só mudança de caminho de import e de arquivo |
 | Técnica | A comparação byte a byte da skill (`skill.ts:15-22`) continua valendo depois da mudança de pasta | `* -text` vai junto (I-84) |
 | Processo | Testes e aceites não usam o Orca do Marcus nem os dados reais; AT-R10 e AT-R11 usam cópia numa pasta de dados de teste (`--user-data-dir`) | — |
-| Processo | Build em worktree, typecheck e testes por unidade; nenhum release antes da Q3 resolvida | — |
+| Processo | Build em worktree, typecheck e testes por unidade | — |
 
 ---
 
@@ -424,7 +404,7 @@ U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fe
 | A-R2 | Nenhuma sessão do app chega com `fechada: true` ou `adormecida: true` | Tirar os campos muda o Fluxo e o Quadro | [x] O app grava os dois `false` (`app/src/main/terminais/sessoesDoApp.ts:2310-2311`); só `estado.ts:636` (Orca) grava `true`. O design confere os leitores (`shared/fluxo.ts:91`, `Quadro.tsx:58`) |
 | A-R3 | O app não importa nada de `plugin/src` nem `plugin/editor` | Apagar `plugin/` quebra o build | [x] Conferido nos configs do vite, vitest, tsconfig e playwright |
 | A-R4 | O `check` da raiz passa hoje | Não há base para comparar | [ ] `plugin/.orca/types` não existe nesta worktree, então `tsc -p plugin` provavelmente já falha; irrelevante depois do build, porque o script sai |
-| A-R5 | As transcrições das sessões que vivem no Orca estão em `~/.claude/projects` | Q3 (a) perde o texto | [x] Premissa A-S2 do DEFINE anterior (junção da pasta do perfil do Orca), vista em 23/11/2026; não reconferida hoje |
+| A-R5 | As transcrições das sessões que vivem no Orca estão em `~/.claude/projects` | O texto dessas sessões só fica no Orca | [x] Premissa A-S2 do DEFINE anterior (junção da pasta do perfil do Orca), vista em 23/11/2026; não reconferida hoje. Com a Q3 (abandonar), não muda a entrega |
 
 ---
 
@@ -432,7 +412,7 @@ U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fe
 
 | Aspecto | Valor |
 |---|---|
-| **Repo** | `orquestrador` (app Houdini em `app/`, skill em `plugin/skill/orq` até U6) |
+| **Repo** | `orquestrador` (app Houdini em `app/`, skill em `plugin/skill/orq` até a U1 e em `skill/orq` depois) |
 | **Camadas** | Motor (`app/src/main`), ponte (`ipc.ts`, preload, `shared/protocolo.ts`), telas (`app/src/renderer`), skill (`orq.mjs`, `registro.mjs`, `canal.mjs`) |
 | **Banco** | Nenhum. Dados em `orquestrador.json`, `sessoes.json`, `uso.json` e `.claude/orq` dos projetos |
 | **Dependências novas** | Nenhuma; sai a dependência de execução do `orca.exe` e as devDeps da raiz |
@@ -446,9 +426,9 @@ U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fe
 | Problema | 3 | Cinco dependências concretas, com código |
 | Usuário | 3 | Um usuário, mais a skill e quem constrói |
 | Objetivos | 3 | M1 a M9 verificáveis por busca e por aceite |
-| Sucesso | 2 | Metas com números; AT-R14 a AT-R16 esperam Q2 e Q3 |
-| Escopo | 2 | Inventário completo; Q1 e Q3 ainda podem acrescentar uma unidade |
-| **Total** | **13/15** | |
+| Sucesso | 3 | Metas com números; AT-R14 a AT-R16 escritos com as respostas |
+| Escopo | 3 | Inventário completo; Q1 e Q3 não acrescentam unidade |
+| **Total** | **15/15** | |
 
 ---
 
@@ -457,7 +437,8 @@ U4, U5 e U6 podem correr em paralelo depois de U2, em worktrees separadas; U7 fe
 | Versão | Data | Autor | Mudanças |
 |---|---|---|---|
 | 1.0 | 21/12/2026 | Claude (worker da task `remover-o-orca-de-vez`) | Versão inicial: inventário conferido no código, dados do Marcus, perdas reavaliadas, Q1 a Q5 abertas |
+| 1.1 | 21/12/2026 | Claude (worker da task `remover-o-orca-de-vez`, unidade `design`) | Respostas do Marcus (D-002 a D-005): perdas aceitas, workers antigos escondidos e consumo antigo descartado com cópia, sessões do Orca abandonadas, recusa de worker fora do app; Q5 fechada no design (`skill/orq`). Marcadores retirados, C1 fora, AT-R14 a AT-R16 e AT-R22 reescritos, unidades alinhadas ao DESIGN. Status: pronto para o design |
 
 ## Próximo passo
 
-Responder Q1 a Q4 (Q5 pode ficar com o design). Depois, `/workflow:design .claude/sdd/features/DEFINE_ORQUESTRADOR_REMOVER_O_ORCA.md`.
+`/workflow:build .claude/sdd/features/DESIGN_ORQUESTRADOR_REMOVER_O_ORCA.md`, na estratégia executar-por-unidade (onda 1: U1, U2, U3; onda 2: U4, U5, U6; onda 3: U7).
