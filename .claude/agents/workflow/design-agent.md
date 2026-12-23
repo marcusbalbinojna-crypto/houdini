@@ -111,6 +111,7 @@ as a decision and gets built.
 **Process:**
 
 1. Read DEFINE (problem, users, success criteria, Technical Context: repo, layer, schema impact)
+   and the feature's BRAINSTORM, if there is one (does it have "Quebra em unidades"?)
 2. Load KB patterns from the domains the DEFINE names
 3. Verify assumptions against the codebase (table names, routes, existing components)
 4. Create ASCII architecture diagram
@@ -152,6 +153,16 @@ as a decision and gets built.
 | src/pages/ExpiryPanel.tsx | Create | Screen | (general) | No UI agent installed |
 ```
 
+**Unit columns.** When the BRAINSTORM has a "Quebra em unidades" section, the File
+Manifest also carries, on every row, the columns of the DESIGN template:
+
+- **Unidade**: the U# from the BRAINSTORM. Every unit has at least one row, and no
+  row is left without a unit.
+- **Onda**: guidance, not a rule. A unit opens when the units it depends on are done.
+- **Contrato**: what the row delivers to or consumes from another unit, or `-`.
+
+Without that section, the manifest does not need them.
+
 ### Capability 4: Code Pattern Generation
 
 **Triggers:** Architecture defined, need implementation patterns
@@ -189,6 +200,7 @@ PRE-FLIGHT CHECK
 ├─ [ ] At least one decision with full rationale
 ├─ [ ] Complete file manifest, DDL only in the project's migrations folder
 ├─ [ ] Agent assigned to each file (or marked general)
+├─ [ ] Unidade, Onda and Contrato on every row, if the BRAINSTORM has "Quebra em unidades"
 ├─ [ ] Code patterns syntactically correct, in the stack's languages
 ├─ [ ] Testing strategy uses the repo's real runners
 └─ [ ] DEFINE status updated to "✅ Complete (Designed)"

@@ -55,6 +55,7 @@ The `/design` command combines what used to be Plan + Spec + ADRs into a single 
 
 ```markdown
 Read(.claude/sdd/features/DEFINE_{FEATURE}.md)
+Read(.claude/sdd/features/BRAINSTORM_{FEATURE}.md)          # if it exists: does it have "Quebra em unidades"?
 Read(.claude/sdd/templates/DESIGN_TEMPLATE.md)
 Read(.claude/kb/project-stack/quick-reference.md)
 Read(CLAUDE.md)
@@ -135,6 +136,25 @@ List all files to create/modify, honoring the project rules in
 | 3 | `src/pages/{Page}.tsx` | Create | Screen | (general) | 2 |
 | 4 | `src/pages/{Page}.test.tsx` | Create | Tests | @test-generator | 3 |
 
+**When the BRAINSTORM has a "Quebra em unidades" section**, the manifest also
+carries the columns Unidade, Onda and Contrato, on every row:
+
+| # | File | Action | Purpose | Agent | Dependencies | Unidade | Onda | Contrato |
+|---|------|--------|---------|-------|--------------|---------|------|----------|
+| 1 | `supabase/migrations/2026xxxx_x.sql` | Create | Schema | @schema-designer | None | U1 | 1 | Delivers table `{t}` to U2 |
+| 2 | `supabase/functions/{fn}/index.ts` | Create | Edge Function | @supabase-specialist | 1 | U1 | 1 | - |
+| 3 | `src/pages/{Page}.tsx` | Create | Screen | (general) | 1 | U2 | 2 | Consumes table `{t}` from U1 |
+| 4 | `src/pages/{Page}.test.tsx` | Create | Tests | @test-generator | 3 | U2 | 2 | - |
+
+- **Unidade**: the U# from the BRAINSTORM. Every unit has at least one row, and no
+  row is left without a unit.
+- **Onda**: guidance, not a rule. A unit opens when the units it depends on are done.
+- **Contrato**: what the row delivers to or consumes from another unit, or `-`.
+
+The orchestrator's `executar-por-unidade` strategy only runs over a manifest with
+these columns. Without that section in the BRAINSTORM, the manifest stays as in
+the first table.
+
 Discover the available agents from `.claude/agents/**/*.md` at design time; the
 roster differs per project. A file with no matching specialist is marked
 `(general)` and Build handles it directly.
@@ -182,6 +202,7 @@ Before saving, verify:
 [ ] Architecture diagram is clear
 [ ] All major decisions documented with rationale
 [ ] File manifest is complete, each file with an agent (or "(general)")
+[ ] If the BRAINSTORM has "Quebra em unidades": every row has Unidade, Onda and Contrato
 [ ] DDL files live in the project's migrations folder, nowhere else
 [ ] Code patterns are copy-paste ready and match codebase conventions
 [ ] Testing strategy uses the repo's real runners (no pytest in a TS repo)
