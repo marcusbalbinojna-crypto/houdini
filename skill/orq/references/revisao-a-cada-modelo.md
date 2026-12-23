@@ -46,4 +46,9 @@ Ao mudar um número, procure por ele no repositório inteiro, também por extens
 
 ## Para a mudança valer
 
-As conversas usam a cópia instalada da skill, em `~/.claude/skills/orq`. O botão "Instalar a skill" só aparece quando mudou o `SKILL.md`, o `orq.mjs` ou o `registro.mjs` (`app/src/main/registro/skill.ts`). Se mudou só `references/`, copie `skill/orq` por cima da instalada.
+As conversas usam a cópia instalada da skill, em `~/.claude/skills/orq`, e o botão "Instalar a skill" a compara com a skill que veio no pacote do Houdini (`process.resourcesPath`, em `app/src/main/index.ts`), não com a do repositório. Por isso a mudança só vale depois de publicar e atualizar o Houdini. Com ele atualizado:
+
+- **O botão apareceu:** clique nele.
+- **O botão não apareceu, porque só `references/` mudou** (ele só confere `SKILL.md`, `orq.mjs` e `registro.mjs`, em `app/src/main/registro/skill.ts`): copie o conteúdo de `resources/skill/orq`, da pasta do Houdini instalado (`%LOCALAPPDATA%\Programs\Houdini`, se ninguém a trocou), por cima da cópia instalada.
+
+Não copie do repositório: um `SKILL.md` ainda não publicado deixa a skill "desatualizada", o app recusa conversa nova, e o clique no botão traz de volta a versão do pacote, sem avisar que a mudança se perdeu.
