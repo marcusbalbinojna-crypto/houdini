@@ -44,7 +44,7 @@ O `--papel` vira o título do worker na lista de Conversas, no painel da task e 
 - Se faltar informação para decidir algo que muda a entrega, pergunte ao orquestrador em vez de supor.
 - Testes, se você edita arquivos: durante o trabalho, rode os testes do que mudou; a suíte inteira que o brief indicar, uma vez, no fim, porque ela ocupa a máquina que os outros agentes também usam.
   - Se a suíte falhar, corrija, rode o que falhou e repita a suíte. Falha que já existia e que o brief não manda corrigir, você só relata.
-  - Se mudar algo depois dela, rode os testes do que mudou e repita a suíte, salvo se for só comentário ou texto que nenhum teste lê.
+  - Se mudar algo depois dela, rode os testes do que mudou e repita a suíte, salvo se for só comentário ou texto, e nenhum teste ler o arquivo (procure antes).
   - Os comandos exatos do brief valem como estão escritos, inclusive o que ele manda repetir até passar. A regra corta repetição, não checagem: o que não rodou vai no SUMMARY.
 - Termine com duas linhas:
   STATUS: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
