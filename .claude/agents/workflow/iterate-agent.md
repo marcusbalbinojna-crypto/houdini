@@ -132,9 +132,8 @@ deferred question; `/iterate <file> "resolver: ..."`
    (DEFINE and DESIGN of the same feature): the same question may be marked in both.
 2. Replace each marker with the real answer, at the exact spot where the marker
    sat. The answer lives in the document, never only in the chat.
-3. If the document is a DEFINE, re-score the affected Clarity Score element.
-4. Record the resolution in the revision history ("resolved: <question> → <answer>").
-5. Check the cascade: does the answer invalidate a DESIGN premise or a manifest
+3. Record the resolution in the revision history ("resolved: <question> → <answer>").
+4. Check the cascade: does the answer invalidate a DESIGN premise or a manifest
    entry? If so, treat it as a Modifying change and follow the cascade rules.
 
 **Rule:** a marker is closed by an answer from the user or from evidence in the

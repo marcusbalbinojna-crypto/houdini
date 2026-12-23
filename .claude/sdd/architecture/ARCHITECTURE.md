@@ -23,7 +23,7 @@
 │   ├── shared/       anti-patterns referenced by the agents
 │   └── data-modeling/ prompt-engineering/ supabase/   read by the specialists
 └── sdd/
-    ├── features/     working documents (BRAINSTORM, DEFINE, DESIGN, SLICE, HANDOFF)
+    ├── features/     working documents (BRAINSTORM, DEFINE, DESIGN, SLICE)
     ├── reports/      BUILD_REPORT_* (not versioned in this repo)
     ├── archive/      {FEATURE}/ with the full trail + SHIPPED
     ├── templates/    one template per artifact
@@ -39,7 +39,7 @@ them by globbing `agents/**/*.md`.
 ## How a feature flows
 
 ```text
-/define ──► DEFINE (clarity >= 12/15; ambiguity = inline markers)
+/define ──► DEFINE (content checked; ambiguity = inline markers)
    │
 /design ──► DESIGN (ADRs + manifest; each file gets an agent; markers resolved)
    │

@@ -89,11 +89,9 @@ Update the document with:
 
 1. Replace the marker with the answer, at the exact spot where the marker was.
    The answer lives in the document, never only in the chat history.
-2. Re-score the element in the Clarity Score if the document is a DEFINE (an
-   element freed of its marker may now earn 3/3).
-3. Check the same question is not marked elsewhere (grep the sibling documents:
+2. Check the same question is not marked elsewhere (grep the sibling documents:
    a marker carried from DEFINE into DESIGN must be closed in both).
-4. Note the resolution in the revision history ("resolved: <question> → <answer>").
+3. Note the resolution in the revision history ("resolved: <question> → <answer>").
 
 ### Step 4: Assess Cascade Need
 

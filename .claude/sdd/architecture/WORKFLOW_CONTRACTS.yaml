@@ -84,8 +84,7 @@ workflow:
       phase_3_note: "To change code during Build, update DESIGN then run /build"
       model: "sonnet"
 
-# Punctual ambiguity protocol, complementing the aggregate Clarity Score:
-# an unanswered point becomes an inline "[NEEDS CLARIFICATION: <question>]"
+# Ambiguity protocol: an unanswered point becomes an inline "[NEEDS CLARIFICATION: <question>]"
 # marker where the answer belongs. /define creates them, /design resolves the
 # architectural ones (or carries them), /iterate closes them with real answers
 # written into the document, and /build refuses to start (mechanical grep gate)
@@ -274,10 +273,10 @@ define:
         description: "Identify input type (meeting notes, email, etc.)"
       - name: "Extract Entities"
         description: "Pull structured data from unstructured input"
-      - name: "Calculate Clarity Score"
-        description: "Score each element 0-3, total must be >= 12"
+      - name: "Check Content"
+        description: "Check problem, users, goals, success and scope; missing or vague is a gap"
       - name: "Fill Gaps"
-        description: "Ask clarifying questions if score < 12"
+        description: "Ask a clarifying question per gap; what stays open becomes a marker"
       - name: "Generate Document"
         description: "Write DEFINE file following template"
 
@@ -310,15 +309,14 @@ define:
       note: "BRAINSTORM captures exploratory assumptions; DEFINE formalizes them into trackable risks"
 
   quality_gate:
-    clarity_score:
-      minimum: 12
-      maximum: 15
-      breakdown:
-        problem: 3
-        users: 3
-        goals: 3
-        success: 3
-        scope: 3
+    problem_clear_and_specific: true
+    users_identified: true
+    goals_measurable: true
+    success_criteria_measurable: true
+    acceptance_tests_testable: true
+    out_of_scope_explicit: true
+    technical_context_gathered: true
+    markers_resolved_or_deferred_by_user: true
 
   required_sections:
     - metadata
@@ -330,7 +328,6 @@ define:
     - out_of_scope
     - constraints
     - assumptions  # New: trackable risk register
-    - clarity_score_breakdown
     - open_questions
     - revision_history
 
@@ -566,7 +563,6 @@ ship:
     - "DESIGN_{FEATURE}.md"
     - "BUILD_REPORT_{FEATURE}.md"
     - "SLICE_{EPIC}_{N}.md"      # slices of the epic are archived with it
-    - "HANDOFF_{TASK}.md"        # fleet handoffs born from this feature
     - "SHIPPED_{DATE}.md"
 
   # The SHIPPED document is a DELTA over the build report, never a restatement.
@@ -746,7 +742,6 @@ folder_structure:
         - "DEFINE_*.md"
         - "DESIGN_*.md"
         - "SLICE_*.md"
-        - "HANDOFF_*.md"
       note: |
         Nothing else belongs here. Runbooks, plans and roadmaps are not SDD
         artifacts: they live in the project's docs/, so features/ stays a work
@@ -775,7 +770,6 @@ folder_structure:
         - "BUILD_REPORT_TEMPLATE.md"
         - "SHIPPED_TEMPLATE.md"
         - "SLICE_TEMPLATE.md"
-        - "HANDOFF_TEMPLATE.md"
 
     architecture:
       path: "architecture/"
@@ -800,7 +794,6 @@ naming:
     define: "DEFINE_{FEATURE}.md"
     design: "DESIGN_{FEATURE}.md"
     slice: "SLICE_{EPIC}_{N}.md"
-    handoff: "HANDOFF_{TASK}.md"
     build_report: "BUILD_REPORT_{FEATURE}.md"
     shipped: "SHIPPED_{YYYY-MM-DD}.md"
 

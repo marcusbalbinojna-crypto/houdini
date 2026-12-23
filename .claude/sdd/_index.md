@@ -25,7 +25,6 @@ exact criteria is at the top of `/define` (`commands/workflow/define.md`).
 | `DEFINE_{FEATURE}.md` | `sdd/features/` | `/define` |
 | `DESIGN_{FEATURE}.md` | `sdd/features/` | `/design` |
 | `SLICE_{EPIC}_{N}.md` | `sdd/features/` | `/slice` |
-| `HANDOFF_{TASK}.md` | `sdd/features/` | delegation to an external worker (template in `sdd/templates/`) |
 | `BUILD_REPORT_{FEATURE}.md` | `sdd/reports/` | `/build` |
 | `SHIPPED_{DATE}.md` | `sdd/archive/{FEATURE}/` | `/ship` |
 

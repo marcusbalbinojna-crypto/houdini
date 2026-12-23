@@ -10,7 +10,6 @@
 | **Date** | {YYYY-MM-DD} |
 | **Author** | {author} |
 | **Status** | {Draft / In Progress / Needs Clarification / Ready for Design} |
-| **Clarity Score** | {X}/15 |
 
 ---
 
@@ -149,27 +148,6 @@ Assumptions that if wrong could invalidate the design:
 | A-003 | {e.g., "Users have modern browsers"} | {Would need polyfills for legacy support} | [ ] |
 
 **Note:** Validate critical assumptions before DESIGN phase. Unvalidated assumptions become risks.
-
----
-
-## Clarity Score Breakdown
-
-| Element | Score (0-3) | Notes |
-|---------|-------------|-------|
-| Problem | {0-3} | {Why this score} |
-| Users | {0-3} | {Why this score} |
-| Goals | {0-3} | {Why this score} |
-| Success | {0-3} | {Why this score} |
-| Scope | {0-3} | {Why this score} |
-| **Total** | **{X}/15** | |
-
-**Scoring Guide:**
-- 0 = Missing entirely
-- 1 = Vague or incomplete
-- 2 = Clear but missing details
-- 3 = Crystal clear, actionable
-
-**Minimum to proceed: 12/15**
 
 ---
 

@@ -65,7 +65,7 @@ The `/define` command combines what used to be Intake + PRD + Refine into a sing
 
 1. **Extract** - Pull requirements from any input (notes, emails, conversations)
 2. **Structure** - Organize into problem, users, goals, success criteria
-3. **Validate** - Built-in clarity scoring (must reach 12/15 to proceed)
+3. **Validate** - Check the content of each element and find the gaps
 4. **Clarify** - Ask targeted questions for any gaps
 
 ---
@@ -115,29 +115,23 @@ Extract these elements from input:
 | **Constraints** | "Must work with...", "Can't change...", "Limited by..." |
 | **Out of Scope** | "Not including...", "Deferred to...", "Excluded:" |
 
-### Step 4: Calculate Clarity Score
+### Step 4: Check the Content
 
-Score each element (0-3 points):
+Check each element against what it must have:
 
-| Element | Score | Meaning |
-|---------|-------|---------|
-| Problem | 0-3 | Clear, specific, actionable |
-| Users | 0-3 | Identified with pain points |
-| Goals | 0-3 | Measurable outcomes |
-| Success | 0-3 | Testable criteria |
-| Scope | 0-3 | Explicit boundaries |
+| Element | Must be |
+|---------|---------|
+| Problem | Clear, specific, actionable |
+| Users | Identified, with pain points |
+| Goals | Measurable outcomes |
+| Success | Testable criteria |
+| Scope | Explicit boundaries |
 
-**Scoring Guide:**
-- 0 = Missing entirely
-- 1 = Vague or incomplete
-- 2 = Clear but missing details
-- 3 = Crystal clear, actionable
-
-**Minimum to proceed:** 12/15 (80%)
+An element that is missing, vague or incomplete is a gap for Step 5.
 
 ### Step 5: Fill Gaps (if needed)
 
-If score < 12, use `AskUserQuestion` with specific options:
+For each gap found in Step 4, use `AskUserQuestion` with specific options:
 
 ```markdown
 Example questions:
@@ -159,7 +153,7 @@ Rules for the marker:
 2. When the user answers (now or later), the answer is written INTO the document
    where the marker was; answers must never live only in the chat history.
 3. A DEFINE may be saved with open markers only if the user explicitly chooses to
-   defer them; the Clarity Score cannot award 3/3 to an element that contains one.
+   defer them.
 4. `/build` refuses to start while any `[NEEDS CLARIFICATION` marker survives in
    the DEFINE or DESIGN. Resolving markers is `/design`'s and `/iterate`'s job.
 
@@ -211,7 +205,6 @@ Before saving, verify:
 [ ] Acceptance tests are testable
 [ ] Out of scope is explicit
 [ ] Technical Context gathered: repo, layer, KB domains (from kb/_index.yaml), schema impact
-[ ] Clarity Score >= 12/15
 [ ] No [NEEDS CLARIFICATION] marker left, or each open one was deferred by the user
 ```
 

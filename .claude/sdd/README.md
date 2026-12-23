@@ -15,14 +15,14 @@ O que mudou em relação ao original está em
 
 ```text
 BRAINSTORM (0) -> DEFINE (1) -> DESIGN (2) -> BUILD (3) -> SHIP (4)
-   opcional       clareza        manifesto      código +     arquivo +
-                  >= 12/15       de arquivos    relatório    delta
+   opcional       requisitos     manifesto      código +     arquivo +
+                  conferidos     de arquivos    relatório    delta
 ```
 
 | Fase | Comando | Produz | Gate |
 |------|---------|--------|------|
 | 0 (opcional) | `/workflow:brainstorm` | `sdd/features/BRAINSTORM_{FEATURE}.md` | 3+ perguntas, 2+ abordagens, YAGNI aplicado; quebra em unidades quando a feature é grande |
-| 1 | `/workflow:define` | `sdd/features/DEFINE_{FEATURE}.md` | Clarity Score >= 12/15; ambiguidade vira marcador `[NEEDS CLARIFICATION: ...]` |
+| 1 | `/workflow:define` | `sdd/features/DEFINE_{FEATURE}.md` | Problema, usuários, metas, critérios de sucesso e escopo conferidos; ambiguidade vira marcador `[NEEDS CLARIFICATION: ...]` |
 | 2 | `/workflow:design` | `sdd/features/DESIGN_{FEATURE}.md` | Manifesto completo, ADRs, um agente por arquivo, marcadores resolvidos ou levados adiante |
 | 3 | `/workflow:build` | código + `sdd/reports/BUILD_REPORT_{FEATURE}.md` | Nenhum marcador aberto (grep); checagem cruzada DEFINE × DESIGN × manifesto; typecheck, lint e testes de verdade; "Deviations from Design" obrigatória |
 | 4 | `/workflow:ship` | `sdd/archive/{FEATURE}/SHIPPED_{DATA}.md` | Typecheck verde; deploy pendente é registrado, não bloqueia |
@@ -52,7 +52,7 @@ promova se aparecer uma decisão de verdade.
 | Comandos | `.claude/commands/workflow/` |
 | Agentes de fase | `.claude/agents/workflow/` (brainstorm, define, design, build, ship, iterate) |
 | Especialistas do mapa de delegação | `.claude/agents/{architect,cloud,dev,python,test}/` (schema-designer, supabase-specialist, shell-script-specialist, code-reviewer, llm-specialist, test-generator) |
-| Documentos em andamento | `.claude/sdd/features/` (BRAINSTORM, DEFINE, DESIGN, SLICE, HANDOFF) |
+| Documentos em andamento | `.claude/sdd/features/` (BRAINSTORM, DEFINE, DESIGN, SLICE) |
 | Relatórios de build | `.claude/sdd/reports/` |
 | Features entregues | `.claude/sdd/archive/{FEATURE}/` |
 | Templates | `.claude/sdd/templates/` |
@@ -109,8 +109,8 @@ vão para um worker, que roda o comando `/workflow:*` correspondente na worktree
 dele. Quando o BRAINSTORM tem a seção "Quebra em unidades" e o DESIGN tem as
 colunas Unidade e Onda no manifesto, a task pode usar a estratégia
 `executar-por-unidade`: uma unidade por worker, em ondas. Para delegar uma tarefa
-a um worker de outro agente (Codex, por exemplo), use
-`sdd/templates/HANDOFF_TEMPLATE.md`.
+a um worker de outro agente (Codex, por exemplo), escreva o brief descrito em
+`skill/orq/references/contrato-worker.md`.
 
 Sem o orquestrador, os comandos funcionam do mesmo jeito numa sessão comum do
 Claude Code.

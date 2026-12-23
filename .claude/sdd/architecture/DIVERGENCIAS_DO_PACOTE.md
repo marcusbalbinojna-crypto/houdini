@@ -17,8 +17,9 @@
 | `commands/workflow/brainstorm.md` | Passo novo "Break into Units" com as regras da quebra; quality gate com unidade testável com dado real, quebra sem ciclo e premissas conferidas por um leitor que não escreveu a quebra |
 | `agents/workflow/brainstorm-agent.md` | Capability 4 "Unit Breakdown" com as mesmas regras; mesmos itens no quality gate; dois anti-padrões novos |
 | `sdd/templates/DESIGN_TEMPLATE.md` | File Manifest com as colunas Unidade, Onda e Contrato |
+| `commands/workflow/design.md`, `agents/workflow/design-agent.md` | Pedem essas três colunas quando o BRAINSTORM tem "Quebra em unidades" |
+| Comandos e agentes de `define` e `iterate`, `sdd/templates/DEFINE_TEMPLATE.md`, `WORKFLOW_CONTRACTS.yaml` | Sem a pontuação de 15 pontos do DEFINE; ficam as checagens de conteúdo e os marcadores `[NEEDS CLARIFICATION]` |
 | `commands/workflow/slice.md`, `sdd/templates/SLICE_TEMPLATE.md` | Novos: o caminho leve de uma fatia de épico, num documento só |
-| `sdd/templates/HANDOFF_TEMPLATE.md` | Template novo, para delegar uma tarefa a um worker externo numa worktree isolada |
 | `agents/cloud/supabase-specialist.md` | Sem a seção de projetos em produção do original; os projetos vêm de `kb/project-stack` |
 
 ## Por que a quebra em unidades
