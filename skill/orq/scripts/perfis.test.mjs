@@ -1,11 +1,12 @@
 // A tabela "Perfis" de references/contrato-worker.md tem de ser a mesma de PERFIS em app/src/shared/gasto.ts
 // (DESIGN_MODOS_DE_GASTO, Decisão 73, e SLICE_MODOS_DE_GASTO_3), e a tabela "Modo OpenCode" a de MODELOS_DO_MODO_OPENCODE
-// em app/src/shared/modoOpencode.ts. Também confere as frases de abertura e o aviso de troca que o texto da skill cita. Fora do repositório (a cópia instalada em ~/.claude/skills/orq), o app não existe e o
+// em app/src/shared/modoOpencode.ts. Também confere as frases de abertura e o aviso de troca que o texto da skill cita, e que
+// nenhum id de modelo antigo sobrou na skill nem no kit SDD. Fora do repositório (a cópia instalada em ~/.claude/skills/orq), o app não existe e o
 // teste é pulado.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { registerHooks } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -17,6 +18,12 @@ const ARQUIVO_DO_AVISO = join(raiz, 'app', 'src', 'main', 'registro', 'gasto.ts'
 const ARQUIVO_DO_LOTE = join(raiz, 'app', 'src', 'main', 'registro', 'decisoes.ts')
 const CONTRATO = join(aqui, '..', 'references', 'contrato-worker.md')
 const SKILL = join(aqui, '..', 'SKILL.md')
+
+/**
+ * Onde um id de modelo do Claude tem de ser um dos atuais. Ficam fora `.claude/kb` (exemplos do kit de prompt) e os
+ * documentos históricos do SDD (`features/`, `reports/`, `archive/`).
+ */
+const ONDE_PROCURAR_IDS = ['skill/orq', '.claude/commands', '.claude/agents', '.claude/sdd/architecture', '.claude/sdd/templates', '.claude/sdd/README.md']
 
 const semApp = !existsSync(ARQUIVO_DO_GASTO) && 'sem o app ao lado (cópia instalada da skill)'
 
@@ -217,4 +224,31 @@ test('o aviso em lote citado pela skill é o que o app digita', { skip: semApp |
   const varios = avisoEmLote('T', { parados: ['W1', 'W2'], interrompidos: [], decisoes: ['D-001', 'D-002'] })
   assert.ok(varios.includes('--id <W>"') && varios.includes('decisoes/<D>.json'), `com vários, o app não usa <W> e <D>: ${varios}`)
   assert.ok(avisoEmLote('T', variantes[3]).includes('respondidas. As respostas estão em '), `só com decisões, o app não começa o passo por "As respostas estão em": ${avisoEmLote('T', variantes[3])}`)
+})
+
+/** Os ids das quatro constantes de gasto.ts (`const opus: ModeloDoClaude = '...'`), que são os modelos em uso. */
+function idsAtuais() {
+  const ids = [...readFileSync(ARQUIVO_DO_GASTO, 'utf8').matchAll(/^const \w+: ModeloDoClaude = '([^']+)'/gm)].map((m) => m[1])
+  assert.equal(ids.length, 4, `gasto.ts devia ter as constantes de opus, sonnet, haiku e fable, e o teste achou: ${ids.join(', ') || 'nenhuma'}`)
+  return new Set(ids)
+}
+
+function arquivosDe(caminho) {
+  if (statSync(caminho).isFile()) return [caminho]
+  return readdirSync(caminho, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.endsWith('.test.mjs'))
+    .map((e) => join(e.parentPath, e.name))
+}
+
+test('a skill e o kit SDD só citam os modelos do Claude de gasto.ts', { skip: semApp }, () => {
+  const atuais = idsAtuais()
+  const antigos = []
+  for (const arquivo of ONDE_PROCURAR_IDS.flatMap((c) => arquivosDe(join(raiz, c)))) {
+    readFileSync(arquivo, 'utf8').split('\n').forEach((linha, i) => {
+      for (const [id] of linha.matchAll(/claude-[a-z]+-\d+(?:[.-]\d+)*/g)) {
+        if (!atuais.has(id)) antigos.push(`${relative(raiz, arquivo).replaceAll('\\', '/')}:${i + 1}: ${id}`)
+      }
+    })
+  }
+  assert.deepEqual(antigos, [], `id de modelo que não está em gasto.ts:\n${antigos.join('\n')}`)
 })
