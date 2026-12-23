@@ -67,6 +67,8 @@ Sem computer use na conversa, não peça operação de app pela tela: o worker n
 
 No app, todo worker abre com `--modelo`, `--effort` e `--motivo-modelo`, seja do Claude, do Codex (`--agente codex`), do Antigravity (`--agente agy`; no agy o nível costuma vir no id do modelo e aí não vai `--effort`, ver "Codex e Antigravity") ou do OpenCode (`--agente opencode`, sem `--effort`, mesma seção). Escolha pelo trabalho que o brief pede e pelo modo de gasto da conversa, na hora, e escreva o porquê numa linha que o Marcus lê no painel da task e no node do Fluxo, no formato "<por que este modelo>; <por que este effort>" (até 300 caracteres, sem quebra de linha). O motivo explica os dois, não só o modelo. Motivo genérico ("padrão", "melhor modelo") não serve: diga o trabalho.
 
+Saiu modelo novo, ou os perfis vão mudar? Leia `references/revisao-a-cada-modelo.md`; numa task comum, não.
+
 ### O modo de gasto da conversa
 
 Uma conversa aberta pelo app tem um modo de gasto, um de cinco, do mais barato ao mais caro: Ultra Econômico, Econômico, Padrão, Máximo ou All In. Você fica sabendo por três caminhos:
