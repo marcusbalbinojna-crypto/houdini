@@ -16,28 +16,34 @@ Parte das regras do harness compensa limite de um modelo e envelhece quando sai 
 
 ## Tetos, armadilhas e trava
 
-- **3 workers escrevendo ao mesmo tempo** e **revisão sem re-revisão em loop:** passos 4 e 7 de `skill/orq/references/estrategias/executar-por-unidade.md`. Decidir: se o orquestrador novo confere mais entregas por vez.
-- **3 rodadas de avaliação:** "Critério de parada" de `skill/orq/references/estrategias/avaliar-revisar.md`. Decidir: se o autor novo acerta em menos.
-- **3 tentativas por tarefa do build:** "Execution Loop" de `.claude/commands/workflow/build.md`. Decidir: o mesmo.
-- **8 workers por task:** `limiteDeWorkers` em `app/src/main/preferencias.ts`, repetido em "Paralelismo" do `SKILL.md` e no fim de `executar-por-unidade.md`. Decidir: se o número ainda serve.
-- **Armadilhas das estratégias:** seção "Armadilhas" de `skill/orq/references/estrategias/*.md`, e os dois casos de calibração em "Brief de revisor ou avaliador" de `contrato-worker.md`. Decidir: quais descrevem erro que o modelo novo não comete mais, a começar pelas que citam número, versão ou agente.
-- **Trava dos workers:** `app/scripts/gancho.cjs`, com os casos em `app/src/main/terminais/__fixtures__/gate-eventos.json`. Decidir: se a lista de comandos e ferramentas MCP negados continua certa e o que ficou de fora, como comando novo de deploy.
+- **3 workers escrevendo ao mesmo tempo** e **revisão sem re-revisão em loop:** passos 4 e 7 de `skill/orq/references/estrategias/executar-por-unidade.md`, repetidos em "Armadilhas" e "O que não se aplica aqui" do mesmo arquivo; a revisão única também está no "Step 8" de `.claude/commands/workflow/build.md`. Decidir: se o orquestrador novo confere mais entregas por vez.
+- **3 rodadas de avaliação e 3 voltas de correção:** "Critério de parada" de `skill/orq/references/estrategias/avaliar-revisar.md` e de `corrigir-ate-passar.md`, na mesma pasta. Decidir: se o autor novo acerta em menos.
+- **3 tentativas por tarefa do build:** "Execution Loop" de `.claude/commands/workflow/build.md`, repetido em `.claude/agents/workflow/build-agent.md`, `.claude/sdd/architecture/WORKFLOW_CONTRACTS.yaml` (`retry_limit`) e `.claude/sdd/templates/AGENT_TEMPLATE.md` ("Retry Limits"). Decidir: o mesmo.
+- **8 workers por task:** `limiteDeWorkers` em `app/src/main/preferencias.ts`, repetido em "Paralelismo" do `SKILL.md`, no fim de `executar-por-unidade.md` e no `README.md`. Decidir: se o número ainda serve.
+- **Armadilhas das estratégias:** seção "Armadilhas" de `skill/orq/references/estrategias/*.md`, e os dois casos de calibração em "Brief de revisor ou avaliador" de `contrato-worker.md` (e no passo 1 de `avaliar-revisar.md`). Decidir: quais descrevem erro que o modelo novo não comete mais, a começar pelas que citam número, versão ou agente.
+- **Trava dos workers:** comandos e ferramentas MCP negados em `app/scripts/gancho.cjs`, com os casos em `app/src/main/terminais/__fixtures__/gate-eventos.json`; segredos que a leitura nega em `SEGREDOS_DO_WORKER`, de `app/src/main/terminais/ganchos.ts` (vale também na trava do modo escritório). O `README.md` descreve as duas listas. Decidir: o que ficou de fora, como comando novo de deploy ou arquivo de credencial novo.
 
 ## Versões dos CLIs
 
 Modelo novo costuma pedir CLI novo. Decidir, em cada um, se o número sobe e se o que foi observado na versão antiga ainda vale:
 
-- **Claude Code:** `VERSAO_MINIMA_DO_CLAUDE` em `app/src/shared/escritorio.ts`, e as ferramentas tiradas do orquestrador (`FERRAMENTAS_FORA_DO_ORQUESTRADOR`, em `app/src/main/terminais/sessoesDoApp.ts`).
-- **Antigravity:** `VERSAO_MINIMA_DO_AGY` em `app/src/shared/uso.ts`.
-- **OpenCode:** a versão no `README.md`, a leitura da tela em `app/src/main/terminais/opencode.ts` e `app/src/shared/menu.ts`, e o corte de 2 minutos em `skill/orq/references/orquestrador-no-opencode.md`.
+- **Claude Code:** `VERSAO_MINIMA_DO_CLAUDE` em `app/src/shared/escritorio.ts`, repetida no `README.md`; e as ferramentas tiradas do orquestrador (`FERRAMENTAS_FORA_DO_ORQUESTRADOR`, em `app/src/main/terminais/sessoesDoApp.ts`) e dos workers (`FERRAMENTAS_FORA_DO_WORKER`, em `ganchos.ts`).
+- **Antigravity:** `VERSAO_MINIMA_DO_AGY` em `app/src/shared/uso.ts`, repetida no `README.md` e no comentário de `app/src/main/uso/agy.ts`.
+- **OpenCode:** a versão no `README.md` e na lista fixa de `modelos.ts` (que também diz a do Codex), a leitura da tela em `app/src/main/terminais/opencode.ts` e `app/src/shared/menu.ts`, e o corte de 2 minutos em `skill/orq/references/orquestrador-no-opencode.md`.
 
 ## Como achar o que sobrou
 
-`node --test skill/orq/scripts/perfis.test.mjs` acusa tabela diferente da do app e id `claude-*` fora de `gasto.ts` na skill e no kit SDD. Ele não vê versão escrita em prosa, id de outro agente fora das tabelas, nem os testes. Para esses, na raiz do repositório:
+`node --test skill/orq/scripts/perfis.test.mjs` acusa tabela diferente da do app e id `claude-*` fora de `gasto.ts` na skill e no kit SDD. Ele não vê versão escrita em prosa, id de outro agente fora das tabelas nem os testes da skill. Para esses, na raiz do repositório:
 
 ```bash
-git grep -nE "(Opus|Sonnet|Haiku|Fable) [0-9]" -- skill .claude app/src ':!.claude/kb' ':!.claude/sdd/features' ':!app/src/**/*.test.*' ':!app/src/**/__fixtures__/*'
+git grep -nE "(Opus|Sonnet|Haiku|Fable|Gemini) [0-9]|GPT-[0-9]" -- skill .claude app/src ':!.claude/kb' ':!.claude/sdd/features' ':!app/src/**/*.test.*' ':!app/src/**/__fixtures__/*'
 git grep -nE "claude-[a-z]+-[0-9]|gpt-[0-9]|gemini-[0-9]|opencode-go/" -- skill app/src app/scripts ':!app/src/**/*.test.*' ':!app/src/**/__fixtures__/*'
 ```
 
-`.claude/kb` fica de fora de propósito: os ids ali são exemplos de prompt, não modelos em uso.
+As buscas pulam os testes do app, que ficam por conta do `npm run check`. `.claude/kb` fica de fora de propósito: os ids ali são exemplos de prompt, não modelos em uso.
+
+Ao mudar um número, procure por ele no repositório inteiro, também por extenso ("três voltas"): quase todos têm cópia, e nenhum teste compara os tetos.
+
+## Para a mudança valer
+
+As conversas usam a cópia instalada da skill, em `~/.claude/skills/orq`. O botão "Instalar a skill" só aparece quando mudou o `SKILL.md`, o `orq.mjs` ou o `registro.mjs` (`app/src/main/registro/skill.ts`). Se mudou só `references/`, copie `skill/orq` por cima da instalada.
