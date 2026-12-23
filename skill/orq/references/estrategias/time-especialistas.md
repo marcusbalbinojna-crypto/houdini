@@ -21,7 +21,7 @@
 |---|---|---|---|
 | Coordenador | Orquestrador | Task confirmada | Sequência, repasses entre papéis e a conferência do resultado final (se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief) |
 | Especialista (um por área) | Worker, em worktree próprio se edita código | Brief só com o que a área precisa e seu alcance | Resultado no formato pedido no brief; termina com `STATUS:` e `SUMMARY:` |
-| Revisor opcional | Worker separado | A síntese, as escolhas feitas e o caminho do plano (sem SDD, os briefs dos especialistas) | `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
+| Revisor opcional | Worker separado | A síntese, as escolhas feitas, os briefs dos especialistas e o documento SDD, se houver | `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
 
 ## Passo a passo
 
@@ -31,7 +31,7 @@
 4. Grave cada brief num arquivo da pasta da task e abra cada worker com `orq.mjs worker abrir --task <id> --papel "<o que ele faz: Revisar a segurança do login>" --brief <arquivo> --modelo <id> --effort <nível> --motivo-modelo "..."` (com `--worktree <nome>` quando o papel edita código); o app grava o `worker-iniciado` sozinho. Quando o papel for o último a depender de outro, inicie-o só depois de receber a saída do anterior e passe essa saída no brief. Escolha o modelo e o effort de cada papel pelo trabalho dele (`references/contrato-worker.md`).
 5. A cada entrega, registre `--tipo worker-entrega` e confira o `STATUS:`. `NEEDS_CONTEXT` e `BLOCKED` voltam para você; `DONE_WITH_CONCERNS` exige ler as ressalvas antes de seguir.
 6. Pergunta de worker: aplique o filtro de decisão. Com fonte nos documentos, no CLAUDE.md ou nas memórias, responda e registre `--tipo pergunta-respondida`. Mudança de escopo, ação difícil de desfazer, escolha técnica com perda ou resposta sem fonte: `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
-7. Antes de montar o resultado final, confira você mesmo as escolhas centrais (o notebook pede um conselheiro para checar as escolhas e o enquadramento antes da escrita). Se quiser uma checagem independente, inicie um revisor, que devolve `VERDICT:`.
+7. Antes de montar o resultado final, confira você mesmo as escolhas centrais (o notebook pede um conselheiro para checar as escolhas e o enquadramento antes da escrita). Se quiser uma checagem independente, inicie um revisor, que devolve `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:`.
 8. Monte o resultado final com os retornos dos especialistas. Se ele é código ou documento de entrega, quem escreve é um worker, com os retornos no brief. O coordenador decide ordem e repasses; não refaça o trabalho de um especialista.
 9. Registre `--tipo nota` com o resultado e entregue ao Marcus.
 

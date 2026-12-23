@@ -19,7 +19,7 @@
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
 | Autor | Worker, em worktree próprio | Brief com o pedido, os caminhos permitidos e as checagens | Correção em commit local na branch da task; termina com `STATUS:` e `SUMMARY:` |
-| Revisor | Worker separado, somente leitura | O diff, os critérios do pedido e o caminho do plano (sem SDD, o brief do autor) | Comentários por item e, no fim, `ORIGEM:` (só no `FAIL`), `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
+| Revisor | Worker separado, somente leitura | O diff, os critérios do pedido, o brief do autor e o documento SDD, se houver | Comentários por item e, no fim, `ORIGEM:` (só no `FAIL`), `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
 | Condutor | Orquestrador | Os relatos e a saída das checagens | Envia o que precisa ser corrigido e sobe ao Marcus as ações de saída |
 
 ## Passo a passo

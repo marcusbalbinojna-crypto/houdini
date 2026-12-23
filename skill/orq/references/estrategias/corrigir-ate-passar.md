@@ -19,7 +19,7 @@
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
 | Corretor | Worker, em worktree próprio | Brief com o comando de checagem, os testes e os caminhos que pode editar | A correção; termina com `STATUS:` e `SUMMARY:`, com o que mudou e por quê |
-| Conferente | Orquestrador (ou outro worker somente leitura) | O comando de checagem, o diff e, se for worker, o caminho do brief do corretor | Resultado da reexecução; se for worker, `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
+| Conferente | Orquestrador (ou outro worker somente leitura) | O comando de checagem, o diff e, se for worker, o brief do corretor e o documento SDD, se houver | Resultado da reexecução; se for worker, `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
 
 ## Passo a passo
 

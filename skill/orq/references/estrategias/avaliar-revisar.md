@@ -19,19 +19,19 @@
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
 | Autor | Worker, em worktree próprio | Brief com a descrição da entrega e os critérios | A entrega; termina com `STATUS:` e `SUMMARY:` |
-| Avaliador | Worker novo a cada rodada, somente leitura | A rubrica, o caminho da entrega e o do plano (só para a `ORIGEM:`), nada do raciocínio do autor | Placar numa linha, uma falha por item e, no fim, `ORIGEM:` (só no `FAIL`), `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
+| Avaliador | Worker novo a cada rodada, somente leitura | A rubrica, o caminho da entrega e, só para a `ORIGEM:`, o brief do autor e o documento SDD, se houver; nada do raciocínio do autor | Placar numa linha, uma falha por item e, no fim, `ORIGEM:` (só no `FAIL`), `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
 | Condutor | Orquestrador | Os dois relatos | Decide se há outra rodada ou se sobe ao Marcus |
 
 ## Passo a passo
 
 1. Escreva a rubrica a partir dos critérios de aceite da task, mais específica que o pedido. Cada critério é checável: o que conta como prova (um número, um arquivo e linha, um comando que passa). Descreva o objetivo, não o comando exato: se o comando faltar, a checagem não roda e ninguém percebe. Se não houver rubrica, peça a um worker que analise um exemplo bom e proponha critérios, e revise. Junte à rubrica dois casos de calibração, um que deve dar `FAIL` e um que deve dar `PASS`, para o avaliador não ser leniente:
-   - `FAIL` (armadilha "O que o pedido deixa passar", desta estratégia): a entrega cita um URL do `sec.gov`, mas o avaliador abre e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL, com a linha `ORIGEM:`.
+   - `FAIL` (armadilha "O que o pedido deixa passar", desta estratégia): a entrega cita um URL do `sec.gov`, mas o avaliador abre e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL.
    - `PASS` (armadilha "Acreditar no relato do worker", de `corrigir-ate-passar`): o avaliador reexecuta as asserções por conta própria, lê o arquivo final e confirma que nenhum teste foi editado. Cada critério com evidência dele e `NOT CHECKED: nada`.
 2. Exija que o avaliador mereça o `PASS`: cada critério com evidência produzida por ele (abriu, rodou, rastreou), não leitura por cima. Antecipe atalhos do autor e proíba-os na rubrica.
 3. Fixe o formato do relato: uma linha de placar, depois uma linha por falha com o que está errado e o que fazer. Inclua uma lista do que ignorar (estilo, problemas anteriores, fora do escopo) e peça que o avaliador confira cada achado contra ela antes de levantá-lo.
 4. Garanta que a descrição do autor e a rubrica concordem (local e formato da entrega). Se se contradisserem, a rodada falha em vez de convergir.
 5. Escreva o brief do autor (onde a unidade se encaixa, objetivo e pronto como checagens que passam ou falham, caminhos que possui, o que não pode tocar, decisões anteriores, comandos). Pode incluir os critérios: ajuda a mirar, mas não substitui o avaliador. Grave o brief num arquivo da pasta da task e abra o autor com `orq.mjs worker abrir --task <id> --papel "<o que o autor faz: Implementar o importador>" --brief <arquivo> --modelo <id> --effort <nível> --motivo-modelo "..."` (critério em `references/contrato-worker.md`); o app grava o `worker-iniciado` sozinho.
-6. Receba a entrega, registre `--tipo worker-entrega` (no app, com `--workerApp <W>`) e abra um avaliador novo com `worker abrir`, só com a rubrica, o caminho da entrega e o do plano (o documento SDD que o autor seguiu ou, sem SDD, o brief dele).
+6. Receba a entrega, registre `--tipo worker-entrega` (no app, com `--workerApp <W>`) e abra um avaliador novo com `worker abrir`, só com a rubrica, o caminho da entrega, o do brief do autor e, se houver, o do documento SDD.
 7. Leia o `VERDICT:`. `PASS`: siga ao passo 9. `FAIL`: envie ao autor, no mesmo worker se estiver vivo, a lista de falhas do avaliador e peça revisão; volte ao passo 6 com avaliador novo. `NOT_PROVEN`: algum critério não foi demonstrado; leia o `NOT CHECKED:` e corrija a rubrica (ela deixou de exigir evidência) ou o ambiente do avaliador antes de repetir.
 8. Se o avaliador pede algo que muda critério de aceite, ou o autor propõe cortar um critério, é mudança de escopo: `orq.mjs decisao` e encerre o turno. Nunca aprove permissão de worker.
 9. Registre `--tipo nota` com o placar final e o `NOT CHECKED:` do último avaliador e entregue ao Marcus.

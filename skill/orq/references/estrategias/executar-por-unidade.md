@@ -23,7 +23,7 @@ O formato da quebra e as regras estão no contrato da seção "Quebra em unidade
 | Condutor | Orquestrador | BRAINSTORM com a quebra, DESIGN com o manifesto, DEFINE | Briefs por unidade, conferência de cada entrega, integração na branch da task, decisões ao Marcus |
 | Leitor de premissa | Worker somente leitura, que não escreveu a quebra | As premissas da tabela "Premissas a conferir" | Cada premissa conferida no código e no banco de verdade, com "Conferida em" (arquivo e linha ou consulta) e "Resultado" |
 | Escritor de unidade | Worker em worktree própria, um por unidade | Brief da unidade (`references/contrato-worker.md`) | Commits na branch da worktree; termina com `STATUS:` e `SUMMARY:` |
-| Revisor | Worker novo, somente leitura | O diff (da unidade de risco ou da branch inteira), o DEFINE, o DESIGN e o contrato | Achados com arquivo, linha e cenário de falha; `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
+| Revisor | Worker novo, somente leitura | O diff (da unidade de risco ou da branch inteira), os briefs dos escritores, o DEFINE, o DESIGN e o contrato | Achados com arquivo, linha e cenário de falha; `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:` |
 
 ## Passo a passo
 

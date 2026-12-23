@@ -21,10 +21,10 @@ Abaixo de 7, leia mais ou suba a dúvida à pessoa que usa o app antes de inicia
 1. Uma linha dizendo onde esta unidade se encaixa na task.
 2. O objetivo e a definição de pronto, escritos como checagens que passam ou falham. Se o pedido vale em mais de um lugar ("no sistema inteiro", "em todas as telas"), rode você a busca antes e ponha no brief o comando e a lista que saiu: sem ela, o worker corrige os lugares que encontra e para. O pronto passa a exigir duas coisas:
    - uma resposta por item da lista: já certo, corrigido ou não se aplica, com o motivo;
-   - à parte, as outras formas do mesmo problema, que o worker procura lendo o código: a busca só acha o texto que você procurou.
+   - à parte, as outras formas do mesmo problema, que o worker procura lendo o código (a busca só acha o texto que você procurou): corrige as que estão nos caminhos dele e só relata as de fora.
 
-   Na entrega, repita a busca: toda linha que sobrar precisa de uma resposta que a explique. Lista longa vai numerada num arquivo ao lado do brief, com as respostas em outro, no caminho que o brief der; se for demais para um worker, divida por pasta. Nunca mande só uma amostra: o que ficar de fora fica sem correção.
-3. Os caminhos que o worker possui e o que ele deve deixar intocado. Para worker de leitura, diga "somente leitura". Com lista de lugares, os caminhos cobrem todos os itens dela, ou o brief diz quais ficam de fora; o que o worker achar fora dos caminhos dele, ele relata e não corrige.
+   Na entrega, repita a busca: toda linha que a busca ainda devolver precisa de uma resposta que a explique. Lista longa vai numerada num arquivo ao lado do brief, com as respostas em outro, no caminho que o brief der; se for demais para um worker, divida por pasta. Nunca mande só uma amostra.
+3. Os caminhos que o worker possui e o que ele deve deixar intocado. Para worker de leitura, diga "somente leitura". Com lista de lugares, os caminhos cobrem todos os itens dela, ou o brief diz quais ficam de fora.
 4. Decisões e interfaces de etapas anteriores que ele não descobre sozinho. Aponte para arquivos em vez de colar conteúdo.
 5. Como você resolveu qualquer ambiguidade que notou no pedido.
 6. As checagens a rodar, com os comandos exatos, dizendo qual deles é a suíte inteira do fim.
@@ -44,7 +44,7 @@ O `--papel` vira o título do worker na lista de Conversas, no painel da task e 
 - Se faltar informação para decidir algo que muda a entrega, pergunte ao orquestrador em vez de supor.
 - Testes, se você edita arquivos: durante o trabalho, rode os testes do que mudou; a suíte inteira que o brief indicar, uma vez, no fim, porque ela ocupa a máquina que os outros agentes também usam.
   - Se a suíte falhar, corrija, rode o que falhou e repita a suíte. Falha que já existia e que o brief não manda corrigir, você só relata.
-  - Se mudar algo depois dela, rode os testes do que mudou e repita a suíte.
+  - Se mudar algo depois dela, rode os testes do que mudou e repita a suíte, salvo se for só comentário ou texto que nenhum teste lê.
   - Os comandos exatos do brief valem como estão escritos, inclusive o que ele manda repetir até passar. A regra corta repetição, não checagem: o que não rodou vai no SUMMARY.
 - Termine com duas linhas:
   STATUS: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
@@ -198,7 +198,7 @@ No app, `orq.mjs worker esperar --id <W>` devolve o `STATUS` dentro da `ultimaMe
 
 ## Brief de revisor ou avaliador
 
-Entregue o pedido, o relato do autor, o diff por caminho e o caminho do plano: o documento SDD que o autor seguiu ou, sem SDD, o brief dele. Peça, nesta ordem:
+Entregue o pedido, o relato do autor, o diff por caminho e os caminhos do brief do autor e, se houver, do documento SDD. Peça, nesta ordem:
 
 1. Conformidade com o pedido: o que falta, o que sobra, o que foi mal entendido. "Não dá para verificar pelo diff" é resposta válida; palpite não é.
 2. Qualidade: cada achado com arquivo e linha, um cenário de falha e a gravidade.
@@ -214,15 +214,17 @@ NOT CHECKED: <critérios que ninguém demonstrou, ou nada>
 
 A `ORIGEM` vai em todo `FAIL` e serve para medir se os defeitos nascem no planejamento ou na construção. Ao registrar a entrega do avaliador com `FAIL`, copie a linha `ORIGEM` inteira no `--resumo` do evento `worker-entrega`, sem crases (o shell as executaria): é de lá que sai a contagem. Copie as definições no brief:
 
-- **plano:** ele mandava errado, ou deixou de fora algo que estava ao alcance de quem planejou (no pedido, no código ou nos documentos).
-- **execução:** o plano dizia o certo e não foi seguido.
-- **não dá para saber:** o plano é ambíguo nesse ponto ou nada escrito decide; cite o trecho que deixa a dúvida, em vez de dar palpite.
+Plano é o que o autor recebeu escrito: o brief dele e, com SDD, também o documento SDD, na versão de antes da entrega.
 
-Com vários achados, vale o mais grave dos que causaram o `FAIL`. Seguir o plano à risca não salva a entrega: defeito que veio do plano também é `FAIL`.
+- **plano:** mandava errado, se contradizia (o SDD, o brief ou um contra o outro), ou deixou de fora algo que estava ao alcance de quem planejou (no pedido, no código ou nos documentos).
+- **execução:** o SDD ou o brief dizia o certo, nenhum dos dois mandava o contrário, e não foi seguido.
+- **não dá para saber:** o trecho é ambíguo, ou nada mostra que a informação estava ao alcance de quem planejou; cite o trecho que deixa a dúvida, em vez de dar palpite.
+
+Com vários achados, vale o mais grave dos que causaram o `FAIL`; em empate, o primeiro da lista do avaliador. Defeito que veio do plano também é `FAIL`.
 
 Inclua no brief dois casos de calibração, um que deve dar `FAIL` e um que deve dar `PASS`, escritos para o trabalho em questão e com o que o avaliador faz para chegar ao veredito. Sem eles o avaliador tende a ser leniente. Dois exemplos, tirados das armadilhas das estratégias:
 
-- **Deve dar `FAIL`** (de `avaliar-revisar`, "O que o pedido deixa passar"): a entrega cita um URL do `sec.gov` e o pedido pareceria atendido, mas o avaliador abre o endereço e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL, com a linha `ORIGEM:`.
+- **Deve dar `FAIL`** (de `avaliar-revisar`, "O que o pedido deixa passar"): a entrega cita um URL do `sec.gov` e o pedido pareceria atendido, mas o avaliador abre o endereço e vê que é o anexo de um press release, não o 10-K que o critério exige. `FAIL` citando o critério e o URL.
 - **Deve dar `PASS`** (de `corrigir-ate-passar`, "Acreditar no relato do worker"): o avaliador reexecuta por conta própria as asserções, lê o arquivo final, confirma que nenhum teste foi editado e que nada além da causa mudou. Cada critério com evidência dele e `NOT CHECKED: nada`.
 
 O revisor roda em sessão nova, nunca retomando a do autor: quem escreveu tende a aprovar o que escreveu. Depois de uma correção, a nova revisão olha só o diff da correção e marca cada achado anterior como resolvido ou não.
