@@ -1,6 +1,7 @@
 // U5 do modo escritório (DESIGN_HOUDINI_NO_ESCRITORIO, Decisão 146 e Padrão 9; DEFINE M18, M19, AT-U5-1): a regra da
 // recusa da trava está com o mesmo parágrafo em "Limites" do SKILL.md e na seção "Trava do PC" do contrato do worker;
-// quem responde permissão e decisão é "a pessoa"; a seção "No OpenCode" não mudou. O texto só fala de "PC preparado",
+// quem responde permissão e decisão é "a pessoa"; as regras do orquestrador no OpenCode moram em
+// references/orquestrador-no-opencode.md, e a seção "No OpenCode" do SKILL.md manda lê-las. O texto só fala de "PC preparado",
 // então no PC sem a trava (modo escritório desligado, o padrão) nada muda para o agente (AT-ESC-01). O README fica no
 // repositório, não na cópia instalada da skill: o teste dele é pulado lá.
 import assert from 'node:assert/strict'
@@ -12,6 +13,12 @@ import { fileURLToPath } from 'node:url'
 const aqui = dirname(fileURLToPath(import.meta.url))
 const SKILL = join(aqui, '..', 'SKILL.md')
 const CONTRATO = join(aqui, '..', 'references', 'contrato-worker.md')
+const NO_OPENCODE = join(aqui, '..', 'references', 'orquestrador-no-opencode.md')
+/** Os blocos que saíram do SKILL.md: cada um só vale em parte das conversas, e o SKILL.md diz quando ler. */
+const SAIRAM_DO_SKILL = [
+  NO_OPENCODE,
+  ...['tarefa-programada.md', 'modo-opencode-na-conversa.md', 'computer-use-na-conversa.md'].map((n) => join(aqui, '..', 'references', n))
+]
 const README = join(aqui, '..', '..', '..', 'README.md')
 
 const FRASE = 'nunca tente de novo por script, por shell nem por outro comando'
@@ -71,16 +78,22 @@ test('M19: quem responde permissão e decisão é "a pessoa"', () => {
   }
 })
 
-test('M19: a seção "No OpenCode" continua com a linha das pastas ("fora delas é negado")', () => {
-  const opencode = secao(ler(SKILL), 'No OpenCode')
-  assert.ok(opencode, 'SKILL.md sem "## No OpenCode"')
+test('M19: a seção "No OpenCode" manda ler o arquivo, e ele continua com a linha das pastas ("fora delas é negado")', () => {
+  // O app escreve na abertura "siga também a seção No OpenCode da skill": o título fica no SKILL.md.
+  const chamada = secao(ler(SKILL), 'No OpenCode')
+  assert.ok(chamada, 'SKILL.md sem "## No OpenCode"')
+  assert.ok(chamada.includes('`Você roda no OpenCode`'), 'a seção não diz quando ler')
+  assert.ok(chamada.includes('leia `references/orquestrador-no-opencode.md`'), 'a seção não aponta para o arquivo')
+  assert.ok(!chamada.includes(FRASE))
+
+  const opencode = ler(NO_OPENCODE)
   assert.ok(opencode.includes('fora delas é negado'))
   assert.ok(opencode.includes('Qualquer outro comando espera o Marcus aprovar na tela'))
   assert.ok(!opencode.includes(FRASE))
 })
 
 test('nenhum caminho de rede (UNC) no texto da skill', () => {
-  for (const arquivo of [SKILL, CONTRATO]) assert.doesNotMatch(ler(arquivo), /\\\\[A-Za-z]/, arquivo)
+  for (const arquivo of [SKILL, CONTRATO, ...SAIRAM_DO_SKILL]) assert.doesNotMatch(ler(arquivo), /\\\\[A-Za-z]/, arquivo)
 })
 
 const semReadme = !existsSync(README) && 'sem o README ao lado (cópia instalada da skill)'

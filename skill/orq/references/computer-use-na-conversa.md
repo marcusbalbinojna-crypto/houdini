@@ -1,0 +1,5 @@
+# Computer use na conversa (só no app, só no Claude)
+
+> Para o orquestrador. O item que vai no brief do worker está em `contrato-worker.md`, seção "Computer use".
+
+Se você tem as ferramentas `mcp__houdini-computer__*`, o Marcus ligou o computer use nesta conversa: todo worker do Claude que você abrir numa task dela herda o computer use (abre com as mesmas ferramentas), e os apps que o Marcus aprovar valem para você e para todos os workers da conversa até o Houdini reiniciar. Sem essas ferramentas, a conversa não tem computer use: nenhum worker terá, e o app nega as ferramentas a quem tentar. Worker do Codex, do agy ou do OpenCode nunca tem. Use o computer use só quando a task precisa operar um app pela tela, sem outro caminho (arquivo, shell, API, CLI). Prefira um worker por vez operando a tela: o mouse e o teclado reais são um só e os outros esperam a vez. O brief desse worker leva a seção "Computer use" do contrato do worker. Cada app novo abre um cartão para o Marcus aprovar; negado, ou sem resposta em 5 minutos, o worker recebe a recusa e não pode contornar: ele para e relata, e você sobe ao Marcus se a task depender desse app.

@@ -1,0 +1,5 @@
+# Modo OpenCode na conversa
+
+> Para o orquestrador. A tabela de modelos e as regras de cada worker estão em `contrato-worker.md`, seção "Modo OpenCode".
+
+Com a frase `Modo OpenCode: ligado (opencode=true).` na abertura (ou `opencode: true` em `.claude/orq/conversas/C-xxxxxx.json`, que é a fonte da verdade), todo worker abre com `--agente opencode --modelo <a coluna Principal do tipo de trabalho na tabela "Modo OpenCode" do contrato do worker>`, sem `--effort`, e com `--worktree` quando edita código; a reserva da mesma linha só quando o principal falhar ou a cota dele acabar, dito no motivo. Vale também para build e para o mecânico: nada de Claude, Codex ou Antigravity nos workers dessa conversa (o app recusa outro agente e modelo fora da tabela, e a recusa lista os aceitos). Você continua no Claude, no modelo e effort do modo de gasto (a linha "Orquestrador" da tabela ainda não vale); o modo de gasto não decide mais os workers, mas o `--motivo-modelo` começa por "Modo OpenCode". O modo é escolhido na abertura e não troca no meio.
