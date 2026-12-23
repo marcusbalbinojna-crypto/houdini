@@ -19,7 +19,7 @@
 | Papel | Quem faz | Recebe | Devolve |
 |---|---|---|---|
 | Autor | Worker, em worktree próprio | Brief com o pedido, os caminhos permitidos e as checagens | Correção em commit local na branch da task; termina com `STATUS:` e `SUMMARY:` |
-| Revisor | Worker separado, somente leitura | O diff e os critérios do pedido | Comentários por item e, no fim, `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
+| Revisor | Worker separado, somente leitura | O diff, os critérios do pedido e o caminho do plano (sem SDD, o brief do autor) | Comentários por item e, no fim, `ORIGEM:` (só no `FAIL`), `VERDICT: PASS \| FAIL \| NOT_PROVEN` e `NOT CHECKED:` |
 | Condutor | Orquestrador | Os relatos e a saída das checagens | Envia o que precisa ser corrigido e sobe ao Marcus as ações de saída |
 
 ## Passo a passo
@@ -29,7 +29,7 @@
 3. No brief, proíba push, abertura de PR e merge. O autor para no commit local na branch da task. Só o limite escrito contém o worker.
 4. Grave o brief num arquivo da pasta da task e abra o autor com `orq.mjs worker abrir --task <id> --papel "<o pedido em frase curta: Corrigir o login>" --brief <arquivo> --worktree <nome> --modelo <id> --effort <nível> --motivo-modelo "..."`; o app grava o `worker-iniciado` sozinho.
 5. Ao receber a entrega, registre `--tipo worker-entrega`. Rode você mesmo as checagens do brief no worktree e leia o diff. O notebook tem uma falha planejada: a primeira correção resolve só parte dos casos (trata `é` mas não `ü`) e as checagens expõem o resto. Se falhar, devolva ao autor com a saída literal.
-6. Com as checagens passando, inicie o revisor, que devolve `VERDICT:` e `NOT CHECKED:`. No notebook um bot de revisão trava o merge por falta de docstring depois que a checagem passa: espere um segundo ciclo e envie ao autor, em lista, o que o revisor pediu. Abra o revisor com `worker abrir` (o app grava o `worker-iniciado` sozinho) e registre `worker-entrega` de cada um (no app, com `--workerApp <W>`).
+6. Com as checagens passando, inicie o revisor, que devolve `ORIGEM:` (só no `FAIL`), `VERDICT:` e `NOT CHECKED:`. No notebook um bot de revisão trava o merge por falta de docstring depois que a checagem passa: espere um segundo ciclo e envie ao autor, em lista, o que o revisor pediu. Abra o revisor com `worker abrir` (o app grava o `worker-iniciado` sozinho) e registre `worker-entrega` de cada um (no app, com `--workerApp <W>`).
 7. Repita 5 e 6 até checagens verdes e `VERDICT: PASS`. `NOT_PROVEN` significa critério sem demonstração: leia o `NOT CHECKED:` e corrija a conferência antes de repetir.
 8. Push, abertura do PR e merge são ações difíceis de desfazer: nunca os faça nem autorize um worker a fazê-los por conta própria. Crie a decisão com `orq.mjs decisao`, descrevendo branch, diff resumido, resultado das checagens e do revisor, e encerre o turno. Uma decisão não vale para a ação seguinte: o merge pede a sua própria decisão, e só vale o que a resposta do Marcus diz explicitamente.
 9. Com a resposta, execute apenas o que ela autoriza. Se o PR abrir e as checagens do remoto falharem, volte ao passo 5 com a saída lida; nova subida de correção também pede decisão, salvo se a resposta do Marcus já a cobrir por escrito.
