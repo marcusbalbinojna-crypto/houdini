@@ -143,8 +143,11 @@ carries the columns Unidade, Onda and Contrato, on every row:
 |---|------|--------|---------|-------|--------------|---------|------|----------|
 | 1 | `supabase/migrations/2026xxxx_x.sql` | Create | Schema | @schema-designer | None | U1 | 1 | Delivers table `{t}` to U2 |
 | 2 | `supabase/functions/{fn}/index.ts` | Create | Edge Function | @supabase-specialist | 1 | U1 | 1 | - |
-| 3 | `src/pages/{Page}.tsx` | Create | Screen | (general) | 1 | U2 | 2 | Consumes table `{t}` from U1 |
-| 4 | `src/pages/{Page}.test.tsx` | Create | Tests | @test-generator | 3 | U2 | 2 | - |
+| 3 | `src/pages/{Page}.tsx` | Create | Screen | (general) | 2 | U1 | 1 | - |
+| 4 | `src/pages/{Page}.test.tsx` | Create | Tests | @test-generator | 3 | U1 | 1 | - |
+| 5 | `supabase/functions/{fn2}/index.ts` | Create | Edge Function of the second slice | @supabase-specialist | 1 | U2 | 2 | Consumes table `{t}` from U1 |
+| 6 | `src/pages/{Page2}.tsx` | Create | Screen of the second slice | (general) | 5 | U2 | 2 | - |
+| 7 | `src/pages/{Page2}.test.tsx` | Create | Tests | @test-generator | 6 | U2 | 2 | - |
 
 - **Unidade**: the U# from the BRAINSTORM. Every unit has at least one row, and no
   row is left without a unit.
